@@ -347,3 +347,12 @@ body{height:100dvh;overflow:hidden}
 
 #overview .chart-legend span:first-child{width:8px;height:8px;background:#4778e8;border-radius:2px;margin-right:4px}
 #overview .chart-legend span#chart-legend-label{display:inline-block;width:auto;height:auto;background:transparent;color:#7c8ba2;margin:0;font-size:11px;vertical-align:middle}
+
+
+/* Shared accessible labels and compact KPI typography. */
+.visually-hidden{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+#overview .metric strong{white-space:nowrap}
+@media(max-width:680px){
+  #overview .metric{padding:16px 13px}
+  #overview .metric strong{font-size:18px;letter-spacing:-.35px;white-space:nowrap}
+}
