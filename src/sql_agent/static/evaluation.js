@@ -8,13 +8,13 @@
     return el;
   };
   const state = { catalog: null, selected: new Map(), cases: [], custom: new Set(['Q01','Q10']),
-    scope: 'quick', run: null, busy: false, pollBusy: false, generation: 0, safetyCount: 20, maxModels: 4 };
+    scope: 'quick', run: null, activeRun: null, history: [], selectedHistoryId: null, mode: 'live', busy: false, historyBusy: false, pollBusy: false, generation: 0, safetyCount: 20, maxModels: 4 };
   const categories = {aggregate:'聚合统计',time:'时间趋势',city:'城市分析',category:'品类分析',
     product:'商品分析',join:'跨表查询',advanced:'进阶查询',refusal:'拒答测试'};
   const labels = {idle:'未开始',running:'运行中',cancelling:'停止中',completed:'已完成',failed:'失败',cancelled:'已停止'};
   const phases = {preparing:'正在创建独立评估数据库并验证参考 SQL…',safety:'正在运行 SQL 安全回归…',
     evaluating:'正在评估模型…',cleanup:'正在释放并清理临时数据库…',saving:'正在保存本地报告…',finished:'任务已结束。'};
-  const active = () => state.run && ['running','cancelling'].includes(state.run.status);
+  const active = () => state.activeRun && ['running','cancelling'].includes(state.activeRun.status);
   const key = (provider, model) => JSON.stringify([provider,model]);
   const pickedCases = () => state.cases.filter(c => state.scope === 'full' ||
     (state.scope === 'quick' ? ['Q01','Q10'].includes(c.id) : state.custom.has(c.id))).map(c => c.id);
@@ -42,6 +42,7 @@
     const locked = Boolean(active() || state.busy);
     $('eval-start').disabled = locked || !state.selected.size || !chosen.length;
     $('eval-safety').disabled = locked;
+    $('eval-safety-start').disabled = locked;
     $('eval-refresh-models').disabled = locked;
     document.querySelectorAll('input[name=eval-scope], #eval-case-list input, #eval-select-visible, #eval-clear-cases')
       .forEach(el => {el.disabled=locked;});
@@ -149,7 +150,15 @@
   }
   function renderComparison(models) {
     const body=$('eval-comparison').tBodies[0];body.replaceChildren();
+    const chart=$('eval-comparison-chart');chart.replaceChildren();
     for (const model of models) {
+      const overall=model.summary.overall;
+      const item=make('div',null,'eval-comparison-item');
+      const heading=make('div',null,'eval-comparison-item-heading');
+      heading.append(make('strong',model.model),make('span',percent(overall),'eval-comparison-value'));
+      const track=make('div',null,'eval-comparison-track'),fill=make('span',null,'eval-comparison-fill');
+      fill.style.width=String(Math.max(0,Math.min(100,(overall?.rate||0)*100)))+'%';
+      track.append(fill);item.append(heading,track);chart.append(item);
       const row=make('tr');row.append(make('td',model.model,'model-cell'));
       for (const k of ['overall','execution_success','execution_accuracy','answer_accuracy','refusal_accuracy','repair_within_budget'])
         row.append(rateCell(model.summary[k]));
@@ -157,6 +166,7 @@
         make('td',model.summary.errors));
       body.append(row);
     }
+    chart.hidden=!models.length;
   }
   function updateModelFilter(models) {
     const select=$('eval-case-model'), prev=select.value;
@@ -205,13 +215,29 @@
     }
     $('eval-safety-panel').hidden=!safety.length;
   }
-  function render(run) {
-    state.run=run;
+  function applyMode(mode) {
+    state.mode=mode==='safety'?'safety':'live';
+    const live=state.mode==='live';
+    $('eval-tab-live').classList.toggle('active',live);
+    $('eval-tab-safety').classList.toggle('active',!live);
+    $('eval-tab-live').setAttribute('aria-selected',String(live));
+    $('eval-tab-safety').setAttribute('aria-selected',String(!live));
+    $('eval-config-panel').hidden=!live;
+    $('eval-safety-config').hidden=live;
+    $('eval-results').dataset.mode=state.mode;
+  }
+  function render(run, historical=false) {
+    if (!historical) {
+      state.run=run;
+      state.selectedHistoryId=null;
+      if (run) state.activeRun=run;
+    } else state.run=run;
+    if (run) applyMode(run.mode);
     const status=run?.status || 'idle';
     $('eval-status').textContent=labels[status] || status;
     $('eval-status').className='status-pill '+status;
-    $('eval-cancel').hidden=!active() || run.phase==='saving';
-    $('eval-cancel').disabled=state.busy || status==='cancelling';
+    $('eval-cancel').hidden=!active() || !run || run.id!==state.activeRun?.id || run.phase==='saving';
+    $('eval-cancel').disabled=state.busy || state.activeRun?.status==='cancelling';
     $('eval-exports').hidden=!run?.report_available;
     if (run?.report_available) {
       const root='/api/evaluation/run/'+encodeURIComponent(run.id)+'/report/';
@@ -222,29 +248,41 @@
       const total=safetyMode?state.safetyCount:run.progress.total;
       const completed=safetyMode?run.safety.length:run.progress.completed;
       const progress=total?Math.min(100,Math.round(completed/total*100)):0;
-      // A completed safety run uses the actual executed suite size.
       const safetyFinished=safetyMode && !active() && run.safety.length;
       $('eval-progress-text').textContent=completed+' / '+(safetyFinished?run.safety.length:total)+(safetyMode?' 项安全测试':' 题次');
       $('eval-progress').value=safetyFinished?100:progress;
       $('eval-progress-percent').textContent=(safetyFinished?100:progress)+'%';
       $('eval-current').textContent=run.current?run.current.model+' · '+run.current.case_id+' · '+run.current.question:
         (phases[run.phase]||'');
-      $('eval-run-note').textContent=run.error || (status==='cancelling'?'将在当前调用结束后停止，已完成结果会保留。':
+      $('eval-run-note').textContent=historical?'历史报告 · 只读查看，不会影响正在运行的评估任务。':
+        (run.error || (status==='cancelling'?'将在当前调用结束后停止，已完成结果会保留。':
         status==='cancelled'?'评估已停止，报告包含已完成题目。':
-        status==='completed'?'任务已结束。可查看明细并导出报告。':'任务在后台运行，切换页面或刷新不会中断任务。');
+        status==='completed'?'任务已结束。可查看明细并导出报告。':'任务在后台运行，切换页面或刷新不会中断任务。'));
       $('eval-result-context').textContent=new Date(run.created_at).toLocaleString('zh-CN')+' · '+(safetyMode?'安全回归':run.models.length+' 模型 / '+run.case_ids.length+' 题');
       metricCard('eval-overall',totalMetric(run.models,'overall'),'全部指标同时通过');
       metricCard('eval-sql',totalMetric(run.models,'execution_accuracy'),'参考结果一致');
-      metricCard('eval-answer',totalMetric(run.models,'answer_accuracy'),'数值及格式准确');
+      metricCard('eval-answer',totalMetric(run.models,'answer_accuracy'),'数值与格式准确');
       renderSafety(run);
       $('eval-empty').hidden=true;$('eval-result-content').hidden=false;
-      $('eval-comparison-panel').hidden=!run.models.length;
-      $('eval-case-panel').hidden=!run.models.length;
+      $('eval-comparison-panel').hidden=safetyMode || !run.models.length;
+      $('eval-case-panel').hidden=safetyMode || !run.models.length;
       renderComparison(run.models);
       updateModelFilter(run.models);
       renderCaseTable();
+      if (historical) {
+        $('eval-history-list').querySelectorAll('.eval-history-item').forEach(item=>{
+          item.classList.toggle('selected',item.dataset.runId===run.id);
+          if(item.dataset.runId===run.id)item.setAttribute('aria-current','true');else item.removeAttribute('aria-current');
+        });
+      }
     } else {
       $('eval-empty').hidden=false;$('eval-result-content').hidden=true;
+      $('eval-status').textContent='未开始';$('eval-status').className='status-pill idle';
+      $('eval-progress-text').textContent='0 / 0 题次';$('eval-progress').value=0;$('eval-progress-percent').textContent='0%';
+      $('eval-current').textContent='选择模型与题目后开始评估。';
+      $('eval-run-note').textContent='任务在后台运行。切换页面或刷新不会中断任务。';
+      $('eval-result-context').textContent='暂无评估记录';
+      $('eval-cancel').hidden=true;$('eval-exports').hidden=true;
     }
     updateConfig();
   }
@@ -299,17 +337,81 @@
     } catch (error) {target.replaceChildren(make('p',error.message,'notice'));}
   }
 
+  function renderHistory() {
+    const target=$('eval-history-list'), query=$('eval-history-search').value.trim().toLowerCase();
+    const items=state.history.filter(item=>{
+      const haystack=[item.mode,item.status,item.created_at,...(item.models||[]).map(model=>model.model)].join(' ').toLowerCase();
+      return haystack.includes(query);
+    });
+    target.replaceChildren(...items.map(item=>{
+      const button=make('button',null,'eval-history-item');
+      button.type='button';button.dataset.runId=item.id;
+      if(item.id===state.selectedHistoryId){button.classList.add('selected');button.setAttribute('aria-current','true');}
+      const title=item.mode==='safety'?'SQL 安全回归':(item.models||[]).map(model=>model.model).join('、')||'Text-to-SQL 评估';
+      const count=item.mode==='safety'?item.safety_count+' 项检查':item.case_count+' 道题 · '+(item.models||[]).length+' 个模型';
+      button.append(make('strong',title,'eval-history-title'),
+        make('span',count,'eval-history-meta'),
+        make('span',new Date(item.created_at).toLocaleString('zh-CN')+' · '+(labels[item.status]||item.status),'eval-history-date'));
+      button.addEventListener('click',()=>selectHistory(item.id));
+      return button;
+    }));
+    $('eval-history-count').textContent=String(state.history.length);
+    $('eval-history-empty').hidden=items.length>0;
+    $('eval-history-empty').textContent=query?'没有匹配的评估记录。':'暂无历史报告';
+  }
+  async function loadHistory() {
+    const data=await api('/api/evaluation/history');
+    state.history=data.items||[];
+    renderHistory();
+  }
+  async function selectHistory(runId) {
+    if(state.historyBusy)return;
+    state.historyBusy=true;
+    try {
+      const data=await api('/api/evaluation/history/'+encodeURIComponent(runId));
+      state.selectedHistoryId=runId;
+      applyMode(data.run.mode);
+      render(data.run,true);
+      renderHistory();
+    } catch(error) {notice('历史报告加载失败：'+error.message);}
+    finally {state.historyBusy=false;}
+  }
+  async function selectMode(mode) {
+    applyMode(mode);
+    const current=state.history.find(item=>item.id===state.selectedHistoryId);
+    if(current&&current.mode===mode)return;
+    state.selectedHistoryId=null;
+    if(state.activeRun&&state.activeRun.mode===mode){render(state.activeRun);return;}
+    const latest=state.history.find(item=>item.mode===mode);
+    if(latest){await selectHistory(latest.id);return;}
+    render(null);
+  }
+  function newEvaluation() {
+    state.selectedHistoryId=null;
+    if(state.activeRun){applyMode(state.activeRun.mode);render(state.activeRun);}
+    else {applyMode('live');render(null);}
+    renderHistory();
+  }
   async function refreshStatus() {
     if (state.pollBusy || state.busy) return;
     state.pollBusy=true;const generation=state.generation;
     try {
       const data=await api('/api/evaluation/run');
-      if (generation===state.generation && JSON.stringify(data.run)!==JSON.stringify(state.run)) render(data.run);
+      if(generation!==state.generation)return;
+      state.activeRun=data.run;
+      if(!state.selectedHistoryId || state.selectedHistoryId===data.run?.id) {
+        if(JSON.stringify(data.run)!==JSON.stringify(state.run)) {
+          if(data.run)applyMode(data.run.mode);
+          render(data.run);
+        }
+      }
+      if(data.run?.report_available && !state.history.some(item=>item.id===data.run.id)) await loadHistory();
     } catch (error) {notice('无法读取评估状态：'+error.message);}
     finally {state.pollBusy=false;}
   }
   async function start(mode) {
     if (state.busy || active()) return;
+    state.selectedHistoryId=null;applyMode(mode);
     state.busy=true;state.generation++;updateConfig();notice('');
     try {
       const body=mode==='safety'?{mode:'safety'}:{mode:'live',models:[...state.selected.values()],case_ids:pickedCases(),confirmed:true};
@@ -321,9 +423,9 @@
   async function cancel() {
     if (!active() || state.busy) return;
     state.busy=true;state.generation++;$('eval-cancel').disabled=true;
-    try {render((await api('/api/evaluation/run/'+encodeURIComponent(state.run.id)+'/cancel',{})).run);}
+    try {render((await api('/api/evaluation/run/'+encodeURIComponent(state.activeRun.id)+'/cancel',{})).run);}
     catch (error) {notice(error.message);}
-    finally {state.busy=false;$('eval-cancel').disabled=state.run?.status==='cancelling';refreshStatus();}
+    finally {state.busy=false;$('eval-cancel').disabled=state.activeRun?.status==='cancelling';refreshStatus();}
   }
 
   $('eval-model-search').addEventListener('input',renderModels);
@@ -339,12 +441,20 @@
   });
   $('eval-confirm-run').addEventListener('click',()=>{$('eval-confirm').close();start('live');});
   $('eval-safety').addEventListener('click',()=>start('safety'));
+  $('eval-safety-start').addEventListener('click',()=>start('safety'));
+  $('eval-tab-live').addEventListener('click',()=>selectMode('live'));
+  $('eval-tab-safety').addEventListener('click',()=>selectMode('safety'));
+  $('eval-new').addEventListener('click',newEvaluation);
+  $('eval-history-search').addEventListener('input',renderHistory);
   $('eval-cancel').addEventListener('click',cancel);
   document.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',()=>$(button.dataset.close).close()));
   for (const id of ['eval-case-model','eval-filter-status','eval-filter-query'])
     $(id).addEventListener(id==='eval-filter-query'?'input':'change',renderCaseTable);
-  Promise.allSettled([loadModels(),loadCases(),refreshStatus()]).then(results=>{
+  Promise.allSettled([loadModels(),loadCases(),loadHistory(),refreshStatus()]).then(results=>{
     for (const result of results) if (result.status==='rejected') notice(result.reason.message);
+    if(state.activeRun){applyMode(state.activeRun.mode);if(!state.selectedHistoryId)render(state.activeRun);}
+    else if(state.history.length){applyMode(state.history[0].mode);selectHistory(state.history[0].id);}
+    else applyMode('live');
     updateConfig();
   });
   setInterval(refreshStatus,1500);
