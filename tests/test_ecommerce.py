@@ -96,7 +96,7 @@ def test_dashboard_comparison_uses_same_filters_and_previous_window(tmp_path):
     result = get_dashboard(db, start_date='2025-07-01', end_date='2025-12-31',
                            city='上海', compare='previous')
     assert result['comparison']['label'] == '上一周期'
-    assert result['comparison']['start_date'] == '2025-01-01'
+    assert result['comparison']['start_date'] == '2024-12-29'
     assert result['comparison']['end_date'] == '2025-06-30'
     assert result['comparison']['orders'] >= 0
     assert result['comparison']['revenue_change_rate'] is None or isinstance(

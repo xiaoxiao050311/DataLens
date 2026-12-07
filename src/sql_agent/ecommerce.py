@@ -121,10 +121,10 @@ def get_dashboard(path: Path = DEMO_DB, *, start_date: str = '2025-01-01',
     with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
         totals = totals_for(db, start, end)
-        monthly = db.execute(f'''SELECT substr(o.ordered_at,1,7) period,
+        monthly = db.execute(f'''SELECT substr(o.ordered_at,1,7) month, substr(o.ordered_at,1,7) period,
             SUM(i.quantity*i.unit_price_cents) revenue_cents,
             COUNT(DISTINCT o.id) orders, SUM(i.quantity) units
-            {joins} WHERE {where} GROUP BY period ORDER BY period''', params).fetchall()
+            {joins} WHERE {where} GROUP BY month ORDER BY month''', params).fetchall()
         weekly = db.execute(f'''SELECT strftime('%Y-W%W',o.ordered_at) period,
             SUM(i.quantity*i.unit_price_cents) revenue_cents,
             COUNT(DISTINCT o.id) orders, SUM(i.quantity) units
