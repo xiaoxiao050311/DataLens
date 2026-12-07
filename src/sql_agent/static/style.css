@@ -29,3 +29,20 @@ textarea:focus::placeholder{color:transparent}
 #answer-duration{font-size:11px;color:#8a9d90;font-variant-numeric:tabular-nums}
 .sql-details{margin-top:14px}
 .sql-details summary{cursor:pointer;color:#24774a;font-size:12px;font-weight:600}
+
+/* Structured database results and SQL execution details. */
+.database-results{margin-top:20px;padding-top:14px;border-top:1px solid #dfe9e2;white-space:normal}
+.database-results h3{margin:0 0 6px;font-size:14px;color:#315b40}
+.result-note{margin:6px 0;color:#657a6b;font-size:12px;line-height:1.5}
+.query-result{margin-top:12px}
+.query-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:#607568;font-size:12px;font-variant-numeric:tabular-nums;white-space:normal}
+.query-meta strong{color:#315b40;font-size:12px}
+.query-status{font-size:11px;border-radius:4px;padding:3px 6px;font-weight:600}
+.query-status.success{color:#216845;background:#e0f0e6}
+.query-status.error{color:#a34540;background:#fae6e4}
+.sql-attempt{margin:10px 0;padding:10px;background:#f8faf8;border:1px solid #e1e9e3;border-radius:5px}
+.sql-attempt pre{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.sql-error{color:#a34540;margin:6px 0 0;font-size:12px;white-space:normal;overflow-wrap:anywhere}
+.copy-sql,.history-row .copy-sql{margin-left:auto;background:white;border:1px solid #cbded0;border-radius:4px;color:#24774a;padding:4px 8px;font-size:11px;cursor:pointer}
+.copy-sql:hover,.history-row .copy-sql:hover{background:#eaf4ec}
+.copy-sql:focus-visible{outline:2px solid #24774a;outline-offset:2px}

@@ -128,19 +128,134 @@ function renderAnswer(target, answer) {
   }
 }
 
-function renderSql(target, queries) {
+function queryMetadata(query, index) {
+  const meta = document.createElement('div');
+  meta.className = 'query-meta';
+  const label = document.createElement('strong');
+  label.textContent = `查询 ${index + 1}`;
+  const status = document.createElement('span');
+  status.className = `query-status ${query.status === 'success' ? 'success' : 'error'}`;
+  status.textContent = query.status === 'success' ? '查询成功' : '查询失败';
+  meta.append(label, status);
+  const timing = document.createElement('span');
+  timing.textContent = typeof query.duration_ms === 'number'
+    ? `查询耗时 ${query.duration_ms.toLocaleString('zh-CN', {maximumFractionDigits: 3})} ms`
+    : '查询耗时未获取';
+  meta.append(timing);
+  if (query.status === 'success') {
+    const count = document.createElement('span');
+    count.textContent = `返回 ${query.rows.length} 行${query.truncated ? '（已截断）' : ''}`;
+    meta.append(count);
+  }
+  return meta;
+}
+
+function renderQueryResults(target, queries) {
   target.replaceChildren();
-  if (!queries || !queries.length) return;
+  const successful = (queries || []).map((query, index) => ({query, index}))
+    .filter(({query}) => query.status === 'success');
+  target.hidden = !successful.length;
+  if (!successful.length) return;
+  const heading = document.createElement('h3');
+  heading.textContent = '数据库查询结果';
+  const note = document.createElement('p');
+  note.className = 'result-note';
+  note.textContent = '以下数据直接来自数据库查询，不是 AI 生成的表格；每条查询最多返回 100 行。';
+  target.append(heading, note);
+  for (const {query, index} of successful) {
+    const section = document.createElement('section');
+    section.className = 'query-result';
+    section.append(queryMetadata(query, index));
+    const table = document.createElement('table');
+    const head = document.createElement('thead');
+    const header = document.createElement('tr');
+    for (const column of query.columns) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = column;
+      header.append(cell);
+    }
+    head.append(header);
+    const body = document.createElement('tbody');
+    for (const values of query.rows) {
+      const row = document.createElement('tr');
+      for (const value of values) {
+        const cell = document.createElement('td');
+        cell.textContent = value === null ? 'NULL' : String(value);
+        row.append(cell);
+      }
+      body.append(row);
+    }
+    if (!query.rows.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = Math.max(1, query.columns.length);
+      cell.textContent = '查询成功，未返回数据。';
+      row.append(cell);
+      body.append(row);
+    }
+    table.append(head, body);
+    const wrapper = document.createElement('div');
+    wrapper.className = 'answer-table';
+    wrapper.append(table);
+    section.append(wrapper);
+    if (query.truncated) {
+      const warning = document.createElement('p');
+      warning.className = 'result-note';
+      warning.textContent = '结果超过 100 行，仅显示前 100 行。';
+      section.append(warning);
+    }
+    target.append(section);
+  }
+}
+
+function sqlCopyButton(query) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'copy-sql';
+  button.textContent = '复制 SQL';
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(query);
+      button.textContent = '已复制';
+    } catch (_) {
+      button.textContent = '复制失败，请手动选择';
+    }
+    setTimeout(() => { button.textContent = '复制 SQL'; }, 1500);
+  });
+  return button;
+}
+
+function renderSql(target, queries, legacySql = []) {
+  target.replaceChildren();
+  const structured = Array.isArray(queries) && queries.length > 0;
+  const entries = structured ? queries : (legacySql || []).map(sql => ({sql}));
+  if (!entries.length) return;
   const details = document.createElement('details');
   details.className = 'sql-details';
   const summary = document.createElement('summary');
-  summary.textContent = '查看 SQL 查询';
+  summary.textContent = `查看 SQL 查询（${entries.length}）`;
   details.append(summary);
-  for (const query of queries) {
+  entries.forEach((query, index) => {
+    const item = document.createElement('section');
+    item.className = 'sql-attempt';
+    const heading = structured ? queryMetadata(query, index) : document.createElement('div');
+    if (!structured) {
+      heading.className = 'query-meta';
+      heading.textContent = `历史查询 ${index + 1} · 未记录执行状态`;
+    }
+    heading.append(sqlCopyButton(query.sql));
     const block = document.createElement('pre');
-    block.textContent = query;
-    details.append(block);
-  }
+    block.textContent = query.sql;
+    item.append(heading, block);
+    if (structured && query.status === 'error') {
+      const message = document.createElement('p');
+      message.className = 'sql-error';
+      message.textContent = query.error || '查询未成功。';
+      item.append(message);
+    }
+    details.append(item);
+  });
   target.append(details);
 }
 
@@ -165,9 +280,12 @@ function renderHistory(entries) {
     detail.hidden = true;
     const answer = document.createElement('div');
     renderAnswer(answer, entry.answer);
+    const results = document.createElement('div');
+    results.className = 'database-results';
+    renderQueryResults(results, entry.query_results);
     const sql = document.createElement('div');
-    renderSql(sql, entry.sql);
-    detail.append(answer, sql);
+    renderSql(sql, entry.query_results, entry.sql);
+    detail.append(answer, results, sql);
     button.addEventListener('click', () => {
       detail.hidden = !detail.hidden;
       button.setAttribute('aria-expanded', String(!detail.hidden));
@@ -231,7 +349,8 @@ byId('query-form').addEventListener('submit', async (event) => {
     progress.hidden = true;
     byId('answer-duration').textContent = `用时 ${elapsed()}`;
     renderAnswer(byId('answer-text'), result.answer);
-    renderSql(byId('answer-sql'), result.sql);
+    renderQueryResults(byId('answer-results'), result.query_results);
+    renderSql(byId('answer-sql'), result.query_results, result.sql);
     byId('answer').hidden = false;
     await refreshHistory();
   } catch (error) { message.textContent = error.message; message.hidden = false; }

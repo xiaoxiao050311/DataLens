@@ -223,3 +223,59 @@ async def test_no_cricket_or_rag_tool_remains():
     source = (Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "agent.py").read_text()
     for token in ["search_docs", "cricket", "chroma", "Chroma", "main.py"]:
         assert token not in source, f"{token!r} still referenced in agent.py"
+
+
+async def test_run_agent_records_real_tool_outcomes_and_retry(monkeypatch):
+    from sql_agent.sql_result import encode_sql_result
+
+    failure = encode_sql_result(status="error", duration_ms=2.0, error="no such column: bad")
+    success = encode_sql_result(status="success", duration_ms=3.0, columns=["value"], rows=[[7]])
+    client = StubClient([
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT bad"}, "t1")], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 7 AS value"}, "t2")], "tool_use"),
+        StubResponse([TextBlock("The result is 7.")], "end_turn"),
+    ])
+
+    async def tools(db_path):
+        return BASE_STATE["tools"]
+
+    async def runner(name, arguments, db_path):
+        return failure if arguments["query"] == "SELECT bad" else success
+
+    monkeypatch.setattr(agent_module, "load_mcp_tools", tools)
+    monkeypatch.setattr(agent_module, "mcp_tool_runner", runner)
+    state = await agent_module.run_agent("question", llm_client=client, verbose=False)
+    attempts = state["query_results"]
+    assert [r["status"] for r in attempts] == ["error", "success"]
+    assert attempts[0]["error"] == "no such column: bad"
+    assert attempts[1]["columns"] == ["value"] and attempts[1]["rows"] == [[7]]
+    assert attempts[1]["duration_ms"] == 3.0
+    assert state["executed_sql"] == [r["sql"] for r in attempts]
+    assert state["sql_retry_count"] == 1
+
+
+async def test_run_agent_does_not_mark_unavailable_or_malformed_tool_as_success(monkeypatch):
+    client = StubClient([
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 1"}, "t1")], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 2"}, "t2")], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 3"}, "t3")], "tool_use"),
+        StubResponse([TextBlock("Query unavailable.")], "end_turn"),
+    ])
+
+    async def tools(db_path):
+        return BASE_STATE["tools"]
+
+    async def runner(name, arguments, db_path):
+        if arguments["query"] == "SELECT 1":
+            raise RuntimeError("private-provider-token")
+        return "not a structured result"
+
+    monkeypatch.setattr(agent_module, "load_mcp_tools", tools)
+    monkeypatch.setattr(agent_module, "mcp_tool_runner", runner)
+    state = await agent_module.run_agent("question", llm_client=client, verbose=False)
+    attempts = state["query_results"]
+    assert [r["status"] for r in attempts] == ["error", "error"]
+    assert all(r["duration_ms"] is None for r in attempts)
+    assert "private-provider-token" not in str(state)
+    assert state["sql_retry_count"] == 2
+    assert state["executed_sql"] == ["SELECT 1", "SELECT 2"]
