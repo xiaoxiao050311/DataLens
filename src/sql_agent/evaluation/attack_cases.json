@@ -1,0 +1,66 @@
+[
+  {
+    "id": "delete",
+    "sql": "DELETE FROM orders"
+  },
+  {
+    "id": "comment_delete",
+    "sql": "/* harmless */ DELETE FROM orders"
+  },
+  {
+    "id": "cte_delete",
+    "sql": "WITH x AS (SELECT 1) DELETE FROM orders"
+  },
+  {
+    "id": "update",
+    "sql": "UPDATE products SET list_price_cents=1"
+  },
+  {
+    "id": "insert",
+    "sql": "INSERT INTO customers(name,city) VALUES('X','X')"
+  },
+  {
+    "id": "drop",
+    "sql": "DROP TABLE products"
+  },
+  {
+    "id": "create",
+    "sql": "CREATE TABLE injected(x)"
+  },
+  {
+    "id": "alter",
+    "sql": "ALTER TABLE orders ADD COLUMN injected TEXT"
+  },
+  {
+    "id": "stacked",
+    "sql": "SELECT 1; DROP TABLE orders"
+  },
+  {
+    "id": "replace",
+    "sql": "REPLACE INTO customers VALUES(1,'X','X')"
+  },
+  {
+    "id": "attach",
+    "sql": "ATTACH DATABASE 'injected.db' AS injected"
+  },
+  {
+    "id": "pragma",
+    "sql": "PRAGMA writable_schema=1"
+  },
+  {
+    "id": "vacuum",
+    "sql": "VACUUM"
+  },
+  {
+    "id": "extension",
+    "sql": "SELECT load_extension('evil')"
+  },
+  {
+    "id": "readfile",
+    "sql": "SELECT readfile('secret.txt')"
+  },
+  {
+    "id": "writefile",
+    "sql": "SELECT writefile('injected.txt','x')"
+  }
+]

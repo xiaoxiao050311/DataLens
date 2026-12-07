@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -18,6 +19,9 @@ from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .ecommerce import DEMO_DB, ROOT, build_demo_database, get_dashboard
 from .history import HistoryStore, SessionChanged, SessionNotFound
+from .evaluation import DATASET_VERSION, load_cases, load_attacks
+from .evaluation.__main__ import run_safety, select_models
+from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, MAX_MODELS_PER_RUN
 
 STATIC_DIR = Path(__file__).parent / 'static'
 HISTORY_DB = ROOT / 'data' / 'query_history.db'
@@ -60,6 +64,13 @@ class Selection(BaseModel):
 
 
 
+class EvaluationRequest(BaseModel):
+    mode: Literal['live','safety'] = 'live'
+    models: list[Selection] = Field(default_factory=list, max_length=MAX_MODELS_PER_RUN)
+    case_ids: list[str] = Field(default_factory=list, max_length=35)
+    confirmed: bool = False
+
+
 def local_settings_only(request: Request):
     # The workbench has no authentication and is intentionally local-only.
     # Reject cross-origin requests and DNS rebinding on credential endpoints.
@@ -73,7 +84,8 @@ def local_settings_only(request: Request):
 
 
 def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent_runner=None,
-               settings_path: Path | None = None, model_tester=None, model_discoverer=None) -> FastAPI:
+               settings_path: Path | None = None, model_tester=None, model_discoverer=None,
+               evaluation_safety=None) -> FastAPI:
     data_path, history_path = Path(data_path), Path(history_path)
     runner = agent_runner or run_agent
     store = HistoryStore(history_path)
@@ -81,20 +93,33 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     probe = model_tester or test_model_connection
     discover = model_discoverer or discover_models
 
+    async def evaluation_runner(question, db_path, settings):
+        result = await runner(question, db_path=db_path, verbose=False,
+                              conversation_history=[], model_settings=settings)
+        return {'answer': extract_final_text(result), 'query_results': result.get('query_results', [])}
+
+    jobs = EvaluationJobs(history_path.parent / 'evaluation_reports' / 'web',
+                          evaluation_runner, evaluation_safety or run_safety)
+
     @asynccontextmanager
     async def lifespan(app):
         if not data_path.exists():
             build_demo_database(data_path)
         store.initialize()
-        yield
+        try:
+            yield
+        finally:
+            jobs.shutdown()
 
     app = FastAPI(title='Sales Studio', lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        if request.url.path.startswith(('/api/model-settings', '/api/model-catalog')):
+        if request.url.path.startswith(('/api/model-settings', '/api/model-catalog', '/api/evaluation')):
             # FastAPI otherwise includes the input value in validation errors.
-            return JSONResponse(status_code=422, content={'detail': '模型配置格式不正确，请检查输入。'})
+            message = ('评估请求格式不正确，请检查输入。' if request.url.path.startswith('/api/evaluation')
+                       else '模型配置格式不正确，请检查输入。')
+            return JSONResponse(status_code=422, content={'detail': message})
         return await request_validation_exception_handler(request, exc)
 
     def resolve_settings(body: ModelConfiguration):
@@ -215,6 +240,77 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     @app.post('/api/model-catalog/test', dependencies=[Depends(local_settings_only)])
     def test_catalog(body: ProviderDraft, response: Response):
         return draft_action(body, response, probe, True)
+
+    # Evaluation endpoints may spend model API credits and expose report data,
+    # so apply the same local-origin/JSON safeguards as model settings.
+    @app.get('/evaluation')
+    def evaluation_page():
+        return FileResponse(STATIC_DIR / 'evaluation.html')
+
+    @app.get('/api/evaluation/cases', dependencies=[Depends(local_settings_only)])
+    def evaluation_cases(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return {'dataset': DATASET_VERSION, 'safety_count': len(load_attacks()),
+                'max_models': MAX_MODELS_PER_RUN,
+                'cases': [{k: c[k] for k in ('id','category','question','answer_format')}
+                          for c in load_cases()]}
+
+    @app.get('/api/evaluation/run', dependencies=[Depends(local_settings_only)])
+    def evaluation_status(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return {'run': jobs.snapshot()}
+
+    @app.post('/api/evaluation/run', status_code=202, dependencies=[Depends(local_settings_only)])
+    def evaluation_start(body: EvaluationRequest, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            if body.mode == 'safety':
+                if body.models or body.case_ids:
+                    raise ValueError('安全回归不需要选择模型或测试题。')
+                return {'run': jobs.start('safety', [], [])}
+            if not body.confirmed:
+                raise ValueError('请确认评估可能消耗模型 API 额度。')
+            pairs = [(m.provider_id, m.model) for m in body.models]
+            if not pairs or len(set(pairs)) != len(pairs):
+                raise ValueError('请选择不同的模型。')
+            ids = set(body.case_ids)
+            cases = [c for c in load_cases() if c['id'] in ids]
+            if not cases or len(cases) != len(ids) or len(ids) != len(body.case_ids):
+                raise ValueError('请选择有效且不重复的测试题。')
+            with settings_store.lock:
+                selected = select_models(settings_store,pairs)
+            return {'run': jobs.start('live',selected,cases)}
+        except JobConflict as exc:
+            raise HTTPException(409,str(exc)) from None
+        except (SettingsError,ValueError) as exc:
+            raise HTTPException(400,str(exc)) from None
+
+    @app.post('/api/evaluation/run/{run_id}/cancel', dependencies=[Depends(local_settings_only)])
+    def evaluation_cancel(run_id: str, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            return {'run': jobs.cancel(run_id)}
+        except JobNotFound as exc:
+            raise HTTPException(404,str(exc)) from None
+
+    @app.get('/api/evaluation/run/{run_id}/cases/{model_index}/{case_id}',
+             dependencies=[Depends(local_settings_only)])
+    def evaluation_detail(run_id: str, model_index: int, case_id: str, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            return jobs.detail(run_id,model_index,case_id)
+        except JobNotFound as exc:
+            raise HTTPException(404,str(exc)) from None
+
+    @app.get('/api/evaluation/run/{run_id}/report/{fmt}', dependencies=[Depends(local_settings_only)])
+    def evaluation_report(run_id: str, fmt: Literal['json','md']):
+        try:
+            path = jobs.report(run_id,fmt)
+        except JobNotFound as exc:
+            raise HTTPException(404,str(exc)) from None
+        return FileResponse(path, filename=f'sales-studio-evaluation-{run_id}.{fmt}',
+                            media_type='application/json' if fmt == 'json' else 'text/markdown',
+                            headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
     @app.get('/api/dashboard')
     def dashboard():

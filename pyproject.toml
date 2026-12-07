@@ -37,6 +37,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 sql_agent = ["static/*"]
+"sql_agent.evaluation" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
