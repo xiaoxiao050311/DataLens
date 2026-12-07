@@ -240,9 +240,16 @@ def make_call_model(llm_client: Any, verbose: bool = True, model: str | None = N
             response = llm_client.messages.create(**arguments)
         check_stop(cancelled)
         if event_sink:
+            requested = [b.name if b.name in ('get_schema','run_sql') else 'unknown'
+                         for b in response.content if getattr(b, 'type', None) == 'tool_use']
+            # Preserve only provider-visible text from a tool-requesting turn.
+            # No thinking/reasoning blocks or private prompt content is collected.
+            public_note = '\n'.join(b.text for b in response.content
+                                    if getattr(b, 'type', None) == 'text') if requested else ''
             event_sink({'type': 'model_end', 'duration_ms': round((perf_counter()-started)*1000, 1),
                         'usage': token_usage(response), 'mode': mode,
-                        'has_tools': any(getattr(b, 'type', None) == 'tool_use' for b in response.content)})
+                        'has_tools': bool(requested), 'tools_requested': requested,
+                        'public_note': public_note[:1200], 'note_truncated': len(public_note) > 1200})
 
         if verbose:
             print(f"[call_model] stop_reason = {response.stop_reason}")
@@ -281,7 +288,11 @@ def make_execute_tools(tool_runner: ToolRunner, verbose: bool = True, event_sink
             is_error = False
             started = perf_counter()
             if event_sink:
-                event_sink({'type': 'tool_start', 'tool': tool_name if tool_name in ('get_schema','run_sql') else 'unknown'})
+                event = {'type': 'tool_start', 'tool': tool_name if tool_name in ('get_schema','run_sql') else 'unknown'}
+                if tool_name == 'run_sql' and isinstance(tool_input.get('query'), str):
+                    sql = tool_input['query']
+                    event.update(sql=sql[:8000], sql_truncated=len(sql) > 8000)
+                event_sink(event)
 
             if verbose:
                 print(f"\n[execute_tools] Calling tool: {tool_name}  input={tool_input}")
@@ -318,9 +329,20 @@ def make_execute_tools(tool_runner: ToolRunner, verbose: bool = True, event_sink
 
             check_stop(cancelled)
             if event_sink:
-                event_sink({'type': 'tool_end', 'tool': tool_name if tool_name in ('get_schema','run_sql') else 'unknown',
-                            'status': 'error' if is_error else 'success',
-                            'duration_ms': round((perf_counter()-started)*1000, 1)})
+                event = {'type': 'tool_end', 'tool': tool_name if tool_name in ('get_schema','run_sql') else 'unknown',
+                         'status': 'error' if is_error else 'success',
+                         'duration_ms': round((perf_counter()-started)*1000, 1)}
+                if tool_name == 'run_sql':
+                    # Read the real tool result envelope, not any model-generated
+                    # summary. Legacy or unavailable results have no row count.
+                    try:
+                        outcome = decode_sql_result(result)
+                    except (ValueError, TypeError, KeyError, OverflowError):
+                        pass
+                    else:
+                        if outcome['status'] == 'success':
+                            event.update(row_count=len(outcome['rows']), rows_truncated=outcome['truncated'])
+                event_sink(event)
             tool_result_block: dict = {
                 "type": "tool_result",
                 "tool_use_id": tool_id,

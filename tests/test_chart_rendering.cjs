@@ -175,3 +175,44 @@ test('unified chat renders complete ordered turns, evidence, and session selecti
   assert.equal(storage.has('sales-studio-active-session'),false);
   assert.deepEqual(calls,['/api/conversations','/api/conversations/a','/api/conversations/b']);
 });
+
+test('model Markdown renders headings, lists and code as safe DOM without raw ##', () => {
+  const scope = frontendContext();
+  const target = new Element('div');
+  scope.renderAnswer(target, '## 月度分析\n\n### 趋势\n1. **高峰**\n\n2. `amount`\n\n```sql\nSELECT 1\n```\n<img src=x onerror=alert(1)>\n| 城市 | 金额 |\n|---|---|\n| 广州 | 100 |', true);
+  assert.deepEqual(target.children.slice(0,4).map(n=>n.tag), ['h2','h3','ol','pre']);
+  assert.equal(descendants(target).filter(n=>n.tag==='li').length,2);
+  assert.equal(descendants(target).filter(n=>n.tag==='img').length,0);
+  assert.match(target.textContent,/<img src=x/);
+  assert.doesNotMatch(target.textContent,/##|\*\*高峰/);
+  assert.equal(byClass(target,'ai-table-details').length,1);
+});
+
+test('execution disclosure precedes the answer, starts collapsed, and restores real evidence', () => {
+  const scope = frontendContext();
+  const code = fs.readFileSync(path.join(__dirname,'../src/sql_agent/static/chat.js'),'utf8');
+  scope.window.SalesCharts = null;
+  vm.runInContext(code.slice(0,code.indexOf('function bindChat()')),scope);
+  const record = {
+    id:1,question:'统计订单',answer:'## 结论\n真实结果',sql:['SELECT 1'],
+    query_results:[query(['value'],[[1]],{sql:'SELECT 1'})],
+    run_stats:{duration_ms:22080,model_calls:2,tool_calls:1,usage:null,steps:[
+      {type:'model_start'},{type:'model_end',has_tools:true,tools_requested:['run_sql'],public_note:'先查询实际数据。'},
+      {type:'tool_start',tool:'run_sql'},{type:'tool_end',tool:'run_sql',status:'success'},
+      {type:'model_end',has_tools:false}]}
+  };
+  const turn=scope.renderTurn(record);
+  const body=byClass(turn,'assistant-body')[0];
+  const trace=byClass(turn,'execution-trace')[0];
+  assert.equal(trace.open,false);
+  assert.equal(trace.children[0].textContent,'分析用时 22.08 秒');
+  assert.ok(body.children.indexOf(trace) < body.children.indexOf(byClass(turn,'answer-content')[0]));
+  assert.match(trace.textContent,/模型请求执行 SQL 查询/);
+  assert.match(trace.textContent,/模型公开说明先查询实际数据/);
+  assert.match(trace.textContent,/SELECT 1/);
+  assert.match(trace.textContent,/返回 1 行/);
+  assert.match(trace.textContent,/供应商未完整返回统计/);
+  const pending=scope.pendingTurn('实时测试');
+  assert.equal(pending.details.open,false);
+  assert.match(pending.details.children[0].textContent,/分析中.*00:00/);
+});

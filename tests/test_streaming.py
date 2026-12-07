@@ -71,6 +71,29 @@ class StreamingTests(unittest.TestCase):
         with self.assertRaises(GenerationStopped):
             client.stream_create(on_text=lambda _:stop.set(),cancelled=stop.is_set,**ARGS)
 
+    def test_trace_contains_public_tool_request_and_real_sql_evidence(self):
+        from sql_agent.agent import make_call_model, make_execute_tools
+        from sql_agent.sql_result import encode_sql_result
+        def endpoint(request):
+            return sse(packet({'reasoning_content':'PRIVATE', 'content':'先统计真实数据。'}),
+                       packet({'tool_calls':[{'index':0,'id':'call_1','function':{'name':'run_sql','arguments':'{"query":"SELECT 1"}'}}]}),
+                       packet({}, 'tool_calls'))
+        client = OpenAICompatibleClient('http://localhost/v1','','test',httpx.MockTransport(endpoint))
+        events=[]
+        call=make_call_model(client, verbose=False, model='test', event_sink=events.append)
+        state=call({'messages':[{'role':'user','content':'查询'}],'tools':[]})
+        async def tool(name, arguments):
+            self.assertEqual(name,'run_sql')
+            self.assertEqual(arguments,{'query':'SELECT 1'})
+            return encode_sql_result(status='success',duration_ms=1,columns=['value'],rows=[[1]])
+        asyncio.run(make_execute_tools(tool,verbose=False,event_sink=events.append)(state))
+        self.assertEqual(events[2]['tools_requested'],['run_sql'])
+        self.assertEqual(events[2]['public_note'],'先统计真实数据。')
+        self.assertNotIn('PRIVATE',json.dumps(events))
+        self.assertEqual(events[3]['sql'],'SELECT 1')
+        self.assertEqual(events[4]['row_count'],1)
+        self.assertEqual(events[4]['status'],'success')
+
     def test_usage_not_invented(self):
         trace=ExecutionTrace()
         trace.record({'type':'model_start'})

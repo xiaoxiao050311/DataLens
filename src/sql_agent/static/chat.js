@@ -126,27 +126,77 @@ function renderUser(question) {
   row.append(avatar, node('p', 'user-bubble', question));
   return row;
 }
+const toolLabels = {get_schema:'读取数据库结构',run_sql:'执行 SQL 查询',unknown:'未知工具'};
+function toolLabel(name) { return toolLabels[name] || '工具'; }
+function durationLabel(ms) {
+  if (!Number.isFinite(ms)) return '';
+  return (ms / 1000).toFixed(2) + ' 秒';
+}
 function stepLabel(event) {
-  const tool = {get_schema:'读取数据库结构',run_sql:'执行 SQL 查询',unknown:'未知工具'}[event.tool] || '工具';
-  const duration = Number.isFinite(event.duration_ms) ? ' · ' + (event.duration_ms / 1000).toFixed(2) + ' s' : '';
+  const tool = toolLabel(event.tool);
+  const duration = Number.isFinite(event.duration_ms) ? ' · ' + durationLabel(event.duration_ms) : '';
   switch (event.type) {
-    case 'schema_start': return '正在连接数据库工具';
+    case 'schema_start': return '连接数据库工具';
     case 'schema_end': return '数据库工具已就绪' + duration;
-    case 'model_start': return '正在调用模型';
-    case 'model_end': return (event.has_tools ? '模型请求调用工具' : '模型回答已返回') + (event.mode === 'buffered' ? '（非流式返回）' : '') + duration;
-    case 'tool_start': return '正在' + tool;
-    case 'tool_end': return tool + (event.status === 'success' ? '成功' : '失败') + duration;
+    case 'model_start': return '模型开始处理本轮输入';
+    case 'model_end': {
+      const requested = Array.isArray(event.tools_requested) ? event.tools_requested.map(toolLabel).join('、') : '';
+      return (event.has_tools ? '模型请求' + (requested || '调用工具') : '模型返回回答') + (event.mode === 'buffered' ? '（非流式返回）' : '') + duration;
+    }
+    case 'tool_start': return '调用工具：' + tool;
+    case 'tool_end': return tool + (event.status === 'success' ? '成功' : '失败') +
+      (Number.isInteger(event.row_count) ? ' · 返回 ' + event.row_count + ' 行' + (event.rows_truncated ? '（已截断）' : '') : '') + duration;
     default: return '';
   }
 }
-function traceDetails(stats) {
-  const details = node('details', 'execution-trace');
+function appendTraceStep(list, step) {
+  const label = stepLabel(step);
+  if (!label) return;
+  const entry = node('li', 'execution-step');
+  entry.append(node('div', 'execution-step-label', label));
+  if (step.type === 'model_end' && step.public_note) {
+    const note = node('div', 'execution-note');
+    note.append(node('span', 'execution-note-caption', '模型公开说明'));
+    const content = node('div', 'execution-note-content');
+    renderAnswer(content, step.public_note);
+    note.append(content);
+    if (step.note_truncated) note.append(node('span', 'execution-note-caption', '说明已截断'));
+    entry.append(note);
+  }
+  if (step.type === 'tool_start' && step.sql) {
+    const code = node('pre', 'execution-sql');
+    code.append(node('code', '', step.sql + (step.sql_truncated ? '\n…（完整 SQL 见下方查询记录）' : '')));
+    entry.append(code);
+  }
+  list.append(entry);
+}
+function traceDetails(stats, queryResults = []) {
   if (!stats || !Array.isArray(stats.steps) || !stats.steps.length) return null;
+  const details = node('details', 'execution-trace');
   const usage = stats.usage;
-  details.append(node('summary', '', '执行详情 · ' + (stats.duration_ms / 1000).toFixed(2) + ' s · ' + stats.model_calls + ' 次模型调用 · ' + stats.tool_calls + ' 次工具调用'));
+  details.append(node('summary', '', '分析用时 ' + durationLabel(stats.duration_ms)));
+  const panel = node('div', 'execution-panel');
+  panel.append(node('p', 'execution-intro', 'Agent 实际执行记录 · ' + stats.model_calls + ' 次模型调用 · ' + stats.tool_calls + ' 次工具调用'));
   const list = node('ol', 'execution-steps');
-  stats.steps.forEach(step => {const label = stepLabel(step); if (label) list.append(node('li', '', label));});
-  details.append(list, node('p', 'execution-usage', usage ? 'Token 用量（供应商返回）：输入 ' + usage.input_tokens + ' · 输出 ' + usage.output_tokens + ' · 合计 ' + usage.total_tokens : 'Token 用量：供应商未完整返回统计，不估算。'));
+  // Old V1.6 history already contains actual SQL evidence. Recover its display
+  // only when tool attempts and saved results can be matched unambiguously.
+  const sqlStarts = stats.steps.filter(s => s.type === 'tool_start' && s.tool === 'run_sql').length;
+  const canMatch = sqlStarts === queryResults.length;
+  let queryIndex = -1;
+  stats.steps.forEach(event => {
+    let step = event;
+    if (event.type === 'tool_start' && event.tool === 'run_sql') {
+      queryIndex++;
+      if (canMatch && !event.sql && queryResults[queryIndex]?.sql) step = {...event, sql:queryResults[queryIndex].sql};
+    }
+    if (event.type === 'tool_end' && event.tool === 'run_sql' && canMatch && event.status === 'success' &&
+      !Number.isInteger(event.row_count) && queryResults[queryIndex]?.status === 'success' && Array.isArray(queryResults[queryIndex].rows)) {
+      step = {...event,row_count:queryResults[queryIndex].rows.length,rows_truncated:queryResults[queryIndex].truncated};
+    }
+    appendTraceStep(list, step);
+  });
+  panel.append(list, node('p', 'execution-usage', usage ? 'Token 用量（供应商返回）：输入 ' + usage.input_tokens + ' · 输出 ' + usage.output_tokens + ' · 合计 ' + usage.total_tokens : 'Token 用量：供应商未完整返回统计，不估算。'));
+  details.append(panel);
   return details;
 }
 function renderTurn(turn) {
@@ -172,10 +222,10 @@ function renderTurn(turn) {
   const remove = actionButton('删除问答', 'trash', () => deleteTurn(turn.id));
   copy.disabled = remove.disabled = chatState.busy;
   actions.append(copy, remove);
-  body.append(heading, answer, charts, results, sql);
-  const trace = traceDetails(turn.run_stats);
+  body.append(heading);
+  const trace = traceDetails(turn.run_stats, turn.query_results || []);
   if (trace) body.append(trace);
-  body.append(actions);
+  body.append(answer, charts, results, sql, actions);
   assistant.append(brandAvatar(), body);
   group.append(renderUser(turn.question), assistant);
   return group;
@@ -305,24 +355,24 @@ function pendingTurn(question) {
   const assistant = node('div', 'assistant-message');
   const body = node('div', 'assistant-body');
   body.append(node('strong', 'assistant-heading', 'Sales Studio'));
-  const status = node('div', 'pending-status');
-  status.setAttribute('role', 'status');
   const elapsed = node('span', 'pending-time', '00:00');
-  const label = node('span', '', '正在连接分析服务');
-  status.append(node('span', 'pending-dots'), label, elapsed);
   const details = node('details', 'execution-trace live-trace');
-  details.open = true;
-  details.append(node('summary', '', '实时执行进度'));
+  const summary = node('summary');
+  summary.append(node('span', 'pending-dots'), node('span', '', '分析中 · '), elapsed);
+  const panel = node('div', 'execution-panel');
+  const label = node('p', 'execution-intro', '正在连接分析服务');
+  label.setAttribute('role', 'status');
   const steps = node('ol', 'execution-steps');
-  details.append(steps);
-  const preview = node('div', 'stream-preview');
+  panel.append(label, steps);
+  details.append(summary, panel);
+  const preview = node('div', 'stream-preview answer-content');
   preview.hidden = true;
-  const caption = node('div', 'stream-caption', '本轮模型输出（工具调用后可能更新）');
+  const caption = node('div', 'stream-caption', '模型输出中');
   caption.hidden = true;
-  body.append(status, details, caption, preview);
+  body.append(details, caption, preview);
   assistant.append(brandAvatar(), body);
   group.append(renderUser(question), assistant);
-  return {group, elapsed, label, steps, preview, caption};
+  return {group, elapsed, label, steps, preview, caption, details, text:'', renderScheduled:false};
 }
 let activeRun = null;
 async function stopGeneration() {
@@ -381,15 +431,23 @@ async function streamQuestion(payload, pending, run) {
         } else if (event.type === 'delta') {
           pending.preview.hidden = pending.caption.hidden = false;
           pending.label.textContent = '正在接收模型输出';
-          pending.preview.append(document.createTextNode(event.text));
-          scrollBottom();
+          pending.text += event.text;
+          if (!pending.renderScheduled) {
+            pending.renderScheduled = true;
+            requestAnimationFrame(() => {
+              pending.renderScheduled = false;
+              if (!pending.preview.hidden) renderAnswer(pending.preview, pending.text);
+              scrollBottom();
+            });
+          }
         } else {
           const label = stepLabel(event);
           if (label) {
-            pending.steps.append(node('li', '', label));
+            appendTraceStep(pending.steps, event);
             pending.label.textContent = label;
           }
           if (event.type === 'model_start' || event.type === 'tool_start' || (event.type === 'model_end' && event.has_tools)) {
+            pending.text = '';
             pending.preview.textContent = '';
             pending.preview.hidden = pending.caption.hidden = true;
           }
@@ -436,7 +494,10 @@ async function submitQuestion(event) {
     chatState.turns.push(result);
     chatState.total++;
     remember();
-    pending.group.replaceWith(renderTurn(result));
+    const completed = renderTurn(result);
+    const completedTrace = completed.querySelector('.execution-trace');
+    if (completedTrace) completedTrace.open = pending.details.open;
+    pending.group.replaceWith(completed);
     renderHeader();
     renderSidebar();
     scrollBottom();
