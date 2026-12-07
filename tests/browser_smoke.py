@@ -373,7 +373,8 @@ def run():
                 expect(page.get_by_role('button',name='保存供应商',exact=True)).to_be_visible()
                 main_box = page.locator('.settings-main').bounding_box()
                 assert main_box['x'] >= 0 and main_box['width'] <= 390
-                assert page.locator('.settings-main').evaluate('(el) => el.scrollHeight > el.clientHeight')
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                expect(page.locator('#runtime-section')).to_be_visible()
                 expect(page.locator('#default-model-current')).to_have_text('Cloud Lab · cloud-a')
                 screenshot = page.screenshot(type='jpeg',quality=60)
                 if os.getenv('CI'):
