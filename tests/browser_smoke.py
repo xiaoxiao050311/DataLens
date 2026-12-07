@@ -330,7 +330,7 @@ def run():
                 expect(page.locator('#send')).to_be_enabled()
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(2)
-                page.get_by_text('销售数据总览',exact=True).first.click()
+                page.locator('#overview-link').click()
                 expect(page.locator('#overview')).to_be_visible()
                 overview_chart_link = page.locator('#overview-context a[href="#chart"]')
                 overview_chart_link.click()
@@ -339,7 +339,17 @@ def run():
                 page.locator('#analysis-link').click()
                 expect(page.locator('#analysis')).to_be_visible()
                 page.set_viewport_size({'width':390,'height':844})
+                mobile_chat = page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(mobile_chat).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('MOBILE_CHAT_SCREENSHOT:'+encoded[i:i+6000])
                 page.get_by_role('button',name='打开会话侧栏').click()
+                mobile_sidebar = page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(mobile_sidebar).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('MOBILE_SIDEBAR_SCREENSHOT:'+encoded[i:i+6000])
                 page.get_by_role('button',name='模型设置',exact=True).click()
                 expect(page.get_by_role('dialog',name='模型设置')).to_be_visible()
                 expect(page.locator('#model-id')).to_have_value('cloud-a\ncloud-b')

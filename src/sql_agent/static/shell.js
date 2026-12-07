@@ -7,6 +7,13 @@
     }).filter(entry => entry.target);
     if (!entries.length) return;
 
+    function setActive(active) {
+      for (const entry of entries) {
+        if (entry === active) entry.link.setAttribute('aria-current', 'location');
+        else entry.link.removeAttribute('aria-current');
+      }
+    }
+
     function update() {
       if (nav.hidden || root.hidden) return;
       const viewportRoot = getComputedStyle(root).overflowY === 'visible';
@@ -19,16 +26,21 @@
         const rect = entry.target.getBoundingClientRect();
         if (rect.top <= marker && rect.bottom > bounds.top) active = entry;
       }
-      for (const entry of entries) {
-        if (entry === active) entry.link.setAttribute('aria-current', 'location');
-        else entry.link.removeAttribute('aria-current');
-      }
+      setActive(active);
     }
 
+    for (const entry of entries) {
+      entry.link.addEventListener('click', () => setActive(entry));
+    }
     root.addEventListener('scroll', update, {passive: true});
     window.addEventListener('scroll', update, {passive: true});
     window.addEventListener('resize', update, {passive: true});
-    window.addEventListener('hashchange', () => requestAnimationFrame(update));
+    window.addEventListener('hashchange', () => {
+      const id = decodeURIComponent(window.location.hash.slice(1));
+      const requested = entries.find(entry => entry.target.id === id);
+      if (requested && !nav.hidden && !root.hidden) setActive(requested);
+      else requestAnimationFrame(update);
+    });
     requestAnimationFrame(update);
   }
 

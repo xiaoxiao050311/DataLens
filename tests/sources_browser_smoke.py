@@ -61,6 +61,11 @@ def run():
                 assert abs(rail['height'] - 60) < 1, rail
                 assert abs(context['width'] - 390) < 1, context
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                mobile_source = page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(mobile_source).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('SOURCE_MOBILE_SCREENSHOT:'+encoded[i:i+6000])
                 page.set_viewport_size({'width':1440,'height':900})
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source option:checked')).to_have_text('库存表')
