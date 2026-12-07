@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>模型评估 · Sales Studio</title>
   <link rel="stylesheet" href="/static/evaluation.css?v=1.4.1">
+  <link rel="stylesheet" href="/static/shell.css?v=1.9.0">
   <script defer src="/static/evaluation.js?v=1.7"></script>
 </head>
 <body>
@@ -19,18 +20,25 @@
     <symbol id="e-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
     <symbol id="e-play" viewBox="0 0 24 24"><path d="m8 5 13 7-13 7z"/></symbol>
     <symbol id="e-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="e-settings" viewBox="0 0 24 24"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="5"/></symbol>
   </svg>
   <div class="eval-shell">
-    <aside class="eval-rail" aria-label="工作台导航">
-      <a class="eval-brand" href="/#analysis"><span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i></span>Sales Studio</a>
-      <div class="rail-label">工作台</div>
-      <nav>
-        <a href="/#overview"><svg><use href="#e-home"/></svg>销售数据总览</a>
-        <a href="/#analysis"><svg><use href="#e-chat"/></svg>AI 对话分析</a>
-        <a href="/sources"><svg><use href="#e-source"/></svg>数据源管理</a>
-        <a href="/evaluation" aria-current="page"><svg><use href="#e-eval"/></svg>模型评估</a>
+    <aside class="app-rail" aria-label="主导航">
+      <a class="app-rail-brand" href="/#analysis" aria-label="Sales Studio"><span class="app-rail-mark" aria-hidden="true"><i></i><i></i><i></i></span></a>
+      <nav class="app-rail-nav">
+        <a class="app-rail-link" href="/#overview" title="销售数据总览" aria-label="销售数据总览"><svg><use href="#e-home"/></svg></a>
+        <a class="app-rail-link" href="/#analysis" title="AI 对话分析" aria-label="AI 对话分析"><svg><use href="#e-chat"/></svg></a>
+        <a class="app-rail-link" href="/sources" title="数据源管理" aria-label="数据源管理"><svg><use href="#e-source"/></svg></a>
+        <a class="app-rail-link" href="/evaluation" title="模型评估" aria-label="模型评估" aria-current="page"><svg><use href="#e-eval"/></svg></a>
       </nav>
-      <div class="rail-note"><svg><use href="#e-shield"/></svg><div><strong>本地分析工作台</strong><span>评估使用独立模拟数据库</span></div></div>
+      <div class="app-rail-bottom"><a class="app-rail-button" href="/#settings" title="模型设置" aria-label="模型设置"><svg><use href="#e-settings"/></svg></a></div>
+    </aside>
+    <aside class="context-sidebar eval-context" aria-label="评估导航">
+      <nav class="context-nav">
+        <a href="#eval-config-title">评估配置</a>
+        <a href="#eval-run-title">运行状态</a>
+        <a href="#eval-results-title">评估结果</a>
+      </nav>
     </aside>
     <main class="eval-main">
       <header class="eval-header">
