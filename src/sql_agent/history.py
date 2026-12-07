@@ -55,6 +55,8 @@ class HistoryStore:
             columns = {row[1] for row in db.execute('PRAGMA table_info(query_history)')}
             if 'query_results_json' not in columns:
                 db.execute("ALTER TABLE query_history ADD COLUMN query_results_json TEXT NOT NULL DEFAULT '[]'")
+            if 'run_stats_json' not in columns:
+                db.execute("ALTER TABLE query_history ADD COLUMN run_stats_json TEXT NOT NULL DEFAULT '{}'")
             if 'conversation_id' not in columns:
                 db.execute('ALTER TABLE query_history ADD COLUMN conversation_id TEXT')
             db.execute('CREATE INDEX IF NOT EXISTS idx_history_conversation ON query_history(conversation_id, id)')
@@ -75,7 +77,7 @@ class HistoryStore:
         return {'id': row['id'], 'created_at': row['created_at'], 'question': row['question'],
                 'answer': row['answer'], 'sql': json.loads(row['sql_json']),
                 'query_results': json.loads(row['query_results_json']),
-                'session_id': row['conversation_id']}
+                'session_id': row['conversation_id'], 'run_stats': json.loads(row['run_stats_json'])}
 
     def recent(self):
         with self.connect() as db:
@@ -124,7 +126,7 @@ class HistoryStore:
                               (session_id, CONTEXT_TURNS)).fetchall()
             return session['revision'], context_messages([self.entry(r) for r in reversed(rows)])
 
-    def append(self, session_id, revision, question, answer, sql, results, *, source_id=None, source_name=DEMO_NAME):
+    def append(self, session_id, revision, question, answer, sql, results, *, source_id=None, source_name=DEMO_NAME, run_stats=None):
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if session_id is None:
@@ -138,9 +140,9 @@ class HistoryStore:
                     raise SessionNotFound()
                 if current['revision'] != revision or (source_id is not None and current['source_id'] != source_id):
                     raise SessionChanged()
-            cursor = db.execute("""INSERT INTO query_history(question,answer,sql_json,query_results_json,conversation_id)
-                VALUES(?,?,?,?,?)""", (question, answer, json.dumps(sql, ensure_ascii=False),
-                                      json.dumps(results, ensure_ascii=False, allow_nan=False), session_id))
+            cursor = db.execute("""INSERT INTO query_history(question,answer,sql_json,query_results_json,conversation_id,run_stats_json)
+                VALUES(?,?,?,?,?,?)""", (question, answer, json.dumps(sql, ensure_ascii=False),
+                                      json.dumps(results, ensure_ascii=False, allow_nan=False), session_id, json.dumps(run_stats or {}, ensure_ascii=False, allow_nan=False)))
             db.execute("UPDATE conversations SET revision=revision+1, updated_at=datetime('now') WHERE id=?", (session_id,))
             return self.entry(db.execute('SELECT * FROM query_history WHERE id=?', (cursor.lastrowid,)).fetchone())
 

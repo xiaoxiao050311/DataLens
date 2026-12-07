@@ -12,6 +12,10 @@ Python 3.11 · LangGraph · Claude (Anthropic Messages API) · Model Context Pro
 
 ---
 
+## V1.6 — Live Agent execution
+
+The local Sales Studio chat now supports real provider streaming, live tool execution events, cooperative cancellation, and persisted execution statistics. See the [本地使用指南](docs/本地使用指南.md). The original non-streaming API and evaluation remain available.
+
 ## Overview
 
 Most "text-to-SQL" demos are a single prompt that returns a query string. This is a working agent: the loop is a LangGraph state machine, the database tools are served over MCP as a separate process, and the read-only guarantee is enforced in code rather than by asking the model nicely.

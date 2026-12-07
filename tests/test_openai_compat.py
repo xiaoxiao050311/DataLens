@@ -48,3 +48,38 @@ def test_openai_compatible_configuration_requires_key(monkeypatch):
     monkeypatch.delenv('OPENAI_API_KEY', raising=False)
     with pytest.raises(RuntimeError, match='OPENAI_API_KEY'):
         create_llm_client()
+
+
+async def test_streaming_graph_executes_tools_and_reports_actual_steps():
+    from sql_agent.execution import ExecutionTrace
+    requests, events = [], []
+    def endpoint(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if len(requests) == 1:
+            delta = {'tool_calls':[{'index':0,'id':'call_1','function':{'name':'get_schema','arguments':'{}'}}]}
+            finish = 'tool_calls'
+        else:
+            assert body['messages'][-1]['content'] == 'schema'
+            delta, finish = {'content':'查询完成'}, 'stop'
+        chunks = [{'choices':[{'index':0,'delta':delta,'finish_reason':None}]},
+                  {'choices':[{'index':0,'delta':{},'finish_reason':finish}]},
+                  {'choices':[],'usage':{'prompt_tokens':5,'completion_tokens':2}}]
+        return httpx.Response(200,headers={'content-type':'text/event-stream'},
+            text=''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n')
+    client = OpenAICompatibleClient('https://model.example/v1','secret','test',transport=httpx.MockTransport(endpoint))
+    async def tool(name, params):
+        assert name == 'get_schema'
+        return 'schema'
+    graph = build_graph(client, tool, verbose=False, event_sink=events.append)
+    state = await graph.ainvoke({'messages':[{'role':'user','content':'查询'}],
+        'tools':[{'name':'get_schema','description':'schema','input_schema':{'type':'object'}}],
+        'turn_count':0,'sql_retry_count':0,'database_schema':''})
+    assert extract_final_text(state) == '查询完成'
+    assert [e['type'] for e in events] == ['model_start','model_end','tool_start','tool_end','model_start','delta','model_end']
+    trace = ExecutionTrace()
+    for event in events:
+        trace.record(event)
+    assert trace.summary()['usage']['total_tokens'] == 14
+    assert trace.summary()['model_calls'] == 2
+    assert trace.summary()['tool_calls'] == 1

@@ -126,6 +126,29 @@ function renderUser(question) {
   row.append(avatar, node('p', 'user-bubble', question));
   return row;
 }
+function stepLabel(event) {
+  const tool = {get_schema:'读取数据库结构',run_sql:'执行 SQL 查询',unknown:'未知工具'}[event.tool] || '工具';
+  const duration = Number.isFinite(event.duration_ms) ? ' · ' + (event.duration_ms / 1000).toFixed(2) + ' s' : '';
+  switch (event.type) {
+    case 'schema_start': return '正在连接数据库工具';
+    case 'schema_end': return '数据库工具已就绪' + duration;
+    case 'model_start': return '正在调用模型';
+    case 'model_end': return (event.has_tools ? '模型请求调用工具' : '模型回答已返回') + (event.mode === 'buffered' ? '（非流式返回）' : '') + duration;
+    case 'tool_start': return '正在' + tool;
+    case 'tool_end': return tool + (event.status === 'success' ? '成功' : '失败') + duration;
+    default: return '';
+  }
+}
+function traceDetails(stats) {
+  const details = node('details', 'execution-trace');
+  if (!stats || !Array.isArray(stats.steps) || !stats.steps.length) return null;
+  const usage = stats.usage;
+  details.append(node('summary', '', '执行详情 · ' + (stats.duration_ms / 1000).toFixed(2) + ' s · ' + stats.model_calls + ' 次模型调用 · ' + stats.tool_calls + ' 次工具调用'));
+  const list = node('ol', 'execution-steps');
+  stats.steps.forEach(step => {const label = stepLabel(step); if (label) list.append(node('li', '', label));});
+  details.append(list, node('p', 'execution-usage', usage ? 'Token 用量（供应商返回）：输入 ' + usage.input_tokens + ' · 输出 ' + usage.output_tokens + ' · 合计 ' + usage.total_tokens : 'Token 用量：供应商未完整返回统计，不估算。'));
+  return details;
+}
 function renderTurn(turn) {
   const group = node('article', 'chat-turn');
   group.setAttribute('aria-label', '问答：' + turn.question);
@@ -149,7 +172,10 @@ function renderTurn(turn) {
   const remove = actionButton('删除问答', 'trash', () => deleteTurn(turn.id));
   copy.disabled = remove.disabled = chatState.busy;
   actions.append(copy, remove);
-  body.append(heading, answer, charts, results, sql, actions);
+  body.append(heading, answer, charts, results, sql);
+  const trace = traceDetails(turn.run_stats);
+  if (trace) body.append(trace);
+  body.append(actions);
   assistant.append(brandAvatar(), body);
   group.append(renderUser(turn.question), assistant);
   return group;
@@ -282,11 +308,99 @@ function pendingTurn(question) {
   const status = node('div', 'pending-status');
   status.setAttribute('role', 'status');
   const elapsed = node('span', 'pending-time', '00:00');
-  status.append(node('span', 'pending-dots'), node('span', '', '正在分析问题并查询数据库'), elapsed);
-  body.append(status);
+  const label = node('span', '', '正在连接分析服务');
+  status.append(node('span', 'pending-dots'), label, elapsed);
+  const details = node('details', 'execution-trace live-trace');
+  details.open = true;
+  details.append(node('summary', '', '实时执行进度'));
+  const steps = node('ol', 'execution-steps');
+  details.append(steps);
+  const preview = node('div', 'stream-preview');
+  preview.hidden = true;
+  const caption = node('div', 'stream-caption', '本轮模型输出（工具调用后可能更新）');
+  caption.hidden = true;
+  body.append(status, details, caption, preview);
   assistant.append(brandAvatar(), body);
   group.append(renderUser(question), assistant);
-  return {group, elapsed};
+  return {group, elapsed, label, steps, preview, caption};
+}
+let activeRun = null;
+async function stopGeneration() {
+  if (!activeRun || activeRun.stopping) return;
+  const run = activeRun;
+  run.stopping = true;
+  byId('stop-answer').disabled = true;
+  byId('stop-answer').textContent = '正在停止…';
+  if (run.id) await requestStop(run);
+}
+async function requestStop(run) {
+  try {
+    await request('/api/query/stream/' + encodeURIComponent(run.id) + '/cancel',
+      {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'});
+  } catch (error) {
+    if (activeRun === run) {
+      run.stopping = false;
+      byId('stop-answer').disabled = false;
+      byId('stop-answer').textContent = '■ 停止生成';
+      messageError('停止请求失败：' + error.message);
+    }
+  }
+}
+async function streamQuestion(payload, pending, run) {
+  const response = await fetch('/api/query/stream', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)});
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(typeof error.detail === 'string' ? error.detail : '请求失败 (' + response.status + ')');
+  }
+  if (!response.body) throw new Error('浏览器不支持流式响应');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream:true});
+      let end;
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const frame = buffer.slice(0,end);
+        buffer = buffer.slice(end+2);
+        if (!frame.startsWith('data:')) continue;
+        const event = JSON.parse(frame.slice(5));
+        if (event.type === 'started') {
+          run.id = event.run_id;
+          if (run.stopping) await requestStop(run);
+        } else if (event.type === 'finished') {
+          return event.result;
+        } else if (event.type === 'cancelled') {
+          const error = new Error('已停止生成');
+          error.stopped = true;
+          throw error;
+        } else if (event.type === 'error') {
+          throw new Error(event.detail || '分析失败');
+        } else if (event.type === 'delta') {
+          pending.preview.hidden = pending.caption.hidden = false;
+          pending.label.textContent = '正在接收模型输出';
+          pending.preview.append(document.createTextNode(event.text));
+          scrollBottom();
+        } else {
+          const label = stepLabel(event);
+          if (label) {
+            pending.steps.append(node('li', '', label));
+            pending.label.textContent = label;
+          }
+          if (event.type === 'model_start' || event.type === 'tool_start' || (event.type === 'model_end' && event.has_tools)) {
+            pending.preview.textContent = '';
+            pending.preview.hidden = pending.caption.hidden = true;
+          }
+          scrollBottom();
+        }
+      }
+    }
+    throw new Error('执行连接提前结束，请检查历史记录后重试');
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }
 async function submitQuestion(event) {
   event.preventDefault();
@@ -300,7 +414,12 @@ async function submitQuestion(event) {
   setBusy(true);
   input.value = '';
   resizeComposer();
-  byId('send').textContent = '分析中…';
+  byId('send').hidden = true;
+  byId('stop-answer').hidden = false;
+  byId('stop-answer').disabled = false;
+  byId('stop-answer').textContent = '■ 停止生成';
+  const run = {id:null, stopping:false};
+  activeRun = run;
   const pending = pendingTurn(question);
   byId('messages').append(pending.group);
   scrollBottom();
@@ -311,7 +430,8 @@ async function submitQuestion(event) {
   };
   const timer = setInterval(() => {pending.elapsed.textContent = duration();}, 250);
   try {
-    const result = await request('/api/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question,session_id:sessionId,source_id:chatState.sourceId,...(window.getSelectedModel?.() || {})})});
+    const result = await streamQuestion({question,session_id:sessionId,source_id:chatState.sourceId,...(window.getSelectedModel?.() || {})}, pending, run);
+    byId('stop-answer').disabled = true;
     chatState.active = {...chatState.active, session_id:result.session_id, source_id:chatState.sourceId, source_name:chatState.sources.find(s => s.id === chatState.sourceId)?.name, title:chatState.active?.title || question.replace(/\s+/g,' ').slice(0,48)};
     chatState.turns.push(result);
     chatState.total++;
@@ -336,11 +456,14 @@ async function submitQuestion(event) {
     byId('chat-empty').hidden = chatState.turns.length > 0;
     input.value = question;
     resizeComposer();
-    messageError('分析失败：' + error.message + '。输入已保留，可重试。');
+    messageError((error.stopped ? '已停止生成，未保存不完整的问答' : '分析失败：' + error.message) + '。输入已保留，可重试。');
     scrollBottom();
   } finally {
     clearInterval(timer);
     setBusy(false);
+    activeRun = null;
+    byId('stop-answer').hidden = true;
+    byId('send').hidden = false;
     byId('send').textContent = '发送';
     input.focus();
   }
@@ -363,6 +486,7 @@ function bindChat() {
   byId('overview-link').addEventListener('click', () => setDrawer(false));
   document.addEventListener('keydown', event => {if (event.key === 'Escape') setDrawer(false);});
   byId('query-form').addEventListener('submit', submitQuestion);
+  byId('stop-answer').addEventListener('click', stopGeneration);
   const input = byId('question');
   input.addEventListener('input', resizeComposer);
   input.addEventListener('keydown', event => {
