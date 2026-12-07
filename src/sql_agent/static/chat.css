@@ -3,7 +3,7 @@
   --rail:#eaf3ee; --canvas:#fff; --ink:#18382b; --muted:#63776a;
   --green:#0e653a; --green-hover:#07532e; --line:#d5e3d9; --selected:#d5eedc;
   --surface:#f5f9f6; --sidebar-width:clamp(235px,20.7vw,318px);
-  color:var(--ink); font-family:"Microsoft YaHei","PingFang SC",Inter,system-ui,sans-serif;
+  color:var(--ink); font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Inter,system-ui,sans-serif;
 }
 body {font-size:15px;background:var(--canvas);overflow:hidden}
 .shell {height:100vh;height:100dvh;min-height:0;display:flex;border-top:5px solid var(--green)}
