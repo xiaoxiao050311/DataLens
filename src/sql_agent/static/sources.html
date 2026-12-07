@@ -15,6 +15,7 @@
 <symbol id="s-chat" viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4z"/></symbol>
 <symbol id="s-source" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
 <symbol id="s-eval" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12l2 2 4-4M8 17h8"/></symbol>
+<symbol id="s-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="7.2"/><path d="m16 16 5 5"/></symbol>
 <symbol id="s-file" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M12 17v-6m-3 3 3-3 3 3"/></symbol>
 <symbol id="s-settings" viewBox="0 0 24 24"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="5"/></symbol>
 </svg>
@@ -40,7 +41,7 @@
 <p class="source-import-hint">最多 50,000 行 · 100 列 · 12 张工作表</p>
 </section>
 <section class="source-browser" aria-labelledby="source-browser-title">
-<div class="source-browser-heading"><h2 id="source-browser-title">数据源</h2><button class="secondary" id="source-refresh" type="button" aria-label="刷新数据源">刷新</button></div>
+<span id="source-count" hidden></span><div class="source-browser-heading"><h2 id="source-browser-title">数据源</h2><button class="secondary" id="source-refresh" type="button" aria-label="刷新数据源">刷新</button></div>
 <label class="source-search"><svg class="ui-icon"><use href="#s-search"/></svg><input id="source-search" type="search" placeholder="搜索数据源" aria-label="搜索数据源" autocomplete="off"></label>
 <div class="source-group"><div class="source-group-heading"><span>我的数据源</span><span id="source-active-count">—</span></div><div id="source-list" class="source-list"></div></div>
 <div class="source-group archived-source-group"><div class="source-group-heading"><span>已归档</span><span id="source-archived-count">—</span></div><div id="source-archived-list" class="source-list"></div></div>
