@@ -231,9 +231,25 @@ The guardrail tests build their own throwaway SQLite database in a temporary dir
 
 ---
 
+## V1.4 — Text-to-SQL evaluation
+
+Inspired by the companion [BigQuery SQL Agent evaluation](https://github.com/vk4868/Text-to-SQL-Agent/tree/main/evaluation), Sales Studio uses human-written reference queries, deterministic result comparison, independent answer checking and adversarial SQL regression tests, adapted to SQLite and the existing MCP boundary.
+
+```powershell
+python -m sql_agent.evaluation --reference-only
+python -m sql_agent.evaluation --guardrails-only
+python -m sql_agent.evaluation --list-models
+python -m sql_agent.evaluation --case Q01 --case Q10
+python -m sql_agent.evaluation --select PROVIDER_ID MODEL_ID --select PROVIDER_ID OTHER_MODEL
+```
+
+Run a full live evaluation with `python -m sql_agent.evaluation`; this uses the active saved model and can consume API credits. JSON and Markdown reports are generated under `data/evaluation_reports/` (gitignored). No production database, conversation history or model settings are modified. See [V1.4 评估使用指南](docs/V1.4-评估使用指南.md) for scoring, selection, limitations and acceptance steps.
+
+---
+
 ## Known limitations and what's next
 
-- **No automated evaluation of answer correctness.** The guardrails prove the agent cannot *change* anything; they say nothing about whether its SQL expresses the question, and a subtly wrong `GROUP BY` produces a confident, well-formatted, wrong number. The fix is 30–50 questions with known-correct answers scored in CI — the next thing to build.
+- **Evaluation scope.** V1.4 evaluates 30 reference SQL questions and five refusal cases on a fresh simulated ecommerce database, plus 16 direct SQL safety regressions. It measures result correctness and constrained scalar/Markdown answers separately, not unrestricted prose truthfulness or general model quality. Live model comparisons require local credentials.
 - **No human-in-the-loop approval step.** The agent executes its query immediately, which is acceptable only because the database is read-only at three levels, so the worst outcome is a wrong answer rather than damaged data. Because the loop is a state machine, an approval gate is a new node between `call_model` and `execute_tools`, not a rewrite.
 - **One table, one small SQLite file.** No cross-table joins are exercised and nothing has been tested at warehouse scale. The same MCP interface would front Postgres or BigQuery, with the read-only guarantee implemented as a database role instead of a connection flag.
 - **Prompt injection through data is unmitigated.** Row values reach the model as text, so instruction-shaped text in a row could influence the answer. The blast radius is a misleading response, not a write; mitigation means delimiting and escaping tool output before it re-enters the prompt.
