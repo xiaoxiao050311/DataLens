@@ -56,6 +56,10 @@ def run():
                 expect(page.locator('#source-schema')).to_contain_text('INTEGER')
                 assert not calls
                 page.set_viewport_size({'width':390,'height':844})
+                rail = page.locator('.app-rail').bounding_box()
+                context = page.locator('.context-sidebar').bounding_box()
+                assert abs(rail['height'] - 60) < 1, rail
+                assert abs(context['width'] - 390) < 1, context
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 page.set_viewport_size({'width':1440,'height':900})
                 page.locator('#source-analyze').click()

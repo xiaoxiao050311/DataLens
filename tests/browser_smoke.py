@@ -106,6 +106,8 @@ def run():
                 errors = []
                 page.on('pageerror',lambda error: errors.append(str(error)))
                 page.goto(f'http://127.0.0.1:{port}/#analysis')
+                rail = page.locator('.app-rail').bounding_box()
+                assert abs(rail['width'] - 68) < 1, rail
                 expect(page.locator('.session-link')).to_have_count(4)
                 page.get_by_role('button',name='选择模型',exact=True).click()
                 expect(page.locator('#model-menu')).to_be_visible()
@@ -209,12 +211,22 @@ def run():
                 body = page.locator('.assistant-body').first.bounding_box()
                 composer = page.locator('#query-form').bounding_box()
                 assert sidebar['width'] <= 232.5, sidebar
-                assert 20 <= assistant['x'] - sidebar['width'] <= 46, (sidebar, assistant)
-                assert body['x'] - sidebar['width'] < 102, body
+                shell_content_start = sidebar['x'] + sidebar['width']
+                assert 20 <= assistant['x'] - shell_content_start <= 46, (sidebar, assistant)
+                assert body['x'] - shell_content_start < 102, body
                 assert abs(assistant['x'] - composer['x']) < 2, (assistant, composer)
                 assert abs(assistant['x'] + assistant['width'] - composer['x'] - composer['width']) < 2
                 assert page.evaluate('document.documentElement.scrollWidth') <= 1705
                 print(f"Layout QA: sidebar {sidebar['width']:.1f}px, AI reply start {body['x']:.1f}px, composer aligned")
+                page.set_viewport_size({'width':768,'height':900})
+                tablet_rail = page.locator('.app-rail').bounding_box()
+                assert abs(tablet_rail['height'] - 60) < 1, tablet_rail
+                expect(page.get_by_role('button',name='打开会话侧栏')).to_be_visible()
+                assert page.evaluate('document.documentElement.scrollWidth') <= 768
+                page.get_by_role('button',name='打开会话侧栏').click()
+                expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
+                page.locator('#close-sidebar').click()
+                page.set_viewport_size({'width':1705,'height':901})
                 # The first turn has one bar chart and the next has two line charts.
                 single = page.locator('.chat-turn').first.locator('.query-chart-card').bounding_box()
                 paired = page.locator('.chat-turn').nth(1).locator('.query-chart-card')
@@ -320,6 +332,12 @@ def run():
                 expect(page.locator('.chat-turn')).to_have_count(2)
                 page.get_by_text('销售数据总览',exact=True).first.click()
                 expect(page.locator('#overview')).to_be_visible()
+                overview_chart_link = page.locator('#overview-context a[href="#chart"]')
+                overview_chart_link.click()
+                expect(overview_chart_link).to_have_attribute('aria-current','location')
+                expect(page.locator('#overview')).to_be_visible()
+                page.locator('#analysis-link').click()
+                expect(page.locator('#analysis')).to_be_visible()
                 page.set_viewport_size({'width':390,'height':844})
                 page.get_by_role('button',name='打开会话侧栏').click()
                 page.get_by_role('button',name='模型设置',exact=True).click()

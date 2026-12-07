@@ -3,7 +3,7 @@ const formatNumber = (value) => new Intl.NumberFormat('zh-CN').format(value);
 const formatMoney = (cents) => '¥ ' + (cents / 100).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
 function showPage() {
-  const overview = window.location.hash === '#overview';
+  const overview = ['#overview', '#metrics-title', '#chart', '#categories'].includes(window.location.hash);
   const settings = window.location.hash === '#settings';
   byId('overview').hidden = !overview;
   byId('analysis').hidden = overview;
