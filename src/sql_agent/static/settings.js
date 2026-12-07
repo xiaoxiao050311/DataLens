@@ -1,8 +1,11 @@
 /* Provider-grouped model management and per-message model selection. */
 (() => {
   const path = '/api/model-catalog';
-  const dialog = byId('model-settings-dialog');
   const form = byId('model-settings-form');
+  const settingsContent = document.querySelector('.settings-content');
+  const defaultProviderSelect = byId('default-provider-select');
+  const defaultModelSelect = byId('default-model-select');
+  const activateDefaultButton = byId('activate-default-model');
   const providerName = byId('provider-name');
   const protocol = byId('model-provider');
   const base = byId('model-base-url');
@@ -31,14 +34,15 @@
   function editingProvider() { return catalog.providers.find(p => p.id === editing); }
   function refreshControls() {
     const busy = typeof chatState !== 'undefined' && chatState.busy;
-    trigger.disabled = Boolean(busy || window.modelSwitchInProgress);
-    if (window.modelSwitchInProgress) byId('send').disabled = true;
-    else byId('send').disabled = Boolean(busy);
-    menu.querySelectorAll('.model-menu-item').forEach(b => b.disabled = trigger.disabled);
+    if (trigger) trigger.disabled = Boolean(busy || window.modelSwitchInProgress);
+    const send = byId('send');
+    if (send) send.disabled = Boolean(busy || window.modelSwitchInProgress);
+    if (menu && trigger) menu.querySelectorAll('.model-menu-item').forEach(b => b.disabled = trigger.disabled);
   }
   window.refreshModelControls = refreshControls;
   function renderMenu() {
     const list = byId('model-menu-list');
+    if (!list) return;
     list.replaceChildren();
     if (loading || loadError || !catalog.providers.length) {
       list.append(el('p','model-menu-empty' + (loadError ? ' model-menu-error' : ''),
@@ -71,19 +75,84 @@
     loading = false;
     const provider = activeProvider();
     const configured = Boolean(provider && catalog.active);
-    byId('current-model-name').textContent = configured ? catalog.active.model : '选择模型';
-    trigger.title = configured ? provider.name+' · '+catalog.active.model : '配置或选择模型';
-    trigger.querySelector('.model-dot').className = 'model-dot ' + (configured ? 'configured' : 'unconfigured');
-    byId('settings-nav-status').className = 'model-dot ' + (configured ? 'configured' : 'unconfigured');
+    const currentName = byId('current-model-name');
+    if (currentName) currentName.textContent = configured ? catalog.active.model : '选择模型';
+    if (trigger) {
+      trigger.title = configured ? provider.name+' · '+catalog.active.model : '配置或选择模型';
+      const dot = trigger.querySelector('.model-dot');
+      if (dot) dot.className = 'model-dot ' + (configured ? 'configured' : 'unconfigured');
+    }
+    const statusDot = byId('settings-nav-status');
+    if (statusDot) statusDot.className = 'model-dot ' + (configured ? 'configured' : 'unconfigured');
+    renderDefaultModelControls();
     renderMenu();
+  }
+  function updateSettingsSummary() {
+    const runtime = byId('settings-runtime-status');
+    if (runtime) runtime.textContent = loading ? '连接中' : loadError ? '连接失败' : '已连接';
+    const providerTotal = byId('settings-provider-total');
+    if (providerTotal) providerTotal.textContent = String(catalog.providers.length);
+    const modelTotal = byId('settings-model-total');
+    if (modelTotal) modelTotal.textContent = String(catalog.providers.reduce((sum,p)=>sum+p.models.length,0));
+    const active = activeProvider();
+    const activeText = active && catalog.active ? active.name+' · '+catalog.active.model : '未设置';
+    const activeModel = byId('settings-active-model');
+    if (activeModel) activeModel.textContent = activeText;
+    const current = byId('default-model-current');
+    if (current) current.textContent = activeText;
+  }
+  function renderDefaultModels() {
+    if (!defaultProviderSelect || !defaultModelSelect) return;
+    const provider = catalog.providers.find(p=>p.id===defaultProviderSelect.value);
+    defaultModelSelect.replaceChildren();
+    if (!provider || !provider.models.length) {
+      defaultModelSelect.append(el('option',null,'暂无可用模型'));
+      defaultModelSelect.disabled = true;
+      if (activateDefaultButton) activateDefaultButton.disabled = true;
+      return;
+    }
+    for (const model of provider.models) defaultModelSelect.append(el('option',null,model));
+    const preferred = catalog.active?.provider_id===provider.id ? catalog.active.model : provider.models[0];
+    defaultModelSelect.value = provider.models.includes(preferred) ? preferred : provider.models[0];
+    defaultModelSelect.disabled = working;
+    if (activateDefaultButton)
+      activateDefaultButton.disabled = working || activeMatch(provider,defaultModelSelect.value);
+  }
+  function renderDefaultModelControls() {
+    if (!defaultProviderSelect) { updateSettingsSummary(); return; }
+    const previous = defaultProviderSelect.value;
+    defaultProviderSelect.replaceChildren();
+    for (const provider of catalog.providers) {
+      const option = el('option',null,provider.name);
+      option.value = provider.id;
+      defaultProviderSelect.append(option);
+    }
+    const selected = catalog.providers.some(p=>p.id===previous) ? previous :
+      catalog.active?.provider_id || catalog.providers[0]?.id || '';
+    defaultProviderSelect.value = selected;
+    defaultProviderSelect.disabled = working || !catalog.providers.length;
+    renderDefaultModels();
+    updateSettingsSummary();
   }
   async function loadCatalog() {
     loading = true;
     renderMenu();
-    try { applyCatalog(await request(path,{cache:'no-store'})); return true; }
-    catch(error) { loading = false; loadError = error.message; renderMenu(); return false; }
+    updateSettingsSummary();
+    try {
+      applyCatalog(await request(path,{cache:'no-store'}));
+      if (form) edit(activeProvider()?.id || catalog.providers[0]?.id || null);
+      return true;
+    } catch(error) {
+      loading = false;
+      loadError = error.message;
+      renderMenu();
+      updateSettingsSummary();
+      if (form) edit(null);
+      return false;
+    }
   }
   function setMenu(open) {
+    if (!menu || !trigger) return;
     menu.hidden = !open;
     trigger.setAttribute('aria-expanded',String(open));
     if (open) {
@@ -92,7 +161,7 @@
     }
   }
   async function choose(p, model) {
-    if (window.modelSwitchInProgress || trigger.disabled) return;
+    if (!trigger || window.modelSwitchInProgress || trigger.disabled) return;
     if (activeMatch(p,model)) {setMenu(false);return;}
     window.modelSwitchInProgress = true;
     refreshControls();
@@ -108,19 +177,29 @@
       refreshControls();
     }
   }
-  trigger.addEventListener('click',() => setMenu(menu.hidden));
-  document.addEventListener('pointerdown',event => {
-    if (!menu.hidden && !event.target.closest('.model-picker')) setMenu(false);
-  });
-  document.addEventListener('keydown',event => {
-    if (event.key === 'Escape' && !menu.hidden) { setMenu(false); trigger.focus(); }
-  });
+  if (trigger && menu) {
+    trigger.addEventListener('click',() => setMenu(menu.hidden));
+    document.addEventListener('pointerdown',event => {
+      if (!menu.hidden && !event.target.closest('.model-picker')) setMenu(false);
+    });
+    document.addEventListener('keydown',event => {
+      if (event.key === 'Escape' && !menu.hidden) { setMenu(false); trigger.focus(); }
+    });
+  }
+
+  if (!form) { loadCatalog(); return; }
 
   function message(text,style='') {
     feedback.textContent = text;
     feedback.className = 'settings-feedback' + (style?' '+style:'');
     feedback.hidden = !text;
-
+  }
+  function defaultMessage(text,style='') {
+    const node=byId('default-model-feedback');
+    if(!node)return;
+    node.textContent=text;
+    node.className='settings-feedback'+(style?' '+style:'');
+    node.hidden=!text;
   }
   function normalized(value) {
     try {const u=new URL(value.trim());return u.origin+u.pathname.replace(/\/+$/,'');}
@@ -217,8 +296,11 @@
   function setWorking(value) {
     working=value;
     for(const id of ['provider-name','model-provider','model-base-url','model-id','model-api-key',
-      'toggle-model-key','add-provider','close-model-settings','delete-provider','discover-models','save-model-settings','toggle-batch-models'])
-      byId(id).disabled=value;
+      'toggle-model-key','add-provider','delete-provider','discover-models','save-model-settings','toggle-batch-models',
+      'default-provider-select','default-model-select','activate-default-model']) {
+      const control=byId(id);
+      if(control) control.disabled=value;
+    }
     byId('provider-list').querySelectorAll('button').forEach(b=>b.disabled=value);
     byId('import-discovered').disabled=value||!selected.size;
     byId('select-discovered').disabled=value;
@@ -226,6 +308,7 @@
     byId('discovery-search').disabled=value;
     byId('discovery-list').querySelectorAll('input').forEach(b=>b.disabled=value);
     updateFields();
+    renderDefaultModels();
   }
   function closeDiscovery() {
     byId('discovery-panel').hidden=true;
@@ -279,33 +362,15 @@
     message('');
     renderProviders();
     updateFields();
-    dialog.querySelector('.settings-content').scrollTop=0;
+    if (settingsContent) settingsContent.scrollTop=0;
   }
   function canDiscard() {return !dirty || window.confirm('当前修改还未保存，确定放弃这些修改吗？');}
-  async function open() {
-    if(dialog.open)return;
-    setMenu(false);
-    if(typeof setDrawer==='function')setDrawer(false);
-    dialog.showModal();
-    edit(null);
-    setWorking(true);
-    const ok=await loadCatalog();
-    edit(activeProvider()?.id||catalog.providers[0]?.id||null);
-    if(!ok)message(loadError,'error');
-    setWorking(false);
-  }
-  byId('open-model-settings').addEventListener('click',open);
-  if (window.location.hash === '#settings') open();
-  byId('manage-models').addEventListener('click',open);
   byId('add-provider').addEventListener('click',()=>{if(!working&&canDiscard())edit(null);});
   byId('toggle-batch-models').addEventListener('click',()=>{
     const open=byId('batch-model-editor').hidden;
     setBatchEditor(open);
     if(open)models.focus();
   });
-  byId('close-model-settings').addEventListener('click',()=>{if(!working&&canDiscard())dialog.close();});
-  dialog.addEventListener('cancel',event=>{if(working||!canDiscard())event.preventDefault();});
-  dialog.addEventListener('close',()=>{key.value='';hideKey();dirty=false;});
   form.addEventListener('input',event=>{if(event.target.closest('#discovery-panel'))return;dirty=true;message('');updateFields();});
   protocol.addEventListener('change',()=>{
     base.value=defaults[protocol.value];
@@ -342,6 +407,24 @@
     finally{setWorking(false);}
   }
   form.addEventListener('submit',event=>{event.preventDefault();save();});
+  if (defaultProviderSelect) defaultProviderSelect.addEventListener('change',()=>{defaultMessage('');renderDefaultModels();});
+  if (defaultModelSelect) defaultModelSelect.addEventListener('change',()=>renderDefaultModels());
+  if (activateDefaultButton) activateDefaultButton.addEventListener('click',async()=>{
+    if(working)return;
+    const provider=catalog.providers.find(p=>p.id===defaultProviderSelect.value);
+    const model=defaultModelSelect.value;
+    if(!provider||!model)return;
+    setWorking(true);
+    defaultMessage('正在更新默认模型…','pending');
+    try {
+      applyCatalog(await request(path+'/active',jsonOptions('PUT',{provider_id:provider.id,model})));
+      defaultMessage('默认模型已更新。','success');
+    } catch(error) {
+      defaultMessage(error.message,'error');
+    } finally {
+      setWorking(false);
+    }
+  });
   byId('delete-provider').addEventListener('click',async()=>{
     const p=editingProvider();
     if(working||!p||!window.confirm('确定删除供应商「'+p.name+'」及其 '+p.models.length+' 个模型？历史会话不会删除。'))return;
