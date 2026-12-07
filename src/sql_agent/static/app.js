@@ -4,13 +4,22 @@ const formatMoney = (cents) => '¥ ' + (cents / 100).toLocaleString('zh-CN', {mi
 
 function showPage() {
   const overview = window.location.hash === '#overview';
+  const settings = window.location.hash === '#settings';
   byId('overview').hidden = !overview;
   byId('analysis').hidden = overview;
-  const link = byId('overview-link');
-  link.classList.toggle('active', overview);
-  if (overview) link.setAttribute('aria-current', 'page');
-  else link.removeAttribute('aria-current');
-  document.title = overview ? '销售数据总览 · Sales Studio' : 'SQL 分析 · Sales Studio';
+  const overviewLink = byId('overview-link');
+  const analysisLink = byId('analysis-link');
+  overviewLink.classList.toggle('active', overview);
+  analysisLink.classList.toggle('active', !overview);
+  if (overview) overviewLink.setAttribute('aria-current', 'page');
+  else overviewLink.removeAttribute('aria-current');
+  if (!overview) analysisLink.setAttribute('aria-current', 'page');
+  else analysisLink.removeAttribute('aria-current');
+  byId('overview-context').hidden = !overview;
+  byId('chat-context-panel').hidden = overview;
+  byId('new-session').hidden = overview;
+  byId('context-title').textContent = overview ? '总览' : '会话';
+  document.title = overview ? '销售数据总览 · Sales Studio' : settings ? '模型设置 · Sales Studio' : 'SQL 分析 · Sales Studio';
 }
 window.addEventListener('hashchange', showPage);
 showPage();
