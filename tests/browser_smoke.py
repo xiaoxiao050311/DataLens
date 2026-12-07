@@ -375,7 +375,7 @@ def run():
                 page.get_by_role('button',name='关闭模型设置').click()
                 page.get_by_role('button',name='打开会话侧栏').click()
                 expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
-                page.get_by_role('button',name='商品分类排行',exact=True).click()
+                page.locator('.session-link').filter(has_text='商品分类排行').click()
                 expect(page.locator('.chat-turn')).to_have_count(1)
                 expect(page.locator('#sidebar')).to_have_class('sidebar')
                 expect(page.locator('#question')).to_be_visible()
