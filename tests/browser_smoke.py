@@ -392,7 +392,7 @@ def run():
                 dashboard_book.close()
                 page.locator('#overview-ai').click()
                 expect(page.locator('#analysis')).to_be_visible()
-                expect(page.locator('#question')).to_contain_text('请基于电商演示数据库')
+                assert page.locator('#question').input_value().startswith('请基于电商演示数据库')
                 page.locator('#overview-link').click()
                 expect(page.locator('#overview')).to_be_visible()
                 overview_chart_link = page.locator('#overview-context a[href="#chart"]')
