@@ -11,6 +11,7 @@
   <script defer src="/static/exports.js?v=1.8.1"></script>
   <script defer src="/static/chat.js?v=1.8.1"></script>
   <link rel="stylesheet" href="/static/settings.css?v=1.3.6.1">
+  <link rel="stylesheet" href="/static/shell.css?v=1.9.0">
   <script defer src="/static/settings.js?v=1.3.6"></script>
 </head>
 <body>
@@ -31,22 +32,37 @@
     <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
   </svg>
   <div class="shell">
-    <aside class="sidebar" id="sidebar" aria-label="会话导航">
-      <div class="brand-row"><a class="brand" href="#analysis" aria-label="Sales Studio SQL 分析"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Sales Studio</span></a><button id="close-sidebar" class="icon-button mobile-only" type="button" aria-label="关闭会话侧栏"><svg><use href="#icon-close"></use></svg></button></div>
-      <nav aria-label="工作台导航">
-        <a id="overview-link" class="nav-link" href="#overview"><svg class="ui-icon"><use href="#icon-home"></use></svg>销售数据总览</a>
-        <a class="nav-link" href="/sources"><svg class="ui-icon"><use href="#icon-source"></use></svg>数据源管理</a>
-        <a id="evaluation-link" class="nav-link" href="/evaluation"><svg class="ui-icon"><use href="#icon-evaluation"></use></svg>模型评估</a>
+    <aside class="app-rail" aria-label="主导航">
+      <a class="app-rail-brand" href="#analysis" aria-label="Sales Studio">
+        <span class="app-rail-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      </a>
+      <nav class="app-rail-nav">
+        <a id="overview-link" class="app-rail-link" href="#overview" title="销售数据总览" aria-label="销售数据总览"><svg><use href="#icon-home"></use></svg></a>
+        <a id="analysis-link" class="app-rail-link active" href="#analysis" title="AI 对话分析" aria-label="AI 对话分析" aria-current="page"><svg><use href="#icon-chat"></use></svg></a>
+        <a class="app-rail-link" href="/sources" title="数据源管理" aria-label="数据源管理"><svg><use href="#icon-source"></use></svg></a>
+        <a id="evaluation-link" class="app-rail-link" href="/evaluation" title="模型评估" aria-label="模型评估"><svg><use href="#icon-evaluation"></use></svg></a>
+      </nav>
+      <div class="app-rail-bottom">
+        <button id="open-model-settings" class="app-rail-button" type="button" title="模型设置" aria-label="模型设置">
+          <svg><use href="#icon-settings"></use></svg><span id="settings-nav-status" class="model-dot unconfigured" aria-hidden="true"></span>
+        </button>
+      </div>
+    </aside>
+    <aside class="sidebar" id="sidebar" aria-label="页面导航">
+      <div class="context-top"><strong id="context-title">会话</strong><button id="close-sidebar" class="icon-button mobile-only" type="button" aria-label="关闭侧栏"><svg><use href="#icon-close"></use></svg></button></div>
+      <nav id="overview-context" aria-label="总览导航" hidden>
+        <a href="#metrics-title">经营概览</a>
+        <a href="#chart">月度销售趋势</a>
+        <a href="#categories">商品类目排行</a>
       </nav>
       <button type="button" id="new-session" class="new-analysis"><svg class="ui-icon"><use href="#icon-plus"></use></svg>新建分析</button>
-      <div class="history-section">
+      <div class="history-section" id="chat-context-panel">
         <h2>会话记录</h2>
         <label class="session-search"><svg class="ui-icon"><use href="#icon-search"></use></svg><input id="session-search" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off"></label>
         <div class="session-list" id="session-list" aria-label="历史会话"></div>
         <p class="session-list-empty" id="session-empty">正在加载会话…</p>
         <button class="sidebar-retry" type="button" id="retry-sessions" hidden>重新加载会话</button>
       </div>
-      <button id="open-model-settings" class="settings-nav" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>模型设置</span><span id="settings-nav-status" class="model-dot" aria-hidden="true"></span></button>
       <div class="sidebar-footer"><svg class="ui-icon"><use href="#icon-laptop"></use></svg><span>本地分析工作台</span></div>
     </aside>
     <button id="sidebar-overlay" class="sidebar-overlay" aria-label="关闭会话侧栏" type="button" hidden></button>
