@@ -88,6 +88,21 @@ def run():
                 page.locator('#chat-scroll').evaluate('(el) => el.scrollTop=0')
                 expect(page.locator('#query-form')).to_be_visible()
                 assert page.locator('#query-form').bounding_box()['y'] > 800
+                # Wide monitor matching the reported screenshot: no oversized rail,
+                # and no extra centering void before the assistant's avatar.
+                page.set_viewport_size({'width':1705,'height':901})
+                page.locator('#chat-scroll').evaluate('(el) => el.scrollTop=0')
+                sidebar = page.locator('#sidebar').bounding_box()
+                assistant = page.locator('.assistant-message').first.bounding_box()
+                body = page.locator('.assistant-body').first.bounding_box()
+                composer = page.locator('#query-form').bounding_box()
+                assert sidebar['width'] <= 232.5, sidebar
+                assert 20 <= assistant['x'] - sidebar['width'] <= 46, (sidebar, assistant)
+                assert body['x'] - sidebar['width'] < 102, body
+                assert abs(assistant['x'] - composer['x']) < 2, (assistant, composer)
+                assert abs(assistant['x'] + assistant['width'] - composer['x'] - composer['width']) < 2
+                assert page.evaluate('document.documentElement.scrollWidth') <= 1705
+                print(f"Layout QA: sidebar {sidebar['width']:.1f}px, AI reply start {body['x']:.1f}px, composer aligned")
                 screenshot = page.screenshot(type='jpeg',quality=48)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()
@@ -124,7 +139,7 @@ def run():
                 assert page.evaluate('document.documentElement.scrollWidth') <= 390
                 assert not errors, errors
                 browser.close()
-            print('Browser smoke passed: desktop 1536×1024, mobile 390×844, history, search, new chat, follow-up and reload')
+            print('Browser smoke passed: desktop 1536×1024 and 1705×901, mobile 390×844, history, search, new chat, follow-up and reload')
         finally:
             server.should_exit=True
             thread.join(5)
