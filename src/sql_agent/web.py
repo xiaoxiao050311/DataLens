@@ -35,7 +35,12 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         with sqlite3.connect(history_path) as db:
             db.execute('''CREATE TABLE IF NOT EXISTS query_history (
                 id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL)''')
+                question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL,
+                query_results_json TEXT NOT NULL DEFAULT '[]')''')
+            columns = {row[1] for row in db.execute('PRAGMA table_info(query_history)')}
+            if 'query_results_json' not in columns:
+                # Upgrade existing local history without rewriting or dropping rows.
+                db.execute("ALTER TABLE query_history ADD COLUMN query_results_json TEXT NOT NULL DEFAULT '[]'")
         yield
 
     app = FastAPI(title='Sales Studio', lifespan=lifespan)
@@ -50,7 +55,8 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             db.row_factory = sqlite3.Row
             rows = db.execute('SELECT * FROM query_history ORDER BY id DESC LIMIT 50').fetchall()
         return [{'id': row['id'], 'created_at': row['created_at'], 'question': row['question'],
-                 'answer': row['answer'], 'sql': json.loads(row['sql_json'])} for row in rows]
+                 'answer': row['answer'], 'sql': json.loads(row['sql_json']),
+                 'query_results': json.loads(row['query_results_json'])} for row in rows]
 
     @app.delete('/api/history/{entry_id}')
     def delete_history(entry_id: int):
@@ -78,10 +84,12 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         except Exception as exc:
             raise HTTPException(502, '模型调用失败，请检查服务配置并重试。') from exc
         sql = result.get('executed_sql', [])
+        query_results = result.get('query_results', [])
         with sqlite3.connect(history_path) as db:
-            db.execute('INSERT INTO query_history(question,answer,sql_json) VALUES(?,?,?)',
-                       (question, answer, json.dumps(sql, ensure_ascii=False)))
-        return {'answer': answer, 'sql': sql}
+            db.execute('INSERT INTO query_history(question,answer,sql_json,query_results_json) VALUES(?,?,?,?)',
+                       (question, answer, json.dumps(sql, ensure_ascii=False),
+                        json.dumps(query_results, ensure_ascii=False, allow_nan=False)))
+        return {'answer': answer, 'sql': sql, 'query_results': query_results}
 
     @app.get('/')
     def index():

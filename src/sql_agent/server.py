@@ -26,10 +26,12 @@ from __future__ import annotations
 import os
 import sqlite3
 from pathlib import Path
+from time import perf_counter
 
 from fastmcp import FastMCP
 
 from .guardrails import SQLGuardError, check_read_only, make_read_only_authorizer
+from .sql_result import encode_sql_result
 
 # Paths are resolved relative to this file, never the current working
 # directory, so the server behaves identically however it is launched.
@@ -77,33 +79,41 @@ def get_schema() -> str:
 
 @mcp.tool
 def run_sql(query: str) -> str:
-    """Execute a single read-only SELECT query and return up to 100 result rows as text.
+    """Execute one read-only SELECT and return JSON with columns, up to 100 rows,
+    truncation status and elapsed milliseconds. Errors have a SQL Error: prefix.
 
     Write statements of any kind are refused. Only SELECT (including CTEs,
     UNION and subqueries) is accepted.
     """
-    # Layer 1: refuse anything that is not a single SELECT.
+    started = perf_counter()
+
+    def elapsed() -> float:
+        # Includes validation, opening the read-only connection and fetching rows;
+        # excludes LLM and MCP subprocess startup time.
+        return round((perf_counter() - started) * 1000, 3)
+
+    def failed(exc: Exception) -> str:
+        return encode_sql_result(status="error", duration_ms=elapsed(), error=str(exc))
+
     try:
         safe_query = check_read_only(query)
     except SQLGuardError as exc:
-        return f"SQL Error: {exc}"
+        return failed(exc)
 
     try:
         conn = _connect()
-    except FileNotFoundError as exc:
-        return f"SQL Error: {exc}"
+    except (FileNotFoundError, sqlite3.Error) as exc:
+        return failed(exc)
 
     try:
-        # Layers 2 and 3 apply to this execution.
         cursor = conn.execute(safe_query)
-        result = cursor.fetchmany(MAX_ROWS)
+        columns = [description[0] for description in cursor.description]
+        rows = cursor.fetchmany(MAX_ROWS)
         truncated = cursor.fetchone() is not None
-        output = str(result)
-        if truncated:
-            output += f"\n[Result truncated to {MAX_ROWS} rows]"
-        return output
+        return encode_sql_result(status="success", duration_ms=elapsed(),
+                                 columns=columns, rows=rows, truncated=truncated)
     except sqlite3.Error as exc:
-        return f"SQL Error: {exc}"
+        return failed(exc)
     finally:
         conn.close()
 

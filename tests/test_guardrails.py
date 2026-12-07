@@ -190,6 +190,7 @@ async def test_live_mcp_server_refuses_every_bypass(tmp_path):
     """
     from fastmcp import Client
     from fastmcp.client.transports import StdioTransport
+    from sql_agent.sql_result import decode_sql_result
 
     src_dir = Path(__file__).resolve().parents[1] / "src"
     db_path = tmp_path / "sales.db"
@@ -211,9 +212,27 @@ async def test_live_mcp_server_refuses_every_bypass(tmp_path):
             res = await client.call_tool("run_sql", {"query": query})
             text = res.content[0].text if res.content else ""
             assert text.startswith("SQL Error:"), f"{query!r} was not refused: {text!r}"
+            failure = decode_sql_result(text)
+            assert failure["status"] == "error" and failure["rows"] == []
+            assert failure["error"] and failure["duration_ms"] >= 0
 
         ok = await client.call_tool("run_sql", {"query": "SELECT COUNT(*) FROM sales"})
-        assert "2" in (ok.content[0].text if ok.content else "")
+        result = decode_sql_result(ok.content[0].text)
+        assert result["status"] == "success"
+        assert result["columns"] == ["COUNT(*)"] and result["rows"] == [[2]]
+        assert result["truncated"] is False and result["duration_ms"] >= 0
+
+        many = await client.call_tool("run_sql", {"query": "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<101) SELECT x FROM n"})
+        limited = decode_sql_result(many.content[0].text)
+        assert len(limited["rows"]) == 100 and limited["truncated"] is True
+
+        empty = await client.call_tool("run_sql", {"query": "SELECT city FROM sales WHERE 1=0"})
+        empty_result = decode_sql_result(empty.content[0].text)
+        assert empty_result["columns"] == ["city"] and empty_result["rows"] == []
+        assert empty_result["status"] == "success" and not empty_result["truncated"]
+
+        special = await client.call_tool("run_sql", {"query": "SELECT NULL AS missing, X'00FF' AS binary_value, 1e999 AS large"})
+        assert decode_sql_result(special.content[0].text)["rows"] == [[None, "0x00ff", "inf"]]
 
         schema = await client.call_tool("get_schema", {})
         assert "CREATE TABLE sales" in (schema.content[0].text if schema.content else "")

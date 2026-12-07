@@ -31,6 +31,8 @@ from typing import Annotated, Any, Awaitable, Callable, TypedDict
 from dotenv import load_dotenv
 from langgraph.graph import END, START, StateGraph
 
+from .sql_result import decode_sql_result, encode_sql_result
+
 load_dotenv()
 
 # ── Paths, resolved from this file rather than the working directory ─────────
@@ -361,12 +363,27 @@ async def run_agent(user_question: str, llm_client: Any | None = None, verbose: 
         print(f"\n{'=' * 60}\nUser: {user_question}\n{'=' * 60}")
 
     tools = await load_mcp_tools(db_path)
-    executed_sql: list[str] = []
+    query_results: list[dict] = []
 
     async def record_tool(name: str, arguments: dict) -> str:
-        if name == "run_sql" and isinstance(arguments.get("query"), str):
-            executed_sql.append(arguments["query"])
-        return await mcp_tool_runner(name, arguments, db_path)
+        if name != "run_sql" or not isinstance(arguments.get("query"), str):
+            return await mcp_tool_runner(name, arguments, db_path)
+
+        # Capture the outcome of the actual tool invocation, not the model's
+        # prose or a second execution of its SQL. A failed attempt remains failed.
+        try:
+            raw = await mcp_tool_runner(name, arguments, db_path)
+        except Exception:
+            raw = encode_sql_result(status="error", duration_ms=None,
+                                    error="SQL tool unavailable.")
+        try:
+            outcome = decode_sql_result(raw)
+        except (ValueError, TypeError, KeyError, OverflowError):
+            raw = encode_sql_result(status="error", duration_ms=None,
+                                    error="Invalid SQL tool response.")
+            outcome = decode_sql_result(raw)
+        query_results.append({"sql": arguments["query"], **outcome})
+        return raw
 
     initial_state: AgentState = {
         "messages": [{"role": "user", "content": user_question}],
@@ -378,7 +395,9 @@ async def run_agent(user_question: str, llm_client: Any | None = None, verbose: 
 
     graph = build_graph(client, tool_runner=record_tool, verbose=verbose)
     final_state = await graph.ainvoke(initial_state)
-    final_state["executed_sql"] = executed_sql
+    final_state["query_results"] = query_results
+    # Leave the legacy list in place for clients and old history records.
+    final_state["executed_sql"] = [result["sql"] for result in query_results]
 
     if verbose:
         print(f"\n{'=' * 60}\nAgent Final Answer:\n{'=' * 60}")
