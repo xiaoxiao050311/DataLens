@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import sqlite3
+from datetime import date
 from contextlib import closing
 from pathlib import Path
 
@@ -60,26 +61,53 @@ def build_demo_database(path: Path = DEMO_DB) -> Path:
     return path
 
 
-def get_dashboard(path: Path = DEMO_DB) -> dict:
-    """Aggregate paid, shipped and completed orders; cancelled orders are excluded."""
+def get_dashboard(path: Path = DEMO_DB, *, start_date: str = '2025-01-01',
+                  end_date: str = '2025-12-31', city: str | None = None,
+                  category: str | None = None) -> dict:
+    """Aggregate paid, shipped and completed orders using shared dashboard filters."""
+    try:
+        start = date.fromisoformat(start_date)
+        end = date.fromisoformat(end_date)
+    except (TypeError, ValueError):
+        raise ValueError('日期格式应为 YYYY-MM-DD。') from None
+    if start > end:
+        raise ValueError('结束日期不能早于开始日期。')
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f'未找到示例数据库：{path}')
+    conditions = ["o.status IN ('paid','shipped','completed')", 'o.ordered_at >= ?', 'o.ordered_at <= ?']
+    params: list[str] = [start.isoformat(), end.isoformat()]
+    if city:
+        conditions.append('c.city = ?')
+        params.append(city)
+    if category:
+        conditions.append('p.category = ?')
+        params.append(category)
+    where = ' AND '.join(conditions)
+    joins = '''FROM orders o
+        JOIN customers c ON c.id=o.customer_id
+        JOIN order_items i ON i.order_id=o.id
+        JOIN products p ON p.id=i.product_id'''
     with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
-        condition = "o.status IN ('paid','shipped','completed')"
         totals = db.execute(f'''SELECT COALESCE(SUM(i.quantity*i.unit_price_cents),0) revenue,
             COUNT(DISTINCT o.id) orders, COALESCE(SUM(i.quantity),0) units
-            FROM orders o JOIN order_items i ON i.order_id=o.id WHERE {condition}''').fetchone()
+            {joins} WHERE {where}''', params).fetchone()
         monthly = db.execute(f'''SELECT substr(o.ordered_at,1,7) month,
             SUM(i.quantity*i.unit_price_cents) revenue_cents
-            FROM orders o JOIN order_items i ON i.order_id=o.id WHERE {condition}
-            GROUP BY month ORDER BY month''').fetchall()
+            {joins} WHERE {where} GROUP BY month ORDER BY month''', params).fetchall()
         categories = db.execute(f'''SELECT p.category, SUM(i.quantity*i.unit_price_cents) revenue_cents
-            FROM orders o JOIN order_items i ON i.order_id=o.id
-            JOIN products p ON p.id=i.product_id WHERE {condition}
-            GROUP BY p.category ORDER BY revenue_cents DESC''').fetchall()
+            {joins} WHERE {where} GROUP BY p.category ORDER BY revenue_cents DESC''', params).fetchall()
+        cities = db.execute(f'''SELECT c.city, SUM(i.quantity*i.unit_price_cents) revenue_cents
+            {joins} WHERE {where} GROUP BY c.city ORDER BY revenue_cents DESC''', params).fetchall()
+        filter_cities = db.execute('SELECT DISTINCT city FROM customers ORDER BY city').fetchall()
+        filter_categories = db.execute('SELECT DISTINCT category FROM products ORDER BY category').fetchall()
     orders = totals['orders']
     return {'revenue_cents': totals['revenue'], 'orders': orders, 'units': totals['units'],
         'average_order_cents': round(totals['revenue'] / orders) if orders else 0,
-        'monthly': [dict(row) for row in monthly], 'categories': [dict(row) for row in categories]}
+        'monthly': [dict(row) for row in monthly], 'categories': [dict(row) for row in categories],
+        'cities': [dict(row) for row in cities],
+        'filters': {'cities': [row['city'] for row in filter_cities],
+                    'categories': [row['category'] for row in filter_categories],
+                    'start_date': start.isoformat(), 'end_date': end.isoformat(),
+                    'city': city or '', 'category': category or ''}}
