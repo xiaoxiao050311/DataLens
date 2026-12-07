@@ -231,7 +231,7 @@ The guardrail tests build their own throwaway SQLite database in a temporary dir
 
 ---
 
-## V1.4 — Text-to-SQL evaluation
+## V1.4 — Text-to-SQL evaluation and Web evaluation workspace
 
 Inspired by the companion [BigQuery SQL Agent evaluation](https://github.com/vk4868/Text-to-SQL-Agent/tree/main/evaluation), Sales Studio uses human-written reference queries, deterministic result comparison, independent answer checking and adversarial SQL regression tests, adapted to SQLite and the existing MCP boundary.
 
@@ -242,6 +242,8 @@ python -m sql_agent.evaluation --list-models
 python -m sql_agent.evaluation --case Q01 --case Q10
 python -m sql_agent.evaluation --select PROVIDER_ID MODEL_ID --select PROVIDER_ID OTHER_MODEL
 ```
+
+**V1.4.1 — Web model evaluation.** Start Sales Studio and choose **模型评估** in the sidebar (or visit `/evaluation`). Select up to four saved models, choose the quick/full/custom case set, confirm potential API spending, and follow the background progress. The page compares model metrics, exposes reference and actual SQL/result evidence, supports cooperative stopping, and exports local JSON/Markdown reports. Safety-only mode makes no model calls.
 
 Run a full live evaluation with `python -m sql_agent.evaluation`; this uses the active saved model and can consume API credits. JSON and Markdown reports are generated under `data/evaluation_reports/` (gitignored). No production database, conversation history or model settings are modified. See [V1.4 评估使用指南](docs/V1.4-评估使用指南.md) for scoring, selection, limitations and acceptance steps.
 

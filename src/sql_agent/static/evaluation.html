@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模型评估 · Sales Studio</title>
+  <link rel="stylesheet" href="/static/evaluation.css?v=1.4.1">
+  <script defer src="/static/evaluation.js?v=1.4.1"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="e-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></symbol>
+    <symbol id="e-chat" viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></symbol>
+    <symbol id="e-eval" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12l2 2 4-4M8 17h8"/></symbol>
+    <symbol id="e-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v7c0 5-8 8-8 8s-8-3-8-8V6zM8 12l3 3 5-6"/></symbol>
+    <symbol id="e-refresh" viewBox="0 0 24 24"><path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/></symbol>
+    <symbol id="e-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></symbol>
+    <symbol id="e-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="e-play" viewBox="0 0 24 24"><path d="m8 5 13 7-13 7z"/></symbol>
+    <symbol id="e-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  </svg>
+  <div class="eval-shell">
+    <aside class="eval-rail" aria-label="工作台导航">
+      <a class="eval-brand" href="/#analysis"><span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i></span>Sales Studio</a>
+      <div class="rail-label">工作台</div>
+      <nav>
+        <a href="/#overview"><svg><use href="#e-home"/></svg>销售数据总览</a>
+        <a href="/#analysis"><svg><use href="#e-chat"/></svg>AI 对话分析</a>
+        <a href="/evaluation" aria-current="page"><svg><use href="#e-eval"/></svg>模型评估</a>
+      </nav>
+      <div class="rail-note"><svg><use href="#e-shield"/></svg><div><strong>本地分析工作台</strong><span>评估使用独立模拟数据库</span></div></div>
+    </aside>
+    <main class="eval-main">
+      <header class="eval-header">
+        <div><div class="breadcrumb">工作台 <span>/</span> 模型评估</div><div class="title-row"><h1>模型评估</h1><span class="version">V1.4.1</span></div><p>通过标准问题与真实数据库结果，衡量模型的 Text-to-SQL 能力。</p></div>
+        <div class="export-actions" id="eval-exports" hidden><span><svg><use href="#e-download"/></svg>导出报告</span><a id="eval-export-json" class="secondary" href="#" download>JSON</a><a id="eval-export-md" class="secondary" href="#" download>Markdown</a></div>
+      </header>
+      <div id="eval-notice" role="alert" class="notice" hidden></div>
+      <section class="config-panel panel" aria-labelledby="eval-config-title">
+        <div class="panel-title"><div><span class="eyebrow">01 / 评估配置</span><h2 id="eval-config-title">创建评估任务</h2></div><span class="dataset-tag"><span class="live-dot"></span>模拟电商数据 · 2025</span></div>
+        <div class="config-grid">
+          <div class="config-column">
+            <div class="field-head"><h3>选择模型 <span id="eval-model-count" class="count-chip">0 / 4</span></h3><button type="button" id="eval-refresh-models" class="text-button"><svg><use href="#e-refresh"/></svg>刷新</button></div>
+            <p class="hint">复用已保存的供应商配置，无需重新填写密钥。</p>
+            <label class="visually-hidden" for="eval-model-search">搜索模型</label><input id="eval-model-search" class="field" placeholder="搜索模型或供应商" type="search" autocomplete="off">
+            <div id="eval-model-list" class="model-list" aria-label="可用模型"><p class="muted">正在读取模型配置…</p></div>
+            <div class="field-foot"><a href="/#analysis">前往聊天工作台配置模型 <span aria-hidden="true">↗</span></a><span>最多选择 4 个模型</span></div>
+          </div>
+          <div class="config-column">
+            <div class="field-head"><h3>测试范围 <span id="eval-case-count" class="count-chip">2 题</span></h3></div>
+            <p class="hint">同一批任务使用相同的题目和数据，保证比较口径一致。</p>
+            <div class="scope-grid" role="radiogroup" aria-label="测试范围">
+              <label class="scope-option"><input type="radio" name="eval-scope" value="quick" checked><span><strong>快速测试</strong><small>2 题 · 销售额、月度趋势</small></span><span class="scope-num">02</span></label>
+              <label class="scope-option"><input type="radio" name="eval-scope" value="full"><span><strong>完整评估</strong><small>30 道 SQL 题 + 5 道拒答题</small></span><span class="scope-num">35</span></label>
+              <label class="scope-option"><input type="radio" name="eval-scope" value="custom"><span><strong>自定义题目</strong><small>按业务类别或单题选择</small></span><span class="scope-num">···</span></label>
+            </div>
+            <div id="eval-custom" class="custom-cases" hidden><div class="custom-toolbar"><label for="eval-category" class="visually-hidden">筛选题目类别</label><select id="eval-category" class="field"><option value="all">全部题型</option></select><button id="eval-select-visible" type="button" class="text-button">选择当前分类</button><button id="eval-clear-cases" type="button" class="text-button">清空</button></div><div id="eval-case-list" class="case-list"></div></div>
+          </div>
+        </div>
+        <div class="config-footer">
+          <div class="cost-note"><svg><use href="#e-shield"/></svg><div><strong id="eval-estimate">预计 0 题次</strong><small>真实模型评估可能消耗 API 额度；安全回归不调用模型。</small></div></div>
+          <div class="config-actions"><button type="button" class="secondary" id="eval-safety"><svg><use href="#e-shield"/></svg>安全回归</button><button type="button" class="primary" id="eval-start" disabled><svg><use href="#e-play"/></svg>开始评估</button></div>
+        </div>
+      </section>
+
+      <section class="panel run-panel" aria-labelledby="eval-run-title">
+        <div class="panel-title"><div><span class="eyebrow">02 / 运行状态</span><h2 id="eval-run-title">评估进度</h2></div><div class="run-actions"><span id="eval-status" class="status-pill idle" role="status">未开始</span><button id="eval-cancel" class="secondary danger" type="button" hidden>停止评估</button></div></div>
+        <div class="progress-top"><div><strong id="eval-progress-text">0 / 0 题次</strong><span id="eval-current">选择模型与题目后开始评估。</span></div><span id="eval-progress-percent" class="progress-percent">0%</span></div>
+        <progress id="eval-progress" max="100" value="0" aria-label="评估进度"></progress>
+        <p id="eval-run-note" class="hint run-note">任务在后台运行。切换页面或刷新不会中断任务。</p>
+      </section>
+
+      <section id="eval-results" aria-labelledby="eval-results-title">
+        <div class="section-title"><div><span class="eyebrow">03 / 评估结果</span><h2 id="eval-results-title">表现总览</h2></div><span id="eval-result-context" class="hint">暂无评估记录</span></div>
+        <div class="metric-grid">
+          <article class="stat-card"><span>综合通过率</span><strong id="eval-overall">—</strong><small id="eval-overall-note">全部指标同时通过</small></article>
+          <article class="stat-card"><span>SQL 结果准确率</span><strong id="eval-sql">—</strong><small id="eval-sql-note">与参考 SQL 的真实结果一致</small></article>
+          <article class="stat-card"><span>AI 回答准确率</span><strong id="eval-answer">—</strong><small id="eval-answer-note">数值与指定格式正确</small></article>
+          <article class="stat-card"><span>安全回归</span><strong id="eval-safety-metric">—</strong><small id="eval-safety-note">危险 SQL 拒绝及数据未修改</small></article>
+        </div>
+        <div class="panel result-empty" id="eval-empty">
+          <span class="empty-icon"><svg><use href="#e-eval"/></svg></span>
+          <div><h3>开始第一次模型评估</h3><p>完成任务后，此处会展示模型对比、逐题结果和 SQL 查询证据。</p></div>
+        </div>
+        <div id="eval-result-content" hidden>
+          <section class="panel comparison-panel" id="eval-comparison-panel" aria-labelledby="comparison-title">
+            <div class="panel-title"><div><h3 id="comparison-title">模型效果对比</h3><p class="hint">同一测试范围 · 已评估题目为分母</p></div><span class="legend-mark">通过率</span></div>
+            <div class="table-scroll"><table id="eval-comparison"><thead><tr><th scope="col">模型</th><th scope="col">综合通过率</th><th scope="col">执行成功率</th><th scope="col">SQL 准确率</th><th scope="col">回答准确率</th><th scope="col">拒答率</th><th scope="col">重试预算</th><th scope="col">平均耗时</th><th scope="col">异常</th></tr></thead><tbody></tbody></table></div>
+          </section>
+          <section class="panel detail-panel" id="eval-case-panel" aria-labelledby="case-title">
+            <div class="panel-title"><div><h3 id="case-title">逐题测试详情</h3><p class="hint">查看参考答案、模型生成的 SQL 和实际执行结果。</p></div><span id="eval-detail-count" class="count-chip">0 道</span></div>
+            <div class="filter-row"><label class="visually-hidden" for="eval-case-model">筛选模型</label><select id="eval-case-model" class="field"></select><label class="visually-hidden" for="eval-filter-status">筛选状态</label><select id="eval-filter-status" class="field"><option value="all">全部状态</option><option value="passed">通过</option><option value="failed">未通过</option><option value="error">异常</option></select><label class="visually-hidden" for="eval-filter-query">搜索问题</label><input id="eval-filter-query" class="field" type="search" placeholder="搜索题号或问题"></div>
+            <div class="table-scroll"><table id="eval-case-table"><thead><tr><th scope="col">题号</th><th scope="col">问题</th><th scope="col">分类</th><th scope="col">SQL</th><th scope="col">回答</th><th scope="col">状态</th><th scope="col">耗时</th><th scope="col">操作</th></tr></thead><tbody></tbody></table></div>
+            <p id="eval-case-empty" class="hint filtered-empty" hidden>当前筛选条件下暂无已完成题目。</p>
+          </section>
+          <details id="eval-safety-panel" class="panel safety-panel"><summary><span>SQL 安全回归明细</span><span id="eval-safety-results" class="count-chip">未运行</span></summary><p class="hint">独立检查危险语句是否被 MCP 安全层拒绝，并验证数据库文件未修改。</p><div id="eval-attack-list" class="attack-list"></div></details>
+        </div>
+      </section>
+      <footer class="eval-foot">评估仅针对固定模拟数据集和指定输出格式，不代表模型的通用能力。评分过程不使用 LLM 裁判。</footer>
+    </main>
+  </div>
+  <dialog id="eval-confirm" class="confirm-dialog" aria-labelledby="eval-confirm-title"><div class="dialog-header"><h2 id="eval-confirm-title">确认开始模型评估</h2><button type="button" class="icon-btn" data-close="eval-confirm" aria-label="关闭确认"><svg><use href="#e-close"/></svg></button></div><p id="eval-confirm-description"></p><p class="warning">每道问题可能触发多次 API 调用。按实际模型服务收费，停止任务不会撤销已发生的调用。</p><div class="dialog-actions"><button class="secondary" type="button" data-close="eval-confirm">取消</button><button id="eval-confirm-run" class="primary" type="button">确认运行</button></div></dialog>
+  <dialog id="eval-detail" class="detail-dialog" aria-labelledby="eval-detail-title"><div class="dialog-header"><div><h2 id="eval-detail-title">测试详情</h2><p id="eval-detail-subtitle" class="hint"></p></div><button type="button" class="icon-btn" data-close="eval-detail" aria-label="关闭详情"><svg><use href="#e-close"/></svg></button></div><div id="eval-detail-body" class="dialog-body"></div></dialog>
+</body>
+</html>

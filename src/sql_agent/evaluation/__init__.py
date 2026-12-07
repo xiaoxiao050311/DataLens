@@ -246,6 +246,10 @@ def write_report(report: dict, directory: Path) -> None:
     lines = ["# Sales Studio V1.4 评估报告", "",
              f"模式：{cell(report['mode'])}；数据集：{cell(report['dataset'])}",
              "", "仅代表本次模拟数据集和所选问题，不是通用模型能力 benchmark。", ""]
+    if "status" in report:
+        lines.extend([f"任务状态：{cell(report['status'])}；计划题次：{report['total']}", ""])
+        if report.get("error"):
+            lines.extend([f"说明：{cell(report['error'])}", ""])
     if "reference_cases" in report:
         lines.extend([f"参考 SQL 校验：{report['reference_cases']}；拒答问题：{report['reference_refusals']}", ""])
     if "database_unchanged" in report:

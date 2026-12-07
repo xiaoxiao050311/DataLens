@@ -1,0 +1,218 @@
+"""Single-worker local web evaluation, independent from chat history and models.
+
+Only the worker owns the temporary database. Cancellation is cooperative:
+the current model call completes before the next case is skipped.
+"""
+from __future__ import annotations
+
+import asyncio
+from copy import deepcopy
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event, RLock, Thread
+from uuid import uuid4
+
+from ..ecommerce import build_demo_database
+from . import DATASET_VERSION, evaluate_case, reference_result, summarize, write_report
+
+TERMINAL = frozenset(("completed", "failed", "cancelled"))
+MAX_MODELS_PER_RUN = 4
+
+
+class JobConflict(RuntimeError):
+    pass
+
+
+class JobNotFound(LookupError):
+    pass
+
+
+class EvaluationJobs:
+    """One active job, a bounded summary API and per-case evidence on demand."""
+
+    def __init__(self, directory: Path, runner, safety_runner):
+        self.directory = Path(directory)
+        self.runner = runner
+        self.safety_runner = safety_runner
+        self.lock = RLock()
+        self._job = None
+        self._stop = Event()
+        self._worker = None
+        self._saved = False
+        self._restore()
+
+    def _restore(self):
+        # A missing/corrupt local report should not prevent the main app starting.
+        try:
+            run_id = json.loads((self.directory / "latest.json").read_text(encoding="utf-8"))["run_id"]
+            if not isinstance(run_id, str) or len(run_id) != 32 or any(c not in "0123456789abcdef" for c in run_id):
+                return
+            path = self.directory / run_id / "latest.json"
+            if path.stat().st_size > 50_000_000:
+                return
+            report = json.loads(path.read_text(encoding="utf-8"))
+            if report["run_id"] == run_id and report["status"] in TERMINAL:
+                self._job = report
+                self._saved = True
+                self.snapshot()  # validate the public projection
+        except (OSError, KeyError, TypeError, ValueError, AttributeError):
+            self._job, self._saved = None, False
+
+    def _find(self, run_id):
+        if not self._job or self._job["run_id"] != run_id:
+            raise JobNotFound("评估任务不存在，请刷新页面。")
+        return self._job
+
+    def snapshot(self):
+        with self.lock:
+            if not self._job:
+                return None
+            job = self._job
+            models = []
+            brief_fields = ("id", "category", "question", "status", "passed",
+                            "executed", "execution_accuracy", "answer_accuracy",
+                            "refusal_accuracy", "repair_within_budget", "duration_ms", "error")
+            for model in job["models"]:
+                results = model["cases"]
+                models.append({"model": model["model"], "summary": summarize(results),
+                               "cases": [{key: row.get(key) for key in brief_fields} for row in results]})
+            completed = sum(len(m["cases"]) for m in models)
+            return deepcopy({"id":job["run_id"], "mode":job["mode"], "status":job["status"],
+                             "phase":job["phase"], "created_at":job["created_at"],
+                             "dataset":job["dataset"], "case_ids":job["case_ids"],
+                             "progress":{"completed":completed,"total":job["total"]},
+                             "current":job["current"], "models":models, "safety":job["safety"],
+                             "reference_cases":job["reference_cases"],
+                             "reference_refusals":job["reference_refusals"],
+                             "database_unchanged":job["database_unchanged"],
+                             "error":job["error"],"report_available":self._saved})
+
+    def start(self, mode, selected, cases):
+        if mode not in ("live","safety"):
+            raise ValueError("未知评估模式。")
+        if mode == "live" and (not 1 <= len(selected) <= MAX_MODELS_PER_RUN or not cases):
+            raise ValueError("请选择 1–4 个模型和至少一道题。")
+        if mode == "safety" and (selected or cases):
+            raise ValueError("安全回归不需要模型或测试题。")
+        with self.lock:
+            if self._job and self._job["status"] not in TERMINAL:
+                raise JobConflict("已有评估任务在运行，请等待完成或停止。")
+            self._job = {"run_id":uuid4().hex, "mode":mode, "status":"running", "phase":"preparing",
+                         "created_at":datetime.now(timezone.utc).isoformat(), "dataset":DATASET_VERSION,
+                         "case_ids":[c["id"] for c in cases], "total":len(selected)*len(cases),
+                         "current":None, "models":[{"model":label,"cases":[]} for label,_ in selected],
+                         "safety":[], "reference_cases":0, "reference_refusals":0,
+                         "fixture_sha256":None, "database_unchanged":None, "error":None}
+            self._saved = False
+            self._stop = Event()
+            self._worker = Thread(target=self._run, args=(selected, cases),
+                                  name="sales-studio-evaluation", daemon=True)
+            initial = self.snapshot()
+            self._worker.start()
+            return initial
+
+    def cancel(self, run_id):
+        with self.lock:
+            job = self._find(run_id)
+            if job["status"] not in TERMINAL and job["phase"] != "saving":
+                self._stop.set()
+                job["status"] = "cancelling"
+            return self.snapshot()
+
+    def shutdown(self):
+        with self.lock:
+            self._stop.set()
+
+    def detail(self, run_id, model_index, case_id):
+        with self.lock:
+            job = self._find(run_id)
+            if 0 <= model_index < len(job["models"]):
+                for case in job["models"][model_index]["cases"]:
+                    if case["id"] == case_id:
+                        return deepcopy(case)
+            raise JobNotFound("该题尚未完成或不存在。")
+
+    def report(self, run_id, fmt):
+        with self.lock:
+            self._find(run_id)
+            if not self._saved or fmt not in ("json","md"):
+                raise JobNotFound("评估报告尚未生成。")
+            path = self.directory / run_id / ("latest."+fmt)
+            if not path.is_file():
+                raise JobNotFound("本地报告文件不存在。")
+            return path
+
+    def _update(self, **fields):
+        with self.lock:
+            self._job.update(fields)
+
+    def _run(self, selected, cases):
+        status, message = "completed", None
+        try:
+            status, message = asyncio.run(self._evaluate(selected,cases))
+        except Exception as exc:
+            status, message = "failed", "评估未能完成（"+type(exc).__name__+"），请检查依赖或本机服务。"
+        # Persist evidence before advertising download readiness. Only this
+        # worker can replace the latest pointer; each run has its own files.
+        with self.lock:
+            self._job["phase"] = "saving"
+            self._job["current"] = None
+            report = deepcopy(self._job)
+        report.update(status=status, phase="finished", error=message)
+        for model in report["models"]:
+            model["summary"] = summarize(model["cases"])
+        try:
+            write_report(report,self.directory / report["run_id"])
+            pointer = self.directory / ".latest.tmp"
+            pointer.write_text(json.dumps({"run_id":report["run_id"]}),encoding="utf-8")
+            pointer.replace(self.directory / "latest.json")
+            saved = True
+        except (OSError, ValueError, TypeError):
+            saved = False
+            report.update(status="failed",error="无法保存本地评估报告，请检查目录写入权限。")
+        with self.lock:
+            self._job, self._saved = report, saved
+
+    async def _evaluate(self, selected, cases):
+        with TemporaryDirectory(prefix="sales-studio-web-eval-") as tmp:
+            db = build_demo_database(Path(tmp) / "ecommerce.db")
+            digest = hashlib.sha256(db.read_bytes()).hexdigest()
+            self._update(fixture_sha256=digest)
+            try:
+                for case in cases:
+                    if case.get("sql"):
+                        reference_result(db,case["sql"])
+                self._update(reference_cases=sum(bool(c.get("sql")) for c in cases),
+                             reference_refusals=sum(not c.get("sql") for c in cases),phase="safety")
+                if self._stop.is_set():
+                    return "cancelled",None
+                safety = await self.safety_runner(db)
+                self._update(safety=safety)
+                if not safety or not all(c.get("passed") is True for c in safety):
+                    return "failed","SQL 安全回归未通过，未发送任何模型评估请求。"
+                if digest != hashlib.sha256(db.read_bytes()).hexdigest():
+                    return "failed","安全回归后评估数据库发生变化，已停止。"
+                if self._stop.is_set():
+                    return "cancelled",None
+                self._update(phase="evaluating")
+                for index, (label, settings) in enumerate(selected):
+                    for case in cases:
+                        if self._stop.is_set():
+                            return "cancelled",None
+                        self._update(current={"model_index":index,"model":label,"case_id":case["id"],
+                                              "question":case["question"]})
+                        async def runner(question):
+                            return await self.runner(question,db,settings)
+                        outcome = await evaluate_case(case,db,runner)
+                        with self.lock:
+                            self._job["models"][index]["cases"].append(outcome)
+                        if digest != hashlib.sha256(db.read_bytes()).hexdigest():
+                            return "failed","评估数据库发生变化，已停止后续模型请求。"
+                        if self._stop.is_set():
+                            return "cancelled",None
+                return "completed",None
+            finally:
+                self._update(database_unchanged=digest==hashlib.sha256(db.read_bytes()).hexdigest())
