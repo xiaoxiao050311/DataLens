@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sql-analyst-agent"
+version = "1.0.0"
+description = "A LangGraph agent that answers business questions in plain English by writing and running read-only SQL against a sales database, with tools served over MCP."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+keywords = ["langgraph", "mcp", "sql", "agent", "data-analysis", "text-to-sql"]
+classifiers = [
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "anthropic>=0.121.0",
+    "fastapi>=0.115,<1",
+    "fastmcp>=3.4.7",
+    "httpx>=0.27,<1",
+    "langgraph>=1.2.10",
+    "pandas>=2.2",
+    "python-dotenv>=1.0",
+    "sqlparse>=0.5.0",
+    "uvicorn>=0.30,<1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+sql-agent = "sql_agent.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sql_agent = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-q"

@@ -1,0 +1,23 @@
+# Environment / secrets
+.env
+
+# Generated database (rebuild with: python scripts/build_db.py)
+*.db
+*.sqlite
+*.sqlite3
+data/web-local*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# OS
+.DS_Store

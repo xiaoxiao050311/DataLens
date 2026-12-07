@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sales Studio · 销售分析</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview" aria-label="Sales Studio 首页"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Sales Studio</span></a>
+      <nav aria-label="主要导航">
+        <a class="nav-link active" href="#overview" aria-current="page"><span aria-hidden="true">▦</span> 销售数据总览</a>
+        <a class="nav-link" href="#analysis"><span aria-hidden="true">⌘</span> SQL 分析</a>
+        <a class="nav-link" href="#history"><span aria-hidden="true">◷</span> 查询历史</a>
+      </nav>
+    </aside>
+    <main>
+      <header class="page-header">
+        <div><div class="path">工作台 <span>/</span> <span id="page-path">销售数据总览</span></div><h1 id="page-title">销售数据总览</h1></div>
+        <div class="header-context" id="period-context"><span class="calendar-icon">▦</span><span>2025 年度数据</span><b>模拟数据</b></div>
+      </header>
+      <div class="notice" id="notice" role="status" hidden></div>
+      <div id="overview" class="view">
+      <section aria-labelledby="metrics-title">
+        <div class="section-heading"><div><h2 id="metrics-title">经营概览</h2><p>已付款、已发货及已完成订单 · 不含取消订单</p></div><span class="period">统计周期：2025.01 — 2025.12</span></div>
+        <div class="metrics">
+          <article class="metric"><div class="metric-label">销售收入 <span>↗</span></div><strong id="revenue">—</strong></article>
+          <article class="metric"><div class="metric-label">订单数量 <span>▤</span></div><strong id="orders">—</strong></article>
+          <article class="metric"><div class="metric-label">售出件数 <span>◫</span></div><strong id="units">—</strong></article>
+          <article class="metric"><div class="metric-label">客单价 <span>◉</span></div><strong id="average">—</strong></article>
+        </div>
+      </section>
+      <section class="insights" aria-label="销售分析图表">
+        <article class="panel trend"><div class="panel-heading"><div><h2>月度销售收入趋势</h2></div><span class="unit">单位：元</span></div><div id="chart" class="chart" role="img" aria-label="月度销售收入柱状图"></div><div class="chart-legend"><span></span> 销售收入</div></article>
+        <article class="panel categories"><div class="panel-heading"><div><h2>商品类目排行</h2></div><span class="unit">收入 / 占比</span></div><div class="category-head"><span>商品类目</span><span>销售收入</span></div><div id="categories" class="category-list"></div></article>
+      </section>
+      </div>
+      <section class="panel query-panel view" id="analysis" aria-labelledby="ask-title" hidden>
+        <div class="panel-heading"><div><div class="title-line"><h2 id="ask-title">自然语言 SQL 查询</h2><span class="feature-label">AI 分析</span></div></div></div>
+        <form id="query-form"><label class="sr-only" for="question">输入销售数据问题</label><textarea id="question" rows="2" maxlength="2000" required placeholder="例如：2025 年每个月的销售额是多少？"></textarea><div class="form-bottom"><button type="submit" id="send">分析问题 <span aria-hidden="true">↗</span></button></div></form>
+        <div class="suggestions"><span>试试提问</span><button type="button" data-prompt="哪个城市的销售额最高？">哪个城市销售额最高？</button><button type="button" data-prompt="按月份统计销售额和有效订单量">每月销售表现如何？</button><button type="button" data-prompt="销售额最高的商品类别是什么？">哪些品类最畅销？</button></div>
+        <div id="query-message" class="query-message" role="status" aria-live="polite" hidden></div>
+        <div id="query-progress" class="query-progress" hidden>
+          <div class="progress-heading"><span>正在分析问题并查询数据</span><span id="elapsed-time">已用时 00:00</span></div>
+          <div class="progress-track" role="progressbar" aria-label="正在分析，等待模型返回结果"><span class="progress-indicator"></span></div>
+        </div>
+        <div class="answer" id="answer" hidden><div class="answer-header"><span class="answer-label">分析结果</span><span id="answer-duration"></span></div><div id="answer-text" class="answer-content"></div><div id="answer-sql"></div></div>
+      </section>
+      <section class="panel history-panel view" id="history" aria-labelledby="history-title" hidden><div class="panel-heading"><div><h2 id="history-title">近期查询历史</h2></div><span class="unit">最近 50 条</span></div><div class="history-head"><span>查询时间</span><span>问题</span><span>操作</span></div><div id="history-list"></div><p class="empty" id="history-empty">暂无查询记录。</p></section>
+    </main>
+  </div>
+</body>
+</html>

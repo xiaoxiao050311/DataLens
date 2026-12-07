@@ -1,0 +1,225 @@
+"""
+Tests for the LangGraph agent wiring.
+
+These run with no API key and no network. `build_graph` takes the LLM client
+and the tool runner as arguments, so the tests inject a scripted stub client
+that returns canned Anthropic-shaped responses and a fake tool runner that
+returns canned tool output. Nothing here is skipped; the graph really executes.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from langgraph.graph import END  # noqa: E402
+
+from sql_agent import agent as agent_module  # noqa: E402
+from sql_agent.agent import (  # noqa: E402
+    MAX_MODEL_TURNS,
+    build_graph,
+    create_llm_client,
+    extract_final_text,
+    should_continue,
+)
+
+
+# ── Minimal stand-ins for the Anthropic SDK's response objects ──────────────
+class TextBlock:
+    type = "text"
+
+    def __init__(self, text: str):
+        self.text = text
+
+
+class ToolUseBlock:
+    type = "tool_use"
+
+    def __init__(self, name: str, tool_input: dict, block_id: str = "tu_1"):
+        self.name = name
+        self.input = tool_input
+        self.id = block_id
+
+
+class StubResponse:
+    def __init__(self, content: list, stop_reason: str):
+        self.content = content
+        self.stop_reason = stop_reason
+
+
+class StubMessages:
+    def __init__(self, scripted: list[StubResponse]):
+        self._scripted = list(scripted)
+        self.calls: list[dict] = []
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if not self._scripted:
+            return StubResponse([TextBlock("done")], "end_turn")
+        return self._scripted.pop(0)
+
+
+class StubClient:
+    """Looks enough like `anthropic.Anthropic` for the graph, talks to nobody."""
+
+    def __init__(self, scripted: list[StubResponse]):
+        self.messages = StubMessages(scripted)
+
+
+def make_tool_runner(responses: dict[str, str], log: list | None = None):
+    async def runner(tool_name: str, tool_input: dict) -> str:
+        if log is not None:
+            log.append((tool_name, tool_input))
+        return responses.get(tool_name, f"Error: Unknown tool '{tool_name}'")
+
+    return runner
+
+
+BASE_STATE = {
+    "messages": [{"role": "user", "content": "How many sales were made in Sydney?"}],
+    "database_schema": "",
+    "sql_retry_count": 0,
+    "tools": [{"name": "get_schema", "description": "", "input_schema": {"type": "object", "properties": {}}}],
+    "turn_count": 0,
+}
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# Graph construction
+# ════════════════════════════════════════════════════════════════════════════
+def test_graph_builds_and_compiles_with_a_stub_client():
+    graph = build_graph(StubClient([]), make_tool_runner({}), verbose=False)
+    assert graph is not None
+    node_names = set(graph.get_graph().nodes)
+    assert {"call_model", "execute_tools"} <= node_names
+
+
+def test_import_requires_no_api_key_and_no_network(monkeypatch):
+    """`import sql_agent.agent` must be free of side effects."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    import importlib
+
+    importlib.reload(agent_module)
+    assert hasattr(agent_module, "build_graph")
+
+
+def test_missing_api_key_raises_a_readable_error(monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(RuntimeError) as excinfo:
+        create_llm_client()
+    message = str(excinfo.value)
+    assert "ANTHROPIC_API_KEY" in message
+    assert "TypeError" not in message
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# Routing
+# ════════════════════════════════════════════════════════════════════════════
+def test_should_continue_routes_tool_use_to_execute_tools():
+    state = {"messages": [{"role": "assistant", "content": [ToolUseBlock("get_schema", {})]}], "turn_count": 1}
+    assert should_continue(state) == "execute_tools"
+
+
+def test_should_continue_ends_on_plain_text():
+    state = {"messages": [{"role": "assistant", "content": [TextBlock("The answer is 42.")]}], "turn_count": 1}
+    assert should_continue(state) == END
+
+
+def test_should_continue_stops_at_the_turn_cap():
+    """Guards against the infinite tool-use loop the old version could enter."""
+    state = {
+        "messages": [{"role": "assistant", "content": [ToolUseBlock("get_schema", {})]}],
+        "turn_count": MAX_MODEL_TURNS,
+    }
+    assert should_continue(state) == END
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# End-to-end execution against stubs
+# ════════════════════════════════════════════════════════════════════════════
+async def test_full_loop_schema_then_sql_then_answer():
+    scripted = [
+        StubResponse([ToolUseBlock("get_schema", {}, "t1")], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT COUNT(*) FROM sales"}, "t2")], "tool_use"),
+        StubResponse([TextBlock("There were 122 sales in Sydney.")], "end_turn"),
+    ]
+    calls: list = []
+    graph = build_graph(
+        StubClient(scripted),
+        make_tool_runner(
+            {"get_schema": "CREATE TABLE sales (city TEXT)", "run_sql": "[(122,)]"},
+            log=calls,
+        ),
+        verbose=False,
+    )
+
+    final_state = await graph.ainvoke(dict(BASE_STATE))
+
+    assert [name for name, _ in calls] == ["get_schema", "run_sql"]
+    assert final_state["database_schema"] == "CREATE TABLE sales (city TEXT)"
+    assert final_state["sql_retry_count"] == 0
+    assert "122 sales in Sydney" in extract_final_text(final_state)
+
+
+async def test_sql_error_increments_the_retry_budget_and_stops_at_the_cap():
+    scripted = [
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT bad FROM sales"}, "t1")], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT worse FROM sales"}, "t2")], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT worst FROM sales"}, "t3")], "tool_use"),
+        StubResponse([TextBlock("I could not answer that; the column does not exist.")], "end_turn"),
+    ]
+    calls: list = []
+    graph = build_graph(
+        StubClient(scripted),
+        make_tool_runner({"run_sql": "SQL Error: no such column: bad"}, log=calls),
+        verbose=False,
+    )
+
+    final_state = await graph.ainvoke(dict(BASE_STATE))
+
+    # Two real attempts are forwarded; the third is refused by the retry budget.
+    assert len(calls) == 2
+    assert final_state["sql_retry_count"] == 2
+    last_tool_message = [m for m in final_state["messages"] if m.get("role") == "user"][-1]
+    assert last_tool_message["content"][0]["is_error"] is True
+    assert "retry limit exceeded" in last_tool_message["content"][0]["content"]
+
+
+async def test_unknown_tool_is_reported_as_an_error_not_a_crash():
+    scripted = [
+        StubResponse([ToolUseBlock("search_docs", {"query": "LBW"}, "t1")], "tool_use"),
+        StubResponse([TextBlock("I can only help with the sales data.")], "end_turn"),
+    ]
+    graph = build_graph(StubClient(scripted), make_tool_runner({}), verbose=False)
+
+    final_state = await graph.ainvoke(dict(BASE_STATE))
+
+    tool_message = [m for m in final_state["messages"] if m.get("role") == "user"][-1]
+    assert tool_message["content"][0]["is_error"] is True
+    assert "Unknown tool" in tool_message["content"][0]["content"]
+
+
+async def test_loop_terminates_when_the_model_never_stops_asking_for_tools():
+    """A model stuck in tool_use must be cut off by MAX_MODEL_TURNS."""
+    never_ending = [StubResponse([ToolUseBlock("get_schema", {}, f"t{i}")], "tool_use") for i in range(50)]
+    graph = build_graph(
+        StubClient(never_ending),
+        make_tool_runner({"get_schema": "CREATE TABLE sales (city TEXT)"}),
+        verbose=False,
+    )
+
+    final_state = await graph.ainvoke(dict(BASE_STATE))
+
+    assert final_state["turn_count"] == MAX_MODEL_TURNS
+
+
+async def test_no_cricket_or_rag_tool_remains():
+    """The RAG/cricket tool belonged to a different project and must be gone."""
+    source = (Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "agent.py").read_text()
+    for token in ["search_docs", "cricket", "chroma", "Chroma", "main.py"]:
+        assert token not in source, f"{token!r} still referenced in agent.py"

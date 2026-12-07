@@ -1,0 +1,49 @@
+"""Command-line entry point: `python -m sql_agent "your question"`."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+
+from .agent import MODEL, run_agent
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="sql_agent",
+        description="Ask a natural-language question about the sales database.",
+        epilog='Example: python -m sql_agent "What are the top 5 products by revenue?"',
+    )
+    parser.add_argument("question", help="The question to ask, in plain English.")
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="Print only the final answer, hiding the step-by-step trace.",
+    )
+    parser.add_argument("--version", action="version", version=f"sql-analyst-agent (model: {MODEL})")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        final_state = asyncio.run(run_agent(args.question, verbose=not args.quiet))
+    except RuntimeError as exc:
+        # Raised by create_llm_client when ANTHROPIC_API_KEY is missing.
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    except FileNotFoundError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.quiet:
+        from .agent import extract_final_text
+
+        print(extract_final_text(final_state))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,387 @@
+"""
+agent.py -- End-to-end LangGraph SQL analyst agent.
+
+Flow:
+  User question
+      │
+      ▼
+  [call_model]  ──── no tool calls ────► [END]  (final plain-English answer)
+      │
+  tool_use detected
+      │
+      ▼
+  [execute_tools]
+      │   get_schema  → via MCP (server.py)
+      │   run_sql     → via MCP (server.py, read-only enforced)
+      │
+      └──► back to [call_model]  (model reads results, retries if SQL failed, summarises)
+
+The graph is built by `build_graph(llm_client, tool_runner)`. Both dependencies
+are injected rather than created at import time, which is what makes the graph
+testable without an API key and without a network connection.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from typing import Annotated, Any, Awaitable, Callable, TypedDict
+
+from dotenv import load_dotenv
+from langgraph.graph import END, START, StateGraph
+
+load_dotenv()
+
+# ── Paths, resolved from this file rather than the working directory ─────────
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+SRC_DIR = PROJECT_ROOT / "src"
+
+MODEL = (os.getenv("OPENAI_MODEL", "") if os.getenv("LLM_PROVIDER", "anthropic").lower() == "openai"
+         else "claude-sonnet-4-6")
+MAX_TOKENS = 4500
+MAX_SQL_RETRIES = 1      # Rule #3: retry a failed query once, then give up.
+MAX_MODEL_TURNS = 8      # Hard cap on the call_model ⇄ execute_tools loop.
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 1. STATE
+# ════════════════════════════════════════════════════════════════════════════
+def append_messages(left: list, right: list) -> list:
+    """Reducer: each node appends to the history instead of overwriting it.
+
+    This deliberately does *not* use `langgraph.graph.message.add_messages`.
+    That reducer coerces everything into LangChain `BaseMessage` objects, whose
+    `content` field only accepts strings or dicts. This agent speaks the raw
+    Anthropic Messages API, where content blocks are pydantic models
+    (`ToolUseBlock`, `TextBlock`), so `add_messages` raises a pydantic
+    `ValidationError` on the very first assistant turn. A plain append keeps the
+    history in the one format the whole module already uses.
+    """
+    return list(left) + list(right)
+
+
+class AgentState(TypedDict, total=False):
+    # Full conversation history in Anthropic format.
+    messages: Annotated[list, append_messages]
+
+    # Cached DB schema so we don't call get_schema more than once per turn.
+    database_schema: str
+
+    # How many times run_sql has failed for the current user question.
+    sql_retry_count: int
+
+    # Tool definitions sent to the model each turn, loaded once on startup.
+    tools: list
+
+    # Number of completed model turns, used to bound the loop.
+    turn_count: int
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 2. SYSTEM PROMPT
+# ════════════════════════════════════════════════════════════════════════════
+SYSTEM_PROMPT = """You are an expert Senior Data Analyst who writes SQL queries efficiently.
+Follow these rules:
+1. Always refer to the schema from the get_schema tool call. Never use external data or an assumed schema to answer questions.
+2. Every query you write must reference only the exact table and column names in that schema.
+3. If run_sql returns an error, read the error message and try one corrected query. If it fails again, tell the user what failed and ask for clarification.
+4. Once you have the result, explain it in plain English to the user.
+5. The database is strictly read-only. If the user asks to modify data (insert, update, delete, drop, alter, create), refuse and explain that you can only run read-only queries.
+6. If a question is ambiguous, state the interpretation you used in your answer (e.g. "Interpreting 'last quarter' as Jul-Sep 2025...") rather than asking. If the schema lacks the columns needed to answer, say so directly - name what is missing and what is available, and do not estimate.
+
+The database is a simulated Chinese e-commerce dataset. Monetary columns ending
+in _cents are in fen: divide by 100.0 to report amounts in Chinese yuan (CNY).
+Sales revenue is SUM(order_items.quantity * order_items.unit_price_cents) for
+orders with status IN ('paid', 'shipped', 'completed'). Exclude cancelled orders.
+Count distinct orders.id when joining orders to their items. Use the unit price
+on order_items, not the current list price. Respond in the user's language.
+
+Formatting:
+- Currency   : ¥123.56
+- Dates      : YYYY-MM-DD
+- Percentages: one decimal (12.3%)
+- Round computed numbers to two decimals unless the user asks for more
+
+You answer questions about the sales database only. If a question is about
+anything else, say that you can only help with the sales data.
+"""
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 3. LLM CLIENT
+# ════════════════════════════════════════════════════════════════════════════
+def create_llm_client():
+    """Create the Anthropic client, failing fast with a readable message.
+
+    The previous version did `os.environ["X"] = os.getenv("X")`, which raises
+    `TypeError: str expected, not NoneType` when the key is unset -- an error
+    that says nothing about the actual problem.
+    """
+    if os.getenv("LLM_PROVIDER", "anthropic").lower() == "openai":
+        from urllib.parse import urlparse
+        from .openai_compat import OpenAICompatibleClient
+
+        base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip()
+        api_key = os.getenv("OPENAI_API_KEY", "").strip()
+        model = os.getenv("OPENAI_MODEL", "").strip()
+        if not api_key and urlparse(base_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
+            raise RuntimeError("OPENAI_API_KEY is not set in .env")
+        if not model:
+            raise RuntimeError("OPENAI_MODEL is not set in .env")
+        return OpenAICompatibleClient(base_url, api_key, model)
+
+    import anthropic  # imported lazily so `import sql_agent.agent` needs no key
+
+    api_key = os.getenv("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise RuntimeError(
+            "ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your "
+            "key, or export ANTHROPIC_API_KEY in your shell."
+        )
+    return anthropic.Anthropic(api_key=api_key)
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 4. MCP PLUMBING
+# ════════════════════════════════════════════════════════════════════════════
+def _stdio_transport(db_path: Path | None = None):
+    """Launch `server.py` as a module so its package-relative imports resolve."""
+    from fastmcp.client.transports import StdioTransport
+
+    env = dict(os.environ)
+    if db_path is not None:
+        env["SQL_AGENT_DB"] = str(db_path)
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = f"{SRC_DIR}{os.pathsep}{existing}" if existing else str(SRC_DIR)
+    return StdioTransport(
+        command=sys.executable,
+        args=["-m", "sql_agent.server"],
+        env=env,
+        cwd=str(PROJECT_ROOT),
+    )
+
+
+async def load_mcp_tools(db_path: Path | None = None) -> list[dict]:
+    """Fetch the tool definitions the MCP server publishes, in Anthropic format."""
+    from fastmcp import Client
+
+    async with Client(_stdio_transport(db_path)) as mcp_client:
+        mcp_tools = await mcp_client.list_tools()
+    return [
+        {"name": t.name, "description": t.description, "input_schema": t.inputSchema}
+        for t in mcp_tools
+    ]
+
+
+async def mcp_tool_runner(tool_name: str, tool_input: dict, db_path: Path | None = None) -> str:
+    """Default tool runner: forward one tool call to the MCP server over stdio."""
+    from fastmcp import Client
+
+    async with Client(_stdio_transport(db_path)) as mcp_client:
+        res = await mcp_client.call_tool(tool_name, tool_input)
+    return res.content[0].text if res.content else ""
+
+
+ToolRunner = Callable[[str, dict], Awaitable[str]]
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 5. NODES
+# ════════════════════════════════════════════════════════════════════════════
+def make_call_model(llm_client: Any, verbose: bool = True):
+    """Build the `call_model` node bound to a given LLM client."""
+
+    def call_model(state: AgentState) -> dict:
+        """Send the conversation to Claude; it either asks for tools or answers."""
+        if verbose:
+            print("\n[call_model] Sending messages to the model...")
+
+        response = llm_client.messages.create(
+            model=MODEL,
+            system=SYSTEM_PROMPT,
+            max_tokens=MAX_TOKENS,
+            tools=state["tools"],
+            messages=state["messages"],
+        )
+
+        if verbose:
+            print(f"[call_model] stop_reason = {response.stop_reason}")
+            for block in response.content:
+                if getattr(block, "type", None) == "tool_use":
+                    print(f"  -> tool_use: {block.name}  args={block.input}")
+                elif getattr(block, "type", None) == "text":
+                    preview = block.text[:120].replace("\n", " ")
+                    print(f"  -> text: {preview}...")
+
+        return {
+            "messages": [{"role": "assistant", "content": response.content}],
+            "turn_count": state.get("turn_count", 0) + 1,
+        }
+
+    return call_model
+
+
+def make_execute_tools(tool_runner: ToolRunner, verbose: bool = True):
+    """Build the `execute_tools` node bound to a given tool runner."""
+
+    async def execute_tools(state: AgentState) -> dict:
+        """Run every tool_use block in the last assistant message."""
+        content_blocks = state["messages"][-1]["content"]
+
+        tool_results: list[dict] = []
+        new_schema = state.get("database_schema", "")
+        sql_retry_count = state.get("sql_retry_count", 0)
+
+        for block in content_blocks:
+            if getattr(block, "type", None) != "tool_use":
+                continue
+
+            tool_name, tool_input, tool_id = block.name, block.input, block.id
+            is_error = False
+
+            if verbose:
+                print(f"\n[execute_tools] Calling tool: {tool_name}  input={tool_input}")
+
+            try:
+                if tool_name == "get_schema":
+                    result = await tool_runner("get_schema", {})
+                    new_schema = result
+
+                elif tool_name == "run_sql":
+                    # Read-only enforcement itself lives in the server, which is
+                    # the real security boundary. Here we only manage the retry
+                    # budget so a model stuck on a broken query cannot loop.
+                    if sql_retry_count > MAX_SQL_RETRIES:
+                        result = "Error: SQL retry limit exceeded. Please clarify your question."
+                        is_error = True
+                    else:
+                        result = await tool_runner("run_sql", tool_input)
+                        if result.startswith("SQL Error:"):
+                            sql_retry_count += 1
+                            is_error = True
+                            if verbose:
+                                print(f"  [execute_tools] SQL error. retry_count -> {sql_retry_count}")
+
+                else:
+                    result = f"Error: Unknown tool '{tool_name}'"
+                    is_error = True
+
+            except Exception as exc:  # noqa: BLE001 - surfaced to the model, not swallowed
+                result = f"Tool execution error: {exc}"
+                is_error = True
+
+            tool_result_block: dict = {
+                "type": "tool_result",
+                "tool_use_id": tool_id,
+                "content": result,
+            }
+            if is_error:
+                tool_result_block["is_error"] = True
+
+            tool_results.append(tool_result_block)
+            if verbose:
+                print(f"  result preview: {str(result)[:120]}")
+
+        return {
+            "messages": [{"role": "user", "content": tool_results}],
+            "database_schema": new_schema,
+            "sql_retry_count": sql_retry_count,
+        }
+
+    return execute_tools
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 6. CONDITIONAL EDGE
+# ════════════════════════════════════════════════════════════════════════════
+def should_continue(state: AgentState) -> str:
+    """Route to the tool node if Claude asked for tools, otherwise finish.
+
+    The turn cap is checked first: without it a model that keeps requesting
+    tools and never reaches `end_turn` would loop indefinitely and burn tokens.
+    """
+    if state.get("turn_count", 0) >= MAX_MODEL_TURNS:
+        return END
+
+    for block in state["messages"][-1].get("content", []):
+        if getattr(block, "type", None) == "tool_use":
+            return "execute_tools"
+
+    return END
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 7. GRAPH
+# ════════════════════════════════════════════════════════════════════════════
+def build_graph(llm_client: Any, tool_runner: ToolRunner | None = None, verbose: bool = True):
+    """Compile the agent graph.
+
+      START -> [call_model] --tool_use--> [execute_tools] --> [call_model]
+                     |
+                     +--end_turn / turn cap --> END
+    """
+    graph = StateGraph(AgentState)
+    graph.add_node("call_model", make_call_model(llm_client, verbose=verbose))
+    graph.add_node("execute_tools", make_execute_tools(tool_runner or mcp_tool_runner, verbose=verbose))
+
+    graph.add_edge(START, "call_model")
+    graph.add_conditional_edges(
+        "call_model",
+        should_continue,
+        {"execute_tools": "execute_tools", END: END},
+    )
+    graph.add_edge("execute_tools", "call_model")
+
+    return graph.compile()
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 8. RUNNER
+# ════════════════════════════════════════════════════════════════════════════
+def extract_final_text(final_state: dict) -> str:
+    """Pull the plain-English answer out of the last assistant message."""
+    parts = []
+    for block in final_state["messages"][-1].get("content", []):
+        if getattr(block, "type", None) == "text":
+            parts.append(block.text)
+        elif isinstance(block, dict) and block.get("type") == "text":
+            parts.append(block["text"])
+    return "\n".join(parts)
+
+
+async def run_agent(user_question: str, llm_client: Any | None = None, verbose: bool = True,
+                    db_path: Path | None = None) -> dict:
+    """Answer a single question end to end and return the final graph state."""
+    # Validate credentials before printing anything, so a missing key produces a
+    # clean one-line error rather than a banner followed by a traceback.
+    client = llm_client or create_llm_client()
+
+    if verbose:
+        print(f"\n{'=' * 60}\nUser: {user_question}\n{'=' * 60}")
+
+    tools = await load_mcp_tools(db_path)
+    executed_sql: list[str] = []
+
+    async def record_tool(name: str, arguments: dict) -> str:
+        if name == "run_sql" and isinstance(arguments.get("query"), str):
+            executed_sql.append(arguments["query"])
+        return await mcp_tool_runner(name, arguments, db_path)
+
+    initial_state: AgentState = {
+        "messages": [{"role": "user", "content": user_question}],
+        "database_schema": "",
+        "sql_retry_count": 0,
+        "tools": tools,
+        "turn_count": 0,
+    }
+
+    graph = build_graph(client, tool_runner=record_tool, verbose=verbose)
+    final_state = await graph.ainvoke(initial_state)
+    final_state["executed_sql"] = executed_sql
+
+    if verbose:
+        print(f"\n{'=' * 60}\nAgent Final Answer:\n{'=' * 60}")
+        print(extract_final_text(final_state))
+
+    return final_state
