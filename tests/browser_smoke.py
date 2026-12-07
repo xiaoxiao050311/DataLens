@@ -35,6 +35,9 @@ def fixture_answer(question, path):
 
 
 def run():
+    os.environ['LLM_PROVIDER']='openai'
+    os.environ['OPENAI_MODEL']=''
+    os.environ['OPENAI_API_KEY']=''
     with tempfile.TemporaryDirectory() as temp:
         data, history = Path(temp)/'sales.db', Path(temp)/'history.db'
         build_demo_database(data)
@@ -50,9 +53,10 @@ def run():
         for q in ['年度销售趋势','商品分类排行','客单价分析']:
             add(None,q)
         calls = []
+        chosen_models = []
         async def runner(question, **kwargs):
             calls.append(kwargs['conversation_history'])
-            assert kwargs['model_settings'].model == 'demo-custom-model'
+            chosen_models.append(kwargs['model_settings'].model)
             a, sql, results = fixture_answer(question, data)
             return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=a)]}],
                     'executed_sql':sql,'query_results':results}
@@ -63,7 +67,11 @@ def run():
             assert settings.model == 'demo-custom-model'
             assert settings.api_key == 'fake-browser-test-key'
             return {'ok': True, 'tool_call_supported': True}
-        app = create_app(data, history, runner, model_tester=probe)
+        def discover(settings):
+            assert settings.base_url == 'http://127.0.0.1:3425/v1'
+            assert settings.api_key == 'fake-browser-test-key'
+            return ['demo-custom-model','demo-second-model','demo-third-model']
+        app = create_app(data, history, runner, model_tester=probe, model_discoverer=discover)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0))
             port = sock.getsockname()[1]
@@ -85,35 +93,61 @@ def run():
                 page.on('pageerror',lambda error: errors.append(str(error)))
                 page.goto(f'http://127.0.0.1:{port}/#analysis')
                 expect(page.locator('.session-link')).to_have_count(4)
-                page.get_by_role('button',name='模型设置',exact=True).click()
+                page.get_by_role('button',name='选择模型',exact=True).click()
+                expect(page.locator('#model-menu')).to_be_visible()
+                page.get_by_role('button',name='配置自定义模型',exact=True).click()
                 expect(page.get_by_role('dialog',name='模型设置')).to_be_visible()
                 expect(page.locator('#model-provider')).to_be_enabled()
+                page.get_by_role('button',name='添加供应商',exact=True).click()
+                page.locator('#provider-name').fill('Local Lab')
                 page.locator('#model-provider').select_option('openai')
                 page.locator('#model-base-url').fill('http://127.0.0.1:3425/v1')
-                page.locator('#model-id').fill('demo-custom-model')
                 page.locator('#model-api-key').fill('fake-browser-test-key')
                 expect(page.locator('#model-api-key')).to_have_attribute('type','password')
                 page.get_by_role('button',name='显示 API Key').click()
                 expect(page.locator('#model-api-key')).to_have_attribute('type','text')
                 page.get_by_role('button',name='隐藏 API Key').click()
-                page.get_by_role('button',name='测试连接',exact=True).click()
+                page.get_by_role('button',name='获取模型列表',exact=True).click()
+                expect(page.get_by_role('checkbox',name='导入 demo-custom-model',exact=True)).to_be_visible()
+                page.get_by_role('checkbox',name='导入 demo-custom-model',exact=True).check()
+                page.get_by_role('checkbox',name='导入 demo-second-model',exact=True).check()
+                page.get_by_role('button',name='导入所选模型（2）',exact=True).click()
+                expect(page.locator('#model-id')).to_have_value('demo-custom-model\ndemo-second-model')
+                page.get_by_role('button',name='测试首个模型',exact=True).click()
                 expect(page.locator('#model-settings-feedback')).to_contain_text('连接成功')
-                page.get_by_role('button',name='保存配置',exact=True).click()
-                expect(page.locator('#model-settings-feedback')).to_contain_text('配置已保存')
-                expect(page.locator('#current-model-name')).to_have_text('demo-custom-model')
+                page.get_by_role('button',name='保存供应商',exact=True).click()
+                expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
                 expect(page.locator('#model-api-key')).to_have_value('')
                 expect(page.locator('#keep-model-key')).to_be_checked()
-                # Capture the configured dialog without any visible secret.
+                page.get_by_role('button',name='添加供应商',exact=True).click()
+                page.locator('#provider-name').fill('Cloud Lab')
+                page.locator('#model-base-url').fill('https://example.test/v1')
+                page.locator('#model-api-key').fill('fake-cloud-key')
+                page.locator('#model-id').fill('cloud-a, cloud-b')
+                page.get_by_role('button',name='保存供应商',exact=True).click()
+                expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
+                expect(page.locator('.provider-item')).to_have_count(2)
                 screenshot = page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()
                     for i in range(0, len(encoded), 6000):
-                        print('MODEL_SETTINGS_SCREENSHOT:' + encoded[i:i+6000])
+                        print('CATALOG_SETTINGS_SCREENSHOT:' + encoded[i:i+6000])
                 page.get_by_role('button',name='关闭模型设置').click()
+                page.get_by_role('button',name='选择模型',exact=True).click()
+                expect(page.locator('.model-menu-group')).to_have_count(2)
+                expect(page.get_by_role('button',name='Local Lab：demo-custom-model',exact=True)).to_be_visible()
+                expect(page.get_by_role('button',name='Cloud Lab：cloud-b',exact=True)).to_be_visible()
+                screenshot=page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded=base64.b64encode(screenshot).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('CATALOG_PICKER_SCREENSHOT:'+encoded[i:i+6000])
+                page.get_by_role('button',name='Local Lab：demo-custom-model',exact=True).click()
+                expect(page.locator('#current-model-name')).to_have_text('demo-custom-model')
                 page.reload()
                 expect(page.locator('#current-model-name')).to_have_text('demo-custom-model')
                 expect(page.locator('.session-link')).to_have_count(4)
-                print('Model settings QA: password masked, probe succeeds, saved config persists across reload')
+                print('Model catalogue QA: bulk import, two provider groups, masked keys, saved selection persists')
                 page.get_by_role('button', name='哪个城市的销售额最高？', exact=True).click()
                 expect(page.locator('.chat-turn')).to_have_count(2)
                 expect(page.locator('.query-chart-card')).to_have_count(3)
@@ -171,11 +205,15 @@ def run():
                 page.locator('#question').press('Enter')
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(1)
                 expect(page.locator('#send')).to_be_enabled()
+                page.get_by_role('button',name='选择模型',exact=True).click()
+                page.get_by_role('button',name='Cloud Lab：cloud-b',exact=True).click()
+                expect(page.locator('#current-model-name')).to_have_text('cloud-b')
                 page.locator('#question').fill('这个城市每个月的销售额是多少？')
                 page.get_by_role('button',name='发送',exact=True).click()
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(2)
                 expect(page.locator('#send')).to_be_enabled()
                 assert calls[0] == [] and '广州' in calls[1][1]['content']
+                assert chosen_models == ['demo-custom-model','cloud-b'], chosen_models
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(2)
                 page.get_by_text('销售数据总览',exact=True).first.click()
@@ -184,17 +222,17 @@ def run():
                 page.get_by_role('button',name='打开会话侧栏').click()
                 page.get_by_role('button',name='模型设置',exact=True).click()
                 expect(page.get_by_role('dialog',name='模型设置')).to_be_visible()
-                expect(page.locator('#model-id')).to_have_value('demo-custom-model')
+                expect(page.locator('#model-id')).to_have_value('cloud-a\ncloud-b')
                 expect(page.locator('#model-api-key')).to_have_value('')
                 expect(page.locator('#keep-model-key')).to_be_checked()
                 box = page.locator('#model-settings-dialog').bounding_box()
                 assert box['x'] >= 0 and box['width'] <= 390 and box['height'] <= 844
-                expect(page.get_by_role('button',name='保存配置',exact=True)).to_be_visible()
+                expect(page.get_by_role('button',name='保存供应商',exact=True)).to_be_visible()
                 screenshot = page.screenshot(type='jpeg',quality=60)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()
                     for i in range(0, len(encoded), 6000):
-                        print('MODEL_MOBILE_SCREENSHOT:' + encoded[i:i+6000])
+                        print('CATALOG_MOBILE_SCREENSHOT:' + encoded[i:i+6000])
                 page.get_by_role('button',name='关闭模型设置').click()
                 page.get_by_role('button',name='打开会话侧栏').click()
                 expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')

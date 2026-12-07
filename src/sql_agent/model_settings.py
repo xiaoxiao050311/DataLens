@@ -122,6 +122,9 @@ class ModelSettingsStore:
         return ModelSettings(provider, normalized, model, api_key or "").validated()
 
     def save(self, settings: ModelSettings):
+        self._write_json(asdict(settings.validated()))
+
+    def _write_json(self, data):
         # Atomic replace. The old config remains valid if writing is interrupted.
         with self.lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -130,7 +133,7 @@ class ModelSettingsStore:
                 with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path.parent,
                                         prefix=".model_settings-", suffix=".tmp", delete=False) as temp:
                     temp_path = Path(temp.name)
-                    json.dump(asdict(settings.validated()), temp, ensure_ascii=False, indent=2)
+                    json.dump(data, temp, ensure_ascii=False, indent=2)
                     temp.flush()
                     os.fsync(temp.fileno())
                 os.replace(temp_path, self.path)

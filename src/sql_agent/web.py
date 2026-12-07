@@ -14,7 +14,8 @@ from pydantic import BaseModel, Field, SecretStr
 import httpx
 
 from .agent import extract_final_text, run_agent, test_model_connection
-from .model_settings import LOCAL_HOSTS, ModelSettingsStore, SettingsError
+from .model_settings import LOCAL_HOSTS, SettingsError
+from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .ecommerce import DEMO_DB, ROOT, build_demo_database, get_dashboard
 from .history import HistoryStore, SessionChanged, SessionNotFound
 
@@ -25,6 +26,8 @@ HISTORY_DB = ROOT / 'data' / 'query_history.db'
 class Question(BaseModel):
     question: str = Field(max_length=2000)
     session_id: str | None = Field(default=None, min_length=1, max_length=36)
+    model_provider_id: str | None = Field(default=None, max_length=80)
+    model_id: str | None = Field(default=None, max_length=256)
 
 
 class ModelConfiguration(BaseModel):
@@ -33,6 +36,28 @@ class ModelConfiguration(BaseModel):
     model: str
     api_key: SecretStr | None = None
     keep_api_key: bool = False
+
+
+class ProviderDraft(BaseModel):
+    provider_id: str | None = Field(default=None, max_length=80)
+    name: str = Field(max_length=80)
+    protocol: str
+    base_url: str
+    models: list[str] = Field(default_factory=list, max_length=MAX_MODELS)
+    api_key: SecretStr | None = None
+    keep_api_key: bool = False
+
+    def arguments(self):
+        return dict(pid=self.provider_id, name=self.name, protocol=self.protocol,
+                    base_url=self.base_url, models=self.models,
+                    api_key=self.api_key.get_secret_value() if self.api_key else None,
+                    keep_api_key=self.keep_api_key)
+
+
+class Selection(BaseModel):
+    provider_id: str = Field(max_length=80)
+    model: str = Field(max_length=256)
+
 
 
 def local_settings_only(request: Request):
@@ -48,12 +73,13 @@ def local_settings_only(request: Request):
 
 
 def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent_runner=None,
-               settings_path: Path | None = None, model_tester=None) -> FastAPI:
+               settings_path: Path | None = None, model_tester=None, model_discoverer=None) -> FastAPI:
     data_path, history_path = Path(data_path), Path(history_path)
     runner = agent_runner or run_agent
     store = HistoryStore(history_path)
-    settings_store = ModelSettingsStore(settings_path or history_path.with_name('model_settings.json'))
+    settings_store = ModelCatalogStore(settings_path or history_path.with_name('model_settings.json'))
     probe = model_tester or test_model_connection
+    discover = model_discoverer or discover_models
 
     @asynccontextmanager
     async def lifespan(app):
@@ -66,7 +92,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        if request.url.path.startswith('/api/model-settings'):
+        if request.url.path.startswith(('/api/model-settings', '/api/model-catalog')):
             # FastAPI otherwise includes the input value in validation errors.
             return JSONResponse(status_code=422, content={'detail': '模型配置格式不正确，请检查输入。'})
         return await request_validation_exception_handler(request, exc)
@@ -95,6 +121,8 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             settings = resolve_settings(body)
             try:
                 settings_store.save(settings)
+            except SettingsError as exc:
+                raise HTTPException(409, str(exc)) from None
             except OSError:
                 raise HTTPException(500, '无法保存本地模型配置，请检查目录写入权限。') from None
         return settings.public('local')
@@ -106,6 +134,8 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             with settings_store.lock:
                 settings_store.reset()
                 settings, source = settings_store.current()
+        except SettingsError as exc:
+            raise HTTPException(409, str(exc)) from None
         except OSError:
             raise HTTPException(500, '无法恢复 .env 配置，请检查目录写入权限。') from None
         return settings.public(source)
@@ -131,6 +161,60 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             else:
                 message = '模型测试失败，请检查地址、模型名称及工具调用兼容性。'
             raise HTTPException(502, message) from None
+
+    def catalog_response(response: Response, action):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            return action()
+        except SettingsError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except OSError:
+            raise HTTPException(500, '无法保存本地模型配置，请检查目录写入权限。') from None
+
+    @app.get('/api/model-catalog', dependencies=[Depends(local_settings_only)])
+    def get_catalog(response: Response):
+        return catalog_response(response, settings_store.public_catalog)
+
+    @app.put('/api/model-catalog/provider', dependencies=[Depends(local_settings_only)])
+    def save_provider(body: ProviderDraft, response: Response):
+        return catalog_response(response, lambda: settings_store.upsert(**body.arguments()))
+
+    @app.put('/api/model-catalog/active', dependencies=[Depends(local_settings_only)])
+    def select_model(body: Selection, response: Response):
+        return catalog_response(response, lambda: settings_store.activate(body.provider_id, body.model))
+
+    @app.delete('/api/model-catalog/provider/{provider_id}', dependencies=[Depends(local_settings_only)])
+    def remove_provider(provider_id: str, response: Response):
+        return catalog_response(response, lambda: settings_store.delete_provider(provider_id))
+
+    def draft_action(body: ProviderDraft, response: Response, action, require_models):
+        def execute():
+            with settings_store.lock:
+                _, _, settings = settings_store.draft(**body.arguments(), require_models=require_models)
+            try:
+                return action(settings)
+            except Exception as exc:
+                status = getattr(exc, 'status_code', None)
+                if isinstance(exc, httpx.HTTPStatusError):
+                    status = exc.response.status_code
+                if status in (401, 403):
+                    message = '认证失败，请检查 API Key 和权限。'
+                elif status == 429:
+                    message = '调用受限，请检查模型额度或频率限制。'
+                elif isinstance(exc, (httpx.TimeoutException, TimeoutError)) or type(exc).__name__ == 'APITimeoutError':
+                    message = '连接超时，请检查模型服务。'
+                else:
+                    message = '接口请求失败，请检查 API 地址和协议。若不支持自动获取模型列表，可手动批量填写。'
+                raise HTTPException(502, message) from None
+        return catalog_response(response, execute)
+
+    @app.post('/api/model-catalog/discover', dependencies=[Depends(local_settings_only)])
+    def discover_catalog(body: ProviderDraft, response: Response):
+        return draft_action(body, response, lambda settings: {'models': discover(settings)}, False)
+
+    @app.post('/api/model-catalog/test', dependencies=[Depends(local_settings_only)])
+    def test_catalog(body: ProviderDraft, response: Response):
+        return draft_action(body, response, probe, True)
 
     @app.get('/api/dashboard')
     def dashboard():
@@ -173,7 +257,15 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
         try:
-            settings, _ = settings_store.current()
+            if body.model_provider_id is not None or body.model_id is not None:
+                if not body.model_provider_id or not body.model_id:
+                    raise SettingsError('请选择完整的供应商和模型。')
+                settings = settings_store.for_selection(body.model_provider_id, body.model_id)
+            else:
+                settings, _ = settings_store.current()
+        except SettingsError:
+            raise HTTPException(400, '所选模型已不存在或未配置，请刷新模型列表后选择。') from None
+        try:
             result = await runner(question, db_path=data_path, verbose=False, conversation_history=context,
                                   model_settings=settings)
             answer = extract_final_text(result)

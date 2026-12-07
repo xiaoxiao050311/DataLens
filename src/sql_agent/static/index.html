@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Sales Studio · 销售分析</title>
   <link rel="stylesheet" href="/static/style.css?v=1.3.1">
-  <link rel="stylesheet" href="/static/chat.css?v=1.3.3">
+  <link rel="stylesheet" href="/static/chat.css?v=1.3.5">
   <script defer src="/static/charts.js?v=1.3.3"></script>
   <script defer src="/static/app.js?v=1.3.1"></script>
-  <script defer src="/static/chat.js?v=1.3.1"></script>
-  <link rel="stylesheet" href="/static/settings.css?v=1.3.4">
-  <script defer src="/static/settings.js?v=1.3.4"></script>
+  <script defer src="/static/chat.js?v=1.3.5"></script>
+  <link rel="stylesheet" href="/static/settings.css?v=1.3.5">
+  <script defer src="/static/settings.js?v=1.3.5"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
@@ -68,7 +68,7 @@
         <header class="chat-header">
           <button id="open-sidebar" class="icon-button mobile-only" type="button" aria-label="打开会话侧栏" aria-controls="sidebar" aria-expanded="false"><svg><use href="#icon-menu"></use></svg></button>
           <div class="chat-heading"><h1 id="chat-title">新建分析</h1><p id="chat-context">销售分析 · 最近 4 轮上下文</p></div>
-          <button id="current-model" class="current-model" type="button" aria-label="配置当前模型" title="模型设置"><span class="model-dot" aria-hidden="true"></span><span id="current-model-name">模型设置</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+
           <details id="chat-actions" class="chat-actions" hidden>
             <summary class="icon-button" aria-label="会话操作" title="会话操作"><svg><use href="#icon-more"></use></svg></summary>
             <div class="action-menu"><button id="delete-session" type="button"><svg class="ui-icon"><use href="#icon-trash"></use></svg>删除整个会话</button></div>
@@ -93,10 +93,22 @@
         </div>
         <div class="composer">
           <form id="query-form" class="composer-form">
-            <svg class="ui-icon composer-icon" aria-hidden="true"><use href="#icon-chat"></use></svg>
             <label class="sr-only" for="question">输入销售数据问题</label>
             <textarea id="question" rows="1" maxlength="2000" required placeholder="继续追问销售数据…"></textarea>
-            <button type="submit" id="send" class="send-button">发送</button>
+            <div class="composer-toolbar">
+              <span class="composer-mode"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chat"></use></svg>SQL 分析</span>
+              <div class="composer-actions">
+                <div class="model-picker">
+                  <button id="current-model" class="current-model" type="button" aria-label="选择模型" aria-expanded="false" aria-controls="model-menu" title="选择模型"><span class="model-dot" aria-hidden="true"></span><span id="current-model-name">选择模型</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg></button>
+                  <div id="model-menu" class="model-menu" hidden>
+                    <div class="model-menu-title">选择分析模型</div>
+                    <div id="model-menu-list" class="model-menu-list"></div>
+                    <button id="manage-models" type="button" class="model-menu-manage"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>配置自定义模型</button>
+                  </div>
+                </div>
+                <button type="submit" id="send" class="send-button">发送</button>
+              </div>
+            </div>
           </form>
           <div class="composer-hint"><span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span><span>结果来自模拟销售数据，请核对原始查询。</span></div>
         </div>
@@ -107,49 +119,66 @@
     <div class="settings-dialog-header">
       <div class="settings-heading">
         <span class="settings-heading-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg></span>
-        <div><h2 id="model-settings-title">模型设置</h2><p>连接你自己的 AI 模型服务</p></div>
+        <div><h2 id="model-settings-title">模型设置</h2><p>管理供应商、接口和可选模型</p></div>
       </div>
       <button id="close-model-settings" class="icon-button" type="button" aria-label="关闭模型设置"><svg><use href="#icon-close"></use></svg></button>
     </div>
-    <div id="model-settings-content" class="settings-content">
-      <div class="settings-source"><span id="model-source-badge">正在读取配置</span><span id="model-source-description">保存后应用于下一次分析。</span></div>
-      <form id="model-settings-form" autocomplete="off">
-        <div class="settings-field">
-          <label for="model-provider">接口协议</label>
-          <select id="model-provider" required>
-            <option value="openai">OpenAI 兼容 · Chat Completions</option>
-            <option value="anthropic">Anthropic · Messages</option>
-          </select>
-          <p class="field-hint">可使用官方 API、兼容中转服务或本地模型路由。</p>
-        </div>
-        <div class="settings-field">
-          <label for="model-base-url">API Base URL</label>
-          <input id="model-base-url" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
-          <p id="base-url-hint" class="field-hint">填写接口基础地址，不包含 /chat/completions。</p>
-        </div>
-        <div class="settings-field">
-          <label for="model-id">模型名称 <span>Model ID</span></label>
-          <input id="model-id" type="text" required maxlength="256" autocomplete="off" spellcheck="false" placeholder="填写服务端实际提供的模型 ID">
-          <p class="field-hint">支持自定义名称，必须与服务商提供的模型 ID 一致。</p>
-        </div>
-        <div class="settings-field">
-          <label for="model-api-key">API Key <span id="key-badge" class="key-status"></span></label>
-          <div class="password-field">
-            <input id="model-api-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" placeholder="输入 API Key">
-            <button id="toggle-model-key" type="button" aria-label="显示 API Key" aria-pressed="false">显示</button>
+    <div class="settings-layout">
+      <aside class="provider-rail" aria-label="模型供应商">
+        <div class="provider-rail-heading"><strong>供应商</strong><button id="add-provider" type="button" title="添加供应商" aria-label="添加供应商"><svg class="ui-icon"><use href="#icon-plus"></use></svg></button></div>
+        <div id="provider-list" class="provider-list"></div>
+        <p id="provider-empty" class="provider-empty">尚未添加供应商。</p>
+      </aside>
+      <div class="settings-content">
+        <form id="model-settings-form" autocomplete="off">
+          <div class="settings-editor-heading"><div><h3 id="provider-editor-title">添加供应商</h3><p id="provider-editor-subtitle">填写并保存属于此供应商的模型。</p></div><button id="delete-provider" type="button" class="delete-provider" hidden>删除供应商</button></div>
+          <div class="provider-grid">
+            <div class="settings-field">
+              <label for="provider-name">供应商名称</label>
+              <input id="provider-name" type="text" required maxlength="80" placeholder="例如 Magpie 或本地模型" autocomplete="off">
+            </div>
+            <div class="settings-field">
+              <label for="model-provider">接口协议</label>
+              <select id="model-provider" required>
+                <option value="openai">OpenAI 兼容</option>
+                <option value="anthropic">Anthropic Messages</option>
+              </select>
+            </div>
           </div>
-          <label id="keep-key-row" class="keep-key-row" hidden><input id="keep-model-key" type="checkbox"> 沿用当前已保存的密钥</label>
-          <p id="model-key-hint" class="field-hint">本机 OpenAI 兼容服务可以不填密钥。</p>
-        </div>
-        <div class="settings-info"><svg class="ui-icon" aria-hidden="true"><use href="#icon-laptop"></use></svg><div><strong>本机配置</strong><p>API Key 存在本机配置文件中，不会返回给网页或写入会话。请仅连接可信的服务；分析时会向所选服务发送问题及查询结果。</p></div></div>
-        <div id="model-settings-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></div>
-      </form>
+          <div class="settings-field">
+            <label for="model-base-url">API Base URL</label>
+            <input id="model-base-url" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+            <p id="base-url-hint" class="field-hint">填写基础地址，不包含 /chat/completions。</p>
+          </div>
+          <div class="settings-field">
+            <label for="model-api-key">API Key <span id="key-badge" class="key-status"></span></label>
+            <div class="password-field">
+              <input id="model-api-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" placeholder="输入 API Key">
+              <button id="toggle-model-key" type="button" aria-label="显示 API Key" aria-pressed="false">显示</button>
+            </div>
+            <label id="keep-key-row" class="keep-key-row" hidden><input id="keep-model-key" type="checkbox"> 沿用该供应商的密钥</label>
+            <p id="model-key-hint" class="field-hint">本机 OpenAI 兼容服务可以不填密钥。</p>
+          </div>
+          <div class="settings-field models-field">
+            <div class="model-field-heading"><label for="model-id">模型列表 <span id="model-count">0 个</span></label><button id="discover-models" class="settings-secondary compact-button" type="button">获取模型列表</button></div>
+            <textarea id="model-id" rows="4" spellcheck="false" placeholder="每行填写一个模型 ID，支持批量粘贴&#10;例如 deepseek-chat&#10;deepseek-reasoner"></textarea>
+            <p class="field-hint">每行一个模型 ID（也支持逗号分隔）；保存后将归入此供应商。</p>
+            <section id="discovery-panel" class="discovery-panel" hidden aria-label="导入模型">
+              <div class="discovery-toolbar"><input id="discovery-search" type="search" placeholder="搜索可导入模型" aria-label="搜索可导入模型"><button id="select-discovered" type="button">全选可见</button></div>
+              <div id="discovery-list" class="discovery-list"></div>
+              <div class="discovery-footer"><button id="cancel-discovery" type="button" class="settings-reset">取消</button><button id="import-discovered" type="button" class="settings-primary compact-button">导入所选模型</button></div>
+            </section>
+          </div>
+          <div class="settings-info"><svg class="ui-icon" aria-hidden="true"><use href="#icon-laptop"></use></svg><div><strong>本机配置</strong><p>密钥不会返回到网页或上传到 GitHub。同一供应商的模型共用接口和密钥；分析数据将发送至你选择的可信服务。</p></div></div>
+          <div id="model-settings-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></div>
+        </form>
+      </div>
     </div>
     <div class="settings-dialog-footer">
-      <button id="reset-model-settings" class="settings-reset" type="button" title="删除界面保存的配置，重新使用 .env">恢复 .env</button>
+      <span class="settings-footer-note">保存供应商后，在聊天框内切换模型。</span>
       <div class="settings-footer-actions">
-        <button id="test-model-settings" class="settings-secondary" type="button">测试连接</button>
-        <button type="submit" form="model-settings-form" id="save-model-settings" class="settings-primary">保存配置</button>
+        <button id="test-model-settings" class="settings-secondary" type="button">测试首个模型</button>
+        <button type="submit" form="model-settings-form" id="save-model-settings" class="settings-primary">保存供应商</button>
       </div>
     </div>
   </dialog>

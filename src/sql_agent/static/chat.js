@@ -60,6 +60,7 @@ function messageError(text) {
 }
 function setBusy(busy) {
   chatState.busy = busy;
+  if (typeof window.refreshModelControls === "function") window.refreshModelControls();
   for (const id of ['new-session','session-search','retry-sessions','load-earlier','delete-session','question','send']) byId(id).disabled = busy;
   document.querySelectorAll('.session-link, .turn-action, [data-prompt]').forEach(el => {el.disabled = busy;});
 }
@@ -252,7 +253,7 @@ function pendingTurn(question) {
 }
 async function submitQuestion(event) {
   event.preventDefault();
-  if (chatState.busy) return;
+  if (chatState.busy || window.modelSwitchInProgress) return;
   const input = byId('question');
   const question = input.value.trim();
   if (!question) { input.focus(); return; }
@@ -273,7 +274,7 @@ async function submitQuestion(event) {
   };
   const timer = setInterval(() => {pending.elapsed.textContent = duration();}, 250);
   try {
-    const result = await request('/api/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question,session_id:sessionId})});
+    const result = await request('/api/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question,session_id:sessionId,...(window.getSelectedModel?.() || {})})});
     chatState.active = {...chatState.active, session_id:result.session_id, title:chatState.active?.title || question.replace(/\s+/g,' ').slice(0,48)};
     chatState.turns.push(result);
     chatState.total++;
