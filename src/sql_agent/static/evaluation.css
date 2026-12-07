@@ -85,8 +85,8 @@ dialog{border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 46px #1
 .eval-comparison-value{font-size:12px;font-weight:750;color:#315fbd;font-variant-numeric:tabular-nums}
 .eval-comparison-track{height:7px;border-radius:9px;background:#e7edf7;overflow:hidden}
 .eval-comparison-fill{display:block;height:100%;border-radius:9px;background:#4778e8}
-.eval-results[data-mode="safety"] .metric-grid{grid-template-columns:1fr}
-.eval-results[data-mode="safety"] .metric-grid .stat-card:not(:last-child){display:none}
+#eval-results[data-mode="safety"] .metric-grid{grid-template-columns:1fr}
+#eval-results[data-mode="safety"] .metric-grid .stat-card:not(:last-child){display:none}
 .eval-main .panel{border-color:#e3eaf4;border-radius:12px;box-shadow:0 5px 18px #1c35580a}
 .eval-main .primary{background:#3569dc;border-color:#3569dc;border-radius:8px}
 .eval-main .primary:hover:not(:disabled){background:#2856bf;border-color:#2856bf}

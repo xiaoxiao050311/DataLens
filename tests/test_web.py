@@ -269,3 +269,21 @@ def test_dashboard_api_applies_global_filters_and_validates_dates(tmp_path):
         assert result['filters']['end_date'] == '2025-06-30'
         assert client.get('/api/dashboard', params={
             'start_date': '2025-06-30', 'end_date': '2025-01-01'}).status_code == 400
+
+
+def test_dashboard_export_returns_filtered_xlsx(tmp_path):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
+    build_demo_database(data)
+    with TestClient(create_app(data, history), base_url='http://127.0.0.1') as client:
+        response=client.get('/api/dashboard/export',params={
+            'dimension':'product','start_date':'2025-01-01','end_date':'2025-12-31'})
+        assert response.status_code==200
+        assert response.headers['content-type'].startswith(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        workbook=load_workbook(BytesIO(response.content),data_only=True)
+        rows=list(workbook.active.values)
+        assert rows[0]==('商品','商品类目','有效订单','售出件数','销售收入（元）')
+        assert len(rows)>1
+        workbook.close()

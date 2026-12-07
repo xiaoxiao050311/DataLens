@@ -105,8 +105,7 @@ class JobTests(unittest.TestCase):
         self.assertEqual(detail['error'],'RuntimeError')
         self.assertNotIn('secret-token',jobs.report(done['id'],'json').read_text(encoding='utf-8'))
 
-if __name__=='__main__':
-    unittest.main()
+
 
 
     def test_history_lists_and_loads_multiple_persisted_reports(self):
@@ -125,3 +124,6 @@ if __name__=='__main__':
         self.assertEqual(loaded['models'][0]['model'],'Provider / A')
         self.assertEqual(jobs.detail(first['id'],0,self.cases[0]['id'])['reference_sql'],self.cases[0]['sql'])
         self.assertTrue(jobs.report(first['id'],'json').is_file())
+
+if __name__=='__main__':
+    unittest.main()
