@@ -387,8 +387,15 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         return source_action(response, lambda: sources.update(source_id,body.name,body.archived))
 
     @app.get('/api/dashboard')
-    def dashboard():
-        return get_dashboard(data_path)
+    def dashboard(start_date: str = Query(default='2025-01-01', max_length=10),
+                  end_date: str = Query(default='2025-12-31', max_length=10),
+                  city: str | None = Query(default=None, max_length=80),
+                  category: str | None = Query(default=None, max_length=80)):
+        try:
+            return get_dashboard(data_path, start_date=start_date, end_date=end_date,
+                                 city=city, category=category)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
 
     @app.get('/api/history', dependencies=[Depends(local_only)])
     def history(response: Response):
