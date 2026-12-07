@@ -197,8 +197,12 @@ function renderDashboardDimension() {
   chart.setAttribute('aria-label', config.aria);
   chart.replaceChildren();
   const allRows = config.rows || [];
-  const rows = dashboardDimension==='time' ? allRows : allRows.slice(0,10);
+  const rows = dashboardDimension==='time'
+    ? (grain==='day'&&allRows.length>31?allRows.slice(-31):allRows)
+    : allRows.slice(0,10);
   chart.classList.toggle('dense-chart',dashboardDimension==='time'&&grain!=='month');
+  if(dashboardDimension==='time'&&grain==='day'&&allRows.length>31)
+    subtitle.textContent='按日汇总 · 最近 31 个有数据日期 · 单位：元';
   const maximum = Math.max(1, ...rows.map(row => row.revenue_cents));
   rows.forEach((row,index) => {
     const item = document.createElement('div');

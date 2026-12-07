@@ -375,16 +375,35 @@ def run():
                 page.locator('.dimension-tab[data-dimension="time"]').click()
                 page.locator('#overview-time-grain').select_option('day')
                 expect(page.locator('#overview-chart-title')).to_have_text('每日销售收入')
+                assert page.locator('#chart .bar-wrap').count() <= 31
                 page.locator('#overview-reset').click()
                 expect(page.locator('#overview-city')).to_have_value('')
                 page.locator('#overview-time-grain').select_option('month')
                 expect(page.locator('#overview-filter-status')).to_contain_text('全部城市')
                 expect(page.locator('#overview-period')).to_contain_text('2025-12-28')
+                page.locator('#overview-time-grain').select_option('day')
+                assert page.locator('#chart .bar-wrap').count() <= 31
+                page.locator('#overview-time-grain').select_option('month')
                 overview_screenshot=page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
                     encoded=base64.b64encode(overview_screenshot).decode()
                     for i in range(0,len(encoded),6000):
                         print('OVERVIEW_UI_DESKTOP_SCREENSHOT:'+encoded[i:i+6000])
+                page.locator('#overview-details').scroll_into_view_if_needed()
+                overview_table_screenshot=page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded=base64.b64encode(overview_table_screenshot).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('OVERVIEW_TABLE_DESKTOP_SCREENSHOT:'+encoded[i:i+6000])
+                page.locator('#overview').evaluate('(el)=>el.scrollTop=0')
+                page.set_viewport_size({'width':390,'height':844})
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                overview_mobile=page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded=base64.b64encode(overview_mobile).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('OVERVIEW_UI_MOBILE_SCREENSHOT:'+encoded[i:i+6000])
+                page.set_viewport_size({'width':1536,'height':1024})
                 expect(page.locator('#overview-category')).to_have_value('')
                 page.locator('.dimension-tab[data-dimension="city"]').click()
                 page.locator('#overview-table-search').fill('上海')

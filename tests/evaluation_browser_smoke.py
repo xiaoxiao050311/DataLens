@@ -110,7 +110,6 @@ def run():
                 expect(page.get_by_role('heading',name='模型评估',exact=True)).to_be_visible()
                 mobile_evaluation = page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
-                    import base64
                     encoded = base64.b64encode(mobile_evaluation).decode()
                     for i in range(0,len(encoded),6000):
                         print('EVALUATION_MOBILE_SCREENSHOT:'+encoded[i:i+6000])
