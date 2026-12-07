@@ -213,3 +213,26 @@
   .settings-footer-status {display:none}
   .settings-footer-actions {margin-left:auto}
 }
+
+/* Wide settings workbench: both connection and models are visible at once. */
+@media(min-width:1120px) {
+  .model-settings-dialog {
+    width:min(1100px,calc(100vw - 64px));
+    height:min(710px,calc(100dvh - 64px));
+  }
+  .settings-layout {grid-template-columns:220px minmax(0,1fr)}
+  #model-settings-form {
+    display:grid;
+    grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);
+    gap:16px;
+    align-items:start;
+    overflow:visible;
+  }
+  .settings-editor-heading,.settings-info {grid-column:1/-1}
+  .settings-section {padding:16px 14px}
+  .connection-section .provider-grid {grid-template-columns:minmax(0,1fr);gap:12px}
+  .models-section .settings-section-heading {flex-wrap:wrap;align-items:center;gap:10px}
+  .configured-model-list {max-height:238px}
+  .batch-edit-bar {align-items:flex-start;gap:5px}
+  .batch-edit-bar>span {line-height:1.5}
+}

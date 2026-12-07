@@ -143,6 +143,17 @@ def run():
                 expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
                 expect(page.locator('#batch-model-editor')).to_be_hidden()
                 expect(page.locator('#settings-save-status')).to_have_text('保存后即生效，无需重启')
+                # At a desktop viewport, both configuration sections fit side by
+                # side and the first two models are in view without body scrolling.
+                connection = page.locator('.connection-section').bounding_box()
+                models_section = page.locator('.models-section').bounding_box()
+                content_box = page.locator('.settings-content').bounding_box()
+                model_list = page.locator('#configured-model-list').bounding_box()
+                assert abs(connection['y'] - models_section['y']) < 2, (connection, models_section)
+                assert models_section['x'] > connection['x'] + connection['width']
+                assert model_list['y'] + model_list['height'] < content_box['y'] + content_box['height'], (model_list, content_box)
+                print('Wide settings QA: API connection and model list displayed side by side')
+
                 print('Settings UI QA: grouped sections, model rows, removal and batch editing, dirty status')
                 screenshot = page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
