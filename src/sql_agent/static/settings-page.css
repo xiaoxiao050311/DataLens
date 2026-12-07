@@ -73,6 +73,9 @@
   .settings-page .settings-section{width:100%}
 }
 @media(max-width:900px){
+  .settings-context-heading{margin-bottom:8px}
+  .settings-context .context-nav{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none}
+  .settings-context .context-nav a{flex:none;white-space:nowrap}
   .settings-main{flex:1 1 auto;min-height:0;width:100%;max-width:none;margin:0;padding:18px 12px 24px;overflow:auto}
   .settings-page .settings-layout{display:flex;flex-direction:column;min-height:0;margin:12px 10px 0}
   .settings-page .provider-rail{display:grid;grid-template-columns:1fr auto;gap:8px;padding:11px 12px;border-right:0;border-bottom:1px solid #e1e8f2;border-radius:11px 11px 0 0}
