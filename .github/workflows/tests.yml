@@ -33,3 +33,6 @@ jobs:
       # builds its own throwaway SQLite database in a temporary directory.
       - name: Run tests
         run: pytest
+
+      - name: Test visualization data model
+        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs

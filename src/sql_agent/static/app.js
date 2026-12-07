@@ -97,7 +97,7 @@ function addInlineText(element, text) {
   element.append(document.createTextNode(text.slice(position)));
 }
 
-function renderAnswer(target, answer) {
+function renderAnswer(target, answer, collapseTables = false) {
   target.replaceChildren();
   const lines = answer.split('\n');
   for (let i = 0; i < lines.length; i++) {
@@ -119,7 +119,14 @@ function renderAnswer(target, answer) {
       const wrapper = document.createElement('div');
       wrapper.className = 'answer-table';
       wrapper.append(table);
-      target.append(wrapper);
+      if (collapseTables) {
+        const details = document.createElement('details');
+        details.className = 'ai-table-details';
+        const summary = document.createElement('summary');
+        summary.textContent = '查看 AI 整理的表格';
+        details.append(summary, wrapper);
+        target.append(details);
+      } else target.append(wrapper);
     } else {
       const line = document.createElement('div');
       addInlineText(line, lines[i] || '\u00a0');
@@ -150,18 +157,21 @@ function queryMetadata(query, index) {
   return meta;
 }
 
-function renderQueryResults(target, queries) {
+function renderQueryResults(target, queries, collapse = true) {
   target.replaceChildren();
   const successful = (queries || []).map((query, index) => ({query, index}))
     .filter(({query}) => query.status === 'success');
   target.hidden = !successful.length;
   if (!successful.length) return;
-  const heading = document.createElement('h3');
-  heading.textContent = '数据库查询结果';
+  const details = document.createElement('details');
+  details.className = 'raw-result-details';
+  details.open = !collapse;
+  const summary = document.createElement('summary');
+  summary.textContent = `查看数据库原始结果（${successful.length} 条查询）`;
   const note = document.createElement('p');
   note.className = 'result-note';
   note.textContent = '以下数据直接来自数据库查询，不是 AI 生成的表格；每条查询最多返回 100 行。';
-  target.append(heading, note);
+  details.append(summary, note);
   for (const {query, index} of successful) {
     const section = document.createElement('section');
     section.className = 'query-result';
@@ -205,8 +215,9 @@ function renderQueryResults(target, queries) {
       warning.textContent = '结果超过 100 行，仅显示前 100 行。';
       section.append(warning);
     }
-    target.append(section);
+    details.append(section);
   }
+  target.append(details);
 }
 
 function sqlCopyButton(query) {
@@ -259,6 +270,22 @@ function renderSql(target, queries, legacySql = []) {
   target.append(details);
 }
 
+function renderDataCharts(target, queries) {
+  if (!target) return 0;
+  if (!window.SalesCharts) {
+    target.replaceChildren();
+    target.hidden = true;
+    return 0;
+  }
+  try { return window.SalesCharts.renderCharts(target, queries); }
+  catch (_) {
+    target.replaceChildren();
+    target.hidden = false;
+    target.textContent = '图表暂时无法显示，请查看原始查询结果。';
+    return 0;
+  }
+}
+
 function renderHistory(entries) {
   const list = byId('history-list');
   list.replaceChildren();
@@ -278,18 +305,26 @@ function renderHistory(entries) {
     const detail = document.createElement('div');
     detail.className = 'history-detail';
     detail.hidden = true;
-    const answer = document.createElement('div');
-    renderAnswer(answer, entry.answer);
-    const results = document.createElement('div');
-    results.className = 'database-results';
-    renderQueryResults(results, entry.query_results);
-    const sql = document.createElement('div');
-    renderSql(sql, entry.query_results, entry.sql);
-    detail.append(answer, results, sql);
     button.addEventListener('click', () => {
       detail.hidden = !detail.hidden;
       button.setAttribute('aria-expanded', String(!detail.hidden));
       button.textContent = detail.hidden ? '查看' : '收起';
+      if (detail.hidden) {
+        detail.replaceChildren();
+        return;
+      }
+      // Render chart DOM only for opened history entries, not all 50 records.
+      const answer = document.createElement('div');
+      const charts = document.createElement('div');
+      charts.className = 'query-charts';
+      const count = renderDataCharts(charts, entry.query_results);
+      renderAnswer(answer, entry.answer, count > 0);
+      const results = document.createElement('div');
+      results.className = 'database-results';
+      renderQueryResults(results, entry.query_results, count > 0);
+      const sql = document.createElement('div');
+      renderSql(sql, entry.query_results, entry.sql);
+      detail.append(answer, charts, results, sql);
     });
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -348,8 +383,9 @@ byId('query-form').addEventListener('submit', async (event) => {
     clearInterval(timer);
     progress.hidden = true;
     byId('answer-duration').textContent = `用时 ${elapsed()}`;
-    renderAnswer(byId('answer-text'), result.answer);
-    renderQueryResults(byId('answer-results'), result.query_results);
+    const chartCount = renderDataCharts(byId('answer-charts'), result.query_results);
+    renderAnswer(byId('answer-text'), result.answer, chartCount > 0);
+    renderQueryResults(byId('answer-results'), result.query_results, chartCount > 0);
     renderSql(byId('answer-sql'), result.query_results, result.sql);
     byId('answer').hidden = false;
     await refreshHistory();

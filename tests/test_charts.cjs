@@ -1,0 +1,95 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {buildChartSpecs, valueDomain, dateCoordinate, formatValue} = require('../src/sql_agent/static/charts.js');
+
+function result(columns, rows, options = {}) {
+  return {status: 'success', columns, rows, truncated: false, ...options};
+}
+
+test('chronological monthly metrics retain SQL values and use separate line scales', () => {
+  const rows = [['2025-03', 168, 76465], ['2025-01', 143, 68400], ['2025-02', 165, 82601]];
+  const query = result(['month', 'order_count', 'revenue_cny'], rows);
+  const before = JSON.stringify(query);
+  const {charts} = buildChartSpecs([query]);
+  assert.equal(charts.length, 2);
+  assert.deepEqual(charts.map(spec => [spec.kind, spec.metric]), [['line', 'order_count'], ['line', 'revenue_cny']]);
+  assert.deepEqual(charts[0].points.map(p => [p.label, p.value]), [['2025-01', 143], ['2025-02', 165], ['2025-03', 168]]);
+  assert.deepEqual(charts[1].points.map(p => p.value), [68400, 82601, 76465]);
+  assert.equal(JSON.stringify(query), before, 'never mutate original result rows');
+});
+
+test('time geometry uses actual intervals and preserves null gaps', () => {
+  const {charts} = buildChartSpecs([result(['month', 'revenue_cny'],
+    [['2025-01', 10], ['2025-02', null], ['2025-04', 30]])]);
+  assert.equal(charts[0].kind, 'line');
+  assert.deepEqual(charts[0].points.map(p => p.value), [10, null, 30]);
+  const x = charts[0].points.map(p => p.x);
+  assert.equal(x[2] - x[1], 2 * (x[1] - x[0]));
+  assert.equal(dateCoordinate('2025-02-30'), null);
+  assert.equal(dateCoordinate('2025-13'), null);
+  assert.notEqual(dateCoordinate('2024-02-29'), null);
+});
+
+test('numeric year or month dimensions are time values, not metrics', () => {
+  const {charts} = buildChartSpecs([result(['year', 'revenue'], [[2025, 8], [2024, 9]])]);
+  assert.equal(charts[0].kind, 'line');
+  assert.deepEqual(charts[0].points.map(p => p.label), ['2024', '2025']);
+});
+
+test('category comparisons sort numeric values and preserve negatives and zero', () => {
+  const {charts} = buildChartSpecs([result(['city', 'profit_cny'], [['上海', -10], ['杭州', 0], ['广州', 30]])]);
+  assert.equal(charts[0].kind, 'bar');
+  assert.deepEqual(charts[0].points.map(p => [p.label, p.value]), [['广州', 30], ['杭州', 0], ['上海', -10]]);
+  assert.deepEqual(valueDomain(charts[0].points), [-10, 30]);
+  assert.deepEqual(valueDomain([{value: 0}, {value: 0}]), [0, 1]);
+});
+
+test('only a complete explicitly named share metric becomes a donut', () => {
+  const {charts} = buildChartSpecs([result(['category', 'share_pct', 'revenue_cny'],
+    [['A', 60, 600], ['B', 40, 400]])]);
+  assert.deepEqual(charts.map(c => c.kind), ['donut', 'bar']);
+  assert.deepEqual(charts[0].points.map(p => [p.value, p.percent]), [[60, 60], [40, 40]]);
+  const fraction = buildChartSpecs([result(['category', 'share'], [['A', .6], ['B', .4]])]).charts[0];
+  assert.equal(fraction.kind, 'donut');
+  assert.deepEqual(fraction.points.map(p => p.percent), [60, 40]);
+  for (const rows of [[['A', 60], ['B', 20]], [['A', 1.1], ['B', -.1]], [['A', 100], ['B', 0]]]) {
+    assert.equal(buildChartSpecs([result(['category', 'share'], rows)]).charts[0].kind, 'bar');
+  }
+  assert.equal(buildChartSpecs([result(['category', 'revenue'], [['A', 60], ['B', 40]])]).charts[0].kind, 'bar');
+  assert.equal(buildChartSpecs([result(['category', 'share_pct'], [['A', .6], ['B', .4]])]).charts[0].kind, 'bar');
+});
+
+test('never chart truncated, errored, empty, scalar, duplicate or ambiguous results', () => {
+  const cases = [
+    result(['city','revenue'], [['A', 1], ['B', 2]], {truncated:true}),
+    result(['city','revenue'], [['A', 1], ['B', 2]], {status:'error'}),
+    result(['city','revenue'], []),
+    result(['total'], [[7]]),
+    result(['city','revenue'], [['A', 1], ['A', 2]]),
+    result(['city','name','revenue'], [['A','a',1], ['B','b',2]]),
+    result(['city','revenue'], [['A',1], ['B','2']]),
+    result(['city','id'], [['A',1], ['B',2]]),
+    result(['customer_id','revenue'], [[1,4], [2,5]]),
+    result(['city','revenue'], [['A',1], ['B']]),
+    result(['city','revenue'], [['A',1], ['B',Infinity]]),
+    result(['city','revenue'], Array.from({length:25}, (_, i) => ['C'+i,i])),
+    result(['city','revenue'], [['A',1], ['B',2]], {columns:['city','city']}),
+    result(['city','revenue'], [['A',1], ['B',null]]),
+  ];
+  for (const q of cases) assert.equal(buildChartSpecs([q]).charts.length, 0, JSON.stringify(q));
+});
+
+test('chart and metric count are bounded and failed queries keep original index', () => {
+  const dataset = result(['city','m1','m2','m3','m4'], [['A',1,2,3,4], ['B',2,4,6,8]]);
+  const {charts, limited} = buildChartSpecs([{status:'error'},dataset,dataset,dataset]);
+  assert.equal(charts.length, 6);
+  assert.deepEqual(charts.map(c => c.queryIndex), [1,1,1,2,2,2]);
+  assert.equal(limited, true);
+});
+
+test('formatValue does not turn missing values into zero or tiny values into zero', () => {
+  assert.equal(formatValue(null), '无数据');
+  assert.equal(formatValue(0), '0');
+  assert.notEqual(formatValue(.00000001), '0');
+  assert.equal(formatValue(794173), '794,173');
+});
