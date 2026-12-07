@@ -110,6 +110,7 @@
   function renderDefaultModels() {
     if (!defaultProviderSelect || !defaultModelSelect) return;
     const provider = catalog.providers.find(p=>p.id===defaultProviderSelect.value);
+    const previousModel = defaultModelSelect.value;
     defaultModelSelect.replaceChildren();
     if (!provider || !provider.models.length) {
       defaultModelSelect.append(el('option',null,'暂无可用模型'));
@@ -118,7 +119,8 @@
       return;
     }
     for (const model of provider.models) defaultModelSelect.append(el('option',null,model));
-    const preferred = catalog.active?.provider_id===provider.id ? catalog.active.model : provider.models[0];
+    const preferred = provider.models.includes(previousModel) ? previousModel :
+      catalog.active?.provider_id===provider.id ? catalog.active.model : provider.models[0];
     defaultModelSelect.value = provider.models.includes(preferred) ? preferred : provider.models[0];
     defaultModelSelect.disabled = working;
     if (activateDefaultButton)
