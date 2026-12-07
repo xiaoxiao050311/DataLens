@@ -52,3 +52,4 @@ jobs:
           if ! command -v google-chrome >/dev/null; then python -m playwright install --with-deps chromium; fi
           python tests/browser_smoke.py
           python tests/evaluation_browser_smoke.py
+          python tests/sources_browser_smoke.py

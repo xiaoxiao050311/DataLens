@@ -312,3 +312,14 @@ async def test_followup_includes_previous_turns_but_queries_current_database(mon
     assert state["executed_sql"] == ["SELECT 8 AS value"]
     assert state["sql_retry_count"] == 0
     assert extract_final_text(state) == "8 orders."
+
+
+async def test_imported_graph_uses_generic_schema_prompt():
+    client = StubClient([StubResponse([TextBlock("结果")], "end_turn")])
+    graph = build_graph(client, make_tool_runner({}), verbose=False,
+                        system_prompt=agent_module.GENERAL_SYSTEM_PROMPT)
+    await graph.ainvoke({"messages":[{"role":"user","content":"分析库存"}],
+                         "tools":[], "database_schema":"", "sql_retry_count":0,"turn_count":0})
+    assert client.messages.calls[0]["system"] == agent_module.GENERAL_SYSTEM_PROMPT
+    assert "order_items" not in client.messages.calls[0]["system"]
+    assert "untrusted" in client.messages.calls[0]["system"]

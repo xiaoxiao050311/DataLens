@@ -169,3 +169,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid #3
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}.pending-dots{animation:none}}
 .composer-form {margin:0}
 @media(max-width:680px){.sidebar:not(.drawer-open){visibility:hidden}.sidebar.drawer-open{visibility:visible}}
+
+/* Data source belongs to the conversation, not the model selection. */
+.chat-source-control{display:flex;align-items:center;gap:6px;font-size:12px;color:#537262;min-width:0;flex:none}
+.chat-source-control select{border:1px solid #cdded3;background:#f7faf8;border-radius:6px;padding:7px 9px;max-width:190px;color:#174c34;font:inherit;text-overflow:ellipsis}
+.chat-source-control select:disabled{opacity:1;color:#647d6d;cursor:default}
+#source-disclosure{text-align:center}
+@media(max-width:650px){.chat-source-control{flex-direction:column;align-items:flex-start;gap:2px;max-width:38%}.chat-source-control select{max-width:100%;padding:4px 5px}.chat-source-control>span{font-size:10px}.composer-hint{flex-wrap:wrap}}

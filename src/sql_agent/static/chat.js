@@ -1,6 +1,6 @@
 /* Session navigation and chronological messages. Data and context live on the server. */
 const storageKey = 'sales-studio-active-session';
-const chatState = {sessions: [], active: null, turns: [], nextBefore: null, total: 0, busy: false, listReady: false};
+const chatState = {sessions: [], active: null, turns: [], nextBefore: null, total: 0, busy: false, listReady: false, sourceId: "demo", sources: [{id:"demo",name:"电商演示数据",archived:false}]};
 const node = (tag, className, text) => {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -62,6 +62,7 @@ function setBusy(busy) {
   chatState.busy = busy;
   if (typeof window.refreshModelControls === "function") window.refreshModelControls();
   for (const id of ['new-session','session-search','retry-sessions','load-earlier','delete-session','question','send']) byId(id).disabled = busy;
+  byId('chat-source').disabled = busy || Boolean(chatState.active);
   document.querySelectorAll('.session-link, .turn-action, [data-prompt]').forEach(el => {el.disabled = busy;});
 }
 function formatTime(date) {
@@ -72,14 +73,14 @@ function formatTime(date) {
 function renderSidebar() {
   const list = byId('session-list');
   const filter = byId('session-search').value.trim().toLocaleLowerCase();
-  const sessions = chatState.sessions.filter(s => s.title.toLocaleLowerCase().includes(filter));
+  const sessions = chatState.sessions.filter(s => (s.title + ' ' + (chatState.sources.find(x => x.id === s.source_id)?.name || s.source_name || '')).toLocaleLowerCase().includes(filter));
   list.replaceChildren();
   for (const session of sessions) {
     const current = session.session_id === chatState.active?.session_id;
     const button = node('button', 'session-link' + (current ? ' selected' : ''));
     button.type = 'button';
     button.disabled = chatState.busy;
-    button.title = session.title + ' · ' + session.turn_count + ' 轮 · ' + formatTime(session.updated_at);
+    button.title = session.title + ' · ' + (chatState.sources.find(s => s.id === session.source_id)?.name || session.source_name || '电商演示数据') + ' · ' + session.turn_count + ' 轮 · ' + formatTime(session.updated_at);
     if (current) button.setAttribute('aria-current', 'true');
     button.append(icon('chat'), node('span', 'session-title', session.title));
     button.addEventListener('click', () => selectSession(session.session_id));
@@ -90,9 +91,30 @@ function renderSidebar() {
   empty.textContent = !chatState.listReady ? '会话加载失败或尚未完成。' : filter ? '没有匹配的会话。' : '暂无会话，开始一次分析吧。';
   byId('retry-sessions').hidden = chatState.listReady;
 }
+function renderSourceControls() {
+  const select = byId('chat-source');
+  const current = chatState.sources.find(s => s.id === chatState.sourceId);
+  const available = chatState.sources.filter(s => !s.archived || s.id === chatState.sourceId);
+  if (!current && chatState.active) available.push({id:chatState.sourceId,name:chatState.active.source_name || '原数据源',archived:true});
+  select.replaceChildren(...available.map(s => {
+    const option = node('option','',s.name + (s.archived ? '（已归档）' : ''));
+    option.value = s.id;
+    return option;
+  }));
+  select.value = chatState.sourceId;
+  select.disabled = chatState.busy || Boolean(chatState.active);
+  select.title = chatState.active ? '此会话已绑定数据源，切换请新建分析' : '选择新会话使用的数据源';
+  const imported = chatState.sourceId !== 'demo';
+  byId('demo-suggestions').hidden = imported;
+  byId('import-suggestions').hidden = !imported;
+  byId('chat-empty-description').textContent = imported ? '用自然语言探索当前导入的数据；AI 会根据实际表结构查询。' : '用自然语言探索销售数据，继续追问也能获得基于数据库的分析。';
+  byId('question').placeholder = imported ? '向当前数据源提问…' : '继续追问销售数据…';
+  byId('source-disclosure').textContent = imported ? '发送问题后，表结构和查询结果可能发往当前模型服务；请勿分析敏感数据。' : '结果来自模拟销售数据，请核对原始查询。';
+}
 function renderHeader() {
+  renderSourceControls();
   byId('chat-title').textContent = chatState.active?.title || '新建分析';
-  byId('chat-context').textContent = '销售分析 · 最近 4 轮上下文' + (chatState.active ? ' · ' + chatState.total + ' 轮已保存' : '');
+  byId('chat-context').textContent = (chatState.sourceId === 'demo' ? '销售分析' : '导入数据分析') + ' · 最近 4 轮上下文' + (chatState.active ? ' · ' + chatState.total + ' 轮已保存' : '');
   byId('chat-actions').hidden = !chatState.active;
   byId('chat-actions').open = false;
   byId('earlier-wrap').hidden = chatState.nextBefore === null;
@@ -113,7 +135,7 @@ function renderTurn(turn) {
   heading.append(node('strong', '', 'Sales Studio'), node('time', 'turn-time', formatTime(turn.created_at)));
   const answer = node('div', 'answer-content');
   const charts = node('div', 'query-charts');
-  const count = renderDataCharts(charts, turn.query_results);
+  const count = renderDataCharts(charts, turn.query_results, chatState.sourceId !== "demo");
   renderAnswer(answer, turn.answer, count > 0);
   const results = node('div', 'database-results');
   renderQueryResults(results, turn.query_results, count > 0);
@@ -139,6 +161,8 @@ function renderTranscript() {
 }
 function applySession(session) {
   chatState.active = session;
+  if (session) chatState.sourceId = session.source_id || 'demo';
+  else if (!chatState.sources.some(s => s.id === chatState.sourceId && !s.archived)) chatState.sourceId = 'demo';
   chatState.turns = session?.turns || [];
   chatState.total = session?.turn_count || 0;
   chatState.nextBefore = session?.next_before_id ?? null;
@@ -178,7 +202,20 @@ async function selectSession(id) {
 async function initialize() {
   setBusy(true);
   try {
+    try { chatState.sources = await request('/api/sources'); }
+    catch (error) { showNotice('数据源列表加载失败：' + error.message); }
     if (!await getSessions()) return;
+    const requested = new URLSearchParams(location.search).get('source');
+    if (requested) {
+      if (chatState.sources.some(s => s.id === requested && !s.archived)) {
+        chatState.sourceId = requested;
+        applySession(null);
+        openAnalysis();
+        history.replaceState(null,'',location.pathname + location.hash);
+        return;
+      }
+      showNotice('所选数据源不可用，请在数据源管理中重新选择。');
+    }
     let saved = null;
     try { saved = localStorage.getItem(storageKey); } catch (_) {}
     const matched = chatState.sessions.find(s => s.session_id === saved);
@@ -274,8 +311,8 @@ async function submitQuestion(event) {
   };
   const timer = setInterval(() => {pending.elapsed.textContent = duration();}, 250);
   try {
-    const result = await request('/api/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question,session_id:sessionId,...(window.getSelectedModel?.() || {})})});
-    chatState.active = {...chatState.active, session_id:result.session_id, title:chatState.active?.title || question.replace(/\s+/g,' ').slice(0,48)};
+    const result = await request('/api/query', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({question,session_id:sessionId,source_id:chatState.sourceId,...(window.getSelectedModel?.() || {})})});
+    chatState.active = {...chatState.active, session_id:result.session_id, source_id:chatState.sourceId, source_name:chatState.sources.find(s => s.id === chatState.sourceId)?.name, title:chatState.active?.title || question.replace(/\s+/g,' ').slice(0,48)};
     chatState.turns.push(result);
     chatState.total++;
     remember();
@@ -309,6 +346,11 @@ async function submitQuestion(event) {
   }
 }
 function bindChat() {
+  byId('chat-source').addEventListener('change', event => {
+    if (chatState.active || chatState.busy) return;
+    chatState.sourceId = event.target.value;
+    renderHeader();
+  });
   byId('new-session').addEventListener('click', () => selectSession(null));
   byId('session-search').addEventListener('input', renderSidebar);
   byId('retry-sessions').addEventListener('click', initialize);

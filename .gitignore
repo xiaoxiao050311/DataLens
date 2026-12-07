@@ -27,3 +27,6 @@ venv/
 
 # Local evaluation reports (may include provider outputs)
 /data/evaluation_reports/
+
+# Private imported datasets and metadata
+/data/sources/

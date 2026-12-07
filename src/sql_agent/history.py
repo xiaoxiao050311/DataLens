@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from .sources import DEMO_ID, DEMO_NAME
+
 CONTEXT_TURNS = 4
 
 
@@ -41,6 +43,11 @@ class HistoryStore:
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
                 revision INTEGER NOT NULL DEFAULT 0)""")
+            conversation_columns = {row[1] for row in db.execute('PRAGMA table_info(conversations)')}
+            if 'source_id' not in conversation_columns:
+                db.execute("ALTER TABLE conversations ADD COLUMN source_id TEXT NOT NULL DEFAULT 'demo'")
+            if 'source_name' not in conversation_columns:
+                db.execute("ALTER TABLE conversations ADD COLUMN source_name TEXT NOT NULL DEFAULT '电商演示数据'")
             db.execute("""CREATE TABLE IF NOT EXISTS query_history (
                 id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL,
@@ -77,7 +84,7 @@ class HistoryStore:
     def sessions(self):
         with self.connect() as db:
             return [dict(r) for r in db.execute("""SELECT c.id AS session_id, c.title,
-                c.created_at, c.updated_at, COUNT(h.id) AS turn_count
+                c.created_at, c.updated_at, c.source_id, c.source_name, COUNT(h.id) AS turn_count
                 FROM conversations c JOIN query_history h ON h.conversation_id=c.id
                 GROUP BY c.id ORDER BY MAX(h.id) DESC""")]
 
@@ -94,8 +101,16 @@ class HistoryStore:
             rows = rows[:20]
             count = db.execute('SELECT COUNT(*) FROM query_history WHERE conversation_id=?', (session_id,)).fetchone()[0]
             return {'session_id': session_id, 'title': session['title'], 'turn_count': count,
+                    'source_id': session['source_id'], 'source_name': session['source_name'],
                     'turns': [self.entry(r) for r in reversed(rows)],
                     'next_before_id': rows[-1]['id'] if has_more else None}
+
+    def source(self, session_id):
+        with self.connect() as db:
+            row = db.execute('SELECT source_id,source_name FROM conversations WHERE id=?', (session_id,)).fetchone()
+            if row is None:
+                raise SessionNotFound()
+            return row['source_id'], row['source_name']
 
     def context(self, session_id):
         if session_id is None:
@@ -109,18 +124,19 @@ class HistoryStore:
                               (session_id, CONTEXT_TURNS)).fetchall()
             return session['revision'], context_messages([self.entry(r) for r in reversed(rows)])
 
-    def append(self, session_id, revision, question, answer, sql, results):
+    def append(self, session_id, revision, question, answer, sql, results, *, source_id=None, source_name=DEMO_NAME):
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if session_id is None:
                 session_id = str(uuid4())
                 title = self.title(question)
-                db.execute('INSERT INTO conversations(id,title) VALUES(?,?)', (session_id, title))
+                db.execute('INSERT INTO conversations(id,title,source_id,source_name) VALUES(?,?,?,?)',
+                           (session_id, title, source_id or DEMO_ID, source_name))
             else:
-                current = db.execute('SELECT revision FROM conversations WHERE id=?', (session_id,)).fetchone()
+                current = db.execute('SELECT revision,source_id FROM conversations WHERE id=?', (session_id,)).fetchone()
                 if current is None:
                     raise SessionNotFound()
-                if current['revision'] != revision:
+                if current['revision'] != revision or (source_id is not None and current['source_id'] != source_id):
                     raise SessionChanged()
             cursor = db.execute("""INSERT INTO query_history(question,answer,sql_json,query_results_json,conversation_id)
                 VALUES(?,?,?,?,?)""", (question, answer, json.dumps(sql, ensure_ascii=False),

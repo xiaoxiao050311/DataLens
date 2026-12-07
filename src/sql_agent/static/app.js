@@ -262,14 +262,14 @@ function renderSql(target, queries, legacySql = []) {
   target.append(details);
 }
 
-function renderDataCharts(target, queries) {
+function renderDataCharts(target, queries, generic = false) {
   if (!target) return 0;
   if (!window.SalesCharts) {
     target.replaceChildren();
     target.hidden = true;
     return 0;
   }
-  try { return window.SalesCharts.renderCharts(target, queries); }
+  try { return window.SalesCharts.renderCharts(target, queries, generic); }
   catch (_) {
     target.replaceChildren();
     target.hidden = false;

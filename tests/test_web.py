@@ -20,7 +20,7 @@ def test_dashboard_and_history_persist_in_separate_database(tmp_path):
                     'duration_ms': 2.0, 'error': None}]}
 
     app = create_app(data, history, agent_runner=agent)
-    with TestClient(app) as client:
+    with TestClient(app, base_url='http://localhost') as client:
         assert client.get('/api/dashboard').json()['orders'] > 0
         result = client.post('/api/query', json={'question': '有多少订单？'})
         assert result.status_code == 200
@@ -30,7 +30,7 @@ def test_dashboard_and_history_persist_in_separate_database(tmp_path):
         assert trace['status'] == 'success' and trace['duration_ms'] == 2.0
         assert client.post('/api/query', json={'question': '   '}).status_code == 400
 
-    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+    with TestClient(create_app(data, history, agent_runner=agent), base_url='http://localhost') as client:
         saved = client.get('/api/history').json()
         assert saved[0]['question'] == '有多少订单？'
         assert saved[0]['answer'] == '有 1 个订单'
@@ -47,7 +47,7 @@ def test_failed_model_request_does_not_leak_details_or_create_success_history(tm
     async def agent(question, **kwargs):
         raise ValueError('secret-token-from-provider')
 
-    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+    with TestClient(create_app(data, history, agent_runner=agent), base_url='http://localhost') as client:
         result = client.post('/api/query', json={'question': '测试'})
         assert result.status_code == 502
         assert 'secret-token-from-provider' not in result.text
@@ -63,7 +63,7 @@ def test_delete_history_removes_only_selected_record_and_persists(tmp_path):
                 'executed_sql': ['SELECT 1']}
 
     app = create_app(data, history, agent_runner=agent)
-    with TestClient(app) as client:
+    with TestClient(app, base_url='http://localhost') as client:
         client.post('/api/query', json={'question': '第一条'})
         client.post('/api/query', json={'question': '第二条'})
         entries = client.get('/api/history').json()
@@ -73,7 +73,7 @@ def test_delete_history_removes_only_selected_record_and_persists(tmp_path):
         assert [row['question'] for row in client.get('/api/history').json()] == ['第一条']
         assert client.get('/api/dashboard').json()['orders'] > 0
 
-    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+    with TestClient(create_app(data, history, agent_runner=agent), base_url='http://localhost') as client:
         assert [row['question'] for row in client.get('/api/history').json()] == ['第一条']
 
 
@@ -85,13 +85,13 @@ def test_existing_history_is_migrated_without_losing_entries(tmp_path):
             question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL)""")
         db.execute('INSERT INTO query_history(question,answer,sql_json) VALUES(?,?,?)',
                    ('旧问题', '旧答案', '["SELECT 1"]'))
-    with TestClient(create_app(data, history)) as client:
+    with TestClient(create_app(data, history), base_url='http://localhost') as client:
         legacy = client.get('/api/history').json()[0]
         assert legacy['question'] == '旧问题'
         assert legacy['sql'] == ['SELECT 1']
         assert legacy['query_results'] == []
     # Starting the app again must be idempotent.
-    with TestClient(create_app(data, history)) as client:
+    with TestClient(create_app(data, history), base_url='http://localhost') as client:
         assert client.get('/api/history').json()[0] == legacy
 
 
@@ -108,7 +108,7 @@ def test_query_history_keeps_failed_attempt_separate_from_success(tmp_path):
         return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='完成')]}],
                 'executed_sql': [failure['sql'], success['sql']], 'query_results': [failure, success]}
 
-    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+    with TestClient(create_app(data, history, agent_runner=agent), base_url='http://localhost') as client:
         response = client.post('/api/query', json={'question': '测试'})
         assert response.status_code == 200
         assert response.json()['query_results'] == [failure, success]
@@ -127,7 +127,7 @@ def test_conversation_followups_are_isolated_and_restore_after_restart(tmp_path)
         return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text=f'回答：{question}')]}],
                 'executed_sql': [trace['sql']], 'query_results': [trace]}
 
-    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+    with TestClient(create_app(data, history, agent_runner=agent), base_url='http://localhost') as client:
         first = client.post('/api/query', json={'question': '哪个城市销售额最高？'}).json()
         session = first['session_id']
         assert calls[-1][1] == []
@@ -145,7 +145,7 @@ def test_conversation_followups_are_isolated_and_restore_after_restart(tmp_path)
         assert client.post('/api/query', json={'session_id': 'unknown', 'question': '测试'}).status_code == 404
         assert len(calls) == 3
 
-    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+    with TestClient(create_app(data, history, agent_runner=agent), base_url='http://localhost') as client:
         assert len(client.get('/api/conversations').json()) == 2
         detail = client.get(f'/api/conversations/{session}').json()
         assert detail['turn_count'] == 2
@@ -165,7 +165,7 @@ def test_conversation_context_is_bounded_and_failure_does_not_save_turn(tmp_path
             raise ValueError('provider error')
         return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='答' * 5000)]}]}
 
-    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+    with TestClient(create_app(data, history, agent_runner=agent), base_url='http://localhost') as client:
         assert client.post('/api/query', json={'question': '失败'}).status_code == 502
         assert client.get('/api/conversations').json() == []
         session = client.post('/api/query', json={'question': '问题0'}).json()['session_id']
@@ -192,14 +192,14 @@ def test_legacy_rows_become_independent_sessions_on_upgrade(tmp_path):
             query_results_json TEXT NOT NULL DEFAULT '[]')""")
         db.execute('INSERT INTO query_history(question,answer,sql_json) VALUES(?,?,?)',
                    ('旧问题', '旧答案', '["SELECT 1"]'))
-    with TestClient(create_app(data, history)) as client:
+    with TestClient(create_app(data, history), base_url='http://localhost') as client:
         sessions = client.get('/api/conversations').json()
         assert len(sessions) == 1 and sessions[0]['title'] == '旧问题'
         entry = client.get('/api/history').json()[0]
         assert entry['session_id'] == sessions[0]['session_id'] and entry['question'] == '旧问题'
         assert client.get('/api/conversations/' + entry['session_id']).json()['turns'] == [entry]
         assert entry['sql'] == ['SELECT 1']
-    with TestClient(create_app(data, history)) as client:
+    with TestClient(create_app(data, history), base_url='http://localhost') as client:
         assert client.get('/api/history').json()[0] == entry
 
 
@@ -230,7 +230,7 @@ def test_history_pagination_and_delete_session_isolated(tmp_path):
         revision, _ = store.context(session)
         store.append(session, revision, f'问题{i}', '回答', [], [])
     other = store.append(None, None, '独立会话', '回答', [], [])
-    with TestClient(create_app(data, history)) as client:
+    with TestClient(create_app(data, history), base_url='http://localhost') as client:
         seen = []
         cursor = None
         for expected_length in [20, 20, 5]:
