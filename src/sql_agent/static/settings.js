@@ -16,7 +16,7 @@
   const defaults = {openai:'https://api.openai.com/v1', anthropic:'https://api.anthropic.com'};
   let catalog = {providers:[],active:null};
   let loading = true, loadError = '', editing = null, working = false, dirty = false;
-  let discovered = [], selected = new Set();
+  let discovered = [], selected = new Set(), modelRowsKey = '';
   window.modelSwitchInProgress = false;
   window.getSelectedModel = () => catalog.active ? {model_provider_id:catalog.active.provider_id,model_id:catalog.active.model} : {};
   const el = (tag, cls, text) => {
@@ -120,7 +120,7 @@
     feedback.textContent = text;
     feedback.className = 'settings-feedback' + (style?' '+style:'');
     feedback.hidden = !text;
-    if (text && dialog.open) feedback.scrollIntoView({block:'nearest'});
+
   }
   function normalized(value) {
     try {const u=new URL(value.trim());return u.origin+u.pathname.replace(/\/+$/,'');}
@@ -132,6 +132,58 @@
   }
   function parseModels() {
     return [...new Set(models.value.split(/[\n,，;；]+/).map(x=>x.trim()).filter(Boolean))];
+  }
+  function providerInitial(name) {
+    const cleaned = name.trim().replace(/^[^\p{L}\p{N}]+/u,'');
+    return Array.from(cleaned || name.trim() || '+')[0].toUpperCase();
+  }
+  function setBatchEditor(open) {
+    byId('batch-model-editor').hidden = !open;
+    const button = byId('toggle-batch-models');
+    button.setAttribute('aria-expanded',String(open));
+    button.querySelector('span').textContent = open ? '收起批量编辑' : '批量编辑';
+    button.querySelector('use').setAttribute('href',open ? '#icon-close' : '#icon-plus');
+  }
+  function renderModelRows() {
+    const ids = parseModels();
+    const signature = JSON.stringify([ids,editing,catalog.active,working]);
+    if (signature === modelRowsKey) return;
+    modelRowsKey = signature;
+    const list = byId('configured-model-list');
+    list.replaceChildren();
+    byId('configured-model-empty').hidden = Boolean(ids.length);
+    for (const id of ids) {
+      const row = el('div','configured-model-row');
+      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('class','ui-icon');
+      svg.setAttribute('aria-hidden','true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg','use');
+      use.setAttribute('href','#icon-chat');
+      svg.append(use);
+      const name = el('span','configured-model-name',id);
+      name.title = id;
+      row.append(svg,name);
+      if (catalog.active?.provider_id === editing && catalog.active?.model === id)
+        row.append(el('span','configured-model-active','当前模型'));
+      const remove = el('button','remove-configured-model');
+      remove.type = 'button';
+      remove.title = '移除 '+id;
+      remove.setAttribute('aria-label','移除模型 '+id);
+      remove.disabled = working;
+      const cross = svg.cloneNode(true);
+      cross.querySelector('use').setAttribute('href','#icon-close');
+      remove.append(cross);
+      remove.addEventListener('click',() => {
+        if (working) return;
+        models.value = parseModels().filter(value=>value!==id).join('\n');
+        dirty = true;
+        if (!parseModels().length) setBatchEditor(true);
+        message('');
+        updateFields();
+      });
+      row.append(remove);
+      list.append(row);
+    }
   }
   function updateFields() {
     const saved = editingProvider();
@@ -151,6 +203,9 @@
     if (base.value.startsWith('http://')&&!loopback) byId('model-key-hint').textContent+=' 当前使用非加密 HTTP。';
     key.required=(anthropic||!loopback)&&!(available&&keep.checked);
     byId('model-count').textContent=parseModels().length+' 个';
+    byId('settings-save-status').textContent=dirty?'有未保存的修改':'保存后即生效，无需重启';
+    byId('settings-dirty-dot').classList.toggle('unsaved',dirty);
+    renderModelRows();
     byId('test-model-settings').disabled=working||!parseModels().length;
   }
   function hideKey() {
@@ -162,7 +217,7 @@
   function setWorking(value) {
     working=value;
     for(const id of ['provider-name','model-provider','model-base-url','model-id','model-api-key',
-      'toggle-model-key','add-provider','close-model-settings','delete-provider','discover-models','save-model-settings'])
+      'toggle-model-key','add-provider','close-model-settings','delete-provider','discover-models','save-model-settings','toggle-batch-models'])
       byId(id).disabled=value;
     byId('provider-list').querySelectorAll('button').forEach(b=>b.disabled=value);
     byId('import-discovered').disabled=value||!selected.size;
@@ -182,13 +237,22 @@
     const list=byId('provider-list');
     list.replaceChildren();
     byId('provider-empty').hidden=Boolean(catalog.providers.length);
+    byId('provider-count').textContent=String(catalog.providers.length);
     for(const p of catalog.providers) {
       const button=el('button','provider-item'+(p.id===editing?' selected':''));
       button.type='button';
       button.title=p.name;
       button.setAttribute('aria-label','编辑供应商：'+p.name);
       button.setAttribute('aria-pressed',String(p.id===editing));
-      button.append(el('strong',null,p.name),el('small',null,p.models.length+' 个模型'+(activeProvider()?.id===p.id?' · 当前选中':'')));
+      const content=el('span','provider-item-content');
+      content.append(el('strong',null,p.name),el('small',null,p.models.length+' 个模型 · '+(p.protocol==='openai'?'OpenAI':'Anthropic')));
+      button.append(el('span','provider-avatar',providerInitial(p.name)),content);
+      if(activeProvider()?.id===p.id){
+        const dot=el('span','provider-live-dot');
+        dot.title='当前聊天使用的供应商';
+        dot.setAttribute('aria-label','使用中');
+        button.append(dot);
+      }
       button.disabled=working;
       button.addEventListener('click',()=>{if(!working&&canDiscard()) edit(p.id);});
       list.append(button);
@@ -206,12 +270,16 @@
     hideKey();
     closeDiscovery();
     dirty=false;
+    setBatchEditor(!p || !p.models.length);
+    byId('editor-provider-icon').textContent=p?providerInitial(p.name):'+';
+    byId('provider-active-badge').hidden=!(p&&activeProvider()?.id===p.id);
     byId('provider-editor-title').textContent=p?.name||'添加供应商';
     byId('provider-editor-subtitle').textContent=p?'编辑接口与模型列表':'添加一个供应商，再批量导入模型。';
     byId('delete-provider').hidden=!p;
     message('');
     renderProviders();
     updateFields();
+    dialog.querySelector('.settings-content').scrollTop=0;
   }
   function canDiscard() {return !dirty || window.confirm('当前修改还未保存，确定放弃这些修改吗？');}
   async function open() {
@@ -229,10 +297,15 @@
   byId('open-model-settings').addEventListener('click',open);
   byId('manage-models').addEventListener('click',open);
   byId('add-provider').addEventListener('click',()=>{if(!working&&canDiscard())edit(null);});
+  byId('toggle-batch-models').addEventListener('click',()=>{
+    const open=byId('batch-model-editor').hidden;
+    setBatchEditor(open);
+    if(open)models.focus();
+  });
   byId('close-model-settings').addEventListener('click',()=>{if(!working&&canDiscard())dialog.close();});
   dialog.addEventListener('cancel',event=>{if(working||!canDiscard())event.preventDefault();});
   dialog.addEventListener('close',()=>{key.value='';hideKey();dirty=false;});
-  form.addEventListener('input',()=>{dirty=true;message('');updateFields();});
+  form.addEventListener('input',event=>{if(event.target.closest('#discovery-panel'))return;dirty=true;message('');updateFields();});
   protocol.addEventListener('change',()=>{
     base.value=defaults[protocol.value];
     key.value='';keep.checked=false;
@@ -255,7 +328,7 @@
   async function save() {
     if(working||!form.reportValidity())return;
     const body=payload();
-    if(!body.models.length){message('至少添加一个模型 ID。','error');models.focus();return;}
+    if(!body.models.length){message('至少添加一个模型 ID。','error');setBatchEditor(true);models.focus();return;}
     const previous=new Set(catalog.providers.map(p=>p.id));
     setWorking(true);message('正在保存供应商…','pending');
     try{
