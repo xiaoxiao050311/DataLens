@@ -20,6 +20,10 @@ The local Sales Studio chat now supports real provider streaming, live tool exec
 
 The local workbench retains the upstream three-layer read-only enforcement, adds catalogue isolation, bounded SQL/result size and execution time, typed SQL errors with a limited retry policy, and explicit incomplete-evidence warnings. See the [本地使用指南](docs/本地使用指南.md) for exact limits. Security regression runs against the real MCP tool without model credentials.
 
+## V1.8 — Saved analysis exports
+
+Export each completed conversation turn as Markdown or an offline HTML report (with the chat's deterministic charts, printable to PDF), or an Excel workbook of saved SQL results. Each successful query supports CSV download, and each chart supports PNG and SVG. Exports reuse the saved evidence and never call the model or rerun SQL. See the [本地使用指南](docs/本地使用指南.md) for formats and limitations.
+
 ## Overview
 
 Most "text-to-SQL" demos are a single prompt that returns a query string. This is a working agent: the loop is a LangGraph state machine, the database tools are served over MCP as a separate process, and the read-only guarantee is enforced in code rather than by asking the model nicely.

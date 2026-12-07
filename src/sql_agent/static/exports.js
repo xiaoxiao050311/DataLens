@@ -1,0 +1,77 @@
+/* Download saved evidence without running the model or database again. */
+(function (root) {
+  'use strict';
+  function save(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  async function fetchFile(path) {
+    const response = await fetch(path, {cache:'no-store'});
+    if (!response.ok) {
+      let detail;
+      try { detail = (await response.json()).detail; } catch (_) {}
+      throw new Error(typeof detail === 'string' ? detail : '请求失败（'+response.status+'）');
+    }
+    return response;
+  }
+  async function png(svg) {
+    const url = URL.createObjectURL(new Blob([svg], {type:'image/svg+xml;charset=utf-8'}));
+    try {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('无法生成 PNG，请尝试 SVG。'));
+        image.src = url;
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth * 2;
+      canvas.height = image.naturalHeight * 2;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      return await new Promise((resolve,reject) => canvas.toBlob(blob => blob
+        ? resolve(blob) : reject(new Error('PNG 生成失败，请尝试 SVG。')), 'image/png'));
+    } finally { URL.revokeObjectURL(url); }
+  }
+  const baseName = turn => 'sales-studio-analysis-'+turn.id;
+  const turnPath = (session,turn) => '/api/conversations/'+encodeURIComponent(session)+'/turns/'+encodeURIComponent(turn.id);
+  async function chartExport(turn, spec, format, chartIndex, generic) {
+    const svg = root.SalesCharts.exportSVG(spec,generic);
+    const blob = format==='png' ? await png(svg) : new Blob([svg], {type:'image/svg+xml;charset=utf-8'});
+    save(blob,baseName(turn)+'-query-'+(spec.queryIndex+1)+'-chart-'+(chartIndex+1)+'.'+format);
+  }
+  async function csvExport(session, turn, index, query) {
+    const res = await fetchFile(turnPath(session,turn)+'/queries/'+(index+1)+'/csv');
+    save(await res.blob(),baseName(turn)+'-query-'+(index+1)+(query.truncated?'-partial':'')+'.csv');
+  }
+  async function reportExport(session, turn, format, generic) {
+    const res = await fetchFile(turnPath(session,turn)+'/export/'+format);
+    if (format !== 'html') {
+      save(await res.blob(),baseName(turn)+'.'+format);
+      return;
+    }
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(await res.text(),'text/html');
+    const section = doc.getElementById('report-charts');
+    const charts = root.SalesCharts.buildChartSpecs(turn.query_results,generic).charts;
+    if (section && charts.length) {
+      const heading=doc.createElement('h2');
+      heading.textContent='数据可视化（基于已保存的查询结果）';
+      section.append(heading);
+      for(const spec of charts) {
+        const svg=parser.parseFromString(root.SalesCharts.exportSVG(spec,generic),'image/svg+xml');
+        if(svg.documentElement.localName !== 'svg') throw new Error('图表 SVG 生成失败。');
+        section.append(doc.importNode(svg.documentElement,true));
+      }
+    }
+    save(new Blob(['<!doctype html>\n',doc.documentElement.outerHTML],{type:'text/html;charset=utf-8'}),baseName(turn)+'.html');
+  }
+  root.SalesExports={chartExport,csvExport,reportExport};
+})(typeof globalThis !== 'undefined' ? globalThis : this);

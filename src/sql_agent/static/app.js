@@ -224,7 +224,7 @@ function queryMetadata(query, index) {
   return meta;
 }
 
-function renderQueryResults(target, queries, collapse = true) {
+function renderQueryResults(target, queries, collapse = true, onDownload = null) {
   target.replaceChildren();
   const successful = (queries || []).map((query, index) => ({query, index}))
     .filter(({query}) => query.status === 'success');
@@ -242,7 +242,16 @@ function renderQueryResults(target, queries, collapse = true) {
   for (const {query, index} of successful) {
     const section = document.createElement('section');
     section.className = 'query-result';
-    section.append(queryMetadata(query, index));
+    const metadata = queryMetadata(query, index);
+    if (onDownload) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'export-small-button query-export-action';
+      button.textContent = query.truncated ? '下载部分 CSV' : '下载 CSV';
+      button.addEventListener('click', () => onDownload(index, query));
+      metadata.append(button);
+    }
+    section.append(metadata);
     const table = document.createElement('table');
     const head = document.createElement('thead');
     const header = document.createElement('tr');
@@ -337,14 +346,14 @@ function renderSql(target, queries, legacySql = []) {
   target.append(details);
 }
 
-function renderDataCharts(target, queries, generic = false) {
+function renderDataCharts(target, queries, generic = false, onDownload = null) {
   if (!target) return 0;
   if (!window.SalesCharts) {
     target.replaceChildren();
     target.hidden = true;
     return 0;
   }
-  try { return window.SalesCharts.renderCharts(target, queries, generic); }
+  try { return window.SalesCharts.renderCharts(target, queries, generic, onDownload); }
   catch (_) {
     target.replaceChildren();
     target.hidden = false;

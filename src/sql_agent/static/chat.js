@@ -209,10 +209,19 @@ function renderTurn(turn) {
   heading.append(node('strong', '', 'Sales Studio'), node('time', 'turn-time', formatTime(turn.created_at)));
   const answer = node('div', 'answer-content');
   const charts = node('div', 'query-charts');
-  const count = renderDataCharts(charts, turn.query_results, chatState.sourceId !== "demo");
+  const generic = chatState.sourceId !== "demo";
+  const session = turn.session_id || chatState.active?.session_id;
+  const exporter = window.SalesExports;
+  const download = async task => {
+    try { await task(); }
+    catch(error) { messageError('导出失败：'+error.message); }
+  };
+  const count = renderDataCharts(charts, turn.query_results, generic, exporter
+    ? (spec,format,index) => download(() => exporter.chartExport(turn,spec,format,index,generic)) : null);
   renderAnswer(answer, turn.answer, count > 0);
   const results = node('div', 'database-results');
-  renderQueryResults(results, turn.query_results, count > 0);
+  renderQueryResults(results, turn.query_results, count > 0, exporter && session
+    ? (index,query) => download(() => exporter.csvExport(session,turn,index,query)) : null);
   const sql = node('div', 'turn-sql');
   renderSql(sql, turn.query_results, turn.sql);
   const actions = node('div', 'turn-actions');
@@ -223,6 +232,22 @@ function renderTurn(turn) {
   const remove = actionButton('删除问答', 'trash', () => deleteTurn(turn.id));
   copy.disabled = remove.disabled = chatState.busy;
   actions.append(copy, remove);
+  if (exporter && session) {
+    const menu = node('details','turn-export-menu');
+    const summary = node('summary','turn-export-trigger','导出');
+    const options = node('div','turn-export-options');
+    for (const [format,label] of [['html','HTML 报告（可另存 PDF）'],['md','Markdown 报告'],['xlsx','Excel 查询数据']]) {
+      const button = node('button','turn-export-option',label);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        menu.open = false;
+        download(() => exporter.reportExport(session,turn,format,generic));
+      });
+      options.append(button);
+    }
+    menu.append(summary,options);
+    actions.append(menu);
+  }
   body.append(heading);
   const trace = traceDetails(turn.run_stats, turn.query_results || []);
   if (trace) body.append(trace);

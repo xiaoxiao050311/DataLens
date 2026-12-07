@@ -218,3 +218,14 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid #3
 /* V1.7: only show an evidence warning when query evidence has a known limitation. */
 .evidence-warning{font-size:13px;line-height:1.6;color:#805728;background:#fff8ea;border-left:3px solid #c49249;padding:8px 11px;margin:8px 0 12px;border-radius:4px;overflow-wrap:anywhere}
 .evidence-warning[hidden]{display:none!important}
+
+/* Compact, turn-local evidence downloads. */
+.chart-export-actions {display:flex;justify-content:flex-end;gap:6px;margin-top:7px}
+.export-small-button {border:1px solid #cdded1;border-radius:5px;background:#fff;color:#226a4a;font:inherit;font-size:11px;padding:3px 8px;cursor:pointer}
+.export-small-button:hover,.export-small-button:focus-visible {background:#e2f0e6;border-color:#57966d}
+.query-export-action {margin-left:auto}
+.turn-export-menu {position:relative;font-size:12px;color:#607568}
+.turn-export-trigger {cursor:pointer;user-select:none;padding:4px 6px}
+.turn-export-options {position:absolute;left:0;bottom:100%;z-index:6;display:grid;min-width:190px;background:#fff;border:1px solid #cdded1;border-radius:8px;padding:5px;box-shadow:0 6px 24px #203d3120}
+.turn-export-option {border:0;background:transparent;text-align:left;white-space:nowrap;color:#203d31;padding:8px 10px;font:inherit;cursor:pointer;border-radius:4px}
+.turn-export-option:hover,.turn-export-option:focus-visible {background:#e2f0e6}

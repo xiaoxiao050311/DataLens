@@ -225,6 +225,31 @@ def run():
                     encoded = base64.b64encode(screenshot).decode()
                     for i in range(0, len(encoded), 6000):
                         print('VISUAL_QA_SCREENSHOT:' + encoded[i:i+6000])
+                # Exercise real browser downloads from a restored, saved turn.
+                first_turn = page.locator('.chat-turn').first
+                def download_file(locator, extension):
+                    with page.expect_download() as event:
+                        locator.click()
+                    download = event.value
+                    assert download.suggested_filename.endswith(extension), download.suggested_filename
+                    return Path(download.path()).read_bytes()
+                chart = first_turn.locator('.query-chart-card').first
+                assert download_file(chart.get_by_role('button', name='下载 销售额（元） PNG'),'.png').startswith(b'\x89PNG\r\n\x1a\n')
+                assert b'<svg ' in download_file(chart.get_by_role('button', name='下载 销售额（元） SVG'),'.svg')
+                first_turn.locator('.raw-result-details summary').click()
+                assert '广州' in download_file(first_turn.get_by_role('button', name='下载 CSV'),'.csv').decode('utf-8-sig')
+                first_turn.locator('.raw-result-details summary').click()
+                for label,extension in [('HTML 报告（可另存 PDF）','.html'),('Markdown 报告','.md'),('Excel 查询数据','.xlsx')]:
+                    first_turn.locator('.turn-export-trigger').click()
+                    payload = download_file(first_turn.get_by_role('button',name=label),extension)
+                    if extension == '.xlsx':
+                        assert payload.startswith(b'PK')
+                    else:
+                        assert '广州' in payload.decode('utf-8')
+                        if extension == '.html':
+                            assert b'<svg ' in payload and b'report-charts' in payload
+                assert not calls, 'Exporting persisted data must not call the model'
+                print('V1.8 export QA: all six real downloads succeeded without model calls')
                 # Narrow view stacks both metrics, and restores two columns on desktop.
                 page.set_viewport_size({'width':390,'height':844})
                 first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
