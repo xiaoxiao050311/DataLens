@@ -90,9 +90,10 @@ function addInlineText(element, text) {
   element.append(document.createTextNode(text.slice(position)));
 }
 
-function renderAnswer(target, answer, collapseTables = false) {
+function renderAnswer(target, answer, collapseTables = false, onTableDownload = null) {
   target.replaceChildren();
   const lines = answer.replace(/\r\n/g, '\n').split('\n');
+  let tableIndex = 0;
   const listItem = /^\s*(?:(\d+)[.)]|([-+*]))\s+(.+)$/;
   for (let i = 0; i < lines.length; i++) {
     const heading = lines[i].match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
@@ -141,14 +142,18 @@ function renderAnswer(target, answer, collapseTables = false) {
     }
     if (lines[i].trim().startsWith('|') && i + 1 < lines.length && /^\s*\|[\s:|\-]+\|\s*$/.test(lines[i + 1])) {
       const table = document.createElement('table');
+      const displayedRows = [];
       const addRow = (line, tag) => {
+        const cells = [];
         const row = document.createElement('tr');
         for (const value of line.trim().slice(1, -1).split('|')) {
           const cell = document.createElement(tag);
           addInlineText(cell, value.trim());
+          cells.push(cell.textContent);
           row.append(cell);
         }
         table.append(row);
+        displayedRows.push(cells);
       };
       addRow(lines[i], 'th');
       i += 2;
@@ -157,14 +162,29 @@ function renderAnswer(target, answer, collapseTables = false) {
       const wrapper = document.createElement('div');
       wrapper.className = 'answer-table';
       wrapper.append(table);
+      const index = tableIndex++;
+      let content = wrapper;
       if (collapseTables) {
         const details = document.createElement('details');
         details.className = 'ai-table-details';
         const summary = document.createElement('summary');
         summary.textContent = '查看 AI 整理的表格';
         details.append(summary, wrapper);
-        target.append(details);
-      } else target.append(wrapper);
+        content = details;
+      }
+      if (onTableDownload) {
+        const panel = document.createElement('div');
+        panel.className = 'ai-table-export-panel' + (collapseTables ? ' collapsible' : '');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'export-small-button ai-table-download';
+        button.textContent = '下载 Excel';
+        button.setAttribute('aria-label', '下载 AI 整理的表格 '+(index+1)+' Excel');
+        button.setAttribute('title', '导出当前 AI 表格（非数据库原始结果）');
+        button.addEventListener('click', () => onTableDownload(index, displayedRows));
+        panel.append(button, content);
+        target.append(panel);
+      } else target.append(content);
     } else {
       if (!lines[i].trim()) continue;
       const line = document.createElement('p');
@@ -224,7 +244,7 @@ function queryMetadata(query, index) {
   return meta;
 }
 
-function renderQueryResults(target, queries, collapse = true) {
+function renderQueryResults(target, queries, collapse = true, onDownload = null) {
   target.replaceChildren();
   const successful = (queries || []).map((query, index) => ({query, index}))
     .filter(({query}) => query.status === 'success');
@@ -242,7 +262,16 @@ function renderQueryResults(target, queries, collapse = true) {
   for (const {query, index} of successful) {
     const section = document.createElement('section');
     section.className = 'query-result';
-    section.append(queryMetadata(query, index));
+    const metadata = queryMetadata(query, index);
+    if (onDownload) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'export-small-button query-export-action';
+      button.textContent = query.truncated ? '下载部分 CSV' : '下载 CSV';
+      button.addEventListener('click', () => onDownload(index, query));
+      metadata.append(button);
+    }
+    section.append(metadata);
     const table = document.createElement('table');
     const head = document.createElement('thead');
     const header = document.createElement('tr');
@@ -337,14 +366,14 @@ function renderSql(target, queries, legacySql = []) {
   target.append(details);
 }
 
-function renderDataCharts(target, queries, generic = false) {
+function renderDataCharts(target, queries, generic = false, onDownload = null) {
   if (!target) return 0;
   if (!window.SalesCharts) {
     target.replaceChildren();
     target.hidden = true;
     return 0;
   }
-  try { return window.SalesCharts.renderCharts(target, queries, generic); }
+  try { return window.SalesCharts.renderCharts(target, queries, generic, onDownload); }
   catch (_) {
     target.replaceChildren();
     target.hidden = false;

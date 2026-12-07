@@ -69,7 +69,7 @@ jobs:
           python -m pip install -e .
       - name: Evaluation and V1.7 safety / Agent regression
         run: |
-          python -m pytest tests/test_evaluation_resources.py tests/test_evaluation.py tests/test_evaluation_jobs.py tests/test_evaluation_web.py tests/test_guardrails.py tests/test_agent_graph.py
+          python -m pytest tests/test_evaluation_resources.py tests/test_evaluation.py tests/test_evaluation_jobs.py tests/test_evaluation_web.py tests/test_guardrails.py tests/test_agent_graph.py tests/test_exports.py
       - name: Windows CLI safety regression
         run: |
           python -m sql_agent.evaluation --reference-only

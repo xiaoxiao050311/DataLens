@@ -24,6 +24,7 @@ from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .ecommerce import DEMO_DB, ROOT, build_demo_database, get_dashboard
 from .history import HistoryStore, SessionChanged, SessionNotFound
+from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
 from .sources import SourceStore, SourceError, SourceNotFound, DEMO_ID, MAX_BYTES
 from .evaluation import DATASET_VERSION, load_cases, load_attacks
 from .evaluation.__main__ import run_safety, select_models
@@ -76,6 +77,10 @@ class EvaluationRequest(BaseModel):
     models: list[Selection] = Field(default_factory=list, max_length=MAX_MODELS_PER_RUN)
     case_ids: list[str] = Field(default_factory=list, max_length=35)
     confirmed: bool = False
+
+
+class AITableExport(BaseModel):
+    rows: list[list[str]] = Field(min_length=1, max_length=500)
 
 
 class SourceUpdate(BaseModel):
@@ -398,6 +403,56 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             return store.detail(session_id, before_id)
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+
+    def saved_turn(session_id, turn_id):
+        try:
+            return store.export_turn(session_id, turn_id)
+        except SessionNotFound:
+            raise HTTPException(404, '该问答不存在或已删除。') from None
+
+    def attachment(content, filename, media_type):
+        return Response(content, media_type=media_type, headers={
+            'Content-Disposition': f'attachment; filename="{filename}"',
+            'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+        })
+
+    @app.get('/api/conversations/{session_id}/turns/{turn_id}/export/{fmt}',
+             dependencies=[Depends(local_only)])
+    def export_turn(session_id: str, turn_id: int, fmt: Literal['md','html']):
+        turn = saved_turn(session_id, turn_id)
+        try:
+            content, media_type = {
+                'md': (export_markdown, 'text/markdown'),
+                'html': (export_html, 'text/html'),
+            }[fmt]
+            return attachment(content(turn), f'sales-studio-analysis-{turn_id}.{fmt}', media_type)
+        except ExportError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @app.post('/api/conversations/{session_id}/turns/{turn_id}/ai-tables/{table_index}/xlsx',
+              dependencies=[Depends(local_settings_only)])
+    def export_rendered_table(session_id: str, turn_id: int, table_index: int, body: AITableExport):
+        saved_turn(session_id, turn_id)
+        if table_index < 1:
+            raise HTTPException(404, '表格不存在。')
+        try:
+            return attachment(export_ai_table(body.rows),
+                              f'sales-studio-analysis-{turn_id}-ai-table-{table_index}.xlsx',
+                              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        except ExportError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @app.get('/api/conversations/{session_id}/turns/{turn_id}/queries/{query_index}/csv',
+             dependencies=[Depends(local_only)])
+    def export_query_csv(session_id: str, turn_id: int, query_index: int):
+        turn = saved_turn(session_id, turn_id)
+        try:
+            content = export_csv(turn, query_index)
+            partial = '-partial' if turn['query_results'][query_index-1].get('truncated') else ''
+            return attachment(content,
+                              f'sales-studio-analysis-{turn_id}-query-{query_index}{partial}.csv', 'text/csv')
+        except ExportError as exc:
+            raise HTTPException(409, str(exc)) from None
 
     @app.delete('/api/conversations/{session_id}', dependencies=[Depends(local_only)])
     def delete_conversation(session_id: str):

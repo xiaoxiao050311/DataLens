@@ -286,7 +286,73 @@
     figure.append(layout,html('p','chart-caveat','按查询返回的占比绘制；微小舍入差异按返回比例总和归一化。'));
   }
 
-  function renderCharts(target, queries, generic = false) {
+  // Standalone, script-free SVG using exactly the same points as the chat chart.
+  function exportSVG(spec, generic = false) {
+    const name = generic ? value => value : readable;
+    const escape = value => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '�')
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+    const clip = (value, limit) => {
+      const chars = Array.from(String(value));
+      return chars.length > limit ? chars.slice(0,limit-1).join('')+'…' : chars.join('');
+    };
+    const width = 960, points = spec.points, green = '#226a4a', muted = '#607568';
+    const height = spec.kind === 'bar' ? Math.max(270, 135 + 32 * points.length) : 440;
+    const out = [];
+    const txt = (x,y,value,size=16,color='#203d31',anchor='start',limit=100) =>
+      '<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+color+'" text-anchor="'+anchor+'"><title>'+escape(value)+'</title>'+escape(clip(value,limit))+'</text>';
+    const line = (x1,y1,x2,y2,color='#dbe8df') => '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'"/>';
+    const rect = (x,y,w,h,color) => '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+color+'" rx="3"/>';
+    out.push(rect(0,0,width,height,'#ffffff'), txt(30,37,name(spec.metric),24,green,'start',35),
+      txt(30,65,'查询 '+(spec.queryIndex+1)+' · '+name(spec.dimension)+' · 字段：'+spec.metric,14,muted,'start',65));
+    const [low,high] = valueDomain(points);
+    if (spec.kind === 'line') {
+      const l=115,r=920,t=102,b=350, minX=points[0].x,maxX=points[points.length-1].x;
+      const x=v=>l+(v-minX)/(maxX-minX)*(r-l), y=v=>t+(high-v)/(high-low)*(b-t);
+      for(let i=0;i<=4;i++) {
+        const v=i===4?high:low+(high-low)*(i/4);
+        out.push(line(l,y(v),r,y(v)),txt(l-10,y(v)+5,formatAxis(v),14,muted,'end'));
+      }
+      if(low<0&&high>0) out.push(line(l,y(0),r,y(0),muted));
+      let path='', connected=false;
+      for(const p of points){
+        if(p.value===null){connected=false;continue;}
+        path+=(connected?' L ':' M ')+x(p.x)+' '+y(p.value);connected=true;
+      }
+      out.push('<path d="'+path+'" fill="none" stroke="'+green+'" stroke-width="3"/>');
+      let lastTick=-Infinity;
+      points.forEach((p,i)=>{
+        const px=x(p.x);
+        if(i===0||i===points.length-1||(px-lastTick>=120&&r-px>=120)){
+          out.push(txt(px,b+25,p.label,14,muted,i===0?'start':i===points.length-1?'end':'middle',15));lastTick=px;
+        }
+        if(p.value!==null)out.push('<circle cx="'+px+'" cy="'+y(p.value)+'" r="5" fill="'+green+'" stroke="white"><title>'+escape(p.label+'：'+formatValue(p.value))+'</title></circle>');
+      });
+      if(points.some(p=>p.value===null))out.push(txt(30,402,'空值处断开折线，不按 0 处理。',14,muted));
+    } else if(spec.kind==='bar') {
+      const l=310,r=785,x=v=>l+(v-low)/(high-low)*(r-l),zero=x(0);
+      points.forEach((p,i)=>{
+        const y=92+i*32;
+        out.push(txt(30,y+16,p.label,15,'#203d31','start',17),rect(l,y,r-l,19,'#edf3ef'));
+        if(p.value!==null)out.push(rect(Math.min(zero,x(p.value)),y,Math.abs(x(p.value)-zero),19,p.value<0?'#b15860':green));
+        if(low<0&&high>0)out.push(line(zero,y-2,zero,y+21,muted));
+        out.push(txt(930,y+16,formatValue(p.value),15,'#203d31','end',17));
+      });
+    } else {
+      const radius=117,circ=2*Math.PI*radius,total=points.reduce((a,p)=>a+p.percent,0);
+      let offset=0;
+      points.forEach((p,i)=>{
+        const length=p.percent/total*circ, color=palette[i], y=112+i*35;
+        out.push('<circle cx="205" cy="239" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="52" stroke-dasharray="'+length+' '+(circ-length)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 205 239)"><title>'+escape(p.label+'：'+formatValue(p.percent)+'%')+'</title></circle>');
+        offset+=length;
+        out.push(rect(410,y-13,18,18,color),txt(443,y+1,p.label,16,'#203d31','start',24),txt(925,y+1,formatValue(p.percent)+'%',16,'#203d31','end',18));
+      });
+      out.push(txt(205,240,formatValue(total)+'%',23,green,'middle'),txt(205,264,'返回比例合计',14,muted,'middle'));
+    }
+    out.push(txt(30,height-12,'Sales Studio · 已保存的数据库查询结果；完整字段与准确数值见原始结果。',13,muted));
+    return '<svg xmlns="'+SVG_NS+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>'+escape(name(spec.metric))+'</title>'+out.join('')+'</svg>';
+  }
+
+  function renderCharts(target, queries, generic = false, onDownload = null) {
     const result = buildChartSpecs(queries, generic);
     const labelName = name => generic ? name : readable(name);
     target.replaceChildren();
@@ -300,7 +366,7 @@
     target.append(html('h3','query-charts-heading','数据可视化'),
       html('p','result-note','图表直接使用数据库查询结果；不同指标分别绘制，不混用单位。'));
     const grid = html('div','query-chart-grid');
-    for (const spec of result.charts) {
+    for (const [chartIndex, spec] of result.charts.entries()) {
       const figure = html('figure','query-chart-card');
       const title = html('figcaption','query-chart-title',labelName(spec.metric));
       const badge = html('span','chart-kind',spec.kind === 'line' ? '趋势' : spec.kind === 'bar' ? '对比' : '占比');
@@ -309,6 +375,17 @@
       if (spec.kind === 'line') renderLine(figure,spec,labelName);
       else if (spec.kind === 'bar') renderBars(figure,spec);
       else renderDonut(figure,spec,labelName);
+      if (onDownload) {
+        const actions = html('div','chart-export-actions');
+        for (const format of ['png','svg']) {
+          const button = html('button','export-small-button',format.toUpperCase());
+          button.type = 'button';
+          button.setAttribute('aria-label','下载 '+labelName(spec.metric)+' '+format.toUpperCase());
+          button.addEventListener('click', () => onDownload(spec, format, chartIndex));
+          actions.append(button);
+        }
+        figure.append(actions);
+      }
       grid.append(figure);
     }
     target.append(grid);
@@ -321,7 +398,7 @@
     return result.charts.length;
   }
 
-  const api = {buildChartSpecs, renderCharts, dateCoordinate, valueDomain, formatValue};
+  const api = {buildChartSpecs, renderCharts, exportSVG, dateCoordinate, valueDomain, formatValue};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SalesCharts = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

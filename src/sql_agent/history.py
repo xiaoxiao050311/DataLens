@@ -107,6 +107,17 @@ class HistoryStore:
                     'turns': [self.entry(r) for r in reversed(rows)],
                     'next_before_id': rows[-1]['id'] if has_more else None}
 
+    def export_turn(self, session_id, turn_id):
+        """Read one saved turn with its bound data-source snapshot."""
+        with self.connect() as db:
+            row = db.execute("""SELECT h.*, c.title, c.source_id, c.source_name
+                FROM query_history h JOIN conversations c ON c.id=h.conversation_id
+                WHERE c.id=? AND h.id=?""", (session_id, turn_id)).fetchone()
+            if row is None:
+                raise SessionNotFound()
+            return {**self.entry(row), 'title':row['title'],
+                    'source_id':row['source_id'], 'source_name':row['source_name']}
+
     def source(self, session_id):
         with self.connect() as db:
             row = db.execute('SELECT source_id,source_name FROM conversations WHERE id=?', (session_id,)).fetchone()
