@@ -376,6 +376,11 @@ def run():
                 expect(page.locator('#overview-chart-title')).to_have_text('每日销售收入')
                 page.locator('#overview-reset').click()
                 expect(page.locator('#overview-city')).to_have_value('')
+                overview_screenshot=page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded=base64.b64encode(overview_screenshot).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('OVERVIEW_UI_DESKTOP_SCREENSHOT:'+encoded[i:i+6000])
                 expect(page.locator('#overview-category')).to_have_value('')
                 page.locator('.dimension-tab[data-dimension="city"]').click()
                 page.locator('#overview-table-search').fill('上海')

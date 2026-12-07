@@ -84,6 +84,11 @@ def run():
                 expect(page.locator('#eval-history-list .eval-history-item')).to_have_count(1,timeout=10000)
                 page.locator('#eval-history-list .eval-history-item').first.click()
                 expect(page.locator('#eval-run-note')).to_contain_text('历史报告')
+                evaluation_desktop=page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded=base64.b64encode(evaluation_desktop).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('EVALUATION_DESKTOP_SCREENSHOT:'+encoded[i:i+6000])
                 page.get_by_role('button',name='新建评估',exact=True).click()
                 expect(page.locator('#eval-config-panel')).to_be_visible()
                 expect(page.locator('#eval-case-model')).to_have_value('0')

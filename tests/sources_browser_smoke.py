@@ -55,6 +55,11 @@ def run():
                 expect(page.locator('#detail-title')).to_have_text('库存表')
                 expect(page.locator('#source-preview tbody tr')).to_have_count(2)
                 expect(page.locator('#source-schema')).to_contain_text('INTEGER')
+                source_desktop=page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded=base64.b64encode(source_desktop).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('SOURCE_DESKTOP_SCREENSHOT:'+encoded[i:i+6000])
                 expect(page.locator('#source-active-count')).to_have_text('2')
                 page.locator('#source-search').fill('库存表')
                 expect(page.locator('#source-list .source-item')).to_have_count(1)

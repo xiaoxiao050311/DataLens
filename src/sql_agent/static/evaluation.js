@@ -407,7 +407,7 @@
       }
       if(data.run?.report_available && !state.history.some(item=>item.id===data.run.id)) await loadHistory();
     } catch (error) {notice('无法读取评估状态：'+error.message);}
-    finally {state.pollBusy=false;}
+    finally {state.pollBusy=false;updateConfig();}
   }
   async function start(mode) {
     if (state.busy || active()) return;
