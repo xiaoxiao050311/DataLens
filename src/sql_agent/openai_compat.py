@@ -9,11 +9,12 @@ import httpx
 
 
 class OpenAICompatibleClient:
-    def __init__(self, base_url: str, api_key: str, model: str, transport=None):
+    def __init__(self, base_url: str, api_key: str, model: str, transport=None, timeout: float = 120):
         self.base_url = base_url.rstrip('/')
         self.api_key = api_key
         self.model = model
         self.transport = transport
+        self.timeout = timeout
         self.messages = self
 
     def create(self, *, system, messages, tools, max_tokens, **_):
@@ -43,7 +44,7 @@ class OpenAICompatibleClient:
             'name': tool['name'], 'description': tool['description'],
             'parameters': tool['input_schema']}} for tool in tools]
         headers = {'Authorization': f'Bearer {self.api_key}'} if self.api_key else {}
-        with httpx.Client(timeout=120, transport=self.transport) as client:
+        with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
             response = client.post(f'{self.base_url}/chat/completions', headers=headers, json={
                 'model': self.model, 'messages': converted, 'tools': definitions, 'max_tokens': max_tokens})
             response.raise_for_status()
@@ -56,3 +57,4 @@ class OpenAICompatibleClient:
             blocks.append(SimpleNamespace(type='tool_use', id=call['id'],
                 name=call['function']['name'], input=arguments))
         return SimpleNamespace(content=blocks, stop_reason='tool_use' if result.get('tool_calls') else 'end_turn')
+

@@ -9,6 +9,8 @@
   <script defer src="/static/charts.js?v=1.3.3"></script>
   <script defer src="/static/app.js?v=1.3.1"></script>
   <script defer src="/static/chat.js?v=1.3.1"></script>
+  <link rel="stylesheet" href="/static/settings.css?v=1.3.4">
+  <script defer src="/static/settings.js?v=1.3.4"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
@@ -22,6 +24,7 @@
     <symbol id="icon-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
     <symbol id="icon-laptop" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="1"/><path d="m5 17-3 4h20l-3-4"/></symbol>
     <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.5" fill="white"/><circle cx="15" cy="12" r="2.5" fill="white"/><circle cx="9" cy="18" r="2.5" fill="white"/></symbol>
     <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
   </svg>
   <div class="shell">
@@ -38,6 +41,7 @@
         <p class="session-list-empty" id="session-empty">正在加载会话…</p>
         <button class="sidebar-retry" type="button" id="retry-sessions" hidden>重新加载会话</button>
       </div>
+      <button id="open-model-settings" class="settings-nav" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>模型设置</span><span id="settings-nav-status" class="model-dot" aria-hidden="true"></span></button>
       <div class="sidebar-footer"><svg class="ui-icon"><use href="#icon-laptop"></use></svg><span>本地分析工作台</span></div>
     </aside>
     <button id="sidebar-overlay" class="sidebar-overlay" aria-label="关闭会话侧栏" type="button" hidden></button>
@@ -64,6 +68,7 @@
         <header class="chat-header">
           <button id="open-sidebar" class="icon-button mobile-only" type="button" aria-label="打开会话侧栏" aria-controls="sidebar" aria-expanded="false"><svg><use href="#icon-menu"></use></svg></button>
           <div class="chat-heading"><h1 id="chat-title">新建分析</h1><p id="chat-context">销售分析 · 最近 4 轮上下文</p></div>
+          <button id="current-model" class="current-model" type="button" aria-label="配置当前模型" title="模型设置"><span class="model-dot" aria-hidden="true"></span><span id="current-model-name">模型设置</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
           <details id="chat-actions" class="chat-actions" hidden>
             <summary class="icon-button" aria-label="会话操作" title="会话操作"><svg><use href="#icon-more"></use></svg></summary>
             <div class="action-menu"><button id="delete-session" type="button"><svg class="ui-icon"><use href="#icon-trash"></use></svg>删除整个会话</button></div>
@@ -98,5 +103,55 @@
       </section>
     </main>
   </div>
+  <dialog id="model-settings-dialog" class="model-settings-dialog" aria-labelledby="model-settings-title">
+    <div class="settings-dialog-header">
+      <div class="settings-heading">
+        <span class="settings-heading-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg></span>
+        <div><h2 id="model-settings-title">模型设置</h2><p>连接你自己的 AI 模型服务</p></div>
+      </div>
+      <button id="close-model-settings" class="icon-button" type="button" aria-label="关闭模型设置"><svg><use href="#icon-close"></use></svg></button>
+    </div>
+    <div id="model-settings-content" class="settings-content">
+      <div class="settings-source"><span id="model-source-badge">正在读取配置</span><span id="model-source-description">保存后应用于下一次分析。</span></div>
+      <form id="model-settings-form" autocomplete="off">
+        <div class="settings-field">
+          <label for="model-provider">接口协议</label>
+          <select id="model-provider" required>
+            <option value="openai">OpenAI 兼容 · Chat Completions</option>
+            <option value="anthropic">Anthropic · Messages</option>
+          </select>
+          <p class="field-hint">可使用官方 API、兼容中转服务或本地模型路由。</p>
+        </div>
+        <div class="settings-field">
+          <label for="model-base-url">API Base URL</label>
+          <input id="model-base-url" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+          <p id="base-url-hint" class="field-hint">填写接口基础地址，不包含 /chat/completions。</p>
+        </div>
+        <div class="settings-field">
+          <label for="model-id">模型名称 <span>Model ID</span></label>
+          <input id="model-id" type="text" required maxlength="256" autocomplete="off" spellcheck="false" placeholder="填写服务端实际提供的模型 ID">
+          <p class="field-hint">支持自定义名称，必须与服务商提供的模型 ID 一致。</p>
+        </div>
+        <div class="settings-field">
+          <label for="model-api-key">API Key <span id="key-badge" class="key-status"></span></label>
+          <div class="password-field">
+            <input id="model-api-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" placeholder="输入 API Key">
+            <button id="toggle-model-key" type="button" aria-label="显示 API Key" aria-pressed="false">显示</button>
+          </div>
+          <label id="keep-key-row" class="keep-key-row" hidden><input id="keep-model-key" type="checkbox"> 沿用当前已保存的密钥</label>
+          <p id="model-key-hint" class="field-hint">本机 OpenAI 兼容服务可以不填密钥。</p>
+        </div>
+        <div class="settings-info"><svg class="ui-icon" aria-hidden="true"><use href="#icon-laptop"></use></svg><div><strong>本机配置</strong><p>API Key 存在本机配置文件中，不会返回给网页或写入会话。请仅连接可信的服务；分析时会向所选服务发送问题及查询结果。</p></div></div>
+        <div id="model-settings-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></div>
+      </form>
+    </div>
+    <div class="settings-dialog-footer">
+      <button id="reset-model-settings" class="settings-reset" type="button" title="删除界面保存的配置，重新使用 .env">恢复 .env</button>
+      <div class="settings-footer-actions">
+        <button id="test-model-settings" class="settings-secondary" type="button">测试连接</button>
+        <button type="submit" form="model-settings-form" id="save-model-settings" class="settings-primary">保存配置</button>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>

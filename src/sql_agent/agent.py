@@ -32,6 +32,7 @@ from dotenv import load_dotenv
 from langgraph.graph import END, START, StateGraph
 
 from .sql_result import decode_sql_result, encode_sql_result
+from .model_settings import ModelSettings, LOCAL_HOSTS
 
 load_dotenv()
 
@@ -39,8 +40,7 @@ load_dotenv()
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SRC_DIR = PROJECT_ROOT / "src"
 
-MODEL = (os.getenv("OPENAI_MODEL", "") if os.getenv("LLM_PROVIDER", "anthropic").lower() == "openai"
-         else "claude-sonnet-4-6")
+MODEL = ModelSettings.from_environment().model
 MAX_TOKENS = 4500
 MAX_SQL_RETRIES = 1      # Rule #3: retry a failed query once, then give up.
 MAX_MODEL_TURNS = 8      # Hard cap on the call_model ⇄ execute_tools loop.
@@ -119,35 +119,28 @@ anything else, say that you can only help with the sales data.
 # ════════════════════════════════════════════════════════════════════════════
 # 3. LLM CLIENT
 # ════════════════════════════════════════════════════════════════════════════
-def create_llm_client():
-    """Create the Anthropic client, failing fast with a readable message.
+def create_llm_client(settings: ModelSettings | None = None, timeout: float = 120):
+    """Build an isolated client using the model settings for this request."""
+    from urllib.parse import urlsplit
 
-    The previous version did `os.environ["X"] = os.getenv("X")`, which raises
-    `TypeError: str expected, not NoneType` when the key is unset -- an error
-    that says nothing about the actual problem.
-    """
-    if os.getenv("LLM_PROVIDER", "anthropic").lower() == "openai":
-        from urllib.parse import urlparse
+    settings = settings or ModelSettings.from_environment()
+    if settings.provider == "openai":
         from .openai_compat import OpenAICompatibleClient
 
-        base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1").strip()
-        api_key = os.getenv("OPENAI_API_KEY", "").strip()
-        model = os.getenv("OPENAI_MODEL", "").strip()
-        if not api_key and urlparse(base_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
+        if not settings.api_key and urlsplit(settings.base_url).hostname not in LOCAL_HOSTS:
             raise RuntimeError("OPENAI_API_KEY is not set in .env")
-        if not model:
+        if not settings.model:
             raise RuntimeError("OPENAI_MODEL is not set in .env")
-        return OpenAICompatibleClient(base_url, api_key, model)
+        settings = settings.validated()
+        return OpenAICompatibleClient(settings.base_url, settings.api_key, settings.model, timeout=timeout)
 
-    import anthropic  # imported lazily so `import sql_agent.agent` needs no key
+    import anthropic  # imported lazily so importing agent needs no key
 
-    api_key = os.getenv("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise RuntimeError(
-            "ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your "
-            "key, or export ANTHROPIC_API_KEY in your shell."
-        )
-    return anthropic.Anthropic(api_key=api_key)
+    if not settings.api_key:
+        raise RuntimeError("ANTHROPIC_API_KEY is not set. Configure the model in Sales Studio or .env.")
+    settings = settings.validated()
+    return anthropic.Anthropic(api_key=settings.api_key, base_url=settings.base_url,
+                               timeout=timeout, max_retries=0)
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -197,7 +190,7 @@ ToolRunner = Callable[[str, dict], Awaitable[str]]
 # ════════════════════════════════════════════════════════════════════════════
 # 5. NODES
 # ════════════════════════════════════════════════════════════════════════════
-def make_call_model(llm_client: Any, verbose: bool = True):
+def make_call_model(llm_client: Any, verbose: bool = True, model: str | None = None):
     """Build the `call_model` node bound to a given LLM client."""
 
     def call_model(state: AgentState) -> dict:
@@ -206,7 +199,7 @@ def make_call_model(llm_client: Any, verbose: bool = True):
             print("\n[call_model] Sending messages to the model...")
 
         response = llm_client.messages.create(
-            model=MODEL,
+            model=model if model is not None else ModelSettings.from_environment().model,
             system=SYSTEM_PROMPT,
             max_tokens=MAX_TOKENS,
             tools=state["tools"],
@@ -322,7 +315,8 @@ def should_continue(state: AgentState) -> str:
 # ════════════════════════════════════════════════════════════════════════════
 # 7. GRAPH
 # ════════════════════════════════════════════════════════════════════════════
-def build_graph(llm_client: Any, tool_runner: ToolRunner | None = None, verbose: bool = True):
+def build_graph(llm_client: Any, tool_runner: ToolRunner | None = None, verbose: bool = True,
+                model: str | None = None):
     """Compile the agent graph.
 
       START -> [call_model] --tool_use--> [execute_tools] --> [call_model]
@@ -330,7 +324,7 @@ def build_graph(llm_client: Any, tool_runner: ToolRunner | None = None, verbose:
                      +--end_turn / turn cap --> END
     """
     graph = StateGraph(AgentState)
-    graph.add_node("call_model", make_call_model(llm_client, verbose=verbose))
+    graph.add_node("call_model", make_call_model(llm_client, verbose=verbose, model=model))
     graph.add_node("execute_tools", make_execute_tools(tool_runner or mcp_tool_runner, verbose=verbose))
 
     graph.add_edge(START, "call_model")
@@ -359,11 +353,13 @@ def extract_final_text(final_state: dict) -> str:
 
 
 async def run_agent(user_question: str, llm_client: Any | None = None, verbose: bool = True,
-                    db_path: Path | None = None, conversation_history: list[dict[str, str]] | None = None) -> dict:
+                    db_path: Path | None = None, conversation_history: list[dict[str, str]] | None = None,
+                    model_settings: ModelSettings | None = None) -> dict:
     """Answer the current question using optional prior completed turns."""
     # Validate credentials before printing anything, so a missing key produces a
     # clean one-line error rather than a banner followed by a traceback.
-    client = llm_client or create_llm_client()
+    settings = model_settings or ModelSettings.from_environment()
+    client = llm_client or create_llm_client(settings)
 
     if verbose:
         print(f"\n{'=' * 60}\nUser: {user_question}\n{'=' * 60}")
@@ -399,7 +395,7 @@ async def run_agent(user_question: str, llm_client: Any | None = None, verbose: 
         "turn_count": 0,
     }
 
-    graph = build_graph(client, tool_runner=record_tool, verbose=verbose)
+    graph = build_graph(client, tool_runner=record_tool, verbose=verbose, model=settings.model)
     final_state = await graph.ainvoke(initial_state)
     final_state["query_results"] = query_results
     # Leave the legacy list in place for clients and old history records.
@@ -410,3 +406,28 @@ async def run_agent(user_question: str, llm_client: Any | None = None, verbose: 
         print(extract_final_text(final_state))
 
     return final_state
+
+
+def test_model_connection(settings: ModelSettings) -> dict:
+    """Send a harmless capability probe, never SQL, conversation or sales data."""
+    client = create_llm_client(settings, timeout=25)
+    try:
+        response = client.messages.create(
+            model=settings.model,
+            system="You are testing function calling. Call check_connection with no arguments.",
+            messages=[{"role": "user", "content": "Call the check_connection tool now."}],
+            tools=[{"name": "check_connection", "description": "Check that function calling works.",
+                    "input_schema": {"type": "object", "properties": {}, "required": []}}],
+            max_tokens=800,
+        )
+        blocks = response.content
+        if not blocks:
+            raise ValueError("Empty response")
+        return {"ok": True, "tool_call_supported": any(
+            getattr(block, "type", None) == "tool_use"
+            and getattr(block, "name", None) == "check_connection" for block in blocks
+        )}
+    finally:
+        close = getattr(client, "close", None)
+        if close:
+            close()
