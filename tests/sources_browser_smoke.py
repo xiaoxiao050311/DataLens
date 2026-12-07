@@ -55,6 +55,8 @@ def run():
                 expect(page.locator('#detail-title')).to_have_text('库存表')
                 expect(page.locator('#source-preview tbody tr')).to_have_count(2)
                 expect(page.locator('#source-schema')).to_contain_text('INTEGER')
+                expect(page.locator('#source-table-list .source-table-item')).to_have_count(1)
+                expect(page.locator('#source-analyze')).to_have_text('使用此数据源分析 ↗')
                 source_desktop=page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
                     encoded=base64.b64encode(source_desktop).decode()
@@ -67,6 +69,8 @@ def run():
                 page.locator('#source-search').fill('')
                 assert not calls
                 page.set_viewport_size({'width':390,'height':844})
+                assert not page.locator('#source-import-details').evaluate('(el)=>el.open')
+                expect(page.locator('#source-list .source-item')).to_be_visible()
                 rail = page.locator('.app-rail').bounding_box()
                 context = page.locator('.context-sidebar').bounding_box()
                 assert abs(rail['height'] - 60) < 1, rail
