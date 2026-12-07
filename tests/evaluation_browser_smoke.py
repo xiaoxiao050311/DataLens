@@ -109,7 +109,7 @@ def run():
                     page.screenshot(path=os.environ['EVALUATION_SCREENSHOT'],full_page=True)
                 page.set_viewport_size({'width':390,'height':844})
                 assert page.evaluate('document.documentElement.scrollWidth')<=390
-                expect(page.get_by_role('heading',name='模型评估',exact=True)).to_be_visible()
+                expect(page.get_by_role('heading',name='模型评估中心',exact=True)).to_be_visible()
                 mobile_evaluation = page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(mobile_evaluation).decode()

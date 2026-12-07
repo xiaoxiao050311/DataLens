@@ -41,7 +41,6 @@
       state.selected.size + ' 模型 × ' + chosen.length + ' 题）';
     const locked = Boolean(active() || state.busy);
     $('eval-start').disabled = locked || !state.selected.size || !chosen.length;
-    $('eval-safety').disabled = locked;
     $('eval-safety-start').disabled = locked;
     $('eval-refresh-models').disabled = locked;
     document.querySelectorAll('input[name=eval-scope], #eval-case-list input, #eval-select-visible, #eval-clear-cases')
@@ -440,7 +439,6 @@
     $('eval-confirm').showModal();
   });
   $('eval-confirm-run').addEventListener('click',()=>{$('eval-confirm').close();start('live');});
-  $('eval-safety').addEventListener('click',()=>start('safety'));
   $('eval-safety-start').addEventListener('click',()=>start('safety'));
   $('eval-tab-live').addEventListener('click',()=>selectMode('live'));
   $('eval-tab-safety').addEventListener('click',()=>selectMode('safety'));
