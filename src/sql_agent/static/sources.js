@@ -24,15 +24,39 @@ function message(text){
   },3200);
 }
 function setBusy(value){busy=value;$('source-upload-button').disabled=value;$('source-refresh').disabled=value;for(const button of $('source-edit').querySelectorAll('button'))button.disabled=value;}
-function renderList(){
-  $('source-count').textContent=fmt(sources.length)+' 个数据源 · '+fmt(sources.filter(s=>s.archived).length)+' 个已归档';
-  $('source-list').replaceChildren(...sources.map(s=>{
+function sourceMatches(source, query) {
+  return !query || [source.name,source.filename,source.kind].filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
+}
+function renderSourceItems(target, items) {
+  target.replaceChildren(...items.map(s=>{
     const button=el('button',undefined,'source-item');button.type='button';button.title=s.name;
     if(s.id===selected)button.setAttribute('aria-current','true');
     const label=el('span');label.append(el('strong',s.name),el('small',fmt(s.table_count)+' 张表 · '+fmt(s.row_count)+' 行'));
     button.append(el('span',types[s.kind]||s.kind,'source-kind'),label);
     if(s.archived)button.append(el('span','已归档','archived-tag'));
     button.addEventListener('click',()=>selectSource(s.id));return button;
+  }));
+}
+function renderList(){
+  const query=$('source-search').value.trim().toLocaleLowerCase();
+  const active=sources.filter(s=>!s.archived&&sourceMatches(s,query));
+  const archived=sources.filter(s=>s.archived&&sourceMatches(s,query));
+  $('source-count').textContent=fmt(sources.length)+' 个数据源 · '+fmt(sources.filter(s=>s.archived).length)+' 个已归档';
+  $('source-active-count').textContent=fmt(active.length);
+  $('source-archived-count').textContent=fmt(archived.length);
+  renderSourceItems($('source-list'),active);
+  renderSourceItems($('source-archived-list'),archived);
+  $('source-empty').hidden=active.length+archived.length>0;
+  $('source-empty').textContent=query?'没有匹配的数据源。':'暂无数据源。';
+}
+function renderTableList(tables, active) {
+  const target=$('source-table-list');
+  target.replaceChildren(...tables.map(table=>{
+    const button=el('button',undefined,'source-table-item');
+    button.type='button';button.textContent=table.name;button.title=table.original_name||table.name;
+    if(table.name===active)button.setAttribute('aria-current','true');
+    button.addEventListener('click',()=>{$('source-table').value=table.name;preview();});
+    return button;
   }));
 }
 async function refresh(id=selected){
@@ -49,9 +73,21 @@ async function selectSource(id){
     if(ticket!==serial)return;
     detail=data;$('detail-title').textContent=data.name;$('detail-subtitle').textContent=data.filename||'内置电商演示数据库';
     $('detail-tables').textContent=fmt(data.table_count);$('detail-rows').textContent=fmt(data.row_count);$('detail-state').textContent=data.archived?'已归档':'可使用';
+    const metadata=[
+      ['类型',types[data.kind]||String(data.kind||'').toUpperCase()],
+      ['文件',data.filename||'内置演示数据'],
+      ['导入时间',data.created_at?new Date(data.created_at).toLocaleString('zh-CN'):'—'],
+      ['工作表',fmt(data.table_count)],
+      ['记录数',fmt(data.row_count)]
+    ];
+    $('source-meta').replaceChildren(...metadata.map(([label,value])=>{
+      const item=el('div',undefined,'source-meta-item');item.append(el('span',label),el('strong',value));return item;
+    }));
+
     $('source-analyze').hidden=data.archived;$('source-analyze').href='/?source='+encodeURIComponent(id)+'#analysis';
     $('source-edit').hidden=id==='demo';$('edit-name').value=data.name;$('source-archive').textContent=data.archived?'恢复':'归档';
     $('source-table').replaceChildren(...data.tables.map(t=>{const opt=el('option',t.name);opt.value=t.name;return opt;}));
+    renderTableList(data.tables,data.tables[0]?.name);
     $('detail-body').hidden=false;$('detail-empty').hidden=true;
     await preview();
   }catch(error){if(ticket===serial){$('detail-empty').textContent='读取失败：'+error.message;$('detail-body').hidden=true;$('detail-empty').hidden=false;}}
@@ -64,6 +100,7 @@ async function preview(){
     const p=await api('/api/sources/'+encodeURIComponent(id)+'/preview?table='+encodeURIComponent(table));
     if(ticket!==serial)return;
     $('table-row-count').textContent=fmt(p.row_count)+' 行 · '+fmt(p.columns.length)+' 列';
+    if(detail)renderTableList(detail.tables,table);
     $('source-schema').replaceChildren(...p.columns.map(c=>{
       const chip=el('span',undefined,'schema-chip');chip.title='原始列名：'+c.original_name;chip.append(el('span',c.name),el('small',c.type||'未知类型'));return chip;
     }));
@@ -93,4 +130,5 @@ $('source-edit').addEventListener('submit',e=>{e.preventDefault();update({name:$
 $('source-archive').addEventListener('click',()=>{if(detail)update({archived:!detail.archived});});
 $('source-table').addEventListener('change',preview);
 $('source-refresh').addEventListener('click',()=>refresh().catch(e=>message('刷新失败：'+e.message)));
+$('source-search').addEventListener('input',renderList);
 refresh().catch(e=>message('加载失败：'+e.message));
