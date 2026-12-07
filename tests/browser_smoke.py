@@ -145,9 +145,9 @@ def run():
                 expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
                 expect(page.locator('.provider-item')).to_have_count(2)
                 page.locator('#default-provider-select').select_option(label='Cloud Lab')
-                page.locator('#default-model-select').select_option('cloud-a')
+                page.locator('#default-model-select').select_option('cloud-b')
                 page.locator('#activate-default-model').click()
-                expect(page.locator('#default-model-current')).to_have_text('Cloud Lab · cloud-a')
+                expect(page.locator('#default-model-current')).to_have_text('Cloud Lab · cloud-b')
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
                 expect(page.locator('#batch-model-editor')).to_be_hidden()
                 expect(page.locator('#provider-count')).to_have_text('2')
@@ -375,7 +375,7 @@ def run():
                 assert main_box['x'] >= 0 and main_box['width'] <= 390
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 expect(page.locator('#runtime-section')).to_be_visible()
-                expect(page.locator('#default-model-current')).to_have_text('Cloud Lab · cloud-a')
+                expect(page.locator('#default-model-current')).to_have_text('Cloud Lab · cloud-b')
                 screenshot = page.screenshot(type='jpeg',quality=60)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()
