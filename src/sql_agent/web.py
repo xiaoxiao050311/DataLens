@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -50,11 +50,17 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         return store.sessions()
 
     @app.get('/api/conversations/{session_id}')
-    def conversation(session_id: str):
+    def conversation(session_id: str, before_id: int | None = Query(default=None, gt=0)):
         try:
-            return store.detail(session_id)
+            return store.detail(session_id, before_id)
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+
+    @app.delete('/api/conversations/{session_id}')
+    def delete_conversation(session_id: str):
+        if not store.delete_session(session_id):
+            raise HTTPException(404, '会话不存在。')
+        return {'deleted': True}
 
     @app.delete('/api/history/{entry_id}')
     def delete_history(entry_id: int):

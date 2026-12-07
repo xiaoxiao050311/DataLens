@@ -35,6 +35,7 @@ class HistoryStore:
     def initialize(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
             db.execute("""CREATE TABLE IF NOT EXISTS conversations (
                 id TEXT PRIMARY KEY, title TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -50,6 +51,17 @@ class HistoryStore:
             if 'conversation_id' not in columns:
                 db.execute('ALTER TABLE query_history ADD COLUMN conversation_id TEXT')
             db.execute('CREATE INDEX IF NOT EXISTS idx_history_conversation ON query_history(conversation_id, id)')
+            # Before conversations existed, each independent query was a separate
+            # task. Preserve it as its own session rather than guessing relationships.
+            for row in db.execute('SELECT id, question, created_at FROM query_history WHERE conversation_id IS NULL').fetchall():
+                session_id = str(uuid4())
+                db.execute('INSERT INTO conversations(id,title,created_at,updated_at,revision) VALUES(?,?,?,?,1)',
+                           (session_id, self.title(row['question']), row['created_at'], row['created_at']))
+                db.execute('UPDATE query_history SET conversation_id=? WHERE id=?', (session_id, row['id']))
+
+    @staticmethod
+    def title(question):
+        return ' '.join(question.split())[:48] or '历史分析'
 
     @staticmethod
     def entry(row):
@@ -69,17 +81,21 @@ class HistoryStore:
                 FROM conversations c JOIN query_history h ON h.conversation_id=c.id
                 GROUP BY c.id ORDER BY MAX(h.id) DESC""")]
 
-    def detail(self, session_id):
+    def detail(self, session_id, before_id=None):
         with self.connect() as db:
             db.execute('BEGIN')
             session = db.execute('SELECT * FROM conversations WHERE id=?', (session_id,)).fetchone()
             if session is None:
                 raise SessionNotFound()
-            rows = db.execute('SELECT * FROM query_history WHERE conversation_id=? ORDER BY id DESC LIMIT 50',
-                              (session_id,)).fetchall()
+            rows = db.execute(
+                'SELECT * FROM query_history WHERE conversation_id=? AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT 21',
+                (session_id, before_id, before_id)).fetchall()
+            has_more = len(rows) > 20
+            rows = rows[:20]
             count = db.execute('SELECT COUNT(*) FROM query_history WHERE conversation_id=?', (session_id,)).fetchone()[0]
             return {'session_id': session_id, 'title': session['title'], 'turn_count': count,
-                    'turns': [self.entry(r) for r in reversed(rows)]}
+                    'turns': [self.entry(r) for r in reversed(rows)],
+                    'next_before_id': rows[-1]['id'] if has_more else None}
 
     def context(self, session_id):
         if session_id is None:
@@ -98,7 +114,7 @@ class HistoryStore:
             db.execute('BEGIN IMMEDIATE')
             if session_id is None:
                 session_id = str(uuid4())
-                title = ' '.join(question.split())[:48]
+                title = self.title(question)
                 db.execute('INSERT INTO conversations(id,title) VALUES(?,?)', (session_id, title))
             else:
                 current = db.execute('SELECT revision FROM conversations WHERE id=?', (session_id,)).fetchone()
@@ -111,6 +127,15 @@ class HistoryStore:
                                       json.dumps(results, ensure_ascii=False, allow_nan=False), session_id))
             db.execute("UPDATE conversations SET revision=revision+1, updated_at=datetime('now') WHERE id=?", (session_id,))
             return self.entry(db.execute('SELECT * FROM query_history WHERE id=?', (cursor.lastrowid,)).fetchone())
+
+    def delete_session(self, session_id):
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute('SELECT 1 FROM conversations WHERE id=?', (session_id,)).fetchone() is None:
+                return False
+            db.execute('DELETE FROM query_history WHERE conversation_id=?', (session_id,))
+            db.execute('DELETE FROM conversations WHERE id=?', (session_id,))
+            return True
 
     def delete(self, entry_id):
         with self.connect() as db:
@@ -127,7 +152,7 @@ class HistoryStore:
                     db.execute('DELETE FROM conversations WHERE id=?', (session_id,))
                 else:
                     db.execute("""UPDATE conversations SET revision=revision+1, title=?,
-                        updated_at=datetime('now') WHERE id=?""", (' '.join(first['question'].split())[:48], session_id))
+                        updated_at=datetime('now') WHERE id=?""", (self.title(first['question']), session_id))
             return True
 
 

@@ -36,3 +36,9 @@ jobs:
 
       - name: Test visualization data model
         run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+
+      - name: Browser smoke test
+        run: |
+          pip install playwright
+          if ! command -v google-chrome >/dev/null; then python -m playwright install --with-deps chromium; fi
+          python tests/browser_smoke.py

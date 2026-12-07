@@ -14,13 +14,16 @@ class Element {
     this.attributes = {};
     this.style = {};
     this.handlers = {};
+    this.value = ''; this.scrollHeight = 100; this.scrollTop = 0; this.disabled = false;
     this.className = '';
     this.hidden = false;
     this.open = false;
     this._text = '';
-    this.classList = {add: name => { this.className += ' ' + name; }};
+    this.classList = {add: name => { this.className += ' ' + name; }, toggle:()=>{}};
   }
   append(...children) { this.children.push(...children); }
+  prepend(...children) { this.children.unshift(...children); }
+  focus() {}
   replaceChildren(...children) { this.children = children; this._text = ''; }
   set textContent(text) { this._text = String(text); this.children = []; }
   get textContent() { return this._text + this.children.map(x => typeof x === 'string' ? x : x.textContent).join(''); }
@@ -53,7 +56,7 @@ function frontendContext() {
   const code = fs.readFileSync(path.join(__dirname,'../src/sql_agent/static/app.js'),'utf8');
   const scope = {document, window:{SalesCharts:charts}, console, navigator:{clipboard:{writeText:async()=>{}}}, setTimeout:()=>{}};
   vm.createContext(scope);
-  vm.runInContext(code.slice(code.indexOf('function addInlineText('),code.indexOf('async function refreshHistory(')),scope);
+  vm.runInContext(code.slice(code.indexOf('function addInlineText('),code.indexOf('// The conversation controller')),scope);
   return scope;
 }
 
@@ -117,24 +120,8 @@ test('answer and raw table disclosures retain original data and open on fallback
   assert.match(sql.textContent,/查询成功.*返回 2 行/);
 }));
 
-test('history charts are created only after opening and released when closed', () => withDOM(() => {
-  const context = frontendContext();
-  const list = new Element('div');
-  const empty = new Element('p');
-  context.byId = id => id === 'history-list' ? list : empty;
-  const q = query(['city','revenue'],[['A',1],['B',2]]);
-  context.renderHistory([{id:1,created_at:'2026-12-07 09:00:00',question:'城市统计',answer:'分析',query_results:[q],sql:[q.sql]}]);
-  assert.equal(byClass(list,'query-chart-card').length,0);
-  const toggle = descendants(list).find(x => x.tag === 'button' && x.textContent === '查看');
-  toggle.handlers.click();
-  assert.equal(byClass(list,'query-chart-card').length,1);
-  assert.equal(byClass(list,'raw-result-details')[0].open,false);
-  toggle.handlers.click();
-  assert.equal(byClass(list,'query-chart-card').length,0);
-}));
 
-
-test('switching and restoring saved sessions renders only selected turns, without a model call', async () => {
+test('unified chat renders complete ordered turns, evidence, and session selection', async () => {
   const scope = frontendContext();
   const elements = new Map();
   scope.byId = id => {
@@ -142,15 +129,20 @@ test('switching and restoring saved sessions renders only selected turns, withou
     return elements.get(id);
   };
   scope.window.SalesCharts = null;
+  scope.window.location = {hash:'#analysis'};
+  scope.showPage = () => {};
+  scope.showNotice = text => { throw Error(text); };
+  scope.requestAnimationFrame = fn => fn();
+  scope.document = {...document,querySelectorAll:()=>[]};
   const storage = new Map();
   scope.localStorage = {setItem:(k,v)=>storage.set(k,v), removeItem:k=>storage.delete(k)};
   const fixtures = [
-    {session_id:'a',title:'城市',turn_count:2,turns:[
-      {question:'哪个城市销售额最高？',answer:'广州',query_results:[],sql:[]},
-      {question:'这个城市的订单量呢？',answer:'263 单',query_results:[],sql:[]}
+    {session_id:'a',title:'城市',turn_count:2,next_before_id:null,turns:[
+      {id:1,question:'哪个城市销售额最高？',answer:'广州',query_results:[query(['city','revenue'],[['广州',124281]])],sql:['SELECT city']},
+      {id:2,question:'这个城市的订单量呢？',answer:'263 单',query_results:[],sql:[]}
     ]},
-    {session_id:'b',title:'商品',turn_count:1,turns:[
-      {question:'哪个商品销量最高？',answer:'商品甲',query_results:[],sql:[]}
+    {session_id:'b',title:'商品',turn_count:1,next_before_id:null,turns:[
+      {id:3,question:'哪个商品销量最高？',answer:'商品甲',query_results:[],sql:[]}
     ]}
   ];
   const calls = [];
@@ -159,24 +151,27 @@ test('switching and restoring saved sessions renders only selected turns, withou
     if (path === '/api/conversations') return fixtures;
     return fixtures.find(x => path.endsWith('/' + x.session_id));
   };
-  const code = fs.readFileSync(path.join(__dirname,'../src/sql_agent/static/app.js'),'utf8');
-  vm.runInContext(code.slice(code.indexOf('let activeSession = null;'),code.indexOf("byId('session-select').addEventListener")),scope);
-  await scope.refreshSessions();
-  await scope.loadConversation('a');
-  assert.equal(scope.byId('answer-text').textContent,'263 单');
-  assert.match(scope.byId('answer-question').textContent,/第 2 轮/);
-  assert.match(scope.byId('session-turns').textContent,/哪个城市销售额最高/);
+  const code = fs.readFileSync(path.join(__dirname,'../src/sql_agent/static/chat.js'),'utf8');
+  vm.runInContext(code.slice(0,code.indexOf('function bindChat()')),scope);
+  await scope.getSessions();
+  await scope.selectSession('a');
+  const transcript = scope.byId('messages');
+  assert.equal(byClass(transcript,'chat-turn').length,2);
+  assert.match(transcript.textContent,/哪个城市销售额最高.*广州.*这个城市的订单量呢.*263 单/);
+  assert.equal(byClass(transcript,'raw-result-details').length,1);
+  assert.equal(byClass(transcript,'sql-details').length,1);
   assert.equal(storage.get('sales-studio-active-session'),'a');
-  const prior = byClass(scope.byId('session-turns'),'session-turn')[0];
-  prior.open = true;
-  prior.handlers.toggle();
-  assert.match(prior.textContent,/广州/);
-  await scope.loadConversation('b');
-  assert.equal(scope.byId('answer-text').textContent,'商品甲');
-  assert.equal(scope.byId('session-turns').hidden,true);
-  await scope.loadConversation('');
-  assert.equal(scope.byId('answer').hidden,true);
-  assert.equal(scope.byId('answer-text').textContent,'');
+  assert.equal(byClass(scope.byId('session-list'),'selected').length,1);
+  scope.byId('session-search').value = '商品';
+  scope.renderSidebar();
+  assert.equal(byClass(scope.byId('session-list'),'session-link').length,1);
+  scope.byId('session-search').value = '';
+  await scope.selectSession('b');
+  assert.match(transcript.textContent,/商品甲/);
+  assert.doesNotMatch(transcript.textContent,/广州/);
+  await scope.selectSession(null);
+  assert.equal(transcript.textContent,'');
+  assert.equal(scope.byId('chat-empty').hidden,false);
   assert.equal(storage.has('sales-studio-active-session'),false);
   assert.deepEqual(calls,['/api/conversations','/api/conversations/a','/api/conversations/b']);
 });

@@ -183,7 +183,7 @@ def test_conversation_context_is_bounded_and_failure_does_not_save_turn(tmp_path
         assert client.get(f'/api/conversations/{session}').status_code == 404
 
 
-def test_legacy_rows_remain_unassigned_and_identical_on_upgrade(tmp_path):
+def test_legacy_rows_become_independent_sessions_on_upgrade(tmp_path):
     data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
     with sqlite3.connect(history) as db:
         db.execute("""CREATE TABLE query_history (
@@ -193,9 +193,11 @@ def test_legacy_rows_remain_unassigned_and_identical_on_upgrade(tmp_path):
         db.execute('INSERT INTO query_history(question,answer,sql_json) VALUES(?,?,?)',
                    ('旧问题', '旧答案', '["SELECT 1"]'))
     with TestClient(create_app(data, history)) as client:
-        assert client.get('/api/conversations').json() == []
+        sessions = client.get('/api/conversations').json()
+        assert len(sessions) == 1 and sessions[0]['title'] == '旧问题'
         entry = client.get('/api/history').json()[0]
-        assert entry['session_id'] is None and entry['question'] == '旧问题'
+        assert entry['session_id'] == sessions[0]['session_id'] and entry['question'] == '旧问题'
+        assert client.get('/api/conversations/' + entry['session_id']).json()['turns'] == [entry]
         assert entry['sql'] == ['SELECT 1']
     with TestClient(create_app(data, history)) as client:
         assert client.get('/api/history').json()[0] == entry
@@ -215,3 +217,35 @@ def test_concurrent_update_rejects_stale_context(tmp_path):
     else:
         raise AssertionError('Stale revision accepted')
     assert store.detail(session)['turn_count'] == 2
+
+
+def test_history_pagination_and_delete_session_isolated(tmp_path):
+    from sql_agent.history import HistoryStore
+    data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
+    store = HistoryStore(history)
+    store.initialize()
+    first = store.append(None, None, '第一条', '回答', [], [])
+    session = first['session_id']
+    for i in range(2, 46):
+        revision, _ = store.context(session)
+        store.append(session, revision, f'问题{i}', '回答', [], [])
+    other = store.append(None, None, '独立会话', '回答', [], [])
+    with TestClient(create_app(data, history)) as client:
+        seen = []
+        cursor = None
+        for expected_length in [20, 20, 5]:
+            path = '/api/conversations/' + session
+            if cursor is not None:
+                path += '?before_id=' + str(cursor)
+            detail = client.get(path).json()
+            assert len(detail['turns']) == expected_length
+            assert detail['turn_count'] == 45
+            seen = detail['turns'] + seen
+            cursor = detail['next_before_id']
+        assert cursor is None and len(seen) == 45
+        assert [x['id'] for x in seen] == sorted({x['id'] for x in seen})
+        assert seen[0]['question'] == '第一条'
+        assert client.delete('/api/conversations/' + session).status_code == 200
+        assert client.delete('/api/conversations/' + session).status_code == 404
+        assert client.get('/api/conversations/' + session).status_code == 404
+        assert client.get('/api/history').json() == [other]

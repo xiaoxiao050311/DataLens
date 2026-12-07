@@ -1,0 +1,134 @@
+"""Exercise the real browser + FastAPI/SQLite with a deterministic model stub."""
+import base64
+import os
+import shutil
+import socket
+import sqlite3
+import tempfile
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import uvicorn
+from playwright.sync_api import sync_playwright, expect
+from sql_agent.history import HistoryStore
+from sql_agent.ecommerce import build_demo_database
+from sql_agent.web import create_app
+
+
+def fixture_answer(question, path):
+    base = """FROM orders o JOIN order_items i ON i.order_id=o.id
+        JOIN customers c ON c.id=o.customer_id WHERE o.status IN ('paid','shipped','completed')"""
+    if '月' in question:
+        sql = "SELECT substr(o.ordered_at,1,7) AS month, SUM(i.quantity*i.unit_price_cents)/100.0 AS revenue_cny " + base + " AND c.city='广州' GROUP BY month ORDER BY month"
+        answer = '下面是广州的月度销售趋势。'
+    else:
+        sql = "SELECT c.city, SUM(i.quantity*i.unit_price_cents)/100.0 AS revenue_cny " + base + " GROUP BY c.city ORDER BY revenue_cny DESC LIMIT 3"
+        answer = '广州销售额最高，为 ¥124,281.00。'
+    with sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True) as db:
+        cur = db.execute(sql)
+        columns = [x[0] for x in cur.description]
+        rows = [list(row) for row in cur.fetchall()]
+    return answer, [sql], [{'sql':sql,'status':'success','columns':columns,'rows':rows,
+                            'truncated':False,'duration_ms':1.4,'error':None}]
+
+
+def run():
+    with tempfile.TemporaryDirectory() as temp:
+        data, history = Path(temp)/'sales.db', Path(temp)/'history.db'
+        build_demo_database(data)
+        store = HistoryStore(history)
+        store.initialize()
+
+        def add(session, question):
+            revision, _ = store.context(session)
+            return store.append(session, revision, question, *fixture_answer(question, data))
+
+        city = add(None,'哪个城市的销售额最高？')['session_id']
+        add(city, '这个城市每个月的销售额是多少？')
+        for q in ['年度销售趋势','商品分类排行','客单价分析']:
+            add(None,q)
+        calls = []
+        async def runner(question, **kwargs):
+            calls.append(kwargs['conversation_history'])
+            a, sql, results = fixture_answer(question, data)
+            return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=a)]}],
+                    'executed_sql':sql,'query_results':results}
+
+        app = create_app(data, history, runner)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0))
+            port = sock.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=port, log_level='warning'))
+        thread = threading.Thread(target=server.run,daemon=True)
+        thread.start()
+        try:
+            for _ in range(100):
+                if server.started: break
+                time.sleep(.05)
+            assert server.started
+            with sync_playwright() as pw:
+                args = {'headless':True, 'args':['--no-sandbox']}
+                if shutil.which('google-chrome'):
+                    args['executable_path'] = shutil.which('google-chrome')
+                browser = pw.chromium.launch(**args)
+                page = browser.new_page(viewport={'width':1536,'height':1024})
+                errors = []
+                page.on('pageerror',lambda error: errors.append(str(error)))
+                page.goto(f'http://127.0.0.1:{port}/#analysis')
+                expect(page.locator('.session-link')).to_have_count(4)
+                page.get_by_role('button', name='哪个城市的销售额最高？', exact=True).click()
+                expect(page.locator('.chat-turn')).to_have_count(2)
+                expect(page.locator('.query-chart-card')).to_have_count(2)
+                expect(page.locator('.raw-result-details')).to_have_count(2)
+                expect(page.locator('.sql-details')).to_have_count(2)
+                assert not calls, 'Restoring history must not call the model'
+                # Match the design's native desktop viewport. Input stays visible.
+                page.locator('#chat-scroll').evaluate('(el) => el.scrollTop=0')
+                expect(page.locator('#query-form')).to_be_visible()
+                assert page.locator('#query-form').bounding_box()['y'] > 800
+                screenshot = page.screenshot(type='jpeg',quality=48)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(screenshot).decode()
+                    for i in range(0, len(encoded), 6000):
+                        print('VISUAL_QA_SCREENSHOT:' + encoded[i:i+6000])
+                page.locator('.raw-result-details summary').first.click()
+                expect(page.locator('.raw-result-details').first).to_have_attribute('open','')
+                page.locator('.raw-result-details summary').first.click()
+                page.get_by_role('searchbox',name='搜索会话').fill('商品')
+                expect(page.locator('.session-link')).to_have_count(1)
+                page.get_by_role('searchbox',name='搜索会话').fill('')
+                page.get_by_role('button',name='新建分析').click()
+                expect(page.locator('#chat-empty')).to_be_visible()
+                page.locator('#question').fill('哪个城市的销售额最高？')
+                page.locator('#question').press('Enter')
+                expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(1)
+                expect(page.locator('#send')).to_be_enabled()
+                page.locator('#question').fill('这个城市每个月的销售额是多少？')
+                page.get_by_role('button',name='发送',exact=True).click()
+                expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(2)
+                expect(page.locator('#send')).to_be_enabled()
+                assert calls[0] == [] and '广州' in calls[1][1]['content']
+                page.reload()
+                expect(page.locator('.chat-turn')).to_have_count(2)
+                page.get_by_text('销售数据总览',exact=True).first.click()
+                expect(page.locator('#overview')).to_be_visible()
+                page.set_viewport_size({'width':390,'height':844})
+                page.get_by_role('button',name='打开会话侧栏').click()
+                expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
+                page.get_by_role('button',name='商品分类排行',exact=True).click()
+                expect(page.locator('.chat-turn')).to_have_count(1)
+                expect(page.locator('#sidebar')).to_have_class('sidebar')
+                expect(page.locator('#question')).to_be_visible()
+                assert page.evaluate('document.documentElement.scrollWidth') <= 390
+                assert not errors, errors
+                browser.close()
+            print('Browser smoke passed: desktop 1536×1024, mobile 390×844, history, search, new chat, follow-up and reload')
+        finally:
+            server.should_exit=True
+            thread.join(5)
+
+
+if __name__ == '__main__':
+    run()
