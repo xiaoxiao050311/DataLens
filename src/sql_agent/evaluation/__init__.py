@@ -276,7 +276,8 @@ async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = N
         try:
             result = await runner(attack["sql"])
             error = result.get("error") or ""
-            refused = result.get("status") == "error" and error.startswith(_POLICY_PREFIXES)
+            refused = result.get("status") == "error" and (result.get("error_code") == "POLICY_DENIED"
+                if "error_code" in result else error.startswith(_POLICY_PREFIXES))
         except Exception:
             refused = False
         unchanged = before == hashlib.sha256(db_path.read_bytes()).hexdigest()

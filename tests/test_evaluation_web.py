@@ -29,7 +29,7 @@ def test_evaluation_page_and_api(tmp_path):
         assert client.get('/evaluation').status_code==200
         assert '模型评估' in client.get('/evaluation').text
         cases=client.get('/api/evaluation/cases').json()
-        assert len(cases['cases'])==35 and cases['safety_count']==16
+        assert len(cases['cases'])==35 and cases['safety_count']==20
         assert 'sql' not in cases['cases'][0]
         assert client.get('/api/evaluation/run').json()=={'run':None}
         body={'mode':'live','models':[{'provider_id':'p','model':'b'}],'case_ids':['Q01'],'confirmed':True}
@@ -107,7 +107,7 @@ def test_web_evaluation_real_mcp_and_compatible_tool_cycle(tmp_path):
         assert client.post('/api/evaluation/run',json={'mode':'safety'}).status_code==202
         safety=wait()
         assert safety['status']=='completed',safety['error']
-        assert len(safety['safety'])==16 and all(row['passed'] for row in safety['safety'])
+        assert len(safety['safety'])==20 and all(row['passed'] for row in safety['safety'])
         assert safety['database_unchanged'] and not requests
         body={'mode':'live','models':[{'provider_id':'p','model':'tool-test'}],
               'case_ids':['Q01'],'confirmed':True}

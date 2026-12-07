@@ -216,3 +216,27 @@ test('execution disclosure precedes the answer, starts collapsed, and restores r
   assert.equal(pending.details.open,false);
   assert.match(pending.details.children[0].textContent,/分析中.*00:00/);
 });
+
+test('V1.7 evidence warning distinguishes failed, partial and complete SQL results', () => {
+  const scope = frontendContext();
+  const warning = new Element('div');
+  const error = {sql:'DELETE FROM sales',status:'error',error_code:'POLICY_DENIED',retryable:false,
+    error:'Denied',columns:[],rows:[],truncated:false,duration_ms:1};
+  scope.renderEvidenceWarning(warning,[error]);
+  assert.equal(warning.hidden,false);
+  assert.match(warning.textContent,/没有成功的数据库查询/);
+  const sql = new Element('div');
+  scope.renderSql(sql,[error],[]);
+  assert.match(sql.textContent,/安全策略拦截.*不可自动重试/);
+  const partial=query(['value'],[[1]],{truncated:true,truncation_reason:'byte_limit'});
+  scope.renderEvidenceWarning(warning,[partial]);
+  assert.match(warning.textContent,/部分数据/);
+  const raw=new Element('div');
+  scope.renderQueryResults(raw,[partial]);
+  assert.match(raw.textContent,/结果体积达到限制/);
+  assert.doesNotMatch(raw.textContent,/超过 100 行/);
+  scope.renderEvidenceWarning(warning,[query(['value'],[[1]])]);
+  assert.equal(warning.hidden,true);
+  scope.renderEvidenceWarning(warning,[query(['value'],[[1]]),error]);
+  assert.match(warning.textContent,/最后一次查询未成功/);
+});
