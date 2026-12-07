@@ -107,3 +107,21 @@ class JobTests(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+    def test_history_lists_and_loads_multiple_persisted_reports(self):
+        async def agent(question, db_path, settings):
+            ref=reference_result(db_path,self.cases[0]['sql'])
+            return {'answer':str(ref['rows'][0][0]),'query_results':[dict(ref,sql=self.cases[0]['sql'])]}
+        jobs=EvaluationJobs(self.root,agent,safe)
+        first=jobs.start('live',[('Provider / A','A')],self.cases[:1])
+        self.wait(jobs)
+        second=jobs.start('safety',[],[])
+        self.wait(jobs)
+        items=jobs.history()
+        self.assertEqual({item['id'] for item in items},{first['id'],second['id']})
+        loaded=jobs.load_report(first['id'])
+        self.assertEqual(loaded['id'],first['id'])
+        self.assertEqual(loaded['models'][0]['model'],'Provider / A')
+        self.assertEqual(jobs.detail(first['id'],0,self.cases[0]['id'])['reference_sql'],self.cases[0]['sql'])
+        self.assertTrue(jobs.report(first['id'],'json').is_file())

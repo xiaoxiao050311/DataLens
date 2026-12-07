@@ -76,3 +76,35 @@ def test_dashboard_rejects_invalid_or_reversed_date_filters(tmp_path):
         get_dashboard(db, start_date='2025-13-01')
     with pytest.raises(ValueError, match='结束日期'):
         get_dashboard(db, start_date='2025-02-01', end_date='2025-01-31')
+
+
+def test_dashboard_exposes_city_product_customer_and_time_dimensions(tmp_path):
+    db = tmp_path / 'sales.db'
+    build_demo_database(db)
+    result = get_dashboard(db)
+    assert result['cities'] and result['products'] and result['customers']
+    assert result['monthly'] and result['weekly'] and result['daily']
+    assert sum(row['revenue_cents'] for row in result['products']) == result['revenue_cents']
+    assert sum(row['revenue_cents'] for row in result['customers']) == result['revenue_cents']
+    assert sum(row['revenue_cents'] for row in result['cities']) == result['revenue_cents']
+    assert result['filters']['min_date'] <= result['filters']['max_date']
+
+
+def test_dashboard_comparison_uses_same_filters_and_previous_window(tmp_path):
+    db = tmp_path / 'sales.db'
+    build_demo_database(db)
+    result = get_dashboard(db, start_date='2025-07-01', end_date='2025-12-31',
+                           city='上海', compare='previous')
+    assert result['comparison']['label'] == '上一周期'
+    assert result['comparison']['start_date'] == '2025-01-01'
+    assert result['comparison']['end_date'] == '2025-06-30'
+    assert result['comparison']['orders'] >= 0
+    assert result['comparison']['revenue_change_rate'] is None or isinstance(
+        result['comparison']['revenue_change_rate'], float)
+
+
+def test_dashboard_rejects_unknown_comparison_mode(tmp_path):
+    db = tmp_path / 'sales.db'
+    build_demo_database(db)
+    with pytest.raises(ValueError, match='对比周期'):
+        get_dashboard(db, compare='random')

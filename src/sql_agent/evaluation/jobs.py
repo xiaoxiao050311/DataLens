@@ -10,6 +10,7 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -62,34 +63,92 @@ class EvaluationJobs:
         except (OSError, KeyError, TypeError, ValueError, AttributeError):
             self._job, self._saved = None, False
 
+    def _read_saved_report(self, run_id):
+        if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
+            raise JobNotFound("评估任务不存在。")
+        path = self.directory / run_id / "latest.json"
+        try:
+            if path.stat().st_size > 50_000_000:
+                raise JobNotFound("评估报告超过读取限制。")
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except JobNotFound:
+            raise
+        except (OSError, ValueError, TypeError):
+            raise JobNotFound("评估报告不存在或无法读取。") from None
+        if report.get("run_id") != run_id or report.get("status") not in TERMINAL:
+            raise JobNotFound("评估报告不存在或尚未完成。")
+        return report
+
     def _find(self, run_id):
         if not self._job or self._job["run_id"] != run_id:
             raise JobNotFound("评估任务不存在，请刷新页面。")
         return self._job
 
+    @staticmethod
+    def _snapshot_from_job(job, saved):
+        models = []
+        brief_fields = ("id", "category", "question", "status", "passed",
+                        "executed", "execution_accuracy", "answer_accuracy",
+                        "refusal_accuracy", "repair_within_budget", "duration_ms", "error", "error_hint")
+        for model in job.get("models", []):
+            results = model.get("cases", [])
+            models.append({"model": model.get("model", "未知模型"),
+                           "summary": model.get("summary") or summarize(results),
+                           "cases": [{key: row.get(key) for key in brief_fields} for row in results]})
+        completed = sum(len(model["cases"]) for model in models)
+        return deepcopy({
+            "id": job["run_id"], "mode": job["mode"], "status": job["status"],
+            "phase": job.get("phase", "finished"), "created_at": job["created_at"],
+            "dataset": job["dataset"], "case_ids": job.get("case_ids", []),
+            "progress": {"completed": completed, "total": job.get("total", completed)},
+            "current": job.get("current"), "models": models, "safety": job.get("safety", []),
+            "reference_cases": job.get("reference_cases", 0),
+            "reference_refusals": job.get("reference_refusals", 0),
+            "database_unchanged": job.get("database_unchanged"),
+            "error": job.get("error"), "report_available": saved,
+        })
+
     def snapshot(self):
         with self.lock:
             if not self._job:
                 return None
-            job = self._job
-            models = []
-            brief_fields = ("id", "category", "question", "status", "passed",
-                            "executed", "execution_accuracy", "answer_accuracy",
-                            "refusal_accuracy", "repair_within_budget", "duration_ms", "error", "error_hint")
-            for model in job["models"]:
-                results = model["cases"]
-                models.append({"model": model["model"], "summary": summarize(results),
-                               "cases": [{key: row.get(key) for key in brief_fields} for row in results]})
-            completed = sum(len(m["cases"]) for m in models)
-            return deepcopy({"id":job["run_id"], "mode":job["mode"], "status":job["status"],
-                             "phase":job["phase"], "created_at":job["created_at"],
-                             "dataset":job["dataset"], "case_ids":job["case_ids"],
-                             "progress":{"completed":completed,"total":job["total"]},
-                             "current":job["current"], "models":models, "safety":job["safety"],
-                             "reference_cases":job["reference_cases"],
-                             "reference_refusals":job["reference_refusals"],
-                             "database_unchanged":job["database_unchanged"],
-                             "error":job["error"],"report_available":self._saved})
+            return self._snapshot_from_job(self._job, self._saved)
+
+    def history(self, limit=100):
+        """Return bounded summaries of persisted reports, newest first."""
+        if not self.directory.exists():
+            return []
+        items = []
+        for folder in self.directory.iterdir():
+            if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}", folder.name):
+                continue
+            try:
+                report = self._read_saved_report(folder.name)
+                models = report.get("models", [])
+                items.append({
+                    "id": report["run_id"], "mode": report["mode"], "status": report["status"],
+                    "created_at": report["created_at"], "dataset": report.get("dataset"),
+                    "models": [{"model": model.get("model", "未知模型"),
+                                "summary": model.get("summary") or summarize(model.get("cases", []))}
+                               for model in models],
+                    "case_count": len(report.get("case_ids", [])),
+                    "completed": sum(len(model.get("cases", [])) for model in models),
+                    "safety_count": len(report.get("safety", [])),
+                    "database_unchanged": report.get("database_unchanged"),
+                    "report_available": True,
+                })
+            except (JobNotFound, OSError, ValueError, TypeError, KeyError):
+                continue
+        items.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+        return items[:max(1, min(int(limit), 200))]
+
+    def load_report(self, run_id):
+        """Load one historical report without replacing the active in-memory job."""
+        with self.lock:
+            if self._job and self._job["run_id"] == run_id:
+                return self._snapshot_from_job(self._job, self._saved)
+        report = self._read_saved_report(run_id)
+        return self._snapshot_from_job(report, True)
 
     def start(self, mode, selected, cases):
         if mode not in ("live","safety"):
@@ -129,22 +188,27 @@ class EvaluationJobs:
 
     def detail(self, run_id, model_index, case_id):
         with self.lock:
-            job = self._find(run_id)
-            if 0 <= model_index < len(job["models"]):
-                for case in job["models"][model_index]["cases"]:
+            if self._job and self._job["run_id"] == run_id:
+                job = self._job
+            else:
+                job = self._read_saved_report(run_id)
+            if 0 <= model_index < len(job.get("models", [])):
+                for case in job["models"][model_index].get("cases", []):
                     if case["id"] == case_id:
                         return deepcopy(case)
             raise JobNotFound("该题尚未完成或不存在。")
 
     def report(self, run_id, fmt):
+        if fmt not in ("json", "md"):
+            raise JobNotFound("报告格式不支持。")
         with self.lock:
-            self._find(run_id)
-            if not self._saved or fmt not in ("json","md"):
+            if self._job and self._job["run_id"] == run_id and not self._saved:
                 raise JobNotFound("评估报告尚未生成。")
-            path = self.directory / run_id / ("latest."+fmt)
-            if not path.is_file():
-                raise JobNotFound("本地报告文件不存在。")
-            return path
+        self._read_saved_report(run_id)
+        path = self.directory / run_id / ("latest." + fmt)
+        if not path.is_file():
+            raise JobNotFound("本地报告文件不存在。")
+        return path
 
     def _update(self, **fields):
         with self.lock:

@@ -32,6 +32,7 @@ def test_evaluation_page_and_api(tmp_path):
         assert len(cases['cases'])==35 and cases['safety_count']==20
         assert 'sql' not in cases['cases'][0]
         assert client.get('/api/evaluation/run').json()=={'run':None}
+        assert client.get('/api/evaluation/history').json()=={'items':[]}
         body={'mode':'live','models':[{'provider_id':'p','model':'b'}],'case_ids':['Q01'],'confirmed':True}
         assert client.post('/api/evaluation/run',json={**body,'confirmed':False}).status_code==400
         assert client.post('/api/evaluation/run',json={**body,'case_ids':['bad']}).status_code==400
@@ -56,6 +57,9 @@ def test_evaluation_page_and_api(tmp_path):
         assert export.status_code==200 and export.json()['run_id']==run_id
         assert 'attachment' in export.headers['content-disposition']
         assert client.get(f'/api/evaluation/run/{run_id}/report/md').status_code==200
+        assert client.get('/api/evaluation/history').json()['items'][0]['id']==run_id
+        historical=client.get(f'/api/evaluation/history/{run_id}')
+        assert historical.status_code==200 and historical.json()['run']['id']==run_id
         assert client.get('/api/history').json()==[]
         assert calls[0]['model_settings'].model=='b'
         assert calls[0]['conversation_history']==[]
