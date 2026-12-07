@@ -108,6 +108,20 @@ def run():
                 page.goto(f'http://127.0.0.1:{port}/#analysis')
                 rail = page.locator('.app-rail').bounding_box()
                 assert abs(rail['width'] - 68) < 1, rail
+
+                # Shared navigation must remain pinned while long workspaces scroll.
+                base_url = f'http://127.0.0.1:{port}'
+                page.set_viewport_size({'width':1536,'height':600})
+                for route in ('/settings','/sources','/evaluation'):
+                    page.goto(base_url+route)
+                    rail_locator = page.locator('.app-rail')
+                    expect(rail_locator).to_be_visible()
+                    page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+                    page.wait_for_timeout(40)
+                    pinned = rail_locator.bounding_box()
+                    assert abs(pinned['y']) < 1, (route,pinned)
+                page.set_viewport_size({'width':1536,'height':1024})
+                page.goto(base_url+'/#analysis')
                 expect(page.locator('.session-link')).to_have_count(4)
                 page.get_by_role('button',name='选择模型',exact=True).click()
                 expect(page.locator('#model-menu')).to_be_visible()
@@ -390,6 +404,16 @@ def run():
                 expect(page.locator('#sidebar')).to_have_class('sidebar')
                 expect(page.locator('#question')).to_be_visible()
                 assert page.evaluate('document.documentElement.scrollWidth') <= 390
+
+                # The compact top navigation remains pinned on mobile pages too.
+                for route in ('/settings','/sources','/evaluation'):
+                    page.goto(base_url+route)
+                    mobile_rail = page.locator('.app-rail')
+                    expect(mobile_rail).to_be_visible()
+                    page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+                    page.wait_for_timeout(40)
+                    pinned = mobile_rail.bounding_box()
+                    assert abs(pinned['y']) < 1, (route,pinned)
                 assert not errors, errors
                 browser.close()
             print('Browser smoke passed: desktop 1536×1024 and 1705×901, mobile 390×844, history, search, new chat, follow-up and reload')
