@@ -248,3 +248,11 @@ button,a,input,select,textarea{accent-color:var(--green)}
   #overview .dimension-tabs{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
   #overview .dimension-tab{padding:5px 4px;font-size:10px}
 }
+
+
+/* V1.9 stage 3 — source feedback stays out of the document flow. */
+.source-message{position:fixed;top:16px;right:18px;z-index:70;width:min(440px,calc(100vw - 36px));margin:0;padding:11px 14px;border-radius:10px;box-shadow:0 10px 30px #1426401a;line-height:1.5;font-size:12px}
+.source-message.pending{border-color:#dce5f2;background:#f4f7fc;color:#536887}
+.source-message.success{border-color:#cdddf8;background:#eff6ff;color:#315fbd}
+.source-message.error{border-color:#f0cfcc;background:#fff1f0;color:#a34540}
+@media(max-width:900px){.source-message{top:72px;left:12px;right:12px;width:auto}}
