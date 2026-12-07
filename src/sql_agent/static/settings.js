@@ -85,6 +85,12 @@
     const statusDot = byId('settings-nav-status');
     if (statusDot) statusDot.className = 'model-dot ' + (configured ? 'configured' : 'unconfigured');
     renderDefaultModelControls();
+    if (form) {
+      renderProviders();
+      const badge = byId('provider-active-badge');
+      const current = editingProvider();
+      if (badge) badge.hidden = !(current && activeProvider()?.id === current.id);
+    }
     renderMenu();
   }
   function updateSettingsSummary() {
