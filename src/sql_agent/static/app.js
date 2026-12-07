@@ -21,7 +21,7 @@ function showPage() {
   byId('context-title').textContent = overview ? '总览' : '会话';
   document.title = overview ? '销售数据总览 · Sales Studio' : settings ? '模型设置 · Sales Studio' : 'SQL 分析 · Sales Studio';
 }
-window.addEventListener('hashchange', showPage);
+window.addEventListener('hashchange', () => { const wasOverview = !byId('overview').hidden; showPage(); if (!wasOverview && !byId('overview').hidden) loadDashboard(); });
 showPage();
 
 async function request(path, options) {
@@ -41,8 +41,14 @@ function showNotice(text) {
 }
 
 let dashboardData = null;
-let dashboardDimension = 'monthly';
+let dashboardDimension = 'time';
 let dashboardAbort = null;
+let dashboardPage = 1;
+let dashboardRows = [];
+const dashboardPageSize = 10;
+const dashboardFormatDate = value => value || '';
+const dashboardDate = value => new Date(value + 'T00:00:00Z');
+const dashboardISO = value => value.toISOString().slice(0,10);
 
 function setDashboardOptions(select, values, selected, placeholder) {
   const current = selected ?? select.value;
@@ -60,27 +66,44 @@ function setDashboardOptions(select, values, selected, placeholder) {
   select.value = values.includes(current) ? current : '';
 }
 
+function comparisonNote(metric, fallback) {
+  const comparison = dashboardData?.comparison;
+  if (!comparison) return fallback;
+  const rate = comparison[metric];
+  if (rate === null || rate === undefined) return comparison.label + '暂无可比数据';
+  const value = Math.abs(rate * 100).toFixed(1) + '%';
+  return comparison.label + ' ' + (rate > 0 ? '↑ ' : rate < 0 ? '↓ ' : '') + value;
+}
+
 function renderDashboard(data) {
   dashboardData = data;
   byId('revenue').textContent = formatMoney(data.revenue_cents);
   byId('orders').textContent = formatNumber(data.orders);
   byId('units').textContent = formatNumber(data.units);
   byId('average').textContent = formatMoney(data.average_order_cents);
+  byId('revenue-note').textContent = comparisonNote('revenue_change_rate','筛选周期内销售收入');
+  byId('orders-note').textContent = comparisonNote('orders_change_rate','按订单编号去重');
+  byId('units-note').textContent = '有效订单商品数量';
+  byId('average-note').textContent = data.orders ? '销售收入 / 有效订单' : '当前筛选范围内暂无订单';
 
   const filters = data.filters || {};
   byId('overview-start-date').value = filters.start_date || '2025-01-01';
   byId('overview-end-date').value = filters.end_date || '2025-12-31';
   setDashboardOptions(byId('overview-city'), filters.cities || [], filters.city || '', '全部城市');
   setDashboardOptions(byId('overview-category'), filters.categories || [], filters.category || '', '全部类目');
+  byId('overview-compare').value = filters.compare || 'none';
   const period = byId('overview-period');
-  if (period) period.textContent = '统计周期：' + (filters.start_date || '2025-01-01') + ' — ' + (filters.end_date || '2025-12-31');
+  if (period) period.textContent = '统计周期：' + dashboardFormatDate(filters.start_date) + ' — ' + dashboardFormatDate(filters.end_date);
 
   const applied = [];
   if (filters.city) applied.push(filters.city);
   if (filters.category) applied.push(filters.category);
+  if (filters.compare && filters.compare !== 'none') applied.push(data.comparison?.label || '对比');
   byId('overview-filter-status').textContent = applied.length
     ? '已应用筛选 · ' + applied.join(' / ')
     : '全部城市与类目 · 已排除取消订单';
+  byId('overview-filter-status').classList.remove('error');
+  updateDashboardExport();
   renderDashboardDimension();
 }
 
@@ -94,7 +117,7 @@ function renderRankingList(target, rows, key, total) {
     return;
   }
   const maximum = Math.max(1, ...rows.map(row => row.revenue_cents));
-  for (const row of rows) {
+  for (const row of rows.slice(0,10)) {
     const percent = total ? row.revenue_cents / total * 100 : 0;
     const item = document.createElement('div');
     item.className = 'category-row';
@@ -118,6 +141,30 @@ function renderRankingList(target, rows, key, total) {
   }
 }
 
+function dimensionRows() {
+  if (!dashboardData) return [];
+  if (dashboardDimension === 'time') {
+    const grain = byId('overview-time-grain').value;
+    const key = {day:'daily',week:'weekly',month:'monthly'}[grain];
+    return (dashboardData[key] || []).map(row => ({
+      name:row.period, orders:row.orders, units:row.units, revenue_cents:row.revenue_cents,
+      label:row.period, extra:''
+    }));
+  }
+  if (dashboardDimension === 'city') return (dashboardData.cities || []).map(row => ({
+    name:row.city, orders:row.orders, units:row.units, revenue_cents:row.revenue_cents,
+    label:row.city, extra:''
+  }));
+  if (dashboardDimension === 'product') return (dashboardData.products || []).map(row => ({
+    name:row.product, orders:row.orders, units:row.units, revenue_cents:row.revenue_cents,
+    label:row.product, extra:row.category
+  }));
+  return (dashboardData.customers || []).map(row => ({
+    name:row.customer, orders:row.orders, units:row.units, revenue_cents:row.revenue_cents,
+    label:row.customer, extra:row.city
+  }));
+}
+
 function renderDashboardDimension() {
   if (!dashboardData) return;
   const data = dashboardData;
@@ -126,45 +173,41 @@ function renderDashboardDimension() {
   const subtitle = byId('overview-chart-subtitle');
   const legend = byId('chart-legend-label');
   const dimensionTabs = document.querySelectorAll('.dimension-tab');
+  const grain = byId('overview-time-grain').value;
   const config = {
-    monthly: {
-      rows: data.monthly, key: 'month', title: '月度销售收入趋势',
-      subtitle: '按月份汇总 · 单位：元', legend: '销售收入',
-      label: value => Number(value.slice(-2)) + '月', aria: '月度销售收入柱状图'
+    time: {
+      rows: grain==='day'?data.daily:grain==='week'?data.weekly:data.monthly,
+      key:'period', title:grain==='day'?'每日销售收入':grain==='week'?'每周销售收入':'月度销售收入趋势',
+      subtitle:grain==='day'?'按日汇总 · 单位：元':grain==='week'?'按周汇总 · 单位：元':'按月汇总 · 单位：元',
+      label:value=>value, aria:'销售收入时间趋势图'
     },
-    city: {
-      rows: data.cities, key: 'city', title: '城市销售收入排行',
-      subtitle: '按收货城市汇总 · 单位：元', legend: '城市销售收入',
-      label: value => value, aria: '城市销售收入排行柱状图'
-    },
-    category: {
-      rows: data.categories, key: 'category', title: '商品类目销售排行',
-      subtitle: '按商品类目汇总 · 单位：元', legend: '类目销售收入',
-      label: value => value, aria: '商品类目销售收入排行柱状图'
-    }
+    city: {rows:data.cities,key:'city',title:'城市销售收入排行',subtitle:'按收货城市汇总 · 单位：元',label:value=>value,aria:'城市销售收入排行图'},
+    product: {rows:data.products,key:'product',title:'商品销售收入排行',subtitle:'按商品汇总 · 单位：元',label:value=>value,aria:'商品销售收入排行图'},
+    customer: {rows:data.customers,key:'customer',title:'客户销售贡献排行',subtitle:'按客户汇总 · 单位：元',label:value=>value,aria:'客户销售贡献排行图'}
   }[dashboardDimension];
   dimensionTabs.forEach(tab => {
     const active = tab.dataset.dimension === dashboardDimension;
     tab.classList.toggle('active', active);
     tab.setAttribute('aria-selected', String(active));
   });
+  byId('overview-time-grain').hidden = dashboardDimension !== 'time';
   title.textContent = config.title;
   subtitle.textContent = config.subtitle;
-  legend.textContent = config.legend;
+  legend.textContent = '销售收入';
   chart.setAttribute('aria-label', config.aria);
   chart.replaceChildren();
-  const rows = config.rows || [];
+  const rows = (config.rows || []).slice(0, dashboardDimension==='time'?16:10);
   const maximum = Math.max(1, ...rows.map(row => row.revenue_cents));
   for (const row of rows) {
     const item = document.createElement('div');
     item.className = 'bar-wrap';
     const bar = document.createElement('div');
     bar.className = 'bar';
-    const ratio = row.revenue_cents / maximum;
-    bar.style.height = Math.max(2, ratio * 100) + '%';
+    bar.style.height = Math.max(2, row.revenue_cents / maximum * 100) + '%';
     bar.title = config.label(row[config.key]) + '：' + formatMoney(row.revenue_cents);
     const label = document.createElement('small');
     label.textContent = config.label(row[config.key]);
+    label.title = label.textContent;
     item.append(bar, label);
     chart.append(item);
   }
@@ -175,12 +218,97 @@ function renderDashboardDimension() {
     chart.append(empty);
   }
 
-  const secondary = dashboardDimension === 'category' ? data.cities : data.categories;
-  const secondaryKey = dashboardDimension === 'category' ? 'city' : 'category';
-  byId('secondary-ranking-title').textContent = dashboardDimension === 'category' ? '城市排行' : '商品类目排行';
-  byId('secondary-ranking-label').textContent = dashboardDimension === 'category' ? '城市' : '商品类目';
+  let secondary, secondaryKey, secondaryTitle, secondaryLabel;
+  if (dashboardDimension === 'city') {
+    secondary=data.categories;secondaryKey='category';secondaryTitle='商品类目排行';secondaryLabel='商品类目';
+  } else if (dashboardDimension === 'product') {
+    secondary=data.categories;secondaryKey='category';secondaryTitle='商品类目排行';secondaryLabel='商品类目';
+  } else if (dashboardDimension === 'customer') {
+    secondary=data.cities;secondaryKey='city';secondaryTitle='客户所在城市';secondaryLabel='城市';
+  } else {
+    secondary=data.cities;secondaryKey='city';secondaryTitle='城市销售排行';secondaryLabel='城市';
+  }
+  byId('secondary-ranking-title').textContent = secondaryTitle;
+  byId('secondary-ranking-subtitle').textContent = '按销售收入排序';
+  byId('secondary-ranking-label').textContent = secondaryLabel;
   byId('secondary-ranking-unit').textContent = '收入 / 占比';
   renderRankingList(byId('category-list'), secondary || [], secondaryKey, data.revenue_cents);
+  renderDashboardTable();
+}
+
+function updateDashboardExport() {
+  const params = new URLSearchParams({
+    start_date:byId('overview-start-date').value,
+    end_date:byId('overview-end-date').value,
+    dimension:dashboardDimension,
+    grain:byId('overview-time-grain').value,
+    compare:byId('overview-compare').value
+  });
+  const city=byId('overview-city').value, category=byId('overview-category').value;
+  if(city)params.set('city',city);
+  if(category)params.set('category',category);
+  byId('overview-export').href='/api/dashboard/export?'+params.toString();
+}
+
+function renderDashboardTable() {
+  const table=byId('overview-table');
+  const head=table.querySelector('thead tr');
+  const body=byId('overview-table-body');
+  const columns = dashboardDimension==='product'
+    ? [['商品','name'],['商品类目','extra'],['有效订单','orders'],['售出件数','units'],['销售收入','revenue_cents']]
+    : dashboardDimension==='customer'
+      ? [['客户','name'],['城市','extra'],['有效订单','orders'],['售出件数','units'],['销售收入','revenue_cents']]
+      : dashboardDimension==='city'
+        ? [['城市','name'],['有效订单','orders'],['售出件数','units'],['销售收入','revenue_cents']]
+        : [['时间','name'],['有效订单','orders'],['售出件数','units'],['销售收入','revenue_cents']];
+  head.replaceChildren(...columns.map(([label])=>{const th=document.createElement('th');th.textContent=label;return th;}));
+  const query=byId('overview-table-search').value.trim().toLowerCase();
+  const sort=byId('overview-table-sort').value;
+  const rows=dimensionRows().filter(row=>(row.name+' '+row.extra).toLowerCase().includes(query));
+  rows.sort((a,b)=>{
+    if(sort==='name')return a.name.localeCompare(b.name,'zh-CN');
+    return (b[sort]||0)-(a[sort]||0) || a.name.localeCompare(b.name,'zh-CN');
+  });
+  dashboardRows=rows;
+  const pageCount=Math.max(1,Math.ceil(rows.length/dashboardPageSize));
+  dashboardPage=Math.min(dashboardPage,pageCount);
+  const pageRows=rows.slice((dashboardPage-1)*dashboardPageSize,dashboardPage*dashboardPageSize);
+  body.replaceChildren();
+  if(!pageRows.length){
+    const tr=document.createElement('tr'),td=document.createElement('td');
+    td.colSpan=columns.length;td.className='dashboard-empty-cell';td.textContent='当前筛选条件下暂无数据';
+    tr.append(td);body.append(tr);
+  } else {
+    for(const row of pageRows){
+      const tr=document.createElement('tr');
+      for(const [,key] of columns){
+        const td=document.createElement('td');
+        td.textContent=key==='revenue_cents'?formatMoney(row[key]):key==='orders'||key==='units'?formatNumber(row[key]):row[key];
+        tr.append(td);
+      }
+      body.append(tr);
+    }
+  }
+  byId('overview-table-count').textContent=rows.length+' 条记录';
+  byId('overview-page-label').textContent='第 '+dashboardPage+' / '+pageCount+' 页';
+  byId('overview-prev').disabled=dashboardPage<=1;
+  byId('overview-next').disabled=dashboardPage>=pageCount;
+}
+
+function asyncDateRange(preset) {
+  if (!dashboardData) return;
+  const filters=dashboardData.filters;
+  const max=dashboardDate(filters.max_date || filters.end_date);
+  const min=dashboardDate(filters.min_date || filters.start_date);
+  let start=new Date(min), end=new Date(max);
+  if(preset==='last7'){start=new Date(end);start.setUTCDate(start.getUTCDate()-6);}
+  else if(preset==='last30'){start=new Date(end);start.setUTCDate(start.getUTCDate()-29);}
+  else if(preset==='month'){start=new Date(Date.UTC(end.getUTCFullYear(),end.getUTCMonth(),1));}
+  else if(preset==='quarter'){const month=Math.floor(end.getUTCMonth()/3)*3;start=new Date(Date.UTC(end.getUTCFullYear(),month,1));}
+  else if(preset==='year'){start=new Date(Date.UTC(end.getUTCFullYear(),0,1));}
+  byId('overview-start-date').value=dashboardISO(start);
+  byId('overview-end-date').value=dashboardISO(end);
+  loadDashboard();
 }
 
 async function loadDashboard() {
@@ -195,7 +323,7 @@ async function loadDashboard() {
   status.classList.remove('error');
   if (dashboardAbort) dashboardAbort.abort();
   dashboardAbort = new AbortController();
-  const params = new URLSearchParams({start_date:startDate,end_date:endDate});
+  const params = new URLSearchParams({start_date:startDate,end_date:endDate,compare:byId('overview-compare').value});
   const city = byId('overview-city').value;
   const category = byId('overview-category').value;
   if (city) params.set('city',city);
@@ -204,7 +332,6 @@ async function loadDashboard() {
   try {
     const data = await request('/api/dashboard?' + params.toString(), {cache:'no-store',signal:dashboardAbort.signal});
     renderDashboard(data);
-    status.classList.remove('error');
   } catch (error) {
     if (error.name === 'AbortError') return;
     status.textContent = '数据加载失败';
@@ -214,24 +341,48 @@ async function loadDashboard() {
 }
 
 function bindDashboardControls() {
-  for (const id of ['overview-start-date','overview-end-date','overview-city','overview-category']) {
+  byId('overview-range').addEventListener('change',event=>{
+    if(event.target.value==='custom')return;
+    asyncDateRange(event.target.value);
+  });
+  for (const id of ['overview-start-date','overview-end-date']) {
+    byId(id).addEventListener('change',()=>{byId('overview-range').value='custom';loadDashboard();});
+  }
+  for (const id of ['overview-city','overview-category','overview-compare']) {
     byId(id).addEventListener('change',loadDashboard);
   }
-  byId('overview-reset').addEventListener('click',() => {
-    byId('overview-start-date').value = '2025-01-01';
-    byId('overview-end-date').value = '2025-12-31';
-    byId('overview-city').value = '';
-    byId('overview-category').value = '';
+  byId('overview-reset').addEventListener('click',()=>{
+    const filters=dashboardData?.filters;
+    byId('overview-range').value='all';
+    byId('overview-start-date').value=filters?.min_date||'2025-01-01';
+    byId('overview-end-date').value=filters?.max_date||'2025-12-31';
+    byId('overview-city').value='';
+    byId('overview-category').value='';
+    byId('overview-compare').value='none';
     loadDashboard();
   });
-  document.querySelectorAll('.dimension-tab').forEach(tab => {
-    tab.addEventListener('click',() => {
-      dashboardDimension = tab.dataset.dimension;
-      renderDashboardDimension();
-    });
+  document.querySelectorAll('.dimension-tab').forEach(tab=>tab.addEventListener('click',()=>{
+    dashboardDimension=tab.dataset.dimension;
+    dashboardPage=1;
+    renderDashboardDimension();
+    updateDashboardExport();
+  }));
+  byId('overview-time-grain').addEventListener('change',()=>{dashboardPage=1;renderDashboardDimension();updateDashboardExport();});
+  byId('overview-table-search').addEventListener('input',()=>{dashboardPage=1;renderDashboardTable();});
+  byId('overview-table-sort').addEventListener('change',()=>{dashboardPage=1;renderDashboardTable();});
+  byId('overview-prev').addEventListener('click',()=>{dashboardPage=Math.max(1,dashboardPage-1);renderDashboardTable();});
+  byId('overview-next').addEventListener('click',()=>{dashboardPage++;renderDashboardTable();});
+  byId('overview-ai').addEventListener('click',()=>{
+    const filters=dashboardData?.filters||{};
+    const dimension={time:'时间趋势',city:'城市',product:'商品',customer:'客户'}[dashboardDimension];
+    const prompt='请基于电商演示数据库，对以下销售总览进行深入分析：统计周期 '+(filters.start_date||'2025-01-01')+' 至 '+(filters.end_date||'2025-12-31')+'；城市 '+(filters.city||'全部')+'；商品类目 '+(filters.category||'全部')+'；当前重点维度 '+dimension+'。请先给出关键结论，再结合 SQL 查询证据解释趋势、异常和可执行建议。不要编造数据库中不存在的指标。';
+    const params=new URLSearchParams({source:'demo',prompt});
+    window.location.href='/?'+params.toString()+'#analysis';
   });
 }
 bindDashboardControls();
+if (!byId('overview').hidden) loadDashboard();
+
 function addInlineText(element, text) {
   let position = 0;
   // Only construct DOM nodes; model output is never inserted as HTML.

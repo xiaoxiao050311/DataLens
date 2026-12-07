@@ -310,16 +310,31 @@ async function initialize() {
     try { chatState.sources = await request('/api/sources'); }
     catch (error) { showNotice('数据源列表加载失败：' + error.message); }
     if (!await getSessions()) return;
-    const requested = new URLSearchParams(location.search).get('source');
+    const params = new URLSearchParams(location.search);
+    const requested = params.get('source');
+    const prompt = params.get('prompt');
     if (requested) {
       if (chatState.sources.some(s => s.id === requested && !s.archived)) {
         chatState.sourceId = requested;
         applySession(null);
         openAnalysis();
+        if (prompt) {
+          byId('question').value = prompt;
+          resizeComposer();
+          byId('question').focus();
+        }
         history.replaceState(null,'',location.pathname + location.hash);
         return;
       }
       showNotice('所选数据源不可用，请在数据源管理中重新选择。');
+    } else if (prompt) {
+      applySession(null);
+      openAnalysis();
+      byId('question').value = prompt;
+      resizeComposer();
+      byId('question').focus();
+      history.replaceState(null,'',location.pathname + location.hash);
+      return;
     }
     let saved = null;
     try { saved = localStorage.getItem(storageKey); } catch (_) {}
