@@ -52,4 +52,8 @@
     document.querySelector('.eval-context .context-nav'),
     document.querySelector('.eval-main')
   );
+  bindScrollSpy(
+    document.querySelector('.settings-context .context-nav'),
+    document.querySelector('.settings-main')
+  );
 })();
