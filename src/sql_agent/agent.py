@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import os
 import sys
+from time import perf_counter
+from .execution import check_stop, GenerationStopped, token_usage
 from pathlib import Path
 from typing import Annotated, Any, Awaitable, Callable, TypedDict
 
@@ -202,7 +204,7 @@ ToolRunner = Callable[[str, dict], Awaitable[str]]
 # ════════════════════════════════════════════════════════════════════════════
 # 5. NODES
 # ════════════════════════════════════════════════════════════════════════════
-def make_call_model(llm_client: Any, verbose: bool = True, model: str | None = None, system_prompt: str = SYSTEM_PROMPT):
+def make_call_model(llm_client: Any, verbose: bool = True, model: str | None = None, system_prompt: str = SYSTEM_PROMPT, event_sink=None, cancelled=None):
     """Build the `call_model` node bound to a given LLM client."""
 
     def call_model(state: AgentState) -> dict:
@@ -210,13 +212,44 @@ def make_call_model(llm_client: Any, verbose: bool = True, model: str | None = N
         if verbose:
             print("\n[call_model] Sending messages to the model...")
 
-        response = llm_client.messages.create(
+        check_stop(cancelled)
+        started = perf_counter()
+        if event_sink:
+            event_sink({'type': 'model_start'})
+        arguments = dict(
             model=model if model is not None else ModelSettings.from_environment().model,
-            system=system_prompt,
-            max_tokens=MAX_TOKENS,
-            tools=state["tools"],
-            messages=state["messages"],
+            system=system_prompt, max_tokens=MAX_TOKENS,
+            tools=state["tools"], messages=state["messages"],
         )
+        mode = 'buffered'
+        def on_text(text):
+            check_stop(cancelled)
+            event_sink({'type': 'delta', 'text': text})
+        if event_sink and hasattr(llm_client.messages, 'stream_create'):
+            response = llm_client.messages.stream_create(on_text=on_text, cancelled=cancelled, **arguments)
+            mode = response.output_mode
+        elif event_sink and hasattr(llm_client.messages, 'stream'):
+            with llm_client.messages.stream(**arguments) as stream:
+                for event in stream:
+                    check_stop(cancelled)
+                    if event.type == 'content_block_delta' and event.delta.type == 'text_delta':
+                        on_text(event.delta.text)
+                response = stream.get_final_message()
+            mode = 'stream'
+        else:
+            response = llm_client.messages.create(**arguments)
+        check_stop(cancelled)
+        if event_sink:
+            requested = [b.name if b.name in ('get_schema','run_sql') else 'unknown'
+                         for b in response.content if getattr(b, 'type', None) == 'tool_use']
+            # Preserve only provider-visible text from a tool-requesting turn.
+            # No thinking/reasoning blocks or private prompt content is collected.
+            public_note = '\n'.join(b.text for b in response.content
+                                    if getattr(b, 'type', None) == 'text') if requested else ''
+            event_sink({'type': 'model_end', 'duration_ms': round((perf_counter()-started)*1000, 1),
+                        'usage': token_usage(response), 'mode': mode,
+                        'has_tools': bool(requested), 'tools_requested': requested,
+                        'public_note': public_note[:1200], 'note_truncated': len(public_note) > 1200})
 
         if verbose:
             print(f"[call_model] stop_reason = {response.stop_reason}")
@@ -235,7 +268,7 @@ def make_call_model(llm_client: Any, verbose: bool = True, model: str | None = N
     return call_model
 
 
-def make_execute_tools(tool_runner: ToolRunner, verbose: bool = True):
+def make_execute_tools(tool_runner: ToolRunner, verbose: bool = True, event_sink=None, cancelled=None):
     """Build the `execute_tools` node bound to a given tool runner."""
 
     async def execute_tools(state: AgentState) -> dict:
@@ -251,7 +284,15 @@ def make_execute_tools(tool_runner: ToolRunner, verbose: bool = True):
                 continue
 
             tool_name, tool_input, tool_id = block.name, block.input, block.id
+            check_stop(cancelled)
             is_error = False
+            started = perf_counter()
+            if event_sink:
+                event = {'type': 'tool_start', 'tool': tool_name if tool_name in ('get_schema','run_sql') else 'unknown'}
+                if tool_name == 'run_sql' and isinstance(tool_input.get('query'), str):
+                    sql = tool_input['query']
+                    event.update(sql=sql[:8000], sql_truncated=len(sql) > 8000)
+                event_sink(event)
 
             if verbose:
                 print(f"\n[execute_tools] Calling tool: {tool_name}  input={tool_input}")
@@ -280,10 +321,28 @@ def make_execute_tools(tool_runner: ToolRunner, verbose: bool = True):
                     result = f"Error: Unknown tool '{tool_name}'"
                     is_error = True
 
+            except GenerationStopped:
+                raise
             except Exception as exc:  # noqa: BLE001 - surfaced to the model, not swallowed
                 result = f"Tool execution error: {exc}"
                 is_error = True
 
+            check_stop(cancelled)
+            if event_sink:
+                event = {'type': 'tool_end', 'tool': tool_name if tool_name in ('get_schema','run_sql') else 'unknown',
+                         'status': 'error' if is_error else 'success',
+                         'duration_ms': round((perf_counter()-started)*1000, 1)}
+                if tool_name == 'run_sql':
+                    # Read the real tool result envelope, not any model-generated
+                    # summary. Legacy or unavailable results have no row count.
+                    try:
+                        outcome = decode_sql_result(result)
+                    except (ValueError, TypeError, KeyError, OverflowError):
+                        pass
+                    else:
+                        if outcome['status'] == 'success':
+                            event.update(row_count=len(outcome['rows']), rows_truncated=outcome['truncated'])
+                event_sink(event)
             tool_result_block: dict = {
                 "type": "tool_result",
                 "tool_use_id": tool_id,
@@ -328,7 +387,7 @@ def should_continue(state: AgentState) -> str:
 # 7. GRAPH
 # ════════════════════════════════════════════════════════════════════════════
 def build_graph(llm_client: Any, tool_runner: ToolRunner | None = None, verbose: bool = True,
-                model: str | None = None, system_prompt: str = SYSTEM_PROMPT):
+                model: str | None = None, system_prompt: str = SYSTEM_PROMPT, event_sink=None, cancelled=None):
     """Compile the agent graph.
 
       START -> [call_model] --tool_use--> [execute_tools] --> [call_model]
@@ -336,8 +395,8 @@ def build_graph(llm_client: Any, tool_runner: ToolRunner | None = None, verbose:
                      +--end_turn / turn cap --> END
     """
     graph = StateGraph(AgentState)
-    graph.add_node("call_model", make_call_model(llm_client, verbose=verbose, model=model, system_prompt=system_prompt))
-    graph.add_node("execute_tools", make_execute_tools(tool_runner or mcp_tool_runner, verbose=verbose))
+    graph.add_node("call_model", make_call_model(llm_client, verbose=verbose, model=model, system_prompt=system_prompt, event_sink=event_sink, cancelled=cancelled))
+    graph.add_node("execute_tools", make_execute_tools(tool_runner or mcp_tool_runner, verbose=verbose, event_sink=event_sink, cancelled=cancelled))
 
     graph.add_edge(START, "call_model")
     graph.add_conditional_edges(
@@ -366,7 +425,8 @@ def extract_final_text(final_state: dict) -> str:
 
 async def run_agent(user_question: str, llm_client: Any | None = None, verbose: bool = True,
                     db_path: Path | None = None, conversation_history: list[dict[str, str]] | None = None,
-                    model_settings: ModelSettings | None = None, data_source_kind: str = "demo") -> dict:
+                    model_settings: ModelSettings | None = None, data_source_kind: str = "demo",
+                    event_sink=None, cancelled=None) -> dict:
     """Answer the current question using optional prior completed turns."""
     # Validate credentials before printing anything, so a missing key produces a
     # clean one-line error rather than a banner followed by a traceback.
@@ -376,7 +436,14 @@ async def run_agent(user_question: str, llm_client: Any | None = None, verbose: 
     if verbose:
         print(f"\n{'=' * 60}\nUser: {user_question}\n{'=' * 60}")
 
+    check_stop(cancelled)
+    if event_sink:
+        event_sink({'type': 'schema_start'})
+    started = perf_counter()
     tools = await load_mcp_tools(db_path)
+    check_stop(cancelled)
+    if event_sink:
+        event_sink({'type': 'schema_end', 'duration_ms': round((perf_counter()-started)*1000, 1)})
     query_results: list[dict] = []
 
     async def record_tool(name: str, arguments: dict) -> str:
@@ -408,8 +475,10 @@ async def run_agent(user_question: str, llm_client: Any | None = None, verbose: 
     }
 
     graph = build_graph(client, tool_runner=record_tool, verbose=verbose, model=settings.model,
-                        system_prompt=GENERAL_SYSTEM_PROMPT if data_source_kind == "imported" else SYSTEM_PROMPT)
+                        system_prompt=GENERAL_SYSTEM_PROMPT if data_source_kind == "imported" else SYSTEM_PROMPT,
+                        event_sink=event_sink, cancelled=cancelled)
     final_state = await graph.ainvoke(initial_state)
+    check_stop(cancelled)
     final_state["query_results"] = query_results
     # Leave the legacy list in place for clients and old history records.
     final_state["executed_sql"] = [result["sql"] for result in query_results]

@@ -79,11 +79,12 @@ function renderDashboard(data) {
 
 function addInlineText(element, text) {
   let position = 0;
-  for (const match of text.matchAll(/\*\*(.+?)\*\*/g)) {
+  // Only construct DOM nodes; model output is never inserted as HTML.
+  for (const match of text.matchAll(/`([^`]+)`|\*\*(.+?)\*\*/g)) {
     element.append(document.createTextNode(text.slice(position, match.index)));
-    const strong = document.createElement('strong');
-    strong.textContent = match[1];
-    element.append(strong);
+    const formatted = document.createElement(match[1] !== undefined ? 'code' : 'strong');
+    formatted.textContent = match[1] ?? match[2];
+    element.append(formatted);
     position = match.index + match[0].length;
   }
   element.append(document.createTextNode(text.slice(position)));
@@ -91,8 +92,53 @@ function addInlineText(element, text) {
 
 function renderAnswer(target, answer, collapseTables = false) {
   target.replaceChildren();
-  const lines = answer.split('\n');
+  const lines = answer.replace(/\r\n/g, '\n').split('\n');
+  const listItem = /^\s*(?:(\d+)[.)]|([-+*]))\s+(.+)$/;
   for (let i = 0; i < lines.length; i++) {
+    const heading = lines[i].match(/^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      const title = document.createElement('h' + Math.max(2, heading[1].length));
+      addInlineText(title, heading[2]);
+      target.append(title);
+      continue;
+    }
+    if (/^ {0,3}```/.test(lines[i])) {
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      const content = [];
+      i++;
+      while (i < lines.length && !/^ {0,3}```\s*$/.test(lines[i])) content.push(lines[i++]);
+      code.textContent = content.join('\n');
+      pre.append(code);
+      target.append(pre);
+      continue;
+    }
+    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i])) {
+      target.append(document.createElement('hr'));
+      continue;
+    }
+    const item = lines[i].match(listItem);
+    if (item) {
+      const ordered = Boolean(item[1]);
+      const list = document.createElement(ordered ? 'ol' : 'ul');
+      if (ordered) list.setAttribute('start', item[1]);
+      while (i < lines.length) {
+        const next = lines[i].match(listItem);
+        if (!next || Boolean(next[1]) !== ordered) break;
+        const li = document.createElement('li');
+        addInlineText(li, next[3]);
+        list.append(li);
+        i++;
+        // Preserve blank-separated Markdown lists without creating oversized gaps.
+        if (i + 1 < lines.length && !lines[i].trim()) {
+          const following = lines[i + 1].match(listItem);
+          if (following && Boolean(following[1]) === ordered) i++;
+        }
+      }
+      target.append(list);
+      i--;
+      continue;
+    }
     if (lines[i].trim().startsWith('|') && i + 1 < lines.length && /^\s*\|[\s:|\-]+\|\s*$/.test(lines[i + 1])) {
       const table = document.createElement('table');
       const addRow = (line, tag) => {
@@ -120,8 +166,9 @@ function renderAnswer(target, answer, collapseTables = false) {
         target.append(details);
       } else target.append(wrapper);
     } else {
-      const line = document.createElement('div');
-      addInlineText(line, lines[i] || '\u00a0');
+      if (!lines[i].trim()) continue;
+      const line = document.createElement('p');
+      addInlineText(line, lines[i]);
       target.append(line);
     }
   }

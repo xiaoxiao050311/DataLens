@@ -1,5 +1,6 @@
 """Exercise the real browser + FastAPI/SQLite with a deterministic model stub."""
 import base64
+import asyncio
 import os
 import shutil
 import socket
@@ -58,6 +59,15 @@ def run():
             calls.append(kwargs['conversation_history'])
             chosen_models.append(kwargs['model_settings'].model)
             a, sql, results = fixture_answer(question, data)
+            a = '## 分析结论\n' + a + '\n### 依据\n数据库实际结果。'
+            emit = kwargs['event_sink']
+            emit({'type':'model_start'})
+            emit({'type':'tool_start','tool':'run_sql','sql':sql[0]})
+            emit({'type':'tool_end','tool':'run_sql','status':'success','duration_ms':1.4,'row_count':len(results[0]['rows'])})
+            emit({'type':'delta','text':a[:5]})
+            await asyncio.sleep(10 if question == '停止生成测试' else 0.6)
+            emit({'type':'delta','text':a[5:]})
+            emit({'type':'model_end','mode':'stream','duration_ms':600,'usage':None,'has_tools':False})
             return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=a)]}],
                     'executed_sql':sql,'query_results':results}
 
@@ -231,8 +241,14 @@ def run():
                 expect(page.locator('#chat-empty')).to_be_visible()
                 page.locator('#question').fill('哪个城市的销售额最高？')
                 page.locator('#question').press('Enter')
+                expect(page.locator('.stream-preview')).to_be_visible()
+                expect(page.locator('#stop-answer')).to_be_visible()
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(1)
                 expect(page.locator('#send')).to_be_enabled()
+                expect(page.locator('.answer-content h2')).to_have_text('分析结论')
+                expect(page.locator('.answer-content h3')).to_have_text('依据')
+                expect(page.locator('.execution-trace')).not_to_have_attribute('open','')
+                assert page.locator('.execution-trace').evaluate('(el) => el.compareDocumentPosition(el.parentElement.querySelector(".answer-content")) & Node.DOCUMENT_POSITION_FOLLOWING')
                 page.get_by_role('button',name='选择模型',exact=True).click()
                 page.get_by_role('button',name='Cloud Lab：cloud-b',exact=True).click()
                 expect(page.locator('#current-model-name')).to_have_text('cloud-b')
@@ -242,6 +258,24 @@ def run():
                 expect(page.locator('#send')).to_be_enabled()
                 assert calls[0] == [] and '广州' in calls[1][1]['content']
                 assert chosen_models == ['demo-custom-model','cloud-b'], chosen_models
+                page.reload()
+                expect(page.locator('.chat-turn')).to_have_count(2)
+                expect(page.locator('.execution-trace')).to_have_count(2)
+                expect(page.locator('.execution-trace summary').last).to_contain_text('分析用时')
+                page.locator('.execution-trace summary').last.click()
+                expect(page.locator('.execution-trace').last.locator('.execution-sql')).to_contain_text('SELECT')
+                expect(page.locator('.execution-trace').last.locator('.execution-panel')).to_contain_text('返回 12 行')
+                expect(page.locator('.execution-usage').last).to_contain_text('未完整返回统计')
+                page.locator('#question').fill('停止生成测试')
+                page.locator('#send').click()
+                expect(page.locator('.stream-preview')).to_be_visible()
+                expect(page.locator('.live-trace')).not_to_have_attribute('open','')
+                page.locator('.live-trace summary').click()
+                expect(page.locator('.live-trace .execution-sql')).to_be_visible()
+                page.locator('#stop-answer').click()
+                expect(page.locator('#question')).to_have_value('停止生成测试')
+                expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(2)
+                expect(page.locator('#send')).to_be_enabled()
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(2)
                 page.get_by_text('销售数据总览',exact=True).first.click()

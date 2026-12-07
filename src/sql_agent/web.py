@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+import asyncio
+import json
+import threading
+from uuid import uuid4
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr
 import httpx
 
+from .execution import ExecutionTrace, GenerationStopped, check_stop
 from .agent import extract_final_text, run_agent, test_model_connection
 from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
@@ -406,9 +411,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             raise HTTPException(404, '查询记录不存在。')
         return {'deleted': True}
 
-    @app.post('/api/query', dependencies=[Depends(local_settings_only)])
-    async def query(body: Question, response: Response):
-        response.headers["Cache-Control"] = "no-store"
+    def prepare_query(body: Question):
         question = body.question.strip()
         if not question:
             raise HTTPException(400, '请输入销售数据问题。')
@@ -436,12 +439,23 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
                 settings, _ = settings_store.current()
         except SettingsError:
             raise HTTPException(400, '所选模型已不存在或未配置，请刷新模型列表后选择。') from None
+        return question, revision, context, source_id, query_path, source, settings
+
+    async def execute_query(body, prepared, *, event_sink=None, cancelled=None, trace=None):
+        question, revision, context, source_id, query_path, source, settings = prepared
         try:
+            check_stop(cancelled)
+            options = {'data_source_kind': 'imported'} if source_id != DEMO_ID else {}
+            if event_sink:
+                options.update(event_sink=event_sink, cancelled=cancelled)
             result = await runner(question, db_path=query_path, verbose=False, conversation_history=context,
-                                  model_settings=settings, **({'data_source_kind':'imported'} if source_id != DEMO_ID else {}))
+                                  model_settings=settings, **options)
+            check_stop(cancelled)
             answer = extract_final_text(result)
             if not answer:
                 raise ValueError('The model did not provide a final answer')
+        except GenerationStopped:
+            raise
         except SettingsError:
             raise HTTPException(503, '模型配置不可用，请打开「模型设置」检查或恢复配置。') from None
         except RuntimeError as exc:
@@ -453,13 +467,106 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             raise HTTPException(502, '模型调用失败，请打开「模型设置」测试连接后重试。') from exc
         sql = result.get('executed_sql', [])
         query_results = result.get('query_results', [])
+        check_stop(cancelled)
         try:
             return store.append(body.session_id, revision, question, answer, sql, query_results,
-                                source_id=source_id, source_name=source['name'])
+                                source_id=source_id, source_name=source['name'], run_stats=trace.summary() if trace else None)
         except SessionNotFound:
             raise HTTPException(404, '会话已被删除，请新建会话。')
         except SessionChanged:
             raise HTTPException(409, '会话在分析期间已更新，请刷新并重试。')
+
+    @app.post('/api/query', dependencies=[Depends(local_settings_only)])
+    async def query(body: Question, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return await execute_query(body, prepare_query(body))
+
+    active_streams = {}
+
+    @app.post('/api/query/stream', dependencies=[Depends(local_settings_only)])
+    async def stream_query(body: Question):
+        prepared = prepare_query(body)
+        if len(active_streams) >= 4:
+            raise HTTPException(429, '同时运行的分析过多，请等待已有分析结束。')
+        if body.session_id and any(item['session_id'] == body.session_id for item in active_streams.values()):
+            raise HTTPException(409, '此会话已有分析正在进行。')
+        run_id = str(uuid4())
+        stop = threading.Event()
+        queue = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+        trace = ExecutionTrace()
+        job = {'stop': stop, 'queue': queue, 'session_id': body.session_id, 'done': False}
+        active_streams[run_id] = job
+
+        def emit(event):
+            if stop.is_set():
+                return
+            trace.record(event)
+            def enqueue():
+                if not stop.is_set():
+                    queue.put_nowait(event)
+            try:
+                running = asyncio.get_running_loop()
+            except RuntimeError:
+                running = None
+            if running is loop:
+                enqueue()
+            elif not loop.is_closed():
+                loop.call_soon_threadsafe(enqueue)
+
+        async def work():
+            try:
+                result = await execute_query(body, prepared, event_sink=emit, cancelled=stop.is_set, trace=trace)
+                job['done'] = True
+                queue.put_nowait({'type': 'finished', 'result': result})
+            except GenerationStopped:
+                job['done'] = True
+                queue.put_nowait({'type': 'cancelled'})
+            except HTTPException as exc:
+                job['done'] = True
+                queue.put_nowait({'type': 'error', 'detail': exc.detail})
+            except Exception:
+                job['done'] = True
+                queue.put_nowait({'type': 'error', 'detail': '分析未完成，请检查本地服务后重试。'})
+
+        def frame(event):
+            return 'data: ' + json.dumps(event, ensure_ascii=False, allow_nan=False) + '\n\n'
+
+        async def events():
+            task = asyncio.create_task(work())
+            try:
+                yield frame({'type': 'started', 'run_id': run_id})
+                while True:
+                    try:
+                        event = await asyncio.wait_for(queue.get(), 10)
+                    except asyncio.TimeoutError:
+                        yield ': ping\n\n'
+                        continue
+                    if stop.is_set():
+                        yield frame({'type': 'cancelled'})
+                        break
+                    yield frame(event)
+                    if event['type'] in ('finished', 'cancelled', 'error'):
+                        break
+            finally:
+                stop.set()
+                active_streams.pop(run_id, None)
+                if not task.done():
+                    task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+        return StreamingResponse(events(), media_type='text/event-stream',
+                                 headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+
+    @app.post('/api/query/stream/{run_id}/cancel', dependencies=[Depends(local_settings_only)])
+    async def cancel_query(run_id: str):
+        job = active_streams.get(run_id)
+        if job is None or job['done']:
+            return {'stopped': False}
+        job['stop'].set()
+        job['queue'].put_nowait({'type': 'cancelled'})
+        return {'stopped': True}
 
     @app.get('/')
     def index():
