@@ -1,5 +1,7 @@
 # Environment / secrets
 .env
+/data/model_settings.json
+/data/.model_settings-*.tmp
 
 # Generated database (rebuild with: python scripts/build_db.py)
 *.db
@@ -21,3 +23,4 @@ venv/
 
 # OS
 .DS_Store
+

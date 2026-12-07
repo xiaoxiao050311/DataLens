@@ -2,25 +2,17 @@ const byId = (id) => document.getElementById(id);
 const formatNumber = (value) => new Intl.NumberFormat('zh-CN').format(value);
 const formatMoney = (cents) => '¥ ' + (cents / 100).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
-const pageNames = {overview: '销售数据总览', analysis: 'SQL 分析', history: '查询历史'};
-
 function showPage() {
-  const requested = window.location.hash.slice(1);
-  const page = Object.hasOwn(pageNames, requested) ? requested : 'overview';
-  for (const id of Object.keys(pageNames)) byId(id).hidden = id !== page;
-  document.querySelectorAll('.nav-link').forEach((link) => {
-    const active = link.getAttribute('href') === `#${page}`;
-    link.classList.toggle('active', active);
-    if (active) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  });
-  byId('page-title').textContent = pageNames[page];
-  byId('page-path').textContent = pageNames[page];
-  byId('period-context').hidden = page !== 'overview';
-  document.title = `${pageNames[page]} · Sales Studio`;
+  const overview = window.location.hash === '#overview';
+  byId('overview').hidden = !overview;
+  byId('analysis').hidden = overview;
+  const link = byId('overview-link');
+  link.classList.toggle('active', overview);
+  if (overview) link.setAttribute('aria-current', 'page');
+  else link.removeAttribute('aria-current');
+  document.title = overview ? '销售数据总览 · Sales Studio' : 'SQL 分析 · Sales Studio';
 }
-
-window.addEventListener('hashchange', () => { showPage(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', showPage);
 showPage();
 
 async function request(path, options) {
@@ -286,112 +278,6 @@ function renderDataCharts(target, queries) {
   }
 }
 
-function renderHistory(entries) {
-  const list = byId('history-list');
-  list.replaceChildren();
-  byId('history-empty').hidden = entries.length > 0;
-  for (const entry of entries) {
-    const row = document.createElement('div');
-    row.className = 'history-row';
-    const date = document.createElement('span');
-    const time = new Date(entry.created_at.replace(' ', 'T') + 'Z');
-    date.textContent = Number.isNaN(time.getTime()) ? entry.created_at : time.toLocaleString('zh-CN', {hour12: false});
-    const question = document.createElement('span');
-    question.textContent = entry.question;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = '查看';
-    button.setAttribute('aria-expanded', 'false');
-    const detail = document.createElement('div');
-    detail.className = 'history-detail';
-    detail.hidden = true;
-    button.addEventListener('click', () => {
-      detail.hidden = !detail.hidden;
-      button.setAttribute('aria-expanded', String(!detail.hidden));
-      button.textContent = detail.hidden ? '查看' : '收起';
-      if (detail.hidden) {
-        detail.replaceChildren();
-        return;
-      }
-      // Render chart DOM only for opened history entries, not all 50 records.
-      const answer = document.createElement('div');
-      const charts = document.createElement('div');
-      charts.className = 'query-charts';
-      const count = renderDataCharts(charts, entry.query_results);
-      renderAnswer(answer, entry.answer, count > 0);
-      const results = document.createElement('div');
-      results.className = 'database-results';
-      renderQueryResults(results, entry.query_results, count > 0);
-      const sql = document.createElement('div');
-      renderSql(sql, entry.query_results, entry.sql);
-      detail.append(answer, charts, results, sql);
-    });
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.textContent = '删除';
-    remove.className = 'delete-history';
-    remove.setAttribute('aria-label', `删除查询：${entry.question}`);
-    remove.addEventListener('click', async () => {
-      remove.disabled = true;
-      try {
-        await request(`/api/history/${entry.id}`, {method: 'DELETE'});
-        await refreshHistory();
-      } catch (error) {
-        showNotice(`删除失败：${error.message}`);
-        remove.disabled = false;
-      }
-    });
-    const actions = document.createElement('div');
-    actions.className = 'history-actions';
-    actions.append(button, remove);
-    row.append(date, question, actions, detail);
-    list.append(row);
-  }
-}
-
-async function refreshHistory() {
-  try { renderHistory(await request('/api/history')); }
-  catch (error) { showNotice(`查询历史加载失败：${error.message}`); }
-}
-
-document.querySelectorAll('[data-prompt]').forEach((button) => {
-  button.addEventListener('click', () => { byId('question').value = button.dataset.prompt; byId('question').focus(); });
-});
-
-byId('query-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const question = byId('question').value.trim();
-  if (!question) { byId('question').focus(); return; }
-  const button = byId('send');
-  const message = byId('query-message');
-  const progress = byId('query-progress');
-  const startedAt = performance.now();
-  const elapsed = () => {
-    const seconds = Math.floor((performance.now() - startedAt) / 1000);
-    return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-  };
-  const updateElapsed = () => { byId('elapsed-time').textContent = `已用时 ${elapsed()}`; };
-  updateElapsed();
-  const timer = setInterval(updateElapsed, 250);
-  button.disabled = true;
-  button.textContent = '分析中…';
-  message.hidden = true;
-  progress.hidden = false;
-  byId('answer').hidden = true;
-  try {
-    const result = await request('/api/query', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question})});
-    clearInterval(timer);
-    progress.hidden = true;
-    byId('answer-duration').textContent = `用时 ${elapsed()}`;
-    const chartCount = renderDataCharts(byId('answer-charts'), result.query_results);
-    renderAnswer(byId('answer-text'), result.answer, chartCount > 0);
-    renderQueryResults(byId('answer-results'), result.query_results, chartCount > 0);
-    renderSql(byId('answer-sql'), result.query_results, result.sql);
-    byId('answer').hidden = false;
-    await refreshHistory();
-  } catch (error) { message.textContent = error.message; message.hidden = false; }
-  finally { clearInterval(timer); progress.hidden = true; button.disabled = false; button.textContent = '分析问题 ↗'; }
-});
-
-request('/api/dashboard').then(renderDashboard).catch((error) => showNotice(`销售数据加载失败：${error.message}`));
-refreshHistory();
+// The conversation controller lives in chat.js; the chart and result renderers
+// above are shared by every individual analysis turn.
+request('/api/dashboard').then(renderDashboard).catch(error => showNotice('销售数据加载失败：' + error.message));

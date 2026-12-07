@@ -1,0 +1,290 @@
+"""Exercise the real browser + FastAPI/SQLite with a deterministic model stub."""
+import base64
+import os
+import shutil
+import socket
+import sqlite3
+import tempfile
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import uvicorn
+from playwright.sync_api import sync_playwright, expect
+from sql_agent.history import HistoryStore
+from sql_agent.ecommerce import build_demo_database
+from sql_agent.web import create_app
+
+
+def fixture_answer(question, path):
+    base = """FROM orders o JOIN order_items i ON i.order_id=o.id
+        JOIN customers c ON c.id=o.customer_id WHERE o.status IN ('paid','shipped','completed')"""
+    if '月' in question:
+        sql = "SELECT substr(o.ordered_at,1,7) AS month, SUM(i.quantity*i.unit_price_cents)/100.0 AS revenue_cny, COUNT(DISTINCT o.id) AS order_count " + base + " AND c.city='广州' GROUP BY month ORDER BY month"
+        answer = '下面是广州的月度销售趋势。'
+    else:
+        sql = "SELECT c.city, SUM(i.quantity*i.unit_price_cents)/100.0 AS revenue_cny " + base + " GROUP BY c.city ORDER BY revenue_cny DESC LIMIT 3"
+        answer = '广州销售额最高，为 ¥124,281.00。'
+    with sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True) as db:
+        cur = db.execute(sql)
+        columns = [x[0] for x in cur.description]
+        rows = [list(row) for row in cur.fetchall()]
+    return answer, [sql], [{'sql':sql,'status':'success','columns':columns,'rows':rows,
+                            'truncated':False,'duration_ms':1.4,'error':None}]
+
+
+def run():
+    os.environ['LLM_PROVIDER']='openai'
+    os.environ['OPENAI_MODEL']=''
+    os.environ['OPENAI_API_KEY']=''
+    with tempfile.TemporaryDirectory() as temp:
+        data, history = Path(temp)/'sales.db', Path(temp)/'history.db'
+        build_demo_database(data)
+        store = HistoryStore(history)
+        store.initialize()
+
+        def add(session, question):
+            revision, _ = store.context(session)
+            return store.append(session, revision, question, *fixture_answer(question, data))
+
+        city = add(None,'哪个城市的销售额最高？')['session_id']
+        add(city, '这个城市每个月的销售额是多少？')
+        for q in ['年度销售趋势','商品分类排行','客单价分析']:
+            add(None,q)
+        calls = []
+        chosen_models = []
+        async def runner(question, **kwargs):
+            calls.append(kwargs['conversation_history'])
+            chosen_models.append(kwargs['model_settings'].model)
+            a, sql, results = fixture_answer(question, data)
+            return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=a)]}],
+                    'executed_sql':sql,'query_results':results}
+
+        # Model configuration exercises the actual storage API and UI; the provider
+        # probe is deterministic to keep CI offline and free of real credentials.
+        def probe(settings):
+            assert settings.model == 'demo-custom-model'
+            assert settings.api_key == 'fake-browser-test-key'
+            return {'ok': True, 'tool_call_supported': True}
+        def discover(settings):
+            assert settings.base_url == 'http://127.0.0.1:3425/v1'
+            assert settings.api_key == 'fake-browser-test-key'
+            return ['demo-custom-model','demo-second-model','demo-third-model']
+        app = create_app(data, history, runner, model_tester=probe, model_discoverer=discover)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0))
+            port = sock.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=port, log_level='warning'))
+        thread = threading.Thread(target=server.run,daemon=True)
+        thread.start()
+        try:
+            for _ in range(100):
+                if server.started: break
+                time.sleep(.05)
+            assert server.started
+            with sync_playwright() as pw:
+                args = {'headless':True, 'args':['--no-sandbox']}
+                if shutil.which('google-chrome'):
+                    args['executable_path'] = shutil.which('google-chrome')
+                browser = pw.chromium.launch(**args)
+                page = browser.new_page(viewport={'width':1536,'height':1024})
+                errors = []
+                page.on('pageerror',lambda error: errors.append(str(error)))
+                page.goto(f'http://127.0.0.1:{port}/#analysis')
+                expect(page.locator('.session-link')).to_have_count(4)
+                page.get_by_role('button',name='选择模型',exact=True).click()
+                expect(page.locator('#model-menu')).to_be_visible()
+                page.get_by_role('button',name='配置自定义模型',exact=True).click()
+                expect(page.get_by_role('dialog',name='模型设置')).to_be_visible()
+                expect(page.locator('#model-provider')).to_be_enabled()
+                page.get_by_role('button',name='添加供应商',exact=True).click()
+                page.locator('#provider-name').fill('Local Lab')
+                page.locator('#model-provider').select_option('openai')
+                page.locator('#model-base-url').fill('http://127.0.0.1:3425/v1')
+                page.locator('#model-api-key').fill('fake-browser-test-key')
+                expect(page.locator('#model-api-key')).to_have_attribute('type','password')
+                page.get_by_role('button',name='显示 API Key').click()
+                expect(page.locator('#model-api-key')).to_have_attribute('type','text')
+                page.get_by_role('button',name='隐藏 API Key').click()
+                page.get_by_role('button',name='获取模型列表',exact=True).click()
+                expect(page.get_by_role('checkbox',name='导入 demo-custom-model',exact=True)).to_be_visible()
+                page.get_by_role('checkbox',name='导入 demo-custom-model',exact=True).check()
+                page.get_by_role('checkbox',name='导入 demo-second-model',exact=True).check()
+                page.get_by_role('button',name='导入所选模型（2）',exact=True).click()
+                expect(page.locator('#model-id')).to_have_value('demo-custom-model\ndemo-second-model')
+                page.get_by_role('button',name='测试首个模型',exact=True).click()
+                expect(page.locator('#model-settings-feedback')).to_contain_text('连接成功')
+                page.get_by_role('button',name='保存供应商',exact=True).click()
+                expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
+                expect(page.locator('#model-api-key')).to_have_value('')
+                expect(page.locator('#keep-model-key')).to_be_checked()
+                page.get_by_role('button',name='添加供应商',exact=True).click()
+                page.locator('#provider-name').fill('Cloud Lab')
+                page.locator('#model-base-url').fill('https://example.test/v1')
+                page.locator('#model-api-key').fill('fake-cloud-key')
+                page.locator('#model-id').fill('cloud-a, cloud-b')
+                page.get_by_role('button',name='保存供应商',exact=True).click()
+                expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
+                expect(page.locator('.provider-item')).to_have_count(2)
+                expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
+                expect(page.locator('#batch-model-editor')).to_be_hidden()
+                expect(page.locator('#provider-count')).to_have_text('2')
+                assert page.locator('#model-settings-form').evaluate("(el) => getComputedStyle(el).borderTopWidth") == '0px'
+                page.get_by_role('button',name='移除模型 cloud-b',exact=True).click()
+                expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(1)
+                expect(page.locator('#settings-save-status')).to_have_text('有未保存的修改')
+                page.get_by_role('button',name='批量编辑',exact=True).click()
+                expect(page.locator('#model-id')).to_be_visible()
+                page.locator('#model-id').fill('cloud-a, cloud-b')
+                expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
+                page.get_by_role('button',name='收起批量编辑',exact=True).click()
+                page.get_by_role('button',name='保存供应商',exact=True).click()
+                expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
+                expect(page.locator('#batch-model-editor')).to_be_hidden()
+                expect(page.locator('#settings-save-status')).to_have_text('保存后即生效，无需重启')
+                # At a desktop viewport, both configuration sections fit side by
+                # side and the first two models are in view without body scrolling.
+                connection = page.locator('.connection-section').bounding_box()
+                models_section = page.locator('.models-section').bounding_box()
+                content_box = page.locator('.settings-content').bounding_box()
+                model_list = page.locator('#configured-model-list').bounding_box()
+                assert abs(connection['y'] - models_section['y']) < 2, (connection, models_section)
+                assert models_section['x'] > connection['x'] + connection['width']
+                assert model_list['y'] + model_list['height'] < content_box['y'] + content_box['height'], (model_list, content_box)
+                print('Wide settings QA: API connection and model list displayed side by side')
+
+                print('Settings UI QA: grouped sections, model rows, removal and batch editing, dirty status')
+                screenshot = page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(screenshot).decode()
+                    for i in range(0, len(encoded), 6000):
+                        print('SETTINGS_UI_DESKTOP_SCREENSHOT:' + encoded[i:i+6000])
+                page.get_by_role('button',name='关闭模型设置').click()
+                page.get_by_role('button',name='选择模型',exact=True).click()
+                expect(page.locator('.model-menu-group')).to_have_count(2)
+                expect(page.get_by_role('button',name='Local Lab：demo-custom-model',exact=True)).to_be_visible()
+                expect(page.get_by_role('button',name='Cloud Lab：cloud-b',exact=True)).to_be_visible()
+                screenshot=page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded=base64.b64encode(screenshot).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('CATALOG_PICKER_SCREENSHOT:'+encoded[i:i+6000])
+                page.get_by_role('button',name='Local Lab：demo-custom-model',exact=True).click()
+                expect(page.locator('#current-model-name')).to_have_text('demo-custom-model')
+                page.reload()
+                expect(page.locator('#current-model-name')).to_have_text('demo-custom-model')
+                expect(page.locator('.session-link')).to_have_count(4)
+                print('Model catalogue QA: bulk import, two provider groups, masked keys, saved selection persists')
+                page.get_by_role('button', name='哪个城市的销售额最高？', exact=True).click()
+                expect(page.locator('.chat-turn')).to_have_count(2)
+                expect(page.locator('.query-chart-card')).to_have_count(3)
+                expect(page.locator('.raw-result-details')).to_have_count(2)
+                expect(page.locator('.sql-details')).to_have_count(2)
+                assert not calls, 'Restoring history must not call the model'
+                # Match the design's native desktop viewport. Input stays visible.
+                page.locator('#chat-scroll').evaluate('(el) => el.scrollTop=0')
+                expect(page.locator('#query-form')).to_be_visible()
+                assert page.locator('#query-form').bounding_box()['y'] > 800
+                # Wide monitor matching the reported screenshot: no oversized rail,
+                # and no extra centering void before the assistant's avatar.
+                page.set_viewport_size({'width':1705,'height':901})
+                page.locator('#chat-scroll').evaluate('(el) => el.scrollTop=0')
+                sidebar = page.locator('#sidebar').bounding_box()
+                assistant = page.locator('.assistant-message').first.bounding_box()
+                body = page.locator('.assistant-body').first.bounding_box()
+                composer = page.locator('#query-form').bounding_box()
+                assert sidebar['width'] <= 232.5, sidebar
+                assert 20 <= assistant['x'] - sidebar['width'] <= 46, (sidebar, assistant)
+                assert body['x'] - sidebar['width'] < 102, body
+                assert abs(assistant['x'] - composer['x']) < 2, (assistant, composer)
+                assert abs(assistant['x'] + assistant['width'] - composer['x'] - composer['width']) < 2
+                assert page.evaluate('document.documentElement.scrollWidth') <= 1705
+                print(f"Layout QA: sidebar {sidebar['width']:.1f}px, AI reply start {body['x']:.1f}px, composer aligned")
+                # The first turn has one bar chart and the next has two line charts.
+                single = page.locator('.chat-turn').first.locator('.query-chart-card').bounding_box()
+                paired = page.locator('.chat-turn').nth(1).locator('.query-chart-card')
+                first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
+                assert 390 < single['width'] <= 560, single
+                assert abs(first['y'] - second['y']) < 2 and second['x'] > first['x'] + first['width'], (first, second)
+                assert max(first['width'], second['width']) <= 560
+                assert paired.locator('.chart-scroll').evaluate_all('(els) => els.every(el => el.scrollWidth <= el.clientWidth + 2)')
+                print(f"Chart layout QA: single {single['width']:.1f}px, paired {first['width']:.1f}px and {second['width']:.1f}px, same row")
+                screenshot = page.screenshot(type='jpeg',quality=48)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(screenshot).decode()
+                    for i in range(0, len(encoded), 6000):
+                        print('VISUAL_QA_SCREENSHOT:' + encoded[i:i+6000])
+                # Narrow view stacks both metrics, and restores two columns on desktop.
+                page.set_viewport_size({'width':390,'height':844})
+                first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
+                assert abs(first['x'] - second['x']) < 2 and second['y'] > first['y']
+                assert page.evaluate('document.documentElement.scrollWidth') <= 390
+                page.set_viewport_size({'width':1705,'height':901})
+                page.locator('.raw-result-details summary').first.click()
+                expect(page.locator('.raw-result-details').first).to_have_attribute('open','')
+                page.locator('.raw-result-details summary').first.click()
+                page.get_by_role('searchbox',name='搜索会话').fill('商品')
+                expect(page.locator('.session-link')).to_have_count(1)
+                page.get_by_role('searchbox',name='搜索会话').fill('')
+                page.get_by_role('button',name='新建分析').click()
+                expect(page.locator('#chat-empty')).to_be_visible()
+                page.locator('#question').fill('哪个城市的销售额最高？')
+                page.locator('#question').press('Enter')
+                expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(1)
+                expect(page.locator('#send')).to_be_enabled()
+                page.get_by_role('button',name='选择模型',exact=True).click()
+                page.get_by_role('button',name='Cloud Lab：cloud-b',exact=True).click()
+                expect(page.locator('#current-model-name')).to_have_text('cloud-b')
+                page.locator('#question').fill('这个城市每个月的销售额是多少？')
+                page.get_by_role('button',name='发送',exact=True).click()
+                expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(2)
+                expect(page.locator('#send')).to_be_enabled()
+                assert calls[0] == [] and '广州' in calls[1][1]['content']
+                assert chosen_models == ['demo-custom-model','cloud-b'], chosen_models
+                page.reload()
+                expect(page.locator('.chat-turn')).to_have_count(2)
+                page.get_by_text('销售数据总览',exact=True).first.click()
+                expect(page.locator('#overview')).to_be_visible()
+                page.set_viewport_size({'width':390,'height':844})
+                page.get_by_role('button',name='打开会话侧栏').click()
+                page.get_by_role('button',name='模型设置',exact=True).click()
+                expect(page.get_by_role('dialog',name='模型设置')).to_be_visible()
+                expect(page.locator('#model-id')).to_have_value('cloud-a\ncloud-b')
+                expect(page.locator('#model-api-key')).to_have_value('')
+                expect(page.locator('#keep-model-key')).to_be_checked()
+                expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
+                expect(page.locator('#provider-active-badge')).to_be_visible()
+                content = page.locator('.settings-content')
+                assert content.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1')
+                assert content.evaluate('(el) => el.scrollHeight > el.clientHeight')
+                content.evaluate('(el) => el.scrollTop=el.scrollHeight')
+                expect(page.locator('#configured-model-list')).to_be_visible()
+                expect(page.get_by_role('button',name='保存供应商',exact=True)).to_be_visible()
+                content.evaluate('(el) => el.scrollTop=0')
+                box = page.locator('#model-settings-dialog').bounding_box()
+                assert box['x'] >= 0 and box['width'] <= 390 and box['height'] <= 844
+                expect(page.get_by_role('button',name='保存供应商',exact=True)).to_be_visible()
+                screenshot = page.screenshot(type='jpeg',quality=60)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(screenshot).decode()
+                    for i in range(0, len(encoded), 6000):
+                        print('SETTINGS_UI_MOBILE_SCREENSHOT:' + encoded[i:i+6000])
+                page.get_by_role('button',name='关闭模型设置').click()
+                page.get_by_role('button',name='打开会话侧栏').click()
+                expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
+                page.get_by_role('button',name='商品分类排行',exact=True).click()
+                expect(page.locator('.chat-turn')).to_have_count(1)
+                expect(page.locator('#sidebar')).to_have_class('sidebar')
+                expect(page.locator('#question')).to_be_visible()
+                assert page.evaluate('document.documentElement.scrollWidth') <= 390
+                assert not errors, errors
+                browser.close()
+            print('Browser smoke passed: desktop 1536×1024 and 1705×901, mobile 390×844, history, search, new chat, follow-up and reload')
+        finally:
+            server.should_exit=True
+            thread.join(5)
+
+
+if __name__ == '__main__':
+    run()

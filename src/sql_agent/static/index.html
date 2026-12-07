@@ -4,27 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Sales Studio · 销售分析</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <script defer src="/static/charts.js"></script>
-  <script defer src="/static/app.js"></script>
+  <link rel="stylesheet" href="/static/style.css?v=1.3.1">
+  <link rel="stylesheet" href="/static/chat.css?v=1.3.5">
+  <script defer src="/static/charts.js?v=1.3.3"></script>
+  <script defer src="/static/app.js?v=1.3.1"></script>
+  <script defer src="/static/chat.js?v=1.3.5"></script>
+  <link rel="stylesheet" href="/static/settings.css?v=1.3.6.1">
+  <script defer src="/static/settings.js?v=1.3.6"></script>
 </head>
 <body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
+    <symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="7.2"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M3.5 21v-1.5A6.5 6.5 0 0 1 10 13h4a6.5 6.5 0 0 1 6.5 6.5V21Z"/></symbol>
+    <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="icon-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="icon-laptop" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="1"/><path d="m5 17-3 4h20l-3-4"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></symbol>
+    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2.5" fill="white"/><circle cx="15" cy="12" r="2.5" fill="white"/><circle cx="9" cy="18" r="2.5" fill="white"/></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+  </svg>
   <div class="shell">
-    <aside class="sidebar">
-      <a class="brand" href="#overview" aria-label="Sales Studio 首页"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Sales Studio</span></a>
-      <nav aria-label="主要导航">
-        <a class="nav-link active" href="#overview" aria-current="page"><span aria-hidden="true">▦</span> 销售数据总览</a>
-        <a class="nav-link" href="#analysis"><span aria-hidden="true">⌘</span> SQL 分析</a>
-        <a class="nav-link" href="#history"><span aria-hidden="true">◷</span> 查询历史</a>
+    <aside class="sidebar" id="sidebar" aria-label="会话导航">
+      <div class="brand-row"><a class="brand" href="#analysis" aria-label="Sales Studio SQL 分析"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Sales Studio</span></a><button id="close-sidebar" class="icon-button mobile-only" type="button" aria-label="关闭会话侧栏"><svg><use href="#icon-close"></use></svg></button></div>
+      <nav aria-label="工作台导航">
+        <a id="overview-link" class="nav-link" href="#overview"><svg class="ui-icon"><use href="#icon-home"></use></svg>销售数据总览</a>
       </nav>
+      <button type="button" id="new-session" class="new-analysis"><svg class="ui-icon"><use href="#icon-plus"></use></svg>新建分析</button>
+      <div class="history-section">
+        <h2>会话记录</h2>
+        <label class="session-search"><svg class="ui-icon"><use href="#icon-search"></use></svg><input id="session-search" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off"></label>
+        <div class="session-list" id="session-list" aria-label="历史会话"></div>
+        <p class="session-list-empty" id="session-empty">正在加载会话…</p>
+        <button class="sidebar-retry" type="button" id="retry-sessions" hidden>重新加载会话</button>
+      </div>
+      <button id="open-model-settings" class="settings-nav" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>模型设置</span><span id="settings-nav-status" class="model-dot" aria-hidden="true"></span></button>
+      <div class="sidebar-footer"><svg class="ui-icon"><use href="#icon-laptop"></use></svg><span>本地分析工作台</span></div>
     </aside>
-    <main>
-      <header class="page-header">
-        <div><div class="path">工作台 <span>/</span> <span id="page-path">销售数据总览</span></div><h1 id="page-title">销售数据总览</h1></div>
-        <div class="header-context" id="period-context"><span class="calendar-icon">▦</span><span>2025 年度数据</span><b>模拟数据</b></div>
-      </header>
-      <div class="notice" id="notice" role="status" hidden></div>
-      <div id="overview" class="view">
+    <button id="sidebar-overlay" class="sidebar-overlay" aria-label="关闭会话侧栏" type="button" hidden></button>
+    <main class="workspace">
+      <div id="notice" class="workspace-notice" role="status" hidden></div>
+      <div id="overview" class="view" hidden>
+      <header class="page-header"><button id="overview-menu" class="icon-button mobile-only" type="button" aria-label="打开会话侧栏" aria-controls="sidebar" aria-expanded="false"><svg><use href="#icon-menu"></use></svg></button><div><div class="path">工作台 <span>/</span> 销售数据总览</div><h1>销售数据总览</h1></div><div class="header-context"><span>2025 年度数据</span><b>模拟数据</b></div></header>
       <section aria-labelledby="metrics-title">
         <div class="section-heading"><div><h2 id="metrics-title">经营概览</h2><p>已付款、已发货及已完成订单 · 不含取消订单</p></div><span class="period">统计周期：2025.01 — 2025.12</span></div>
         <div class="metrics">
@@ -39,19 +63,141 @@
         <article class="panel categories"><div class="panel-heading"><div><h2>商品类目排行</h2></div><span class="unit">收入 / 占比</span></div><div class="category-head"><span>商品类目</span><span>销售收入</span></div><div id="categories" class="category-list"></div></article>
       </section>
       </div>
-      <section class="panel query-panel view" id="analysis" aria-labelledby="ask-title" hidden>
-        <div class="panel-heading"><div><div class="title-line"><h2 id="ask-title">自然语言 SQL 查询</h2><span class="feature-label">AI 分析</span></div></div></div>
-        <form id="query-form"><label class="sr-only" for="question">输入销售数据问题</label><textarea id="question" rows="2" maxlength="2000" required placeholder="例如：2025 年每个月的销售额是多少？"></textarea><div class="form-bottom"><button type="submit" id="send">分析问题 <span aria-hidden="true">↗</span></button></div></form>
-        <div class="suggestions"><span>试试提问</span><button type="button" data-prompt="哪个城市的销售额最高？">哪个城市销售额最高？</button><button type="button" data-prompt="按月份统计销售额和有效订单量">每月销售表现如何？</button><button type="button" data-prompt="销售额最高的商品类别是什么？">哪些品类最畅销？</button></div>
-        <div id="query-message" class="query-message" role="status" aria-live="polite" hidden></div>
-        <div id="query-progress" class="query-progress" hidden>
-          <div class="progress-heading"><span>正在分析问题并查询数据</span><span id="elapsed-time">已用时 00:00</span></div>
-          <div class="progress-track" role="progressbar" aria-label="正在分析，等待模型返回结果"><span class="progress-indicator"></span></div>
+
+      <section class="view chat-view" id="analysis" aria-labelledby="chat-title">
+        <header class="chat-header">
+          <button id="open-sidebar" class="icon-button mobile-only" type="button" aria-label="打开会话侧栏" aria-controls="sidebar" aria-expanded="false"><svg><use href="#icon-menu"></use></svg></button>
+          <div class="chat-heading"><h1 id="chat-title">新建分析</h1><p id="chat-context">销售分析 · 最近 4 轮上下文</p></div>
+
+          <details id="chat-actions" class="chat-actions" hidden>
+            <summary class="icon-button" aria-label="会话操作" title="会话操作"><svg><use href="#icon-more"></use></svg></summary>
+            <div class="action-menu"><button id="delete-session" type="button"><svg class="ui-icon"><use href="#icon-trash"></use></svg>删除整个会话</button></div>
+          </details>
+        </header>
+        <div class="chat-scroll" id="chat-scroll" tabindex="0" aria-label="对话消息">
+          <div class="chat-inner">
+            <div id="chat-empty" class="chat-empty">
+              <span class="empty-mark brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+              <h2>今天想分析什么？</h2>
+              <p>用自然语言探索销售数据，继续追问也能获得基于数据库的分析。</p>
+              <div class="suggestion-grid">
+                <button type="button" data-prompt="哪个城市的销售额最高？"><strong>城市销售排名</strong><span>哪个城市的销售额最高？</span></button>
+                <button type="button" data-prompt="按月份统计销售额和有效订单量"><strong>月度销售趋势</strong><span>每月的销售表现如何？</span></button>
+                <button type="button" data-prompt="销售额最高的商品类别是什么？"><strong>商品分类排行</strong><span>哪些商品类别最畅销？</span></button>
+              </div>
+            </div>
+            <div class="load-earlier-wrap" id="earlier-wrap" hidden><button id="load-earlier" type="button">加载更早的问答</button></div>
+            <div id="messages" class="messages" aria-live="polite" aria-relevant="additions text"></div>
+            <div id="query-message" class="query-message" role="status" hidden></div>
+          </div>
         </div>
-        <div class="answer" id="answer" hidden><div class="answer-header"><span class="answer-label">AI 分析结果</span><span id="answer-duration"></span></div><div id="answer-text" class="answer-content"></div><div id="answer-charts" class="query-charts" hidden></div><div id="answer-results" class="database-results" hidden></div><div id="answer-sql"></div></div>
+        <div class="composer">
+          <form id="query-form" class="composer-form">
+            <label class="sr-only" for="question">输入销售数据问题</label>
+            <textarea id="question" rows="1" maxlength="2000" required placeholder="继续追问销售数据…"></textarea>
+            <div class="composer-toolbar">
+              <span class="composer-mode"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chat"></use></svg>SQL 分析</span>
+              <div class="composer-actions">
+                <div class="model-picker">
+                  <button id="current-model" class="current-model" type="button" aria-label="选择模型" aria-expanded="false" aria-controls="model-menu" title="选择模型"><span class="model-dot" aria-hidden="true"></span><span id="current-model-name">选择模型</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg></button>
+                  <div id="model-menu" class="model-menu" hidden>
+                    <div class="model-menu-title">选择分析模型</div>
+                    <div id="model-menu-list" class="model-menu-list"></div>
+                    <button id="manage-models" type="button" class="model-menu-manage"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>配置自定义模型</button>
+                  </div>
+                </div>
+                <button type="submit" id="send" class="send-button">发送</button>
+              </div>
+            </div>
+          </form>
+          <div class="composer-hint"><span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span><span>结果来自模拟销售数据，请核对原始查询。</span></div>
+        </div>
       </section>
-      <section class="panel history-panel view" id="history" aria-labelledby="history-title" hidden><div class="panel-heading"><div><h2 id="history-title">近期查询历史</h2></div><span class="unit">最近 50 条</span></div><div class="history-head"><span>查询时间</span><span>问题</span><span>操作</span></div><div id="history-list"></div><p class="empty" id="history-empty">暂无查询记录。</p></section>
     </main>
   </div>
+  <dialog id="model-settings-dialog" class="model-settings-dialog" aria-labelledby="model-settings-title">
+    <div class="settings-dialog-header">
+      <div class="settings-heading">
+        <span class="settings-heading-icon"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg></span>
+        <div><h2 id="model-settings-title">模型设置</h2><p>连接模型服务，管理可用模型</p></div>
+      </div>
+      <div class="settings-header-actions"><span class="settings-local-badge"><span></span> 本机配置</span><button id="close-model-settings" class="icon-button" type="button" aria-label="关闭模型设置"><svg><use href="#icon-close"></use></svg></button></div>
+    </div>
+    <div class="settings-layout">
+      <aside class="provider-rail" aria-label="模型供应商">
+        <div class="provider-rail-heading"><h3>供应商</h3><span id="provider-count" class="provider-count">0</span></div>
+        <button id="add-provider" class="add-provider" type="button" aria-label="添加供应商"><svg class="ui-icon" aria-hidden="true"><use href="#icon-plus"></use></svg>添加供应商</button>
+        <div id="provider-list" class="provider-list"></div>
+        <p id="provider-empty" class="provider-empty">还没有供应商。添加一个接口，即可导入模型。</p>
+        <div class="provider-rail-footer"><svg class="ui-icon" aria-hidden="true"><use href="#icon-laptop"></use></svg><div><strong>本地保存</strong><p>供应商与密钥只保存在本机。</p></div></div>
+      </aside>
+      <div class="settings-content">
+        <form id="model-settings-form" autocomplete="off">
+          <div class="settings-editor-heading">
+            <div class="provider-editor-label"><span id="editor-provider-icon" class="provider-avatar editor-avatar" aria-hidden="true">+</span><div><div class="provider-title-line"><h3 id="provider-editor-title">添加供应商</h3><span id="provider-active-badge" class="provider-active-badge" hidden>使用中</span></div><p id="provider-editor-subtitle">配置接口并添加模型。</p></div></div>
+            <button id="delete-provider" type="button" class="delete-provider" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-trash"></use></svg>删除供应商</button>
+          </div>
+          <section class="settings-section connection-section" aria-labelledby="connection-title">
+            <div class="settings-section-heading"><div><h4 id="connection-title">接口连接</h4><p>同一供应商的模型共用下列连接信息。</p></div><span class="section-tag">API</span></div>
+            <div class="provider-grid">
+              <div class="settings-field">
+                <label for="provider-name">供应商名称</label>
+                <input id="provider-name" type="text" required maxlength="80" placeholder="例如 Magpie 或本地模型" autocomplete="off">
+              </div>
+              <div class="settings-field">
+                <label for="model-provider">接口协议</label>
+                <select id="model-provider" required>
+                  <option value="openai">OpenAI 兼容</option>
+                  <option value="anthropic">Anthropic Messages</option>
+                </select>
+              </div>
+            </div>
+            <div class="settings-field">
+              <label for="model-base-url">API Base URL</label>
+              <input id="model-base-url" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+              <p id="base-url-hint" class="field-hint">填写基础地址，不包含 /chat/completions。</p>
+            </div>
+            <div class="settings-field key-field">
+              <label for="model-api-key">API Key <span id="key-badge" class="key-status"></span></label>
+              <div class="password-field">
+                <input id="model-api-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" placeholder="输入 API Key">
+                <button id="toggle-model-key" type="button" aria-label="显示 API Key" aria-pressed="false">显示</button>
+              </div>
+              <label id="keep-key-row" class="keep-key-row" hidden><input id="keep-model-key" type="checkbox"> 沿用该供应商的密钥</label>
+              <p id="model-key-hint" class="field-hint">本机 OpenAI 兼容服务可以不填密钥。</p>
+            </div>
+          </section>
+          <section class="settings-section models-section" aria-labelledby="models-section-title">
+            <div class="settings-section-heading model-field-heading">
+              <div><div class="section-title-line"><h4 id="models-section-title">可用模型</h4><span id="model-count" class="model-count">0 个</span></div><p>保存后可直接在聊天框选择这些模型。</p></div>
+              <button id="discover-models" class="settings-secondary compact-button" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#icon-search"></use></svg>获取模型列表</button>
+            </div>
+            <div id="configured-model-list" class="configured-model-list" aria-label="已添加模型"></div>
+            <p id="configured-model-empty" class="configured-model-empty"><span>暂无模型</span>从供应商获取列表，或手动批量添加。</p>
+            <div class="batch-edit-bar"><button id="toggle-batch-models" type="button" class="batch-edit-button" aria-expanded="false" aria-controls="batch-model-editor"><svg class="ui-icon" aria-hidden="true"><use href="#icon-plus"></use></svg><span>批量编辑</span></button><span>可一次粘贴多个模型 ID</span></div>
+            <div id="batch-model-editor" class="settings-field models-field" hidden>
+              <label for="model-id">批量模型 ID</label>
+              <textarea id="model-id" rows="4" spellcheck="false" placeholder="每行填写一个模型 ID，支持批量粘贴&#10;例如 deepseek-chat&#10;deepseek-reasoner"></textarea>
+              <p class="field-hint">每行一个 ID，或使用逗号分隔，自动去重。</p>
+            </div>
+            <section id="discovery-panel" class="discovery-panel" hidden aria-label="导入模型">
+              <div class="discovery-toolbar"><input id="discovery-search" type="search" placeholder="搜索可导入模型" aria-label="搜索可导入模型"><button id="select-discovered" type="button">全选可见</button></div>
+              <div id="discovery-list" class="discovery-list"></div>
+              <div class="discovery-footer"><button id="cancel-discovery" type="button" class="settings-reset">取消</button><button id="import-discovered" type="button" class="settings-primary compact-button">导入所选模型</button></div>
+            </section>
+          </section>
+          <div class="settings-info"><svg class="ui-icon" aria-hidden="true"><use href="#icon-laptop"></use></svg><p>密钥不会返回到网页或上传到 GitHub。分析数据会发送至所选模型服务，请仅使用可信供应商。</p></div>
+        </form>
+      </div>
+    </div>
+    <div id="model-settings-feedback" class="settings-feedback" role="status" aria-live="polite" hidden></div>
+    <div class="settings-dialog-footer">
+      <div class="settings-footer-status"><span id="settings-dirty-dot"></span><span id="settings-save-status">保存后即生效，无需重启</span></div>
+      <div class="settings-footer-actions">
+        <button id="test-model-settings" class="settings-secondary" type="button">测试首个模型</button>
+        <button type="submit" form="model-settings-form" id="save-model-settings" class="settings-primary">保存供应商</button>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>

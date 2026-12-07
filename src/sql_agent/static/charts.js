@@ -167,8 +167,8 @@
   }
 
   function renderLine(figure, spec) {
-    const width = 680, height = 226;
-    const left = 70, top = 18, right = 26, bottom = 40;
+    const width = 540, height = 194;
+    const left = 65, top = 16, right = 20, bottom = 34;
     const points = spec.points;
     const [low, high] = valueDomain(points);
     const minX = points[0].x, maxX = points[points.length - 1].x;

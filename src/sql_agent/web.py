@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
-import json
-import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
+import httpx
 
-from .agent import extract_final_text, run_agent
+from .agent import extract_final_text, run_agent, test_model_connection
+from .model_settings import LOCAL_HOSTS, SettingsError
+from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .ecommerce import DEMO_DB, ROOT, build_demo_database, get_dashboard
+from .history import HistoryStore, SessionChanged, SessionNotFound
 
 STATIC_DIR = Path(__file__).parent / 'static'
 HISTORY_DB = ROOT / 'data' / 'query_history.db'
@@ -21,29 +25,196 @@ HISTORY_DB = ROOT / 'data' / 'query_history.db'
 
 class Question(BaseModel):
     question: str = Field(max_length=2000)
+    session_id: str | None = Field(default=None, min_length=1, max_length=36)
+    model_provider_id: str | None = Field(default=None, max_length=80)
+    model_id: str | None = Field(default=None, max_length=256)
 
 
-def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent_runner=None) -> FastAPI:
+class ModelConfiguration(BaseModel):
+    provider: str
+    base_url: str
+    model: str
+    api_key: SecretStr | None = None
+    keep_api_key: bool = False
+
+
+class ProviderDraft(BaseModel):
+    provider_id: str | None = Field(default=None, max_length=80)
+    name: str = Field(max_length=80)
+    protocol: str
+    base_url: str
+    models: list[str] = Field(default_factory=list, max_length=MAX_MODELS)
+    api_key: SecretStr | None = None
+    keep_api_key: bool = False
+
+    def arguments(self):
+        return dict(pid=self.provider_id, name=self.name, protocol=self.protocol,
+                    base_url=self.base_url, models=self.models,
+                    api_key=self.api_key.get_secret_value() if self.api_key else None,
+                    keep_api_key=self.keep_api_key)
+
+
+class Selection(BaseModel):
+    provider_id: str = Field(max_length=80)
+    model: str = Field(max_length=256)
+
+
+
+def local_settings_only(request: Request):
+    # The workbench has no authentication and is intentionally local-only.
+    # Reject cross-origin requests and DNS rebinding on credential endpoints.
+    if request.url.hostname not in LOCAL_HOSTS:
+        raise HTTPException(403, '模型配置仅允许在本机工作台中访问。')
+    origin = request.headers.get('origin')
+    if origin and origin != f'{request.url.scheme}://{request.url.netloc}':
+        raise HTTPException(403, '禁止跨站修改模型配置。')
+    if request.method in ('POST', 'PUT') and request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
+        raise HTTPException(415, '请使用 JSON 请求。')
+
+
+def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent_runner=None,
+               settings_path: Path | None = None, model_tester=None, model_discoverer=None) -> FastAPI:
     data_path, history_path = Path(data_path), Path(history_path)
     runner = agent_runner or run_agent
+    store = HistoryStore(history_path)
+    settings_store = ModelCatalogStore(settings_path or history_path.with_name('model_settings.json'))
+    probe = model_tester or test_model_connection
+    discover = model_discoverer or discover_models
 
     @asynccontextmanager
     async def lifespan(app):
         if not data_path.exists():
             build_demo_database(data_path)
-        history_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(history_path) as db:
-            db.execute('''CREATE TABLE IF NOT EXISTS query_history (
-                id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL,
-                query_results_json TEXT NOT NULL DEFAULT '[]')''')
-            columns = {row[1] for row in db.execute('PRAGMA table_info(query_history)')}
-            if 'query_results_json' not in columns:
-                # Upgrade existing local history without rewriting or dropping rows.
-                db.execute("ALTER TABLE query_history ADD COLUMN query_results_json TEXT NOT NULL DEFAULT '[]'")
+        store.initialize()
         yield
 
     app = FastAPI(title='Sales Studio', lifespan=lifespan)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        if request.url.path.startswith(('/api/model-settings', '/api/model-catalog')):
+            # FastAPI otherwise includes the input value in validation errors.
+            return JSONResponse(status_code=422, content={'detail': '模型配置格式不正确，请检查输入。'})
+        return await request_validation_exception_handler(request, exc)
+
+    def resolve_settings(body: ModelConfiguration):
+        try:
+            return settings_store.resolve(body.provider, body.base_url, body.model,
+                                          body.api_key.get_secret_value() if body.api_key else None,
+                                          body.keep_api_key)
+        except SettingsError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    @app.get('/api/model-settings', dependencies=[Depends(local_settings_only)])
+    def get_model_settings(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            settings, source = settings_store.current()
+            return settings.public(source)
+        except SettingsError as exc:
+            raise HTTPException(500, str(exc)) from None
+
+    @app.put('/api/model-settings', dependencies=[Depends(local_settings_only)])
+    def save_model_settings(body: ModelConfiguration, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        with settings_store.lock:
+            settings = resolve_settings(body)
+            try:
+                settings_store.save(settings)
+            except SettingsError as exc:
+                raise HTTPException(409, str(exc)) from None
+            except OSError:
+                raise HTTPException(500, '无法保存本地模型配置，请检查目录写入权限。') from None
+        return settings.public('local')
+
+    @app.delete('/api/model-settings', dependencies=[Depends(local_settings_only)])
+    def reset_model_settings(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            with settings_store.lock:
+                settings_store.reset()
+                settings, source = settings_store.current()
+        except SettingsError as exc:
+            raise HTTPException(409, str(exc)) from None
+        except OSError:
+            raise HTTPException(500, '无法恢复 .env 配置，请检查目录写入权限。') from None
+        return settings.public(source)
+
+    @app.post('/api/model-settings/test', dependencies=[Depends(local_settings_only)])
+    def check_model_settings(body: ModelConfiguration, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        settings = resolve_settings(body)
+        try:
+            return probe(settings)
+        except Exception as exc:
+            status = getattr(exc, 'status_code', None)
+            if isinstance(exc, httpx.HTTPStatusError):
+                status = exc.response.status_code
+            if status in (401, 403):
+                message = '认证失败，请检查 API Key 和模型权限。'
+            elif status == 404:
+                message = '接口或模型不存在，请检查 Base URL 和模型名称。'
+            elif status == 429:
+                message = '调用受限，请检查模型额度、余额或频率限制。'
+            elif isinstance(exc, (httpx.TimeoutException, TimeoutError)) or type(exc).__name__ == 'APITimeoutError':
+                message = '连接超时，请检查模型服务是否已启动、网络是否可达。'
+            else:
+                message = '模型测试失败，请检查地址、模型名称及工具调用兼容性。'
+            raise HTTPException(502, message) from None
+
+    def catalog_response(response: Response, action):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            return action()
+        except SettingsError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except OSError:
+            raise HTTPException(500, '无法保存本地模型配置，请检查目录写入权限。') from None
+
+    @app.get('/api/model-catalog', dependencies=[Depends(local_settings_only)])
+    def get_catalog(response: Response):
+        return catalog_response(response, settings_store.public_catalog)
+
+    @app.put('/api/model-catalog/provider', dependencies=[Depends(local_settings_only)])
+    def save_provider(body: ProviderDraft, response: Response):
+        return catalog_response(response, lambda: settings_store.upsert(**body.arguments()))
+
+    @app.put('/api/model-catalog/active', dependencies=[Depends(local_settings_only)])
+    def select_model(body: Selection, response: Response):
+        return catalog_response(response, lambda: settings_store.activate(body.provider_id, body.model))
+
+    @app.delete('/api/model-catalog/provider/{provider_id}', dependencies=[Depends(local_settings_only)])
+    def remove_provider(provider_id: str, response: Response):
+        return catalog_response(response, lambda: settings_store.delete_provider(provider_id))
+
+    def draft_action(body: ProviderDraft, response: Response, action, require_models):
+        def execute():
+            with settings_store.lock:
+                _, _, settings = settings_store.draft(**body.arguments(), require_models=require_models)
+            try:
+                return action(settings)
+            except Exception as exc:
+                status = getattr(exc, 'status_code', None)
+                if isinstance(exc, httpx.HTTPStatusError):
+                    status = exc.response.status_code
+                if status in (401, 403):
+                    message = '认证失败，请检查 API Key 和权限。'
+                elif status == 429:
+                    message = '调用受限，请检查模型额度或频率限制。'
+                elif isinstance(exc, (httpx.TimeoutException, TimeoutError)) or type(exc).__name__ == 'APITimeoutError':
+                    message = '连接超时，请检查模型服务。'
+                else:
+                    message = '接口请求失败，请检查 API 地址和协议。若不支持自动获取模型列表，可手动批量填写。'
+                raise HTTPException(502, message) from None
+        return catalog_response(response, execute)
+
+    @app.post('/api/model-catalog/discover', dependencies=[Depends(local_settings_only)])
+    def discover_catalog(body: ProviderDraft, response: Response):
+        return draft_action(body, response, lambda settings: {'models': discover(settings)}, False)
+
+    @app.post('/api/model-catalog/test', dependencies=[Depends(local_settings_only)])
+    def test_catalog(body: ProviderDraft, response: Response):
+        return draft_action(body, response, probe, True)
 
     @app.get('/api/dashboard')
     def dashboard():
@@ -51,18 +222,28 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
 
     @app.get('/api/history')
     def history():
-        with sqlite3.connect(history_path) as db:
-            db.row_factory = sqlite3.Row
-            rows = db.execute('SELECT * FROM query_history ORDER BY id DESC LIMIT 50').fetchall()
-        return [{'id': row['id'], 'created_at': row['created_at'], 'question': row['question'],
-                 'answer': row['answer'], 'sql': json.loads(row['sql_json']),
-                 'query_results': json.loads(row['query_results_json'])} for row in rows]
+        return store.recent()
+
+    @app.get('/api/conversations')
+    def conversations():
+        return store.sessions()
+
+    @app.get('/api/conversations/{session_id}')
+    def conversation(session_id: str, before_id: int | None = Query(default=None, gt=0)):
+        try:
+            return store.detail(session_id, before_id)
+        except SessionNotFound:
+            raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+
+    @app.delete('/api/conversations/{session_id}')
+    def delete_conversation(session_id: str):
+        if not store.delete_session(session_id):
+            raise HTTPException(404, '会话不存在。')
+        return {'deleted': True}
 
     @app.delete('/api/history/{entry_id}')
     def delete_history(entry_id: int):
-        with sqlite3.connect(history_path) as db:
-            deleted = db.execute('DELETE FROM query_history WHERE id = ?', (entry_id,)).rowcount
-        if not deleted:
+        if not store.delete(entry_id):
             raise HTTPException(404, '查询记录不存在。')
         return {'deleted': True}
 
@@ -72,24 +253,41 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         if not question:
             raise HTTPException(400, '请输入销售数据问题。')
         try:
-            result = await runner(question, db_path=data_path, verbose=False)
+            revision, context = store.context(body.session_id)
+        except SessionNotFound:
+            raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+        try:
+            if body.model_provider_id is not None or body.model_id is not None:
+                if not body.model_provider_id or not body.model_id:
+                    raise SettingsError('请选择完整的供应商和模型。')
+                settings = settings_store.for_selection(body.model_provider_id, body.model_id)
+            else:
+                settings, _ = settings_store.current()
+        except SettingsError:
+            raise HTTPException(400, '所选模型已不存在或未配置，请刷新模型列表后选择。') from None
+        try:
+            result = await runner(question, db_path=data_path, verbose=False, conversation_history=context,
+                                  model_settings=settings)
             answer = extract_final_text(result)
             if not answer:
                 raise ValueError('The model did not provide a final answer')
+        except SettingsError:
+            raise HTTPException(503, '模型配置不可用，请打开「模型设置」检查或恢复配置。') from None
         except RuntimeError as exc:
             if str(exc).startswith(('OPENAI_API_KEY is not set', 'OPENAI_MODEL is not set',
                                     'ANTHROPIC_API_KEY is not set')):
-                raise HTTPException(503, '模型尚未配置，请检查本地 .env 文件。') from exc
-            raise HTTPException(502, '模型调用失败，请检查服务配置并重试。') from exc
+                raise HTTPException(503, '模型尚未配置，请打开「模型设置」填写接口和模型。') from exc
+            raise HTTPException(502, '模型调用失败，请打开「模型设置」测试连接后重试。') from exc
         except Exception as exc:
-            raise HTTPException(502, '模型调用失败，请检查服务配置并重试。') from exc
+            raise HTTPException(502, '模型调用失败，请打开「模型设置」测试连接后重试。') from exc
         sql = result.get('executed_sql', [])
         query_results = result.get('query_results', [])
-        with sqlite3.connect(history_path) as db:
-            db.execute('INSERT INTO query_history(question,answer,sql_json,query_results_json) VALUES(?,?,?,?)',
-                       (question, answer, json.dumps(sql, ensure_ascii=False),
-                        json.dumps(query_results, ensure_ascii=False, allow_nan=False)))
-        return {'answer': answer, 'sql': sql, 'query_results': query_results}
+        try:
+            return store.append(body.session_id, revision, question, answer, sql, query_results)
+        except SessionNotFound:
+            raise HTTPException(404, '会话已被删除，请新建会话。')
+        except SessionChanged:
+            raise HTTPException(409, '会话在分析期间已更新，请刷新并重试。')
 
     @app.get('/')
     def index():

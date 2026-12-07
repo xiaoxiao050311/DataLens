@@ -113,3 +113,139 @@ def test_query_history_keeps_failed_attempt_separate_from_success(tmp_path):
         assert response.status_code == 200
         assert response.json()['query_results'] == [failure, success]
         assert client.get('/api/history').json()[0]['query_results'] == [failure, success]
+
+
+def test_conversation_followups_are_isolated_and_restore_after_restart(tmp_path):
+    data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
+    calls = []
+    trace = {'sql': 'SELECT city FROM customers', 'status': 'success',
+             'columns': ['city'], 'rows': [['广州']], 'truncated': False,
+             'duration_ms': 1.0, 'error': None}
+
+    async def agent(question, **kwargs):
+        calls.append((question, kwargs['conversation_history']))
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text=f'回答：{question}')]}],
+                'executed_sql': [trace['sql']], 'query_results': [trace]}
+
+    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+        first = client.post('/api/query', json={'question': '哪个城市销售额最高？'}).json()
+        session = first['session_id']
+        assert calls[-1][1] == []
+        reply = client.post('/api/query', json={'session_id': session, 'question': '这个城市的订单量呢？'}).json()
+        assert reply['session_id'] == session
+        prior = calls[-1][1]
+        assert prior[0] == {'role': 'user', 'content': first['question']}
+        assert '广州' in prior[1]['content'] and first['answer'] in prior[1]['content']
+        assert prior[1]['role'] == 'assistant'
+        assert first['query_results'] == reply['query_results']
+        unrelated = client.post('/api/query', json={'question': '商品排行'}).json()
+        assert unrelated['session_id'] != session and calls[-1][1] == []
+        assert client.get('/api/conversations').json()[0]['session_id'] == unrelated['session_id']
+        assert client.get('/api/conversations/unknown').status_code == 404
+        assert client.post('/api/query', json={'session_id': 'unknown', 'question': '测试'}).status_code == 404
+        assert len(calls) == 3
+
+    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+        assert len(client.get('/api/conversations').json()) == 2
+        detail = client.get(f'/api/conversations/{session}').json()
+        assert detail['turn_count'] == 2
+        assert detail['turns'] == [first, reply]
+        client.post('/api/query', json={'session_id': session, 'question': '再按月份统计'})
+        assert [m['content'] for m in calls[-1][1] if m['role'] == 'user'] == [first['question'], reply['question']]
+        assert all(m['role'] in ('user', 'assistant') for m in calls[-1][1])
+
+
+def test_conversation_context_is_bounded_and_failure_does_not_save_turn(tmp_path):
+    data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
+    calls = []
+
+    async def agent(question, **kwargs):
+        calls.append(kwargs['conversation_history'])
+        if question == '失败':
+            raise ValueError('provider error')
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='答' * 5000)]}]}
+
+    with TestClient(create_app(data, history, agent_runner=agent)) as client:
+        assert client.post('/api/query', json={'question': '失败'}).status_code == 502
+        assert client.get('/api/conversations').json() == []
+        session = client.post('/api/query', json={'question': '问题0'}).json()['session_id']
+        for i in range(1, 6):
+            assert client.post('/api/query', json={'session_id': session, 'question': f'问题{i}'}).status_code == 200
+        assert [m['content'] for m in calls[-1] if m['role'] == 'user'] == ['问题1', '问题2', '问题3', '问题4']
+        assert len(calls[-1]) == 8
+        assert all(len(m['content']) <= 2000 for m in calls[-1])
+        assert client.post('/api/query', json={'session_id': session, 'question': '失败'}).status_code == 502
+        detail = client.get(f'/api/conversations/{session}').json()
+        assert detail['turn_count'] == 6 and len(detail['turns']) == 6
+        for turn in detail['turns']:
+            assert client.delete(f"/api/history/{turn['id']}").status_code == 200
+        assert client.get('/api/conversations').json() == []
+        assert client.get(f'/api/conversations/{session}').status_code == 404
+
+
+def test_legacy_rows_become_independent_sessions_on_upgrade(tmp_path):
+    data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
+    with sqlite3.connect(history) as db:
+        db.execute("""CREATE TABLE query_history (
+            id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL,
+            query_results_json TEXT NOT NULL DEFAULT '[]')""")
+        db.execute('INSERT INTO query_history(question,answer,sql_json) VALUES(?,?,?)',
+                   ('旧问题', '旧答案', '["SELECT 1"]'))
+    with TestClient(create_app(data, history)) as client:
+        sessions = client.get('/api/conversations').json()
+        assert len(sessions) == 1 and sessions[0]['title'] == '旧问题'
+        entry = client.get('/api/history').json()[0]
+        assert entry['session_id'] == sessions[0]['session_id'] and entry['question'] == '旧问题'
+        assert client.get('/api/conversations/' + entry['session_id']).json()['turns'] == [entry]
+        assert entry['sql'] == ['SELECT 1']
+    with TestClient(create_app(data, history)) as client:
+        assert client.get('/api/history').json()[0] == entry
+
+
+def test_concurrent_update_rejects_stale_context(tmp_path):
+    from sql_agent.history import HistoryStore, SessionChanged
+    store = HistoryStore(tmp_path / 'history.db')
+    store.initialize()
+    session = store.append(None, None, 'first', 'answer', [], [])['session_id']
+    version, _ = store.context(session)
+    store.append(session, version, 'second', 'answer', [], [])
+    try:
+        store.append(session, version, 'stale', 'answer', [], [])
+    except SessionChanged:
+        pass
+    else:
+        raise AssertionError('Stale revision accepted')
+    assert store.detail(session)['turn_count'] == 2
+
+
+def test_history_pagination_and_delete_session_isolated(tmp_path):
+    from sql_agent.history import HistoryStore
+    data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
+    store = HistoryStore(history)
+    store.initialize()
+    first = store.append(None, None, '第一条', '回答', [], [])
+    session = first['session_id']
+    for i in range(2, 46):
+        revision, _ = store.context(session)
+        store.append(session, revision, f'问题{i}', '回答', [], [])
+    other = store.append(None, None, '独立会话', '回答', [], [])
+    with TestClient(create_app(data, history)) as client:
+        seen = []
+        cursor = None
+        for expected_length in [20, 20, 5]:
+            path = '/api/conversations/' + session
+            if cursor is not None:
+                path += '?before_id=' + str(cursor)
+            detail = client.get(path).json()
+            assert len(detail['turns']) == expected_length
+            assert detail['turn_count'] == 45
+            seen = detail['turns'] + seen
+            cursor = detail['next_before_id']
+        assert cursor is None and len(seen) == 45
+        assert [x['id'] for x in seen] == sorted({x['id'] for x in seen})
+        assert seen[0]['question'] == '第一条'
+        assert client.delete('/api/conversations/' + session).status_code == 200
+        assert client.delete('/api/conversations/' + session).status_code == 404
+        assert client.get('/api/conversations/' + session).status_code == 404
+        assert client.get('/api/history').json() == [other]
