@@ -85,3 +85,20 @@
   .source-upload-form .primary{grid-column:1/-1}
   .source-detail .source-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+
+/* V1.9 stage 3 — responsive source import disclosure and compact controls. */
+.source-import-sidebar>summary{display:flex;align-items:center;justify-content:space-between;list-style:none;cursor:pointer}
+.source-import-sidebar>summary::-webkit-details-marker{display:none}
+.source-import-chevron{width:16px;height:16px;fill:none;stroke:#7b8da8;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .16s ease}
+.source-import-sidebar[open] .source-import-chevron{transform:rotate(180deg)}
+.source-upload-form .file-field span{display:block;min-width:0}
+.source-upload-form .file-field input{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden;font-size:10px}
+.source-upload-form .file-field input::file-selector-button{max-width:88px;padding:4px 6px;font-size:10px}
+.source-detail .panel-title a.primary{color:#fff!important}
+.source-table-content .table-toolbar label,.source-table-content .table-toolbar select{display:none}
+.source-table-content .table-toolbar{justify-content:flex-end}
+@media(max-width:900px){
+  .source-context .source-import-sidebar:not([open]){padding-bottom:8px}
+  .source-context .source-import-sidebar:not([open]) .source-sidebar-heading{margin-bottom:0}
+}

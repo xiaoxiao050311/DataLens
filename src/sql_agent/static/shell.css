@@ -356,3 +356,9 @@ body{height:100dvh;overflow:hidden}
   #overview .metric{padding:16px 13px}
   #overview .metric strong{font-size:18px;letter-spacing:-.35px;white-space:nowrap}
 }
+
+@media(max-width:680px){
+  #overview .page-header>div:first-of-type{flex:1 1 auto;min-width:0;margin:0!important;text-align:left}
+  #overview .page-header>div:first-of-type .path,
+  #overview .page-header>div:first-of-type h1{text-align:left}
+}

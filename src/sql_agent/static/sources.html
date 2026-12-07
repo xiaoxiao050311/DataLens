@@ -31,15 +31,15 @@
 <div class="app-rail-bottom"><a class="app-rail-button" href="/settings" title="模型设置" aria-label="模型设置"><svg><use href="#s-settings"/></svg></a></div>
 </aside>
 <aside class="context-sidebar source-context" aria-label="数据源导航">
-<section class="source-import-sidebar" aria-labelledby="source-import-title">
-<div class="source-sidebar-heading"><h2 id="source-import-title">导入数据</h2></div>
+<details id="source-import-details" class="source-import-sidebar" aria-labelledby="source-import-title" open>
+<summary class="source-sidebar-heading"><h2 id="source-import-title">导入数据</h2><svg class="source-import-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
 <form id="source-upload" class="source-upload-form">
 <label class="file-field"><svg><use href="#s-file"/></svg><span><strong>选择数据文件</strong><small>CSV / XLSX · 最大 10 MiB</small><input id="source-file" type="file" accept=".csv,.xlsx" required></span></label>
 <label class="name-field"><strong>数据源名称 <span class="hint">（可选）</span></strong><input class="field" id="source-name" maxlength="80" placeholder="默认使用文件名"></label>
 <button class="primary" type="submit" id="source-upload-button">导入数据</button>
 </form>
 <p class="source-import-hint">最多 50,000 行 · 100 列 · 12 张工作表</p>
-</section>
+</details>
 <section class="source-browser" aria-labelledby="source-browser-title">
 <span id="source-count" hidden></span><div class="source-browser-heading"><h2 id="source-browser-title">数据源</h2><button class="secondary" id="source-refresh" type="button" aria-label="刷新数据源">刷新</button></div>
 <label class="source-search"><svg class="ui-icon"><use href="#s-search"/></svg><input id="source-search" type="search" placeholder="搜索数据源" aria-label="搜索数据源" autocomplete="off"></label>

@@ -3,6 +3,19 @@ const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const fmt = n => Number(n).toLocaleString('zh-CN');
 const types = {demo:'内置',csv:'CSV',xlsx:'XLSX'};
+const importDetails=$('source-import-details');
+let importDisclosureTouched=false;
+if(importDetails){
+  const summary=importDetails.querySelector('summary');
+  summary.addEventListener('click',()=>{importDisclosureTouched=true;});
+  const syncDisclosure=()=>{
+    if(importDisclosureTouched)return;
+    const mobile=window.matchMedia?window.matchMedia('(max-width:900px)').matches:window.innerWidth<=900;
+    importDetails.open=!mobile;
+  };
+  syncDisclosure();
+  window.addEventListener('resize',syncDisclosure);
+}
 let sources=[], selected=null, detail=null, serial=0, busy=false;
 async function api(path,options={}) {
   const response=await fetch(path,{cache:'no-store',...options});

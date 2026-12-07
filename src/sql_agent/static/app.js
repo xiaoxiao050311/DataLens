@@ -383,7 +383,8 @@ function bindDashboardControls() {
   byId('overview-ai').addEventListener('click',()=>{
     const filters=dashboardData?.filters||{};
     const dimension={time:'时间趋势',city:'城市',product:'商品',customer:'客户'}[dashboardDimension];
-    const prompt='请基于电商演示数据库，对以下销售总览进行深入分析：统计周期 '+(filters.start_date||'2025-01-01')+' 至 '+(filters.end_date||'2025-12-31')+'；城市 '+(filters.city||'全部')+'；商品类目 '+(filters.category||'全部')+'；当前重点维度 '+dimension+'。请先给出关键结论，再结合 SQL 查询证据解释趋势、异常和可执行建议。不要编造数据库中不存在的指标。';
+    const compareText=dashboardData?.comparison?.label?'；对比周期 '+dashboardData.comparison.label:'';
+    const prompt='请基于电商演示数据库，对以下销售总览进行深入分析：统计周期 '+(filters.start_date||'2025-01-01')+' 至 '+(filters.end_date||'2025-12-31')+'；城市 '+(filters.city||'全部')+'；商品类目 '+(filters.category||'全部')+'；当前重点维度 '+dimension+compareText+'。请先给出关键结论，再结合 SQL 查询证据解释趋势、异常和可执行建议。不要编造数据库中不存在的指标。';
     const params=new URLSearchParams({source:'demo',prompt});
     window.location.href='/?'+params.toString()+'#analysis';
   });
