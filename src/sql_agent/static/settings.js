@@ -295,6 +295,7 @@
     setWorking(false);
   }
   byId('open-model-settings').addEventListener('click',open);
+  if (window.location.hash === '#settings') open();
   byId('manage-models').addEventListener('click',open);
   byId('add-provider').addEventListener('click',()=>{if(!working&&canDiscard())edit(null);});
   byId('toggle-batch-models').addEventListener('click',()=>{
