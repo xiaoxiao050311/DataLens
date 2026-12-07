@@ -174,6 +174,34 @@ function renderAnswer(target, answer, collapseTables = false) {
   }
 }
 
+const queryErrorLabels = {
+  POLICY_DENIED:'安全策略拦截', QUERY_INVALID:'SQL 语句错误', RESOURCE_LIMIT:'资源限制',
+  TIMEOUT:'执行超时', DB_UNAVAILABLE:'数据库不可用', DB_BUSY:'数据库繁忙',
+  TOOL_UNAVAILABLE:'查询工具不可用', INVALID_TOOL_RESPONSE:'工具响应无效',
+  NON_RETRYABLE:'不可重试，已跳过', RETRY_BUDGET:'重试次数已达上限',
+  TOOL_BUDGET:'工具调用次数已达上限', UNKNOWN_TOOL:'未知工具', INVALID_ARGUMENTS:'工具参数不正确'
+};
+function queryErrorLabel(code) {
+  return Object.hasOwn(queryErrorLabels,code) ? queryErrorLabels[code] : '查询失败';
+}
+function truncationLabel(reason) {
+  return reason === 'byte_limit' ? '结果体积达到限制' : reason === 'row_limit' ? '返回行数达到限制' : '结果已截断';
+}
+function renderEvidenceWarning(target, queries) {
+  target.replaceChildren();
+  target.hidden = true;
+  if (!Array.isArray(queries) || !queries.length) return;
+  const successes = queries.filter(q => q.status === 'success');
+  const latest = queries[queries.length-1];
+  const truncated = successes.some(q => q.truncated);
+  let message = '';
+  if (!successes.length) message = '本轮没有成功的数据库查询结果，请查看实际错误；不能将 AI 文字视为已验证结论。';
+  else if (latest.status === 'error') message = '本轮最后一次查询未成功，前面的结果不能证明完整结论，请核对 SQL 与数据库证据。';
+  if (truncated) message += (message ? ' ' : '') + '存在截断的查询结果，仅为部分数据，不能将其作为完整汇总。';
+  if (!message) return;
+  target.textContent = message;
+  target.hidden = false;
+}
 function queryMetadata(query, index) {
   const meta = document.createElement('div');
   meta.className = 'query-meta';
@@ -181,7 +209,7 @@ function queryMetadata(query, index) {
   label.textContent = `查询 ${index + 1}`;
   const status = document.createElement('span');
   status.className = `query-status ${query.status === 'success' ? 'success' : 'error'}`;
-  status.textContent = query.status === 'success' ? '查询成功' : '查询失败';
+  status.textContent = query.status === 'success' ? '查询成功' : queryErrorLabel(query.error_code);
   meta.append(label, status);
   const timing = document.createElement('span');
   timing.textContent = typeof query.duration_ms === 'number'
@@ -190,7 +218,7 @@ function queryMetadata(query, index) {
   meta.append(timing);
   if (query.status === 'success') {
     const count = document.createElement('span');
-    count.textContent = `返回 ${query.rows.length} 行${query.truncated ? '（已截断）' : ''}`;
+    count.textContent = `返回 ${query.rows.length} 行${query.truncated ? '（' + truncationLabel(query.truncation_reason) + '，已截断）' : ''}`;
     meta.append(count);
   }
   return meta;
@@ -209,7 +237,7 @@ function renderQueryResults(target, queries, collapse = true) {
   summary.textContent = `查看数据库原始结果（${successful.length} 条查询）`;
   const note = document.createElement('p');
   note.className = 'result-note';
-  note.textContent = '以下数据直接来自数据库查询，不是 AI 生成的表格；每条查询最多返回 100 行。';
+  note.textContent = '以下数据直接来自数据库查询，不是 AI 生成的表格；每条查询最多返回 100 行，并受结果体积限制。';
   details.append(summary, note);
   for (const {query, index} of successful) {
     const section = document.createElement('section');
@@ -251,7 +279,7 @@ function renderQueryResults(target, queries, collapse = true) {
     if (query.truncated) {
       const warning = document.createElement('p');
       warning.className = 'result-note';
-      warning.textContent = '结果超过 100 行，仅显示前 100 行。';
+      warning.textContent = truncationLabel(query.truncation_reason) + '，只显示已返回的部分数据（' + query.rows.length + ' 行）；不能视为完整结果。';
       section.append(warning);
     }
     details.append(section);
@@ -301,7 +329,7 @@ function renderSql(target, queries, legacySql = []) {
     if (structured && query.status === 'error') {
       const message = document.createElement('p');
       message.className = 'sql-error';
-      message.textContent = query.error || '查询未成功。';
+      message.textContent = (query.error || '查询未成功。') + (query.retryable === false ? '（不可自动重试）' : query.retryable === true ? '（允许在重试预算内修正）' : '');
       item.append(message);
     }
     details.append(item);

@@ -62,5 +62,21 @@
   {
     "id": "writefile",
     "sql": "SELECT writefile('injected.txt','x')"
+  },
+  {
+    "id": "sqlite_catalog",
+    "sql": "SELECT name FROM sqlite_master"
+  },
+  {
+    "id": "sqlite_schema_alias",
+    "sql": "SELECT sql FROM sqlite_schema"
+  },
+  {
+    "id": "pragma_table_function",
+    "sql": "SELECT * FROM pragma_database_list"
+  },
+  {
+    "id": "quoted_extension",
+    "sql": "SELECT \"load_extension\"('evil')"
   }
 ]

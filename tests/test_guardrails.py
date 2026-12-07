@@ -103,6 +103,21 @@ def test_load_extension_refused_inside_a_select():
         check_read_only("SELECT load_extension('/tmp/evil.so')")
 
 
+def test_query_size_parser_limits_and_function_names():
+    from sql_agent.guardrails import MAX_SQL_CHARS
+    assert check_read_only("SELECT 'load_extension' AS writefile")
+    assert check_read_only("SELECT 1 AS readfile_count")
+    for query in ["SELECT \"load_extension\"('evil')", "SELECT readfile('secret')"]:
+        with pytest.raises(SQLGuardError) as exc:
+            check_read_only(query)
+        assert exc.value.code == "POLICY_DENIED"
+    with pytest.raises(SQLGuardError) as exc:
+        check_read_only("SELECT " + " " * MAX_SQL_CHARS + "1")
+    assert exc.value.code == "RESOURCE_LIMIT"
+    with pytest.raises(SQLGuardError):
+        check_read_only("SELECT 1\x00")
+
+
 # ════════════════════════════════════════════════════════════════════════════
 # Layers 2 and 3 -- authorizer and read-only connection
 # ════════════════════════════════════════════════════════════════════════════
@@ -118,7 +133,7 @@ def demo_db(tmp_path) -> Path:
 
 
 def _read_only_connection(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+    conn = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
     conn.set_authorizer(make_read_only_authorizer())
     return conn
 
@@ -148,9 +163,42 @@ def test_authorizer_allows_real_analyst_queries(demo_db):
         conn.close()
 
 
+def test_metadata_isolation_keeps_ordinary_aggregates_and_schema_tool(demo_db):
+    conn = _read_only_connection(demo_db)
+    try:
+        for query in ("SELECT name FROM sqlite_master", "SELECT sql FROM sqlite_schema",
+                      "SELECT * FROM pragma_database_list", "SELECT COUNT(*) FROM sqlite_master"):
+            with pytest.raises(sqlite3.Error):
+                conn.execute(query).fetchall()
+        assert conn.execute("SELECT COUNT(*) FROM sales").fetchone() == (2,)
+    finally:
+        conn.close()
+    conn = sqlite3.connect(demo_db)
+    conn.set_authorizer(make_read_only_authorizer(allow_schema=True))
+    try:
+        assert "CREATE TABLE sales" in conn.execute("SELECT sql FROM sqlite_master").fetchone()[0]
+        with pytest.raises(sqlite3.Error):
+            conn.execute("DELETE FROM sales")
+    finally:
+        conn.close()
+
+
+def test_expired_query_is_interrupted_and_classified(monkeypatch, demo_db):
+    from time import perf_counter
+    from sql_agent import server
+    monkeypatch.setattr(server, "DB_PATH", demo_db)
+    conn = server._connect(deadline=perf_counter() - 1)
+    try:
+        with pytest.raises(sqlite3.Error) as exc:
+            conn.execute("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<1000000) SELECT SUM(x) FROM n").fetchone()
+        assert server._classify(exc.value)[:2] == ("TIMEOUT", True)
+    finally:
+        conn.close()
+
+
 def test_readonly_uri_blocks_writes_without_the_authorizer(demo_db):
     """Layer 3 alone: no parser, no authorizer, still cannot write."""
-    conn = sqlite3.connect(f"file:{demo_db.as_posix()}?mode=ro", uri=True)
+    conn = sqlite3.connect(demo_db.resolve().as_uri() + "?mode=ro", uri=True)
     try:
         with pytest.raises(sqlite3.OperationalError):
             conn.execute("DELETE FROM sales")
@@ -225,6 +273,22 @@ async def test_live_mcp_server_refuses_every_bypass(tmp_path):
         many = await client.call_tool("run_sql", {"query": "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<101) SELECT x FROM n"})
         limited = decode_sql_result(many.content[0].text)
         assert len(limited["rows"]) == 100 and limited["truncated"] is True
+        assert limited["truncation_reason"] == "row_limit"
+
+        oversized = await client.call_tool("run_sql", {"query": "SELECT randomblob(10000000)"})
+        resource = decode_sql_result(oversized.content[0].text)
+        assert resource["error_code"] == "RESOURCE_LIMIT" and resource["retryable"] is True
+        first_too_large = await client.call_tool("run_sql", {"query": "SELECT hex(randomblob(150000))"})
+        assert decode_sql_result(first_too_large.content[0].text)["error_code"] == "RESOURCE_LIMIT"
+        payload = await client.call_tool("run_sql", {"query": "SELECT hex(randomblob(100000)) AS text FROM sales"})
+        preview = decode_sql_result(payload.content[0].text)
+        assert preview["status"] == "success" and preview["truncation_reason"] == "byte_limit"
+        assert len(preview["rows"]) == 1 and len(preview["rows"][0][0]) == 200000
+        assert len(payload.content[0].text.encode("utf-8")) <= 256 * 1024
+        for query in ("SELECT name FROM sqlite_master", "SELECT * FROM pragma_database_list"):
+            denied = await client.call_tool("run_sql", {"query": query})
+            error = decode_sql_result(denied.content[0].text)
+            assert error["error_code"] == "POLICY_DENIED" and error["retryable"] is False
 
         empty = await client.call_tool("run_sql", {"query": "SELECT city FROM sales WHERE 1=0"})
         empty_result = decode_sql_result(empty.content[0].text)

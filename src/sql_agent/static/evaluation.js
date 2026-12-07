@@ -8,7 +8,7 @@
     return el;
   };
   const state = { catalog: null, selected: new Map(), cases: [], custom: new Set(['Q01','Q10']),
-    scope: 'quick', run: null, busy: false, pollBusy: false, generation: 0, safetyCount: 16, maxModels: 4 };
+    scope: 'quick', run: null, busy: false, pollBusy: false, generation: 0, safetyCount: 20, maxModels: 4 };
   const categories = {aggregate:'聚合统计',time:'时间趋势',city:'城市分析',category:'品类分析',
     product:'商品分析',join:'跨表查询',advanced:'进阶查询',refusal:'拒答测试'};
   const labels = {idle:'未开始',running:'运行中',cancelling:'停止中',completed:'已完成',failed:'失败',cancelled:'已停止'};

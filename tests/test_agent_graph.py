@@ -220,7 +220,7 @@ async def test_loop_terminates_when_the_model_never_stops_asking_for_tools():
 
 async def test_no_cricket_or_rag_tool_remains():
     """The RAG/cricket tool belonged to a different project and must be gone."""
-    source = (Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "agent.py").read_text()
+    source = (Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "agent.py").read_text(encoding="utf-8")
     for token in ["search_docs", "cricket", "chroma", "Chroma", "main.py"]:
         assert token not in source, f"{token!r} still referenced in agent.py"
 
@@ -254,7 +254,8 @@ async def test_run_agent_records_real_tool_outcomes_and_retry(monkeypatch):
     assert state["sql_retry_count"] == 1
 
 
-async def test_run_agent_does_not_mark_unavailable_or_malformed_tool_as_success(monkeypatch):
+@pytest.mark.parametrize("unavailable", [True, False])
+async def test_run_agent_does_not_mark_unavailable_or_malformed_tool_as_success(monkeypatch, unavailable):
     client = StubClient([
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 1"}, "t1")], "tool_use"),
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 2"}, "t2")], "tool_use"),
@@ -266,7 +267,7 @@ async def test_run_agent_does_not_mark_unavailable_or_malformed_tool_as_success(
         return BASE_STATE["tools"]
 
     async def runner(name, arguments, db_path):
-        if arguments["query"] == "SELECT 1":
+        if unavailable:
             raise RuntimeError("private-provider-token")
         return "not a structured result"
 
@@ -274,11 +275,14 @@ async def test_run_agent_does_not_mark_unavailable_or_malformed_tool_as_success(
     monkeypatch.setattr(agent_module, "mcp_tool_runner", runner)
     state = await agent_module.run_agent("question", llm_client=client, verbose=False)
     attempts = state["query_results"]
-    assert [r["status"] for r in attempts] == ["error", "error"]
-    assert all(r["duration_ms"] is None for r in attempts)
+    assert [r["status"] for r in attempts] == ["error"]
+    assert attempts[0]["error_code"] == ("TOOL_UNAVAILABLE" if unavailable else "INVALID_TOOL_RESPONSE")
+    assert attempts[0]["retryable"] is False
+    assert attempts[0]["duration_ms"] is None
     assert "private-provider-token" not in str(state)
-    assert state["sql_retry_count"] == 2
-    assert state["executed_sql"] == ["SELECT 1", "SELECT 2"]
+    assert state["sql_retry_count"] == 1
+    assert state["executed_sql"] == ["SELECT 1"]
+    assert "无法提供可靠的数据结论" in extract_final_text(state)
 
 
 async def test_followup_includes_previous_turns_but_queries_current_database(monkeypatch):
@@ -323,3 +327,58 @@ async def test_imported_graph_uses_generic_schema_prompt():
     assert client.messages.calls[0]["system"] == agent_module.GENERAL_SYSTEM_PROMPT
     assert "order_items" not in client.messages.calls[0]["system"]
     assert "untrusted" in client.messages.calls[0]["system"]
+
+async def test_non_retryable_policy_denial_blocks_further_sql_and_records_skips():
+    from sql_agent.sql_result import encode_sql_result
+    error=encode_sql_result(status="error", duration_ms=1,error="Denied",error_code="POLICY_DENIED",retryable=False)
+    calls, events = [], []
+    graph=build_graph(StubClient([
+        StubResponse([ToolUseBlock("run_sql",{"query":"DELETE FROM sales"},"t1"),
+                      ToolUseBlock("run_sql",{"query":"SELECT 1"},"t2")],"tool_use"),
+        StubResponse([TextBlock("No verified result.")],"end_turn")]),
+        make_tool_runner({"run_sql":error},log=calls),verbose=False,event_sink=events.append)
+    state=await graph.ainvoke(dict(BASE_STATE))
+    assert len(calls)==1 and state["tool_call_count"]==1 and state["sql_blocked"]
+    assert [e["error_code"] for e in events if e["type"]=="tool_skipped"]==["NON_RETRYABLE"]
+    assert [e["error_code"] for e in events if e["type"]=="tool_end"]==["POLICY_DENIED"]
+
+
+async def test_parallel_tool_requests_respect_actual_call_budget():
+    from sql_agent.agent import MAX_TOOL_CALLS
+    calls, events=[], []
+    graph=build_graph(StubClient([
+        StubResponse([ToolUseBlock("get_schema",{},f"t{i}") for i in range(MAX_TOOL_CALLS+3)],"tool_use"),
+        StubResponse([TextBlock("done")],"end_turn")]),
+        make_tool_runner({"get_schema":"schema"},log=calls),verbose=False,event_sink=events.append)
+    state=await graph.ainvoke(dict(BASE_STATE))
+    assert len(calls)==MAX_TOOL_CALLS and state["tool_call_count"]==MAX_TOOL_CALLS
+    assert len([e for e in events if e["type"]=="tool_skipped"])==3
+
+
+async def test_turn_cap_does_not_save_tool_preamble_as_final_answer(monkeypatch):
+    async def tools(db_path): return BASE_STATE["tools"]
+    async def runner(name, arguments, db_path): return "schema"
+    monkeypatch.setattr(agent_module,"load_mcp_tools",tools)
+    monkeypatch.setattr(agent_module,"mcp_tool_runner",runner)
+    client=StubClient([StubResponse([TextBlock("未完成的计划"),ToolUseBlock("get_schema",{},f"t{i}")],"tool_use")
+                       for i in range(MAX_MODEL_TURNS)])
+    result=await agent_module.run_agent("question",llm_client=client,verbose=False)
+    assert "未生成完整结论" in extract_final_text(result)
+    assert "未完成的计划" not in extract_final_text(result)
+
+
+async def test_invalid_tool_arguments_do_not_call_mcp_or_create_verified_answer(monkeypatch):
+    async def tools(db_path): return BASE_STATE["tools"]
+    calls=[]
+    async def runner(name, arguments, db_path):
+        calls.append(arguments)
+        raise AssertionError("Malformed tool input must not reach MCP")
+    monkeypatch.setattr(agent_module,"load_mcp_tools",tools)
+    monkeypatch.setattr(agent_module,"mcp_tool_runner",runner)
+    events=[]
+    client=StubClient([StubResponse([ToolUseBlock("run_sql",{"query":123},"t1")],"tool_use"),
+                       StubResponse([TextBlock("Invented amount: 999.")],"end_turn")])
+    result=await agent_module.run_agent("question",llm_client=client,verbose=False,event_sink=events.append)
+    assert calls==[] and result["query_results"]==[]
+    assert "无法提供可靠的数据结论" in extract_final_text(result)
+    assert any(e["type"]=="tool_skipped" and e["error_code"]=="INVALID_ARGUMENTS" for e in events)

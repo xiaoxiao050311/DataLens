@@ -144,8 +144,9 @@ function stepLabel(event) {
       return (event.has_tools ? '模型请求' + (requested || '调用工具') : '模型返回回答') + (event.mode === 'buffered' ? '（非流式返回）' : '') + duration;
     }
     case 'tool_start': return '调用工具：' + tool;
-    case 'tool_end': return tool + (event.status === 'success' ? '成功' : '失败') +
-      (Number.isInteger(event.row_count) ? ' · 返回 ' + event.row_count + ' 行' + (event.rows_truncated ? '（已截断）' : '') : '') + duration;
+    case 'tool_skipped': return tool + ' · ' + queryErrorLabel(event.error_code);
+    case 'tool_end': return tool + (event.status === 'success' ? '成功' : ' · ' + queryErrorLabel(event.error_code)) +
+      (Number.isInteger(event.row_count) ? ' · 返回 ' + event.row_count + ' 行' + (event.rows_truncated ? '（' + truncationLabel(event.truncation_reason) + '，已截断）' : '') : '') + duration;
     default: return '';
   }
 }
@@ -225,7 +226,9 @@ function renderTurn(turn) {
   body.append(heading);
   const trace = traceDetails(turn.run_stats, turn.query_results || []);
   if (trace) body.append(trace);
-  body.append(answer, charts, results, sql, actions);
+  const warning = node('div', 'evidence-warning');
+  renderEvidenceWarning(warning, turn.query_results);
+  body.append(warning, answer, charts, results, sql, actions);
   assistant.append(brandAvatar(), body);
   group.append(renderUser(turn.question), assistant);
   return group;

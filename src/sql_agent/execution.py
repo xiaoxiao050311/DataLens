@@ -36,7 +36,7 @@ class ExecutionTrace:
         self.steps = []
 
     def record(self, event):
-        if event['type'] in ('model_start', 'model_end', 'tool_start', 'tool_end', 'schema_start', 'schema_end'):
+        if event['type'] in ('model_start', 'model_end', 'tool_start', 'tool_end', 'tool_skipped', 'schema_start', 'schema_end'):
             self.steps.append(event)
 
     def summary(self):

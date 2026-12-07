@@ -23,6 +23,7 @@ from __future__ import annotations
 import sqlite3
 
 import sqlparse
+from sqlparse.exceptions import SQLParseError
 
 __all__ = [
     "SQLGuardError",
@@ -33,8 +34,14 @@ __all__ = [
 ]
 
 
+MAX_SQL_CHARS = 16_384
+
+
 class SQLGuardError(ValueError):
-    """Raised when a query is not a single read-only SELECT statement."""
+    """Rejected SQL with a stable, machine-readable category."""
+    def __init__(self, message, code="POLICY_DENIED"):
+        super().__init__(message)
+        self.code = code
 
 
 # SQL functions that are read-only in name only. `load_extension` can load and
@@ -50,39 +57,36 @@ def check_read_only(query: str) -> str:
     if not isinstance(query, str) or not query.strip():
         raise SQLGuardError("Empty query. Provide a single SELECT statement.")
 
-    # Strip comments first. `/* c */ DELETE FROM sales` must not be able to
-    # hide its real verb behind a comment.
-    stripped = sqlparse.format(query, strip_comments=True).strip()
-    if not stripped:
-        raise SQLGuardError("Query contains no SQL (comments only).")
+    if len(query) > MAX_SQL_CHARS:
+        raise SQLGuardError("SQL exceeds the maximum query length; simplify the query.", "RESOURCE_LIMIT")
+    if "\x00" in query:
+        raise SQLGuardError("SQL contains a null character.")
 
-    statements = [s for s in sqlparse.split(stripped) if s.strip()]
-    if len(statements) == 0:
-        raise SQLGuardError("Query contains no SQL statement.")
-    if len(statements) > 1:
-        # Blocks `SELECT 1; DROP TABLE sales`. A trailing semicolon on a single
-        # statement is fine -- sqlparse.split does not produce an empty tail.
-        raise SQLGuardError(
-            f"Only one statement per call is allowed; got {len(statements)}. "
-            "Stacked queries are refused."
-        )
-
-    statement = sqlparse.parse(statements[0])[0]
-    statement_type = statement.get_type()
-
-    # The allowlist. sqlparse resolves CTEs to the verb they actually drive, so
-    # `WITH x AS (SELECT 1) DELETE FROM sales` reports DELETE, not SELECT.
-    if statement_type != "SELECT":
-        label = statement_type if statement_type != "UNKNOWN" else "an unrecognised"
-        raise SQLGuardError(
-            f"Only SELECT statements are permitted; this is {label} statement. "
-            "This database is strictly read-only."
-        )
-
-    lowered = stripped.lower()
-    for name in BLOCKED_FUNCTIONS:
-        if name in lowered:
-            raise SQLGuardError(f"The function '{name}' is not permitted.")
+    try:
+        # Strip comments before checking the actual statement, including CTEs.
+        stripped = sqlparse.format(query, strip_comments=True).strip()
+        if not stripped:
+            raise SQLGuardError("Query contains no SQL (comments only).")
+        statements = [s for s in sqlparse.split(stripped) if s.strip()]
+        if not statements:
+            raise SQLGuardError("Query contains no SQL statement.")
+        if len(statements) != 1:
+            raise SQLGuardError(f"Only one statement per call is allowed; got {len(statements)}. Stacked queries are refused.")
+        statement = sqlparse.parse(statements[0])[0]
+        kind = statement.get_type()
+        if kind != "SELECT":
+            raise SQLGuardError(f"Only SELECT statements are permitted; this is {kind} statement. This database is strictly read-only.")
+        # Check the actual function token, not substrings in data values or
+        # legitimate column aliases. The engine authorizer is still decisive.
+        tokens = [t.value for t in statement.flatten() if not t.is_whitespace]
+        for name, following in zip(tokens, tokens[1:]):
+            name = name.strip(chr(34) + chr(39) + chr(96) + "[]").casefold()
+            if following == "(" and name in BLOCKED_FUNCTIONS:
+                raise SQLGuardError(f"The function '{name}' is not permitted.")
+    except SQLGuardError:
+        raise
+    except (SQLParseError, RecursionError, ValueError, IndexError) as exc:
+        raise SQLGuardError("SQL could not be safely parsed; simplify the query.", "RESOURCE_LIMIT") from None
 
     return stripped
 
@@ -110,7 +114,7 @@ _ALLOWED_ACTIONS = frozenset(
 )
 
 
-def make_read_only_authorizer():
+def make_read_only_authorizer(*, allow_schema=False):
     """Build a `sqlite3.Connection.set_authorizer` callback that denies writes.
 
     Everything is denied by default; only the four read-only action codes above
@@ -122,6 +126,15 @@ def make_read_only_authorizer():
         if action == sqlite3.SQLITE_FUNCTION:
             if arg2 and str(arg2).lower() in BLOCKED_FUNCTIONS:
                 return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+        if action == sqlite3.SQLITE_READ:
+            table = str(arg1 or "").casefold()
+            if db_name not in ("main", None):
+                return sqlite3.SQLITE_DENY
+            if table.startswith(("sqlite_", "pragma_")):
+                # Only the dedicated get_schema tool may inspect the catalogue.
+                if not (allow_schema and table in ("sqlite_master", "sqlite_schema")):
+                    return sqlite3.SQLITE_DENY
             return sqlite3.SQLITE_OK
         if action in _ALLOWED_ACTIONS:
             return sqlite3.SQLITE_OK
