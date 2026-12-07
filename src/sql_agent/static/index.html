@@ -53,8 +53,9 @@
       <div class="context-top"><strong id="context-title">会话</strong><button id="close-sidebar" class="icon-button mobile-only" type="button" aria-label="关闭侧栏"><svg><use href="#icon-close"></use></svg></button></div>
       <nav id="overview-context" aria-label="总览导航" hidden>
         <a href="#metrics-title">经营概览</a>
-        <a href="#chart">月度销售趋势</a>
-        <a href="#categories">商品类目排行</a>
+        <a href="#overview-filters">全局筛选</a>
+        <a href="#chart">维度分析</a>
+        <a href="#categories">辅助排行</a>
       </nav>
       <button type="button" id="new-session" class="new-analysis"><svg class="ui-icon"><use href="#icon-plus"></use></svg>新建分析</button>
       <div class="history-section" id="chat-context-panel">
@@ -71,8 +72,16 @@
       <div id="notice" class="workspace-notice" role="status" hidden></div>
       <div id="overview" class="view" hidden>
       <header class="page-header"><button id="overview-menu" class="icon-button mobile-only" type="button" aria-label="打开会话侧栏" aria-controls="sidebar" aria-expanded="false"><svg><use href="#icon-menu"></use></svg></button><div><div class="path">工作台 <span>/</span> 销售数据总览</div><h1>销售数据总览</h1></div><div class="header-context"><span>2025 年度数据</span><b>模拟数据</b></div></header>
+      <section id="overview-filters" class="overview-filters" aria-label="全局筛选">
+        <div class="overview-filter"><label for="overview-start-date">开始日期</label><input id="overview-start-date" type="date" value="2025-01-01"></div>
+        <div class="overview-filter"><label for="overview-end-date">结束日期</label><input id="overview-end-date" type="date" value="2025-12-31"></div>
+        <div class="overview-filter"><label for="overview-city">城市</label><select id="overview-city"><option value="">全部城市</option></select></div>
+        <div class="overview-filter"><label for="overview-category">商品类目</label><select id="overview-category"><option value="">全部类目</option></select></div>
+        <button id="overview-reset" type="button" class="overview-reset">重置筛选</button>
+        <span id="overview-filter-status" class="overview-filter-status" role="status" aria-live="polite">正在加载数据…</span>
+      </section>
       <section aria-labelledby="metrics-title">
-        <div class="section-heading"><div><h2 id="metrics-title">经营概览</h2><p>已付款、已发货及已完成订单 · 不含取消订单</p></div><span class="period">统计周期：2025.01 — 2025.12</span></div>
+        <div class="section-heading"><div><h2 id="metrics-title">经营概览</h2><p>已付款、已发货及已完成订单 · 不含取消订单</p></div><span id="overview-period" class="period">统计周期：2025.01 — 2025.12</span></div>
         <div class="metrics">
           <article class="metric"><div class="metric-label">销售收入 <span>↗</span></div><strong id="revenue">—</strong></article>
           <article class="metric"><div class="metric-label">订单数量 <span>▤</span></div><strong id="orders">—</strong></article>
@@ -81,8 +90,12 @@
         </div>
       </section>
       <section class="insights" aria-label="销售分析图表">
-        <article class="panel trend"><div class="panel-heading"><div><h2>月度销售收入趋势</h2></div><span class="unit">单位：元</span></div><div id="chart" class="chart" role="img" aria-label="月度销售收入柱状图"></div><div class="chart-legend"><span></span> 销售收入</div></article>
-        <article class="panel categories"><div class="panel-heading"><div><h2>商品类目排行</h2></div><span class="unit">收入 / 占比</span></div><div class="category-head"><span>商品类目</span><span>销售收入</span></div><div id="categories" class="category-list"></div></article>
+        <article class="panel trend"><div class="panel-heading overview-chart-heading"><div><h2 id="overview-chart-title">月度销售收入趋势</h2><p id="overview-chart-subtitle" class="unit">单位：元</p></div><div class="dimension-tabs" role="tablist" aria-label="分析维度">
+          <button type="button" class="dimension-tab active" role="tab" aria-selected="true" data-dimension="monthly">时间趋势</button>
+          <button type="button" class="dimension-tab" role="tab" aria-selected="false" data-dimension="city">地区分析</button>
+          <button type="button" class="dimension-tab" role="tab" aria-selected="false" data-dimension="category">品类分析</button>
+        </div></div><div id="chart" class="chart" role="img" aria-label="月度销售收入柱状图"></div><div class="chart-legend"><span></span><span id="chart-legend-label">销售收入</span></div></article>
+        <article class="panel categories" id="categories"><div class="panel-heading"><div><h2 id="secondary-ranking-title">商品类目排行</h2></div><span id="secondary-ranking-unit" class="unit">收入 / 占比</span></div><div class="category-head"><span id="secondary-ranking-label">商品类目</span><span>销售收入</span></div><div id="category-list" class="category-list"></div></article>
       </section>
       </div>
 
