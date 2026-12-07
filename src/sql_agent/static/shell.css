@@ -9,7 +9,7 @@
   --selected:#e8efff;
   --surface:#f5f7fc;
   --sidebar-width:clamp(212px,13.5vw,232px);
-  --conversation-width:1180px;
+  --conversation-width:1100px;
   --conversation-gutter:clamp(20px,2.8vw,40px);
   --app-navy:#142640;
   --app-navy-hover:#203957;
