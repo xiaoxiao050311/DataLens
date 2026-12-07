@@ -315,6 +315,7 @@
     byId('cancel-discovery').disabled=value;
     byId('discovery-search').disabled=value;
     byId('discovery-list').querySelectorAll('input').forEach(b=>b.disabled=value);
+    if (defaultProviderSelect) defaultProviderSelect.disabled=value||!catalog.providers.length;
     updateFields();
     renderDefaultModels();
   }
