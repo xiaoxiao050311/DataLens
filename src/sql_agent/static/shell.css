@@ -281,7 +281,7 @@ body{height:100dvh;overflow:hidden}
 .assistant-body details>summary{color:#385579}
 .assistant-body .sql-attempt pre{background:#f2f5fb;border-color:#e2e9f4;color:#263b5b}
 .assistant-body .answer-content code{background:#edf2fb;color:#31527e}
-.composer{display:flex;flex-direction:column;align-items:center}
+.composer{display:flex;flex-direction:column;align-items:stretch}
 .composer-form,.composer-hint{width:100%;max-width:var(--conversation-width)}
 .composer-form{box-sizing:border-box}
 #overview .overview-actions{display:flex;align-items:center;gap:10px}
