@@ -240,3 +240,21 @@ test('V1.7 evidence warning distinguishes failed, partial and complete SQL resul
   scope.renderEvidenceWarning(warning,[query(['value'],[[1]]),error]);
   assert.match(warning.textContent,/最后一次查询未成功/);
 });
+
+test('each AI table exports only its own rendered cells, including formatted text', () => withDOM(() => {
+  const context = frontendContext(), target = new Element('div'), calls = [];
+  const input = '| 月份 | **客单价** | 环比变化 |\n|---|---|---|\n| 2025-02 | ¥500.61 | +20.8% |\n\n| 分类 | 数量 |\n|---|---|\n| 日用 | 10 |';
+  context.renderAnswer(target,input,true,(index,rows)=>calls.push({index,rows}));
+  const buttons=byClass(target,'ai-table-download');
+  assert.equal(buttons.length,2);
+  buttons[1].handlers.click();
+  buttons[0].handlers.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[
+    {index:1,rows:[['分类','数量'],['日用','10']]},
+    {index:0,rows:[['月份','客单价','环比变化'],['2025-02','¥500.61','+20.8%']]}
+  ]);
+  assert.equal(byClass(target,'ai-table-details')[0].open,false);
+  context.renderAnswer(target,input,false,(index,rows)=>{});
+  assert.equal(byClass(target,'ai-table-download').length,2);
+  assert.equal(byClass(target,'ai-table-details').length,0);
+}));

@@ -11,8 +11,8 @@
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
-  async function fetchFile(path) {
-    const response = await fetch(path, {cache:'no-store'});
+  async function fetchFile(path, options = {}) {
+    const response = await fetch(path, {cache:'no-store', ...options});
     if (!response.ok) {
       let detail;
       try { detail = (await response.json()).detail; } catch (_) {}
@@ -51,6 +51,12 @@
     const res = await fetchFile(turnPath(session,turn)+'/queries/'+(index+1)+'/csv');
     save(await res.blob(),baseName(turn)+'-query-'+(index+1)+(query.truncated?'-partial':'')+'.csv');
   }
+  async function aiTableExport(session, turn, index, rows) {
+    const response = await fetchFile(turnPath(session,turn)+'/ai-tables/'+(index+1)+'/xlsx', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({rows})
+    });
+    save(await response.blob(),baseName(turn)+'-ai-table-'+(index+1)+'.xlsx');
+  }
   async function reportExport(session, turn, format, generic) {
     const res = await fetchFile(turnPath(session,turn)+'/export/'+format);
     if (format !== 'html') {
@@ -73,5 +79,5 @@
     }
     save(new Blob(['<!doctype html>\n',doc.documentElement.outerHTML],{type:'text/html;charset=utf-8'}),baseName(turn)+'.html');
   }
-  root.SalesExports={chartExport,csvExport,reportExport};
+  root.SalesExports={chartExport,csvExport,aiTableExport,reportExport};
 })(typeof globalThis !== 'undefined' ? globalThis : this);

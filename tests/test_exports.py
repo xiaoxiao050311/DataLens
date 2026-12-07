@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from sql_agent.ecommerce import build_demo_database
-from sql_agent.exports import ExportError, export_csv, export_html, export_markdown, export_xlsx
+from sql_agent.exports import ExportError, export_csv, export_html, export_markdown, export_ai_table
 from sql_agent.history import HistoryStore
 from sql_agent.web import create_app
 
@@ -48,22 +48,19 @@ class ExportTests(unittest.TestCase):
                 export_csv(saved,index)
 
     def test_excel(self):
-        book=load_workbook(io.BytesIO(export_xlsx(sample())))
-        self.assertEqual(book.sheetnames,["查询说明","查询2","查询3"])
-        sheet=book["查询2"]
-        self.assertEqual(sheet["B2"].value,-12)
-        self.assertEqual(sheet["C2"].value,"=1+1")
-        self.assertEqual(sheet["C2"].data_type,"s")
-        self.assertEqual(sheet["D2"].value,"123456789012345678")
-        self.assertIsNone(sheet["A4"].value)
-        self.assertEqual(sheet["A5"].value,"上海")
-        self.assertEqual(book["查询3"].max_row,1)
-        self.assertIn("仅部分数据",str(list(book["查询说明"].values)))
+        rows = [["月份","销售额 (CNY)","客单价 (CNY)","环比变化"],
+                ["2025-01","¥68,400.00","¥478.32","—"],
+                ["2025-02","¥82,601.00","¥500.61","+20.8%"],
+                ["=1+1","123456789012345678","<script>","@SUM(A1)"]]
+        book=load_workbook(io.BytesIO(export_ai_table(rows)))
+        self.assertEqual(book.sheetnames,["AI整理表格"])
+        sheet=book.active
+        self.assertEqual([list(row) for row in sheet.values],rows)
+        self.assertTrue(all(cell.data_type=="s" for row in sheet for cell in row))
         book.close()
-        saved=sample()
-        saved["query_results"][1]["rows"][0][2]="a"*32768
-        with self.assertRaises(ExportError):
-            export_xlsx(saved)
+        for invalid in ([],[[]],[["a"*32768]],[["x"]*101],[["\x01"]]):
+            with self.assertRaises(ExportError):
+                export_ai_table(invalid)
 
     def test_reports_and_legacy(self):
         saved=sample()
@@ -78,7 +75,6 @@ class ExportTests(unittest.TestCase):
         self.assertIn("Content-Security-Policy",report)
         saved["query_results"]=[]
         self.assertIn("未记录执行状态",export_markdown(saved).decode())
-        self.assertEqual(load_workbook(io.BytesIO(export_xlsx(saved))).sheetnames,["查询说明"])
 
     def test_read_saved_turn_only(self):
         with TemporaryDirectory() as folder:
@@ -94,11 +90,20 @@ class ExportTests(unittest.TestCase):
                 raise AssertionError("export must not call a model")
             with TestClient(create_app(data,history,agent_runner=forbidden),base_url='http://localhost') as client:
                 path=f"/api/conversations/{turn['session_id']}/turns/{turn['id']}"
-                for fmt in ("xlsx","md","html"):
+                for fmt in ("md","html"):
                     response=client.get(f"{path}/export/{fmt}")
                     self.assertEqual(response.status_code,200,response.text[:100])
                     self.assertIn("attachment;",response.headers["content-disposition"])
                     self.assertEqual(response.headers["cache-control"],"no-store")
+                rows=[["月份","客单价","环比变化"],["2025-02","¥500.61","+20.8%"]]
+                table_path=f"{path}/ai-tables/1/xlsx"
+                response=client.post(table_path,json={"rows":rows})
+                self.assertEqual(response.status_code,200)
+                self.assertIn("-ai-table-1.xlsx",response.headers["content-disposition"])
+                self.assertEqual([list(row) for row in load_workbook(io.BytesIO(response.content)).active.values],rows)
+                self.assertEqual(client.get(f"{path}/export/xlsx").status_code,422)
+                self.assertEqual(client.post(table_path,json={"rows":rows},headers={"Origin":"https://other.example"}).status_code,403)
+                self.assertEqual(client.post(f"/api/conversations/{other['session_id']}/turns/{turn['id']}/ai-tables/1/xlsx",json={"rows":rows}).status_code,404)
                 response=client.get(f"{path}/queries/2/csv")
                 self.assertEqual(response.status_code,200)
                 self.assertIn("-partial.csv",response.headers["content-disposition"])

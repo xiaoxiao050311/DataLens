@@ -229,3 +229,11 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid #3
 .turn-export-options {position:absolute;left:0;bottom:100%;z-index:6;display:grid;min-width:190px;background:#fff;border:1px solid #cdded1;border-radius:8px;padding:5px;box-shadow:0 6px 24px #203d3120}
 .turn-export-option {border:0;background:transparent;text-align:left;white-space:nowrap;color:#203d31;padding:8px 10px;font:inherit;cursor:pointer;border-radius:4px}
 .turn-export-option:hover,.turn-export-option:focus-visible {background:#e2f0e6}
+
+/* Export belongs to each AI-rendered table, not the whole turn. */
+.ai-table-export-panel {position:relative;min-width:0;margin:8px 0}
+.ai-table-export-panel:not(.collapsible) {display:flex;flex-direction:column}
+.ai-table-export-panel:not(.collapsible) .ai-table-download {align-self:flex-end}
+.ai-table-export-panel.collapsible .ai-table-download {position:absolute;top:6px;right:9px;z-index:1}
+.ai-table-export-panel.collapsible .ai-table-details>summary {padding-right:106px;min-height:31px;box-sizing:border-box}
+.ai-table-export-panel .answer-table {margin-top:4px}

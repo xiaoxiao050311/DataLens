@@ -218,7 +218,8 @@ function renderTurn(turn) {
   };
   const count = renderDataCharts(charts, turn.query_results, generic, exporter
     ? (spec,format,index) => download(() => exporter.chartExport(turn,spec,format,index,generic)) : null);
-  renderAnswer(answer, turn.answer, count > 0);
+  renderAnswer(answer, turn.answer, count > 0, exporter && session
+    ? (index,rows) => download(() => exporter.aiTableExport(session,turn,index,rows)) : null);
   const results = node('div', 'database-results');
   renderQueryResults(results, turn.query_results, count > 0, exporter && session
     ? (index,query) => download(() => exporter.csvExport(session,turn,index,query)) : null);
@@ -236,7 +237,7 @@ function renderTurn(turn) {
     const menu = node('details','turn-export-menu');
     const summary = node('summary','turn-export-trigger','导出');
     const options = node('div','turn-export-options');
-    for (const [format,label] of [['html','HTML 报告（可另存 PDF）'],['md','Markdown 报告'],['xlsx','Excel 查询数据']]) {
+    for (const [format,label] of [['html','HTML 报告（可另存 PDF）'],['md','Markdown 报告']]) {
       const button = node('button','turn-export-option',label);
       button.type = 'button';
       button.addEventListener('click', () => {

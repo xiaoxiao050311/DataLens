@@ -1,5 +1,6 @@
 """Exercise the real browser + FastAPI/SQLite with a deterministic model stub."""
 import base64
+import io
 import asyncio
 import os
 import shutil
@@ -12,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import uvicorn
+from openpyxl import load_workbook
 from playwright.sync_api import sync_playwright, expect
 from sql_agent.history import HistoryStore
 from sql_agent.ecommerce import build_demo_database
@@ -27,6 +29,8 @@ def fixture_answer(question, path):
     else:
         sql = "SELECT c.city, SUM(i.quantity*i.unit_price_cents)/100.0 AS revenue_cny " + base + " GROUP BY c.city ORDER BY revenue_cny DESC LIMIT 3"
         answer = '广州销售额最高，为 ¥124,281.00。'
+        if question == '哪个城市的销售额最高？':
+            answer += '\n\n| 月份 | **客单价** | 环比变化 |\n|---|---|---|\n| 2025-02 | ¥500.61 | +20.8% |'
     with sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True) as db:
         cur = db.execute(sql)
         columns = [x[0] for x in cur.description]
@@ -239,15 +243,26 @@ def run():
                 first_turn.locator('.raw-result-details summary').click()
                 assert '广州' in download_file(first_turn.get_by_role('button', name='下载 CSV'),'.csv').decode('utf-8-sig')
                 first_turn.locator('.raw-result-details summary').click()
-                for label,extension in [('HTML 报告（可另存 PDF）','.html'),('Markdown 报告','.md'),('Excel 查询数据','.xlsx')]:
+                ai_table=first_turn.locator('.ai-table-details')
+                ai_table.locator('summary').click()
+                export_button=first_turn.get_by_role('button',name='下载 AI 整理的表格 1 Excel')
+                button_box,table_box=export_button.bounding_box(),ai_table.bounding_box()
+                assert button_box['x'] > table_box['x']+table_box['width']/2
+                assert button_box['y'] < table_box['y']+40
+                payload=download_file(export_button,'.xlsx')
+                workbook=load_workbook(io.BytesIO(payload))
+                assert [list(row) for row in workbook.active.values] == [
+                    ['月份','客单价','环比变化'],['2025-02','¥500.61','+20.8%']]
+                workbook.close()
+                expect(ai_table).to_have_attribute('open','')
+                ai_table.locator('summary').click()
+                for label,extension in [('HTML 报告（可另存 PDF）','.html'),('Markdown 报告','.md')]:
                     first_turn.locator('.turn-export-trigger').click()
+                    expect(first_turn.get_by_role('button',name='Excel 查询数据')).to_have_count(0)
                     payload = download_file(first_turn.get_by_role('button',name=label),extension)
-                    if extension == '.xlsx':
-                        assert payload.startswith(b'PK')
-                    else:
-                        assert '广州' in payload.decode('utf-8')
-                        if extension == '.html':
-                            assert b'<svg ' in payload and b'report-charts' in payload
+                    assert '广州' in payload.decode('utf-8')
+                    if extension == '.html':
+                        assert b'<svg ' in payload and b'report-charts' in payload
                 assert not calls, 'Exporting persisted data must not call the model'
                 print('V1.8 export QA: all six real downloads succeeded without model calls')
                 # Narrow view stacks both metrics, and restores two columns on desktop.

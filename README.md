@@ -22,7 +22,7 @@ The local workbench retains the upstream three-layer read-only enforcement, adds
 
 ## V1.8 — Saved analysis exports
 
-Export each completed conversation turn as Markdown or an offline HTML report (with the chat's deterministic charts, printable to PDF), or an Excel workbook of saved SQL results. Each successful query supports CSV download, and each chart supports PNG and SVG. Exports reuse the saved evidence and never call the model or rerun SQL. See the [本地使用指南](docs/本地使用指南.md) for formats and limitations.
+Export each completed conversation turn as Markdown or an offline HTML report (with the chat's deterministic charts, printable to PDF), and export each AI-formatted answer table directly to Excel. Each successful query supports CSV download, and each chart supports PNG and SVG. Exports reuse the saved evidence and never call the model or rerun SQL. See the [本地使用指南](docs/本地使用指南.md) for formats and limitations.
 
 ## Overview
 

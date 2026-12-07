@@ -64,67 +64,38 @@ def export_csv(turn, index):
     return buffer.getvalue().encode("utf-8-sig")
 
 
-def _excel_cell(value):
-    if isinstance(value, str):
-        if len(value) > 32767 or ILLEGAL_CHARACTERS_RE.search(value):
-            raise ExportError("数据包含 Excel 无法无损保存的长文本或控制字符，请改用 CSV 或 HTML 导出。")
-    # Excel stores only about 15 significant digits in numeric cells.
-    if type(value) is int and abs(value) >= 10**15:
-        return str(value)
-    if type(value) is float and (abs(value) >= 10**15 or len(re.sub(r"[^0-9]", "", repr(value))) > 15):
-        return repr(value)
-    return value
-
-
-def export_xlsx(turn):
+def export_ai_table(rows):
+    """Save the exact rendered AI table cells, not SQL query result rows."""
+    if not rows or not rows[0] or len(rows) > 500 or any(not row or len(row) > 100 for row in rows):
+        raise ExportError("表格为空或超出导出限制（500 行、100 列）。")
+    if sum(len(row) for row in rows) > 20000:
+        raise ExportError("表格单元格数量超出限制。")
+    if sum(len(cell) for row in rows for cell in row) > 500000:
+        raise ExportError("表格内容超出导出限制。")
+    for row in rows:
+        for value in row:
+            # Keep displayed text verbatim, including currency, percent and
+            # month labels. Never turn model-provided strings into formulas.
+            if not isinstance(value, str) or len(value) > 32767 or ILLEGAL_CHARACTERS_RE.search(value):
+                raise ExportError("表格包含 Excel 无法无损保存的长文本或控制字符。")
     book = Workbook()
-    info = book.active
-    info.title = "查询说明"
-
-    def write(sheet, values):
-        row = sheet.max_row + 1 if sheet.cell(1,1).value is not None else 1
-        for index, value in enumerate(values, 1):
-            value = _excel_cell(value)
-            cell = sheet.cell(row, index, value)
-            if isinstance(value, str):
-                cell.data_type = "s"  # Never permit formula cells from data.
-                cell.alignment = Alignment(vertical="top", wrap_text=True)
-        return row
-
-    def style_header(sheet, row):
-        for cell in sheet[row]:
-            cell.font = Font(bold=True, color="FFFFFF")
-            cell.fill = PatternFill("solid", fgColor="176346")
-
-    write(info, ["Sales Studio", "已保存的分析数据"])
-    style_header(info,1)
-    for label,value in [("会话",turn["title"]),("数据源",turn["source_name"]),("记录时间 (UTC)",turn["created_at"]),
-                        ("问题",turn["question"]),("说明",NOTE),
-                        ("空值", "Excel 空单元格表示 NULL 或空文本；CSV/HTML 可查看 NULL 标记。超过 15 位的数值保留为文本。")]:
-        write(info,[label,value])
-    head = write(info, ["查询", "状态", "执行 SQL", "查询错误", "耗时 (ms)"])
-    style_header(info,head)
-    for index, query in enumerate(queries_for(turn), 1):
-        write(info,[f"查询 {index}",query_status(query),query.get("sql",""),query.get("error"),query.get("duration_ms")])
-        if query.get("status") != "success":
-            continue
-        sheet = book.create_sheet(f"查询{index}")
-        write(sheet, query["columns"])
-        style_header(sheet,1)
-        for row in query["rows"]:
-            # Explicit row number preserves even all-NULL rows.
-            n = sheet.max_row + 1
-            for j, value in enumerate(row, 1):
-                cell = sheet.cell(n,j,_excel_cell(value))
-                if isinstance(cell.value,str):
-                    cell.data_type = "s"
-        sheet.freeze_panes = "A2"
-        sheet.auto_filter.ref = sheet.dimensions
-        for c, label in enumerate(query["columns"],1):
-            sheet.column_dimensions[get_column_letter(c)].width = min(36,max(14,len(label)+3))
-    for index,width in enumerate([19,42,75,45,16],1):
-        info.column_dimensions[get_column_letter(index)].width = width
-    info.freeze_panes = "A2"
+    book.properties.title = "Sales Studio · AI 整理的表格"
+    book.properties.description = "AI 回答中显示的表格，非数据库原始查询结果。"
+    sheet = book.active
+    sheet.title = "AI整理表格"
+    for row_num, row in enumerate(rows, 1):
+        for column_num, value in enumerate(row, 1):
+            cell = sheet.cell(row_num, column_num, value)
+            cell.data_type = "s"
+            cell.alignment = Alignment(vertical="top", wrap_text=True)
+            if row_num == 1:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="176346")
+    for index in range(max(map(len, rows))):
+        width = max((len(row[index]) for row in rows if index < len(row)), default=0)
+        sheet.column_dimensions[get_column_letter(index+1)].width = min(48,max(13,width+5))
+    sheet.freeze_panes = "A2"
+    sheet.auto_filter.ref = sheet.dimensions
     output = io.BytesIO()
     try:
         book.save(output)
