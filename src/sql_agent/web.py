@@ -336,6 +336,10 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
                             media_type='application/json' if fmt == 'json' else 'text/markdown',
                             headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
+    @app.get('/settings')
+    def settings_page():
+        return FileResponse(STATIC_DIR / 'settings.html')
+
     @app.get('/sources')
     def sources_page():
         return FileResponse(STATIC_DIR / 'sources.html')
