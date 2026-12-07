@@ -332,14 +332,17 @@ function renderHistory(entries) {
     remove.className = 'delete-history';
     remove.setAttribute('aria-label', `删除查询：${entry.question}`);
     remove.addEventListener('click', async () => {
+      if (sessionBusy) { showNotice("请等待当前会话操作完成后再删除。"); return; }
       remove.disabled = true;
+      setSessionBusy(true);
       try {
         await request(`/api/history/${entry.id}`, {method: 'DELETE'});
         await refreshHistory();
+        await refreshSessions(true);
       } catch (error) {
         showNotice(`删除失败：${error.message}`);
         remove.disabled = false;
-      }
+      } finally { setSessionBusy(false); }
     });
     const actions = document.createElement('div');
     actions.className = 'history-actions';
@@ -354,12 +357,163 @@ async function refreshHistory() {
   catch (error) { showNotice(`查询历史加载失败：${error.message}`); }
 }
 
+// The server owns the conversation history. Browser state only remembers the
+// selected session, so reloading or restarting the server needs no LLM call.
+let activeSession = null;
+let sessionTurns = [];
+let sessionTotal = 0;
+let sessionBusy = false;
+const sessionStorageKey = 'sales-studio-active-session';
+
+function rememberSession() {
+  try {
+    if (activeSession) localStorage.setItem(sessionStorageKey, activeSession);
+    else localStorage.removeItem(sessionStorageKey);
+  } catch (_) { /* session selection also works without browser storage */ }
+}
+
+function setSessionBusy(busy) {
+  sessionBusy = busy;
+  for (const id of ['send', 'session-select', 'new-session', 'question']) byId(id).disabled = busy;
+  document.querySelectorAll('[data-prompt]').forEach(button => { button.disabled = busy; });
+}
+
+function renderTurnContent(target, turn) {
+  const answer = document.createElement('div');
+  answer.className = 'answer-content';
+  const charts = document.createElement('div');
+  charts.className = 'query-charts';
+  const count = renderDataCharts(charts, turn.query_results);
+  renderAnswer(answer, turn.answer, count > 0);
+  const results = document.createElement('div');
+  results.className = 'database-results';
+  renderQueryResults(results, turn.query_results, count > 0);
+  const sql = document.createElement('div');
+  renderSql(sql, turn.query_results, turn.sql);
+  target.replaceChildren(answer, charts, results, sql);
+}
+
+function renderConversation(duration = '') {
+  const previous = byId('session-turns');
+  previous.replaceChildren();
+  const prior = sessionTurns.slice(0, -1);
+  previous.hidden = !prior.length;
+  if (prior.length) {
+    const heading = document.createElement('h3');
+    heading.textContent = '本会话历史问答';
+    previous.append(heading);
+    if (sessionTotal > sessionTurns.length) {
+      const note = document.createElement('p');
+      note.className = 'session-note';
+      note.textContent = '当前展示最近 50 轮问答。';
+      previous.append(note);
+    }
+    prior.forEach((turn, index) => {
+      const detail = document.createElement('details');
+      detail.className = 'session-turn';
+      const summary = document.createElement('summary');
+      summary.textContent = '第 ' + (sessionTotal - sessionTurns.length + index + 1) + ' 轮 · ' + turn.question;
+      const content = document.createElement('div');
+      content.className = 'session-turn-content';
+      detail.append(summary, content);
+      detail.addEventListener('toggle', () => {
+        if (detail.open) renderTurnContent(content, turn);
+        else content.replaceChildren();
+      });
+      previous.append(detail);
+    });
+  }
+  byId('session-note').textContent = (activeSession ? '已保存 ' + sessionTotal + ' 轮。' : '新会话将在首次回答成功后保存。') + '可连续追问，AI 将参考本会话最近 4 轮问答。';
+  const latest = sessionTurns.at(-1);
+  byId('answer').hidden = !latest;
+  if (!latest) {
+    for (const id of ['answer-question', 'answer-text', 'answer-charts', 'answer-results', 'answer-sql', 'answer-duration']) byId(id).replaceChildren();
+    return;
+  }
+  byId('answer-question').textContent = '第 ' + sessionTotal + ' 轮 · ' + latest.question;
+  byId('answer-duration').textContent = duration;
+  const count = renderDataCharts(byId('answer-charts'), latest.query_results);
+  renderAnswer(byId('answer-text'), latest.answer, count > 0);
+  renderQueryResults(byId('answer-results'), latest.query_results, count > 0);
+  renderSql(byId('answer-sql'), latest.query_results, latest.sql);
+}
+
+async function refreshSessions(reloadCurrent = false, duration = '') {
+  const sessions = await request('/api/conversations');
+  const select = byId('session-select');
+  const blank = document.createElement('option');
+  blank.value = '';
+  blank.textContent = '新会话';
+  select.replaceChildren(blank);
+  for (const session of sessions) {
+    const option = document.createElement('option');
+    option.value = session.session_id;
+    option.textContent = session.title + '（' + session.turn_count + ' 轮）';
+    select.append(option);
+  }
+  if (activeSession && !sessions.some(s => s.session_id === activeSession)) {
+    activeSession = null;
+    sessionTurns = [];
+    sessionTotal = 0;
+    rememberSession();
+    renderConversation();
+  } else if (activeSession && reloadCurrent) {
+    await loadConversation(activeSession, duration);
+  }
+  select.value = activeSession || '';
+}
+
+async function loadConversation(id, duration = '') {
+  const session = id ? await request('/api/conversations/' + encodeURIComponent(id)) : null;
+  activeSession = session ? session.session_id : null;
+  sessionTurns = session ? session.turns : [];
+  sessionTotal = session ? session.turn_count : 0;
+  byId('session-select').value = activeSession || '';
+  byId('question').value = '';
+  byId('query-message').hidden = true;
+  rememberSession();
+  renderConversation(duration);
+}
+
+async function selectConversation(id) {
+  if (sessionBusy) return;
+  setSessionBusy(true);
+  try { await loadConversation(id); }
+  catch (error) {
+    byId('session-select').value = activeSession || '';
+    showNotice('会话加载失败：' + error.message);
+  } finally { setSessionBusy(false); }
+}
+
+byId('session-select').addEventListener('change', () => selectConversation(byId('session-select').value));
+byId('new-session').addEventListener('click', async () => {
+  await selectConversation('');
+  byId('question').focus();
+});
+
+async function initializeSessions() {
+  setSessionBusy(true);
+  try {
+    try { activeSession = localStorage.getItem(sessionStorageKey); } catch (_) {}
+    await refreshSessions(true);
+    if (!activeSession) renderConversation();
+  } catch (error) {
+    activeSession = null;
+    sessionTurns = [];
+    sessionTotal = 0;
+    byId('session-select').value = '';
+    renderConversation();
+    showNotice('会话加载失败：' + error.message);
+  } finally { setSessionBusy(false); }
+}
+
 document.querySelectorAll('[data-prompt]').forEach((button) => {
   button.addEventListener('click', () => { byId('question').value = button.dataset.prompt; byId('question').focus(); });
 });
 
 byId('query-form').addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (sessionBusy) return;
   const question = byId('question').value.trim();
   if (!question) { byId('question').focus(); return; }
   const button = byId('send');
@@ -373,25 +527,27 @@ byId('query-form').addEventListener('submit', async (event) => {
   const updateElapsed = () => { byId('elapsed-time').textContent = `已用时 ${elapsed()}`; };
   updateElapsed();
   const timer = setInterval(updateElapsed, 250);
-  button.disabled = true;
+  setSessionBusy(true);
   button.textContent = '分析中…';
   message.hidden = true;
   progress.hidden = false;
-  byId('answer').hidden = true;
   try {
-    const result = await request('/api/query', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question})});
+    const result = await request('/api/query', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question, session_id: activeSession})});
     clearInterval(timer);
     progress.hidden = true;
-    byId('answer-duration').textContent = `用时 ${elapsed()}`;
-    const chartCount = renderDataCharts(byId('answer-charts'), result.query_results);
-    renderAnswer(byId('answer-text'), result.answer, chartCount > 0);
-    renderQueryResults(byId('answer-results'), result.query_results, chartCount > 0);
-    renderSql(byId('answer-sql'), result.query_results, result.sql);
-    byId('answer').hidden = false;
+    activeSession = result.session_id;
+    sessionTurns = [...sessionTurns, result].slice(-50);
+    sessionTotal += 1;
+    rememberSession();
+    byId('question').value = '';
+    renderConversation('用时 ' + elapsed());
+    try { await refreshSessions(true, byId('answer-duration').textContent); }
+    catch (error) { showNotice('回答已保存，会话列表刷新失败：' + error.message); }
     await refreshHistory();
   } catch (error) { message.textContent = error.message; message.hidden = false; }
-  finally { clearInterval(timer); progress.hidden = true; button.disabled = false; button.textContent = '分析问题 ↗'; }
+  finally { clearInterval(timer); progress.hidden = true; setSessionBusy(false); button.textContent = '分析问题 ↗'; }
 });
 
 request('/api/dashboard').then(renderDashboard).catch((error) => showNotice(`销售数据加载失败：${error.message}`));
 refreshHistory();
+initializeSessions();

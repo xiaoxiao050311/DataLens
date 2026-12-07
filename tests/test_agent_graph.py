@@ -279,3 +279,36 @@ async def test_run_agent_does_not_mark_unavailable_or_malformed_tool_as_success(
     assert "private-provider-token" not in str(state)
     assert state["sql_retry_count"] == 2
     assert state["executed_sql"] == ["SELECT 1", "SELECT 2"]
+
+
+async def test_followup_includes_previous_turns_but_queries_current_database(monkeypatch):
+    from sql_agent.sql_result import encode_sql_result
+
+    history = [{'role': 'user', 'content': 'Which city leads?'},
+               {'role': 'assistant', 'content': 'Historical answer: Guangzhou.'}]
+    client = StubClient([
+        StubResponse([ToolUseBlock("get_schema", {}, "schema")], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 8 AS value"}, "query")], "tool_use"),
+        StubResponse([TextBlock("8 orders.")], "end_turn"),
+    ])
+    calls = []
+
+    async def tools(db_path):
+        return BASE_STATE["tools"]
+
+    async def runner(name, arguments, db_path):
+        calls.append((name, arguments))
+        if name == 'get_schema':
+            return 'CREATE TABLE orders (id INTEGER)'
+        return encode_sql_result(status="success", duration_ms=1.0, columns=["value"], rows=[[8]])
+
+    monkeypatch.setattr(agent_module, "load_mcp_tools", tools)
+    monkeypatch.setattr(agent_module, "mcp_tool_runner", runner)
+    state = await agent_module.run_agent("And its order count?", llm_client=client,
+                                         verbose=False, conversation_history=history)
+    assert client.messages.calls[0]["messages"] == history + [{"role": "user", "content": "And its order count?"}]
+    assert [name for name, _ in calls] == ["get_schema", "run_sql"]
+    assert state["query_results"][0]["rows"] == [[8]]
+    assert state["executed_sql"] == ["SELECT 8 AS value"]
+    assert state["sql_retry_count"] == 0
+    assert extract_final_text(state) == "8 orders."

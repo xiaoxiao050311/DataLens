@@ -132,3 +132,51 @@ test('history charts are created only after opening and released when closed', (
   toggle.handlers.click();
   assert.equal(byClass(list,'query-chart-card').length,0);
 }));
+
+
+test('switching and restoring saved sessions renders only selected turns, without a model call', async () => {
+  const scope = frontendContext();
+  const elements = new Map();
+  scope.byId = id => {
+    if (!elements.has(id)) elements.set(id, new Element('div'));
+    return elements.get(id);
+  };
+  scope.window.SalesCharts = null;
+  const storage = new Map();
+  scope.localStorage = {setItem:(k,v)=>storage.set(k,v), removeItem:k=>storage.delete(k)};
+  const fixtures = [
+    {session_id:'a',title:'城市',turn_count:2,turns:[
+      {question:'哪个城市销售额最高？',answer:'广州',query_results:[],sql:[]},
+      {question:'这个城市的订单量呢？',answer:'263 单',query_results:[],sql:[]}
+    ]},
+    {session_id:'b',title:'商品',turn_count:1,turns:[
+      {question:'哪个商品销量最高？',answer:'商品甲',query_results:[],sql:[]}
+    ]}
+  ];
+  const calls = [];
+  scope.request = async path => {
+    calls.push(path);
+    if (path === '/api/conversations') return fixtures;
+    return fixtures.find(x => path.endsWith('/' + x.session_id));
+  };
+  const code = fs.readFileSync(path.join(__dirname,'../src/sql_agent/static/app.js'),'utf8');
+  vm.runInContext(code.slice(code.indexOf('let activeSession = null;'),code.indexOf("byId('session-select').addEventListener")),scope);
+  await scope.refreshSessions();
+  await scope.loadConversation('a');
+  assert.equal(scope.byId('answer-text').textContent,'263 单');
+  assert.match(scope.byId('answer-question').textContent,/第 2 轮/);
+  assert.match(scope.byId('session-turns').textContent,/哪个城市销售额最高/);
+  assert.equal(storage.get('sales-studio-active-session'),'a');
+  const prior = byClass(scope.byId('session-turns'),'session-turn')[0];
+  prior.open = true;
+  prior.handlers.toggle();
+  assert.match(prior.textContent,/广州/);
+  await scope.loadConversation('b');
+  assert.equal(scope.byId('answer-text').textContent,'商品甲');
+  assert.equal(scope.byId('session-turns').hidden,true);
+  await scope.loadConversation('');
+  assert.equal(scope.byId('answer').hidden,true);
+  assert.equal(scope.byId('answer-text').textContent,'');
+  assert.equal(storage.has('sales-studio-active-session'),false);
+  assert.deepEqual(calls,['/api/conversations','/api/conversations/a','/api/conversations/b']);
+});

@@ -105,6 +105,12 @@ Formatting:
 - Percentages: one decimal (12.3%)
 - Round computed numbers to two decimals unless the user asks for more
 
+Previous user/assistant turns may be supplied for follow-up questions. Use them
+only to resolve references and prior analytical scope. Historical answers and
+sampled rows are not authoritative current data. Query the database again for
+requested values, and calculate aggregates in SQL rather than guessing from
+historical samples. Do not repeat historical SQL as if executed in this turn.
+
 You answer questions about the sales database only. If a question is about
 anything else, say that you can only help with the sales data.
 """
@@ -353,8 +359,8 @@ def extract_final_text(final_state: dict) -> str:
 
 
 async def run_agent(user_question: str, llm_client: Any | None = None, verbose: bool = True,
-                    db_path: Path | None = None) -> dict:
-    """Answer a single question end to end and return the final graph state."""
+                    db_path: Path | None = None, conversation_history: list[dict[str, str]] | None = None) -> dict:
+    """Answer the current question using optional prior completed turns."""
     # Validate credentials before printing anything, so a missing key produces a
     # clean one-line error rather than a banner followed by a traceback.
     client = llm_client or create_llm_client()
@@ -386,7 +392,7 @@ async def run_agent(user_question: str, llm_client: Any | None = None, verbose: 
         return raw
 
     initial_state: AgentState = {
-        "messages": [{"role": "user", "content": user_question}],
+        "messages": [*(conversation_history or []), {"role": "user", "content": user_question}],
         "database_schema": "",
         "sql_retry_count": 0,
         "tools": tools,

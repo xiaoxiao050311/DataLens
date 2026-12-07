@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -14,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from .agent import extract_final_text, run_agent
 from .ecommerce import DEMO_DB, ROOT, build_demo_database, get_dashboard
+from .history import HistoryStore, SessionChanged, SessionNotFound
 
 STATIC_DIR = Path(__file__).parent / 'static'
 HISTORY_DB = ROOT / 'data' / 'query_history.db'
@@ -21,26 +20,19 @@ HISTORY_DB = ROOT / 'data' / 'query_history.db'
 
 class Question(BaseModel):
     question: str = Field(max_length=2000)
+    session_id: str | None = Field(default=None, min_length=1, max_length=36)
 
 
 def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent_runner=None) -> FastAPI:
     data_path, history_path = Path(data_path), Path(history_path)
     runner = agent_runner or run_agent
+    store = HistoryStore(history_path)
 
     @asynccontextmanager
     async def lifespan(app):
         if not data_path.exists():
             build_demo_database(data_path)
-        history_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(history_path) as db:
-            db.execute('''CREATE TABLE IF NOT EXISTS query_history (
-                id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')),
-                question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL,
-                query_results_json TEXT NOT NULL DEFAULT '[]')''')
-            columns = {row[1] for row in db.execute('PRAGMA table_info(query_history)')}
-            if 'query_results_json' not in columns:
-                # Upgrade existing local history without rewriting or dropping rows.
-                db.execute("ALTER TABLE query_history ADD COLUMN query_results_json TEXT NOT NULL DEFAULT '[]'")
+        store.initialize()
         yield
 
     app = FastAPI(title='Sales Studio', lifespan=lifespan)
@@ -51,18 +43,22 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
 
     @app.get('/api/history')
     def history():
-        with sqlite3.connect(history_path) as db:
-            db.row_factory = sqlite3.Row
-            rows = db.execute('SELECT * FROM query_history ORDER BY id DESC LIMIT 50').fetchall()
-        return [{'id': row['id'], 'created_at': row['created_at'], 'question': row['question'],
-                 'answer': row['answer'], 'sql': json.loads(row['sql_json']),
-                 'query_results': json.loads(row['query_results_json'])} for row in rows]
+        return store.recent()
+
+    @app.get('/api/conversations')
+    def conversations():
+        return store.sessions()
+
+    @app.get('/api/conversations/{session_id}')
+    def conversation(session_id: str):
+        try:
+            return store.detail(session_id)
+        except SessionNotFound:
+            raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
 
     @app.delete('/api/history/{entry_id}')
     def delete_history(entry_id: int):
-        with sqlite3.connect(history_path) as db:
-            deleted = db.execute('DELETE FROM query_history WHERE id = ?', (entry_id,)).rowcount
-        if not deleted:
+        if not store.delete(entry_id):
             raise HTTPException(404, '查询记录不存在。')
         return {'deleted': True}
 
@@ -72,7 +68,11 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         if not question:
             raise HTTPException(400, '请输入销售数据问题。')
         try:
-            result = await runner(question, db_path=data_path, verbose=False)
+            revision, context = store.context(body.session_id)
+        except SessionNotFound:
+            raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+        try:
+            result = await runner(question, db_path=data_path, verbose=False, conversation_history=context)
             answer = extract_final_text(result)
             if not answer:
                 raise ValueError('The model did not provide a final answer')
@@ -85,11 +85,12 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             raise HTTPException(502, '模型调用失败，请检查服务配置并重试。') from exc
         sql = result.get('executed_sql', [])
         query_results = result.get('query_results', [])
-        with sqlite3.connect(history_path) as db:
-            db.execute('INSERT INTO query_history(question,answer,sql_json,query_results_json) VALUES(?,?,?,?)',
-                       (question, answer, json.dumps(sql, ensure_ascii=False),
-                        json.dumps(query_results, ensure_ascii=False, allow_nan=False)))
-        return {'answer': answer, 'sql': sql, 'query_results': query_results}
+        try:
+            return store.append(body.session_id, revision, question, answer, sql, query_results)
+        except SessionNotFound:
+            raise HTTPException(404, '会话已被删除，请新建会话。')
+        except SessionChanged:
+            raise HTTPException(409, '会话在分析期间已更新，请刷新并重试。')
 
     @app.get('/')
     def index():

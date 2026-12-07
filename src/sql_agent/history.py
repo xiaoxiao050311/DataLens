@@ -1,0 +1,154 @@
+"""SQLite-backed query history and bounded, isolated conversation context."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from uuid import uuid4
+
+CONTEXT_TURNS = 4
+
+
+class SessionNotFound(Exception):
+    pass
+
+
+class SessionChanged(Exception):
+    pass
+
+
+class HistoryStore:
+    def __init__(self, path: Path):
+        self.path = path
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.path)
+        db.row_factory = sqlite3.Row
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def initialize(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                revision INTEGER NOT NULL DEFAULT 0)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS query_history (
+                id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL,
+                query_results_json TEXT NOT NULL DEFAULT '[]', conversation_id TEXT)""")
+            columns = {row[1] for row in db.execute('PRAGMA table_info(query_history)')}
+            if 'query_results_json' not in columns:
+                db.execute("ALTER TABLE query_history ADD COLUMN query_results_json TEXT NOT NULL DEFAULT '[]'")
+            if 'conversation_id' not in columns:
+                db.execute('ALTER TABLE query_history ADD COLUMN conversation_id TEXT')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_history_conversation ON query_history(conversation_id, id)')
+
+    @staticmethod
+    def entry(row):
+        return {'id': row['id'], 'created_at': row['created_at'], 'question': row['question'],
+                'answer': row['answer'], 'sql': json.loads(row['sql_json']),
+                'query_results': json.loads(row['query_results_json']),
+                'session_id': row['conversation_id']}
+
+    def recent(self):
+        with self.connect() as db:
+            return [self.entry(r) for r in db.execute('SELECT * FROM query_history ORDER BY id DESC LIMIT 50')]
+
+    def sessions(self):
+        with self.connect() as db:
+            return [dict(r) for r in db.execute("""SELECT c.id AS session_id, c.title,
+                c.created_at, c.updated_at, COUNT(h.id) AS turn_count
+                FROM conversations c JOIN query_history h ON h.conversation_id=c.id
+                GROUP BY c.id ORDER BY MAX(h.id) DESC""")]
+
+    def detail(self, session_id):
+        with self.connect() as db:
+            db.execute('BEGIN')
+            session = db.execute('SELECT * FROM conversations WHERE id=?', (session_id,)).fetchone()
+            if session is None:
+                raise SessionNotFound()
+            rows = db.execute('SELECT * FROM query_history WHERE conversation_id=? ORDER BY id DESC LIMIT 50',
+                              (session_id,)).fetchall()
+            count = db.execute('SELECT COUNT(*) FROM query_history WHERE conversation_id=?', (session_id,)).fetchone()[0]
+            return {'session_id': session_id, 'title': session['title'], 'turn_count': count,
+                    'turns': [self.entry(r) for r in reversed(rows)]}
+
+    def context(self, session_id):
+        if session_id is None:
+            return None, []
+        with self.connect() as db:
+            db.execute('BEGIN')
+            session = db.execute('SELECT revision FROM conversations WHERE id=?', (session_id,)).fetchone()
+            if session is None:
+                raise SessionNotFound()
+            rows = db.execute('SELECT * FROM query_history WHERE conversation_id=? ORDER BY id DESC LIMIT ?',
+                              (session_id, CONTEXT_TURNS)).fetchall()
+            return session['revision'], context_messages([self.entry(r) for r in reversed(rows)])
+
+    def append(self, session_id, revision, question, answer, sql, results):
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if session_id is None:
+                session_id = str(uuid4())
+                title = ' '.join(question.split())[:48]
+                db.execute('INSERT INTO conversations(id,title) VALUES(?,?)', (session_id, title))
+            else:
+                current = db.execute('SELECT revision FROM conversations WHERE id=?', (session_id,)).fetchone()
+                if current is None:
+                    raise SessionNotFound()
+                if current['revision'] != revision:
+                    raise SessionChanged()
+            cursor = db.execute("""INSERT INTO query_history(question,answer,sql_json,query_results_json,conversation_id)
+                VALUES(?,?,?,?,?)""", (question, answer, json.dumps(sql, ensure_ascii=False),
+                                      json.dumps(results, ensure_ascii=False, allow_nan=False), session_id))
+            db.execute("UPDATE conversations SET revision=revision+1, updated_at=datetime('now') WHERE id=?", (session_id,))
+            return self.entry(db.execute('SELECT * FROM query_history WHERE id=?', (cursor.lastrowid,)).fetchone())
+
+    def delete(self, entry_id):
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT conversation_id FROM query_history WHERE id=?', (entry_id,)).fetchone()
+            if row is None:
+                return False
+            session_id = row['conversation_id']
+            db.execute('DELETE FROM query_history WHERE id=?', (entry_id,))
+            if session_id is not None:
+                first = db.execute('SELECT question FROM query_history WHERE conversation_id=? ORDER BY id LIMIT 1',
+                                   (session_id,)).fetchone()
+                if first is None:
+                    db.execute('DELETE FROM conversations WHERE id=?', (session_id,))
+                else:
+                    db.execute("""UPDATE conversations SET revision=revision+1, title=?,
+                        updated_at=datetime('now') WHERE id=?""", (' '.join(first['question'].split())[:48], session_id))
+            return True
+
+
+def context_messages(turns):
+    """Keep recent Q/A and small successful SQL samples; never replay old tool calls."""
+    messages = []
+    for turn in turns[-CONTEXT_TURNS:]:
+        samples = []
+        for query in [q for q in turn['query_results'] if q.get('status') == 'success'][-2:]:
+            columns = query.get('columns', [])
+            rows = query.get('rows', [])
+            def compact(value):
+                return value[:120] if isinstance(value, str) else value
+            samples.append({'sql': query['sql'][:600], 'columns': [compact(c) for c in columns[:8]],
+                            'rows': [[compact(v) for v in row[:8]] for row in rows[:8]],
+                            'sample_only': True, 'returned_rows': len(rows)})
+        answer = turn['answer'][:2000]
+        if samples:
+            answer += '\n[Historical database result samples, possibly incomplete; not current results]\n'
+            evidence = json.dumps(samples, ensure_ascii=False)
+            answer += evidence[:1800] + (' [sample clipped]' if len(evidence) > 1800 else '')
+        messages.extend([{'role': 'user', 'content': turn['question'][:2000]},
+                         {'role': 'assistant', 'content': answer}])
+    return messages
