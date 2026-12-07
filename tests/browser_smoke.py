@@ -108,6 +108,7 @@ def run():
                 page.goto(f'http://127.0.0.1:{port}/#analysis')
                 rail = page.locator('.app-rail').bounding_box()
                 assert abs(rail['width'] - 68) < 1, rail
+                assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--conversation-width').trim()") == '1100px'
 
                 # Shared navigation must remain pinned while long workspaces scroll.
                 base_url = f'http://127.0.0.1:{port}'
