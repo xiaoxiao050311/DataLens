@@ -345,6 +345,10 @@ def run():
                     for i in range(0,len(encoded),6000):
                         print('MOBILE_CHAT_SCREENSHOT:'+encoded[i:i+6000])
                 page.get_by_role('button',name='打开会话侧栏').click()
+                expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
+                page.wait_for_timeout(250)
+                drawer_box = page.locator('#sidebar').bounding_box()
+                assert -1 <= drawer_box['x'] <= 1 and drawer_box['width'] >= 280, drawer_box
                 mobile_sidebar = page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(mobile_sidebar).decode()
