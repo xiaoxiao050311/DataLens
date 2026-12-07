@@ -78,6 +78,7 @@ def run():
                 expect(page.locator('#eval-status')).to_have_text('已完成',timeout=15000)
                 expect(page.locator('#eval-progress-text')).to_contain_text('4 / 4')
                 expect(page.locator('#eval-comparison tbody tr')).to_have_count(2)
+                expect(page.locator('#eval-case-model')).to_have_value('0')
                 assert calls==['model-a','model-a','model-b','model-b'],calls
                 page.locator('#eval-case-model').select_option('1')
                 expect(page.locator('#eval-case-table tbody tr')).to_have_count(2)

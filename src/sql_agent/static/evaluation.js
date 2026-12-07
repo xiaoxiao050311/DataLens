@@ -13,7 +13,7 @@
     product:'商品分析',join:'跨表查询',advanced:'进阶查询',refusal:'拒答测试'};
   const labels = {idle:'未开始',running:'运行中',cancelling:'停止中',completed:'已完成',failed:'失败',cancelled:'已停止'};
   const phases = {preparing:'正在创建独立评估数据库并验证参考 SQL…',safety:'正在运行 SQL 安全回归…',
-    evaluating:'正在评估模型…',saving:'正在保存本地报告…',finished:'任务已结束。'};
+    evaluating:'正在评估模型…',cleanup:'正在释放并清理临时数据库…',saving:'正在保存本地报告…',finished:'任务已结束。'};
   const active = () => state.run && ['running','cancelling'].includes(state.run.status);
   const key = (provider, model) => JSON.stringify([provider,model]);
   const pickedCases = () => state.cases.filter(c => state.scope === 'full' ||
@@ -163,7 +163,8 @@
     if (select.options.length !== models.length || models.some((m,i)=>select.options[i]?.textContent!==m.model)) {
       select.replaceChildren();
       models.forEach((m,i)=>{const option=make('option',m.model);option.value=String(i);select.append(option);});
-      if (models[Number(prev)]) select.value=prev;
+      if (prev !== '' && models[Number(prev)]) select.value=prev;
+      else if (models.length) select.selectedIndex=0;
     }
   }
   function renderCaseTable() {
@@ -177,9 +178,10 @@
       if ((status!=='all' && status!==item.status) || !(item.id+' '+item.question).toLowerCase().includes(query)) continue;
       count++;
       const row=make('tr'), sql=make('td'), answer=make('td'), st=make('td'), action=make('td');
-      sql.append(boolBadge(item.execution_accuracy));
-      answer.append(boolBadge(item.refusal_accuracy??item.answer_accuracy));
+      sql.append(boolBadge(item.status==='error'?null:item.execution_accuracy));
+      answer.append(boolBadge(item.status==='error'?null:item.refusal_accuracy??item.answer_accuracy));
       st.append(statusBadge(item.status));
+      if (item.error) st.title=item.error+' · '+(item.error_hint||'查看详情');
       const view=make('button','查看详情','text-button');
       view.type='button';view.addEventListener('click',()=>showDetail(modelIndex,item.id));
       action.append(view);
@@ -290,9 +292,10 @@
       answer.append(make('h3','AI 最终回答'),make('div',item.answer || '无回答','evidence-answer'));
       const grading=make('div',null,'detail-meta');
       for (const [label,value] of [['SQL 结果准确',item.execution_accuracy],['AI 回答准确',item.answer_accuracy],['拒答准确',item.refusal_accuracy],['重试预算',item.repair_within_budget]]) {
-        if (value!==null && value!==undefined) grading.append(make('span',label+'：'+(value?'通过':'未通过'),'mini-status '+(value?'passed':'failed')));
+        if (item.status!=='error' && value!==null && value!==undefined) grading.append(make('span',label+'：'+(value?'通过':'未通过'),'mini-status '+(value?'passed':'failed')));
       }
       target.replaceChildren(make('p',item.question,'detail-question'),meta,grading,grid,answer);
+      if(item.error_hint) meta.after(make('p',item.error_hint,'notice'));
     } catch (error) {target.replaceChildren(make('p',error.message,'notice'));}
   }
 
