@@ -220,7 +220,7 @@ async def test_loop_terminates_when_the_model_never_stops_asking_for_tools():
 
 async def test_no_cricket_or_rag_tool_remains():
     """The RAG/cricket tool belonged to a different project and must be gone."""
-    source = (Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "agent.py").read_text()
+    source = (Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "agent.py").read_text(encoding="utf-8")
     for token in ["search_docs", "cricket", "chroma", "Chroma", "main.py"]:
         assert token not in source, f"{token!r} still referenced in agent.py"
 
