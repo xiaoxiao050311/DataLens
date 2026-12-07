@@ -1,5 +1,6 @@
 /* V1.9 standalone settings workbench. */
 .settings-page-body{margin:0;background:var(--app-canvas);color:var(--ink)}
+.settings-page-body .icon-definitions{position:absolute;width:0;height:0;overflow:hidden}
 .settings-page{min-height:100dvh}
 .settings-context-heading{margin:1px 3px 17px;color:#30445f;font-size:15px;font-weight:700}
 .settings-context .context-nav{display:grid;gap:5px}
