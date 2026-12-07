@@ -374,7 +374,7 @@ def run():
                 main_box = page.locator('.settings-main').bounding_box()
                 assert main_box['x'] >= 0 and main_box['width'] <= 390
                 assert page.locator('.settings-main').evaluate('(el) => el.scrollHeight > el.clientHeight')
-                expect(page.locator('#default-provider-select')).to_have_value(page.locator('#default-provider-select').input_value())
+                expect(page.locator('#default-model-current')).to_have_text('Cloud Lab · cloud-a')
                 screenshot = page.screenshot(type='jpeg',quality=60)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()
