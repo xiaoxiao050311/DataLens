@@ -344,3 +344,6 @@ body{height:100dvh;overflow:hidden}
   #overview .overview-table-search input{width:100%}
   #overview .overview-export{justify-content:center}
 }
+
+#overview .chart-legend span:first-child{width:8px;height:8px;background:#4778e8;border-radius:2px;margin-right:4px}
+#overview .chart-legend span#chart-legend-label{display:inline-block;width:auto;height:auto;background:transparent;color:#7c8ba2;margin:0;font-size:11px;vertical-align:middle}

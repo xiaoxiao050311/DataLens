@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import uvicorn
 from openpyxl import load_workbook
+from io import BytesIO
 from playwright.sync_api import sync_playwright, expect
 from sql_agent.history import HistoryStore
 from sql_agent.ecommerce import build_demo_database
@@ -376,6 +377,9 @@ def run():
                 expect(page.locator('#overview-chart-title')).to_have_text('每日销售收入')
                 page.locator('#overview-reset').click()
                 expect(page.locator('#overview-city')).to_have_value('')
+                page.locator('#overview-time-grain').select_option('month')
+                expect(page.locator('#overview-filter-status')).to_contain_text('全部城市')
+                expect(page.locator('#overview-period')).to_contain_text('2025-12-28')
                 overview_screenshot=page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
                     encoded=base64.b64encode(overview_screenshot).decode()
@@ -392,7 +396,8 @@ def run():
                 with page.expect_download() as dashboard_download:
                     page.locator('#overview-export').click()
                 dashboard_payload=dashboard_download.value.path()
-                dashboard_book=load_workbook(dashboard_payload,data_only=True)
+                with open(dashboard_payload,'rb') as handle:
+                    dashboard_book=load_workbook(BytesIO(handle.read()),data_only=True)
                 assert dashboard_book.active.max_row>1
                 dashboard_book.close()
                 page.locator('#overview-ai').click()

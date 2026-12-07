@@ -179,7 +179,7 @@ function renderDashboardDimension() {
       rows: grain==='day'?data.daily:grain==='week'?data.weekly:data.monthly,
       key:'period', title:grain==='day'?'每日销售收入':grain==='week'?'每周销售收入':'月度销售收入趋势',
       subtitle:grain==='day'?'按日汇总 · 单位：元':grain==='week'?'按周汇总 · 单位：元':'按月汇总 · 单位：元',
-      label:value=>value, aria:'销售收入时间趋势图'
+      label:value=>grain==='day'?value.slice(8,10)+'日':grain==='week'?'W'+value.slice(-2):value.slice(5,7)+'月', aria:'销售收入时间趋势图'
     },
     city: {rows:data.cities,key:'city',title:'城市销售收入排行',subtitle:'按收货城市汇总 · 单位：元',label:value=>value,aria:'城市销售收入排行图'},
     product: {rows:data.products,key:'product',title:'商品销售收入排行',subtitle:'按商品汇总 · 单位：元',label:value=>value,aria:'商品销售收入排行图'},
@@ -196,21 +196,25 @@ function renderDashboardDimension() {
   legend.textContent = '销售收入';
   chart.setAttribute('aria-label', config.aria);
   chart.replaceChildren();
-  const rows = (config.rows || []).slice(0, dashboardDimension==='time'?16:10);
+  const allRows = config.rows || [];
+  const rows = dashboardDimension==='time' ? allRows : allRows.slice(0,10);
+  chart.classList.toggle('dense-chart',dashboardDimension==='time'&&grain!=='month');
   const maximum = Math.max(1, ...rows.map(row => row.revenue_cents));
-  for (const row of rows) {
+  rows.forEach((row,index) => {
     const item = document.createElement('div');
     item.className = 'bar-wrap';
     const bar = document.createElement('div');
     bar.className = 'bar';
     bar.style.height = Math.max(2, row.revenue_cents / maximum * 100) + '%';
-    bar.title = config.label(row[config.key]) + '：' + formatMoney(row.revenue_cents);
+    bar.title = row[config.key] + '：' + formatMoney(row.revenue_cents);
     const label = document.createElement('small');
-    label.textContent = config.label(row[config.key]);
-    label.title = label.textContent;
+    const showLabel=dashboardDimension!=='time'||grain==='month'||
+      (grain==='day'&&index%3===0)||(grain==='week'&&index%4===0)||index===rows.length-1;
+    label.textContent = showLabel ? config.label(row[config.key]) : '';
+    label.title = row[config.key];
     item.append(bar, label);
     chart.append(item);
-  }
+  });
   if (!rows.length) {
     const empty = document.createElement('p');
     empty.className = 'dashboard-empty';
