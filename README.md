@@ -262,3 +262,9 @@ Run a full live evaluation with `python -m sql_agent.evaluation`; this uses the 
 ## Licence
 
 MIT — see [LICENSE](LICENSE). The dataset is synthetic and contains no real customer information.
+
+## V1.5 — Local CSV / Excel sources
+
+Open **数据源管理** (/sources) in the Web workbench. Import CSV (UTF-8, UTF-8 BOM or GB18030) or XLSX with column names in the first row; workbook sheets become separate tables in one isolated SQLite database. Inspect the detected field names/types and a read-only 20-row preview, then select the source before starting a new conversation. Existing sessions retain their source; archiving hides a source from new sessions without deleting data. Restoring makes it selectable again.
+
+Imported data and source metadata live in gitignored `data/sources/`. The original demo database, sales dashboard and V1.4 benchmark remain independent. Import and preview make no AI calls; when a question is sent, its schema/results may be transmitted to the selected model provider. See [V1.5 数据源使用指南](docs/V1.5-数据源使用指南.md) for limits, type inference and acceptance.

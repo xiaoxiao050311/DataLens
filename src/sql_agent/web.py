@@ -19,6 +19,7 @@ from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .ecommerce import DEMO_DB, ROOT, build_demo_database, get_dashboard
 from .history import HistoryStore, SessionChanged, SessionNotFound
+from .sources import SourceStore, SourceError, SourceNotFound, DEMO_ID, MAX_BYTES
 from .evaluation import DATASET_VERSION, load_cases, load_attacks
 from .evaluation.__main__ import run_safety, select_models
 from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, MAX_MODELS_PER_RUN
@@ -30,6 +31,7 @@ HISTORY_DB = ROOT / 'data' / 'query_history.db'
 class Question(BaseModel):
     question: str = Field(max_length=2000)
     session_id: str | None = Field(default=None, min_length=1, max_length=36)
+    source_id: str | None = Field(default=None, max_length=32)
     model_provider_id: str | None = Field(default=None, max_length=80)
     model_id: str | None = Field(default=None, max_length=256)
 
@@ -71,14 +73,23 @@ class EvaluationRequest(BaseModel):
     confirmed: bool = False
 
 
-def local_settings_only(request: Request):
+class SourceUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    archived: bool | None = None
+
+
+def local_only(request: Request):
     # The workbench has no authentication and is intentionally local-only.
     # Reject cross-origin requests and DNS rebinding on credential endpoints.
     if request.url.hostname not in LOCAL_HOSTS:
-        raise HTTPException(403, '模型配置仅允许在本机工作台中访问。')
+        raise HTTPException(403, '此功能仅允许在本机工作台中访问。')
     origin = request.headers.get('origin')
     if origin and origin != f'{request.url.scheme}://{request.url.netloc}':
-        raise HTTPException(403, '禁止跨站修改模型配置。')
+        raise HTTPException(403, '禁止跨站访问本机工作台。')
+
+
+def local_settings_only(request: Request):
+    local_only(request)
     if request.method in ('POST', 'PUT') and request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
         raise HTTPException(415, '请使用 JSON 请求。')
 
@@ -89,6 +100,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     data_path, history_path = Path(data_path), Path(history_path)
     runner = agent_runner or run_agent
     store = HistoryStore(history_path)
+    sources = SourceStore(history_path.parent / "sources", data_path)
     settings_store = ModelCatalogStore(settings_path or history_path.with_name('model_settings.json'))
     probe = model_tester or test_model_connection
     discover = model_discoverer or discover_models
@@ -115,10 +127,12 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
-        if request.url.path.startswith(('/api/model-settings', '/api/model-catalog', '/api/evaluation')):
+        if request.url.path.startswith(('/api/model-settings', '/api/model-catalog', '/api/evaluation', '/api/sources')):
             # FastAPI otherwise includes the input value in validation errors.
             message = ('评估请求格式不正确，请检查输入。' if request.url.path.startswith('/api/evaluation')
                        else '模型配置格式不正确，请检查输入。')
+            if request.url.path.startswith('/api/sources'):
+                message = '数据源请求格式不正确。'
             return JSONResponse(status_code=422, content={'detail': message})
         return await request_validation_exception_handler(request, exc)
 
@@ -312,46 +326,107 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
                             media_type='application/json' if fmt == 'json' else 'text/markdown',
                             headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
+    @app.get('/sources')
+    def sources_page():
+        return FileResponse(STATIC_DIR / 'sources.html')
+
+    def source_action(response, action):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            return action()
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except SourceError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except (OSError, ValueError):
+            raise HTTPException(500, '无法读取或保存数据源，请检查本地目录。') from None
+
+    @app.get('/api/sources', dependencies=[Depends(local_only)])
+    def source_list(response: Response):
+        return source_action(response, sources.list)
+
+    @app.post('/api/sources/import', status_code=201, dependencies=[Depends(local_only)])
+    async def source_import(request: Request, response: Response,
+                            filename: str = Query(min_length=1,max_length=255),
+                            name: str | None = Query(default=None,max_length=80)):
+        if request.headers.get('content-type', '').split(';')[0].strip() != 'application/octet-stream':
+            raise HTTPException(415, '请选择 CSV 或 XLSX 文件上传。')
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_BYTES:
+                raise HTTPException(413, '文件大小不能超过 10 MiB。')
+            data.extend(chunk)
+        # Parsing and SQLite import are blocking work, not model calls.
+        from starlette.concurrency import run_in_threadpool
+        return await run_in_threadpool(source_action,response,lambda: sources.import_file(filename,bytes(data),name))
+
+    @app.get('/api/sources/{source_id}', dependencies=[Depends(local_only)])
+    def source_detail(source_id: str, response: Response):
+        return source_action(response, lambda: sources.resolve(source_id,True)[1])
+
+    @app.get('/api/sources/{source_id}/preview', dependencies=[Depends(local_only)])
+    def source_preview(source_id: str, response: Response, table: str = Query(min_length=1,max_length=100)):
+        return source_action(response, lambda: sources.preview(source_id,table))
+
+    @app.put('/api/sources/{source_id}', dependencies=[Depends(local_settings_only)])
+    def source_update(source_id: str, body: SourceUpdate, response: Response):
+        return source_action(response, lambda: sources.update(source_id,body.name,body.archived))
+
     @app.get('/api/dashboard')
     def dashboard():
         return get_dashboard(data_path)
 
-    @app.get('/api/history')
-    def history():
+    @app.get('/api/history', dependencies=[Depends(local_only)])
+    def history(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
         return store.recent()
 
-    @app.get('/api/conversations')
-    def conversations():
+    @app.get('/api/conversations', dependencies=[Depends(local_only)])
+    def conversations(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
         return store.sessions()
 
-    @app.get('/api/conversations/{session_id}')
-    def conversation(session_id: str, before_id: int | None = Query(default=None, gt=0)):
+    @app.get('/api/conversations/{session_id}', dependencies=[Depends(local_only)])
+    def conversation(session_id: str, response: Response, before_id: int | None = Query(default=None, gt=0)):
+        response.headers['Cache-Control'] = 'no-store'
         try:
             return store.detail(session_id, before_id)
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
 
-    @app.delete('/api/conversations/{session_id}')
+    @app.delete('/api/conversations/{session_id}', dependencies=[Depends(local_only)])
     def delete_conversation(session_id: str):
         if not store.delete_session(session_id):
             raise HTTPException(404, '会话不存在。')
         return {'deleted': True}
 
-    @app.delete('/api/history/{entry_id}')
+    @app.delete('/api/history/{entry_id}', dependencies=[Depends(local_only)])
     def delete_history(entry_id: int):
         if not store.delete(entry_id):
             raise HTTPException(404, '查询记录不存在。')
         return {'deleted': True}
 
-    @app.post('/api/query')
-    async def query(body: Question):
+    @app.post('/api/query', dependencies=[Depends(local_settings_only)])
+    async def query(body: Question, response: Response):
+        response.headers["Cache-Control"] = "no-store"
         question = body.question.strip()
         if not question:
             raise HTTPException(400, '请输入销售数据问题。')
         try:
             revision, context = store.context(body.session_id)
+            source_id = body.source_id or DEMO_ID
+            if body.session_id:
+                bound_source, _ = store.source(body.session_id)
+                if body.source_id is not None and body.source_id != bound_source:
+                    raise HTTPException(409, '已有会话不能切换数据源，请新建分析。')
+                source_id = bound_source
+            query_path, source = sources.resolve(source_id, allow_archived=bool(body.session_id))
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except SourceError as exc:
+            raise HTTPException(400, str(exc)) from None
         try:
             if body.model_provider_id is not None or body.model_id is not None:
                 if not body.model_provider_id or not body.model_id:
@@ -362,8 +437,8 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         except SettingsError:
             raise HTTPException(400, '所选模型已不存在或未配置，请刷新模型列表后选择。') from None
         try:
-            result = await runner(question, db_path=data_path, verbose=False, conversation_history=context,
-                                  model_settings=settings)
+            result = await runner(question, db_path=query_path, verbose=False, conversation_history=context,
+                                  model_settings=settings, **({'data_source_kind':'imported'} if source_id != DEMO_ID else {}))
             answer = extract_final_text(result)
             if not answer:
                 raise ValueError('The model did not provide a final answer')
@@ -379,7 +454,8 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         sql = result.get('executed_sql', [])
         query_results = result.get('query_results', [])
         try:
-            return store.append(body.session_id, revision, question, answer, sql, query_results)
+            return store.append(body.session_id, revision, question, answer, sql, query_results,
+                                source_id=source_id, source_name=source['name'])
         except SessionNotFound:
             raise HTTPException(404, '会话已被删除，请新建会话。')
         except SessionChanged:

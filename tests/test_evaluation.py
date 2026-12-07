@@ -122,8 +122,8 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(summarize(scored['cases'])['refusal_accuracy']['total'],0)
         report={'mode':'live','dataset':'test','models':[scored],'safety':[]}
         write_report(report,self.root/'reports')
-        self.assertEqual(json.loads((self.root/'reports'/'latest.json').read_text())['models'][0]['model'],'local/model')
-        self.assertIn('local/model',(self.root/'reports'/'latest.md').read_text())
+        self.assertEqual(json.loads((self.root/'reports'/'latest.json').read_text(encoding='utf-8'))['models'][0]['model'],'local/model')
+        self.assertIn('local/model',(self.root/'reports'/'latest.md').read_text(encoding='utf-8'))
 
     def test_safety_requires_policy_rejection_and_no_database_mutation(self):
         async def runner(q): return {'status':'error','error':'Only SELECT statements are permitted; this is DELETE statement.'}

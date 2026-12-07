@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>模型评估 · Sales Studio</title>
   <link rel="stylesheet" href="/static/evaluation.css?v=1.4.1">
-  <script defer src="/static/evaluation.js?v=1.4.1"></script>
+  <script defer src="/static/evaluation.js?v=1.4.2"></script>
 </head>
 <body>
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="e-source" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
     <symbol id="e-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></symbol>
     <symbol id="e-chat" viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></symbol>
     <symbol id="e-eval" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12l2 2 4-4M8 17h8"/></symbol>
@@ -26,13 +27,14 @@
       <nav>
         <a href="/#overview"><svg><use href="#e-home"/></svg>销售数据总览</a>
         <a href="/#analysis"><svg><use href="#e-chat"/></svg>AI 对话分析</a>
+        <a href="/sources"><svg><use href="#e-source"/></svg>数据源管理</a>
         <a href="/evaluation" aria-current="page"><svg><use href="#e-eval"/></svg>模型评估</a>
       </nav>
       <div class="rail-note"><svg><use href="#e-shield"/></svg><div><strong>本地分析工作台</strong><span>评估使用独立模拟数据库</span></div></div>
     </aside>
     <main class="eval-main">
       <header class="eval-header">
-        <div><div class="breadcrumb">工作台 <span>/</span> 模型评估</div><div class="title-row"><h1>模型评估</h1><span class="version">V1.4.1</span></div><p>通过标准问题与真实数据库结果，衡量模型的 Text-to-SQL 能力。</p></div>
+        <div><div class="breadcrumb">工作台 <span>/</span> 模型评估</div><div class="title-row"><h1>模型评估</h1><span class="version">V1.4.2</span></div><p>通过标准问题与真实数据库结果，衡量模型的 Text-to-SQL 能力。</p></div>
         <div class="export-actions" id="eval-exports" hidden><span><svg><use href="#e-download"/></svg>导出报告</span><a id="eval-export-json" class="secondary" href="#" download>JSON</a><a id="eval-export-md" class="secondary" href="#" download>Markdown</a></div>
       </header>
       <div id="eval-notice" role="alert" class="notice" hidden></div>

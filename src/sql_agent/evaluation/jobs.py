@@ -10,13 +10,14 @@ from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
 import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, RLock, Thread
 from uuid import uuid4
 
 from ..ecommerce import build_demo_database
-from . import DATASET_VERSION, evaluate_case, reference_result, summarize, write_report
+from . import DATASET_VERSION, evaluate_case, reference_result, summarize, write_report, error_hint
 
 TERMINAL = frozenset(("completed", "failed", "cancelled"))
 MAX_MODELS_PER_RUN = 4
@@ -74,7 +75,7 @@ class EvaluationJobs:
             models = []
             brief_fields = ("id", "category", "question", "status", "passed",
                             "executed", "execution_accuracy", "answer_accuracy",
-                            "refusal_accuracy", "repair_within_budget", "duration_ms", "error")
+                            "refusal_accuracy", "repair_within_budget", "duration_ms", "error", "error_hint")
             for model in job["models"]:
                 results = model["cases"]
                 models.append({"model": model["model"], "summary": summarize(results),
@@ -154,7 +155,9 @@ class EvaluationJobs:
         try:
             status, message = asyncio.run(self._evaluate(selected,cases))
         except Exception as exc:
-            status, message = "failed", "评估未能完成（"+type(exc).__name__+"），请检查依赖或本机服务。"
+            phase = {"preparing": "准备评估数据", "safety": "SQL 安全回归",
+                     "evaluating": "模型评估", "cleanup": "清理临时数据库"}.get(self._job["phase"], "评估")
+            status, message = "failed", f"{phase}未能完成（{type(exc).__name__}）。{error_hint(exc)}"
         # Persist evidence before advertising download readiness. Only this
         # worker can replace the latest pointer; each run has its own files.
         with self.lock:
@@ -213,6 +216,15 @@ class EvaluationJobs:
                             return "failed","评估数据库发生变化，已停止后续模型请求。"
                         if self._stop.is_set():
                             return "cancelled",None
+                results = [case for model in self._job["models"] for case in model["cases"]]
+                errors = [case for case in results if case["status"] == "error"]
+                if results and len(errors) == len(results):
+                    first = errors[0]
+                    return "failed", f"所有模型评估题目均发生调用异常（{first['error']}）。{first.get('error_hint') or ''}请查看逐题详情。"
+                if errors:
+                    return "completed", f"评估结束，其中 {len(errors)} 道题发生调用异常。请查看逐题详情。"
                 return "completed",None
             finally:
                 self._update(database_unchanged=digest==hashlib.sha256(db.read_bytes()).hexdigest())
+                if sys.exc_info()[0] is None:
+                    self._update(phase="cleanup")

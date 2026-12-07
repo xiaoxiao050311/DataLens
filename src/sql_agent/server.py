@@ -51,8 +51,11 @@ def _connect() -> sqlite3.Connection:
         raise FileNotFoundError(
             f"Database not found at {DB_PATH}. Start the web app to create the demo database."
         )
-    conn = sqlite3.connect(f"file:{DB_PATH.as_posix()}?mode=ro", uri=True)
+    conn = sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)
     conn.set_authorizer(make_read_only_authorizer())
+    # A larger imported table could make an accidental cross join run indefinitely.
+    deadline = perf_counter() + 8
+    conn.set_progress_handler(lambda: int(perf_counter() > deadline), 10_000)
     return conn
 
 

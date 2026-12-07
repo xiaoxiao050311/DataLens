@@ -62,7 +62,7 @@
     return factor === null ? null : points.map(p => ({...p, percent: p.value * factor}));
   }
 
-  function buildChartSpecs(queries) {
+  function buildChartSpecs(queries, generic = false) {
     const charts = [];
     let skipped = 0, limited = false;
     for (const [queryIndex, query] of (Array.isArray(queries) ? queries : []).entries()) {
@@ -126,7 +126,7 @@
           // Stable descending order; keep absent observations distinct from 0.
           points.sort((a,b) => a.value === null ? (b.value === null ? 0 : 1)
             : b.value === null ? -1 : b.value - a.value);
-          const shares = sharePoints(metric, points);
+          const shares = generic ? null : sharePoints(metric, points);
           if (shares) { kind = 'donut'; points = shares; }
         }
         charts.push({queryIndex, kind, dimension: dimension.name, metric, points});
@@ -166,7 +166,7 @@
     return svg('svg', {viewBox, role: 'group', 'aria-label': description, class: 'chart-svg'});
   }
 
-  function renderLine(figure, spec) {
+  function renderLine(figure, spec, labelName = readable) {
     const width = 540, height = 194;
     const left = 65, top = 16, right = 20, bottom = 34;
     const points = spec.points;
@@ -174,7 +174,7 @@
     const minX = points[0].x, maxX = points[points.length - 1].x;
     const x = value => left + (value - minX) / (maxX - minX) * (width - left - right);
     const y = value => top + (high - value) / (high - low) * (height - top - bottom);
-    const graph = makeSVG('0 0 ' + width + ' ' + height, readable(spec.metric) + '随' + readable(spec.dimension) + '变化');
+    const graph = makeSVG('0 0 ' + width + ' ' + height, labelName(spec.metric) + '随' + labelName(spec.dimension) + '变化');
     graph.classList.add('line-chart');
     for (let i = 0; i <= 4; i++) {
       const value = i === 4 ? high : low + (high - low) * (i / 4);
@@ -205,7 +205,7 @@
     readout.setAttribute('aria-live','polite');
     for (const point of points) {
       if (point.value === null) continue;
-      const label = point.label + ' · ' + readable(spec.metric) + '：' + formatValue(point.value);
+      const label = point.label + ' · ' + labelName(spec.metric) + '：' + formatValue(point.value);
       const group = svg('g',{tabindex:0,role:'button','aria-label':label,class:'chart-point'});
       group.append(
         svg('circle',{cx:x(point.x),cy:y(point.value),r:12,fill:'transparent'}),
@@ -256,8 +256,8 @@
     if (low < 0) figure.append(html('p','chart-caveat','使用零基线，负数向左延伸。'));
   }
 
-  function renderDonut(figure, spec) {
-    const graph = makeSVG('0 0 210 210',readable(spec.metric) + '占比');
+  function renderDonut(figure, spec, labelName = readable) {
+    const graph = makeSVG('0 0 210 210',labelName(spec.metric) + '占比');
     graph.classList.add('donut-chart');
     const radius = 73, circumference = 2 * Math.PI * radius;
     const total = spec.points.reduce((sum,p) => sum + p.percent,0);
@@ -286,8 +286,9 @@
     figure.append(layout,html('p','chart-caveat','按查询返回的占比绘制；微小舍入差异按返回比例总和归一化。'));
   }
 
-  function renderCharts(target, queries) {
-    const result = buildChartSpecs(queries);
+  function renderCharts(target, queries, generic = false) {
+    const result = buildChartSpecs(queries, generic);
+    const labelName = name => generic ? name : readable(name);
     target.replaceChildren();
     const hasResults = Array.isArray(queries) && queries.some(q => q?.status === 'success');
     target.hidden = !hasResults;
@@ -301,13 +302,13 @@
     const grid = html('div','query-chart-grid');
     for (const spec of result.charts) {
       const figure = html('figure','query-chart-card');
-      const title = html('figcaption','query-chart-title',readable(spec.metric));
+      const title = html('figcaption','query-chart-title',labelName(spec.metric));
       const badge = html('span','chart-kind',spec.kind === 'line' ? '趋势' : spec.kind === 'bar' ? '对比' : '占比');
       title.append(badge);
-      figure.append(title,html('p','chart-source','查询 ' + (spec.queryIndex+1) + ' · ' + readable(spec.dimension) + ' · 字段：' + spec.metric));
-      if (spec.kind === 'line') renderLine(figure,spec);
+      figure.append(title,html('p','chart-source','查询 ' + (spec.queryIndex+1) + ' · ' + labelName(spec.dimension) + ' · 字段：' + spec.metric));
+      if (spec.kind === 'line') renderLine(figure,spec,labelName);
       else if (spec.kind === 'bar') renderBars(figure,spec);
-      else renderDonut(figure,spec);
+      else renderDonut(figure,spec,labelName);
       grid.append(figure);
     }
     target.append(grid);

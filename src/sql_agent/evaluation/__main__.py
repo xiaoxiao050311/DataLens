@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 from ..ecommerce import ROOT, build_demo_database
 from . import (DATASET_VERSION, evaluate_attacks, evaluate_model, load_cases,
-               reference_result, write_report)
+               reference_result, write_report, error_hint)
 
 
 def select_models(store, selections):
@@ -154,7 +154,7 @@ def main(argv=None):
     except Exception as exc:
         # Never print provider exceptions (may carry API credentials).
         print(f"Evaluation could not complete: {type(exc).__name__}. "
-              "Check dependencies, model configuration and service availability.", file=sys.stderr)
+              f"{error_hint(exc)}", file=sys.stderr)
         return 1
 
 

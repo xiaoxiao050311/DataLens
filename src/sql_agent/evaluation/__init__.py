@@ -147,6 +147,51 @@ def _prompt(case: dict) -> str:
     return f"{case['question']}\n{formats[case['answer_format']]}"
 
 
+def error_hint(exc: Exception) -> str:
+    """Only safe, fixed diagnostic text. Never expose provider bodies, URLs or paths."""
+    import httpx
+    # Libraries may wrap a transport error in an ExceptionGroup or a cause.
+    pending, seen = [exc], set()
+    while pending and len(seen) < 12:
+        error = pending.pop(0)
+        if id(error) in seen:
+            continue
+        seen.add(id(error))
+        status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else getattr(error, 'status_code', None)
+        if type(status) is int and 100 <= status <= 599:
+            detail = {
+                400: "请求格式或模型工具调用参数不兼容",
+                401: "API 密钥无效或过期",
+                403: "供应商拒绝访问，请检查权限",
+                404: "模型或 API 地址不存在",
+                429: "请求限流或额度不足",
+                500: "供应商内部错误",
+                502: "上游模型服务异常",
+                503: "模型服务暂时不可用",
+                504: "上游响应超时",
+            }.get(status, "模型服务返回非成功状态")
+            return f"HTTP {status}：{detail}。请在模型设置中测试连接。"
+        if isinstance(error, PermissionError):
+            return "本地文件或进程访问被拒绝；请检查文件占用、临时目录及写入权限。"
+        if isinstance(error, (httpx.TimeoutException, TimeoutError)):
+            return "连接或等待响应超时，请检查模型服务或 MCP 子进程是否可用。"
+        if isinstance(error, (httpx.ConnectError, ConnectionError)):
+            return "无法连接服务，请检查 Base URL、代理与本机服务。"
+        if isinstance(error, FileNotFoundError):
+            return "找不到本地文件或可执行程序，请检查项目依赖与数据库。"
+        if isinstance(error, ModuleNotFoundError):
+            return "缺少 Python 依赖，请检查项目虚拟环境。"
+        if isinstance(error, sqlite3.Error):
+            return "SQLite 执行异常，请检查数据库文件是否可读且未被占用。"
+        if isinstance(error, BaseExceptionGroup):
+            pending.extend(error.exceptions)
+        if error.__cause__ is not None:
+            pending.append(error.__cause__)
+        elif error.__context__ is not None:
+            pending.append(error.__context__)
+    return "请检查所选模型连接、工具调用兼容性及本机 MCP 服务。"
+
+
 async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
     expected = reference_result(db_path, case["sql"]) if case.get("sql") else None
     outcome = {"id": case["id"], "category": case["category"], "question": case["question"],
@@ -156,7 +201,7 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
                "answer_accuracy": None if expected is None else False,
                "refusal_accuracy": False if expected is None else None,
                "repair_within_budget": None, "query_results": [], "answer": "",
-               "error": None}
+               "error": None, "error_hint": None}
     start = perf_counter()
     try:
         response = await runner(_prompt(case))
@@ -191,6 +236,7 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         outcome["status"] = "error"
         outcome["passed"] = False
         outcome["error"] = type(exc).__name__
+        outcome["error_hint"] = error_hint(exc)
     outcome["duration_ms"] = round((perf_counter() - start) * 1000, 2)
     return outcome
 

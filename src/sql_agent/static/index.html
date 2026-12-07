@@ -5,15 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Sales Studio · 销售分析</title>
   <link rel="stylesheet" href="/static/style.css?v=1.3.1">
-  <link rel="stylesheet" href="/static/chat.css?v=1.3.5">
-  <script defer src="/static/charts.js?v=1.3.3"></script>
-  <script defer src="/static/app.js?v=1.3.1"></script>
-  <script defer src="/static/chat.js?v=1.3.5"></script>
+  <link rel="stylesheet" href="/static/chat.css?v=1.5">
+  <script defer src="/static/charts.js?v=1.5"></script>
+  <script defer src="/static/app.js?v=1.5"></script>
+  <script defer src="/static/chat.js?v=1.5"></script>
   <link rel="stylesheet" href="/static/settings.css?v=1.3.6.1">
   <script defer src="/static/settings.js?v=1.3.6"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
+    <symbol id="icon-source" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
     <symbol id="icon-evaluation" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12l2 2 4-4M8 17h8"/></symbol>
     <symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
     <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
@@ -33,6 +34,7 @@
       <div class="brand-row"><a class="brand" href="#analysis" aria-label="Sales Studio SQL 分析"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Sales Studio</span></a><button id="close-sidebar" class="icon-button mobile-only" type="button" aria-label="关闭会话侧栏"><svg><use href="#icon-close"></use></svg></button></div>
       <nav aria-label="工作台导航">
         <a id="overview-link" class="nav-link" href="#overview"><svg class="ui-icon"><use href="#icon-home"></use></svg>销售数据总览</a>
+        <a class="nav-link" href="/sources"><svg class="ui-icon"><use href="#icon-source"></use></svg>数据源管理</a>
         <a id="evaluation-link" class="nav-link" href="/evaluation"><svg class="ui-icon"><use href="#icon-evaluation"></use></svg>模型评估</a>
       </nav>
       <button type="button" id="new-session" class="new-analysis"><svg class="ui-icon"><use href="#icon-plus"></use></svg>新建分析</button>
@@ -71,6 +73,7 @@
           <button id="open-sidebar" class="icon-button mobile-only" type="button" aria-label="打开会话侧栏" aria-controls="sidebar" aria-expanded="false"><svg><use href="#icon-menu"></use></svg></button>
           <div class="chat-heading"><h1 id="chat-title">新建分析</h1><p id="chat-context">销售分析 · 最近 4 轮上下文</p></div>
 
+          <label class="chat-source-control"><span>数据源</span><select id="chat-source" aria-label="会话数据源"><option value="demo">电商演示数据</option></select></label>
           <details id="chat-actions" class="chat-actions" hidden>
             <summary class="icon-button" aria-label="会话操作" title="会话操作"><svg><use href="#icon-more"></use></svg></summary>
             <div class="action-menu"><button id="delete-session" type="button"><svg class="ui-icon"><use href="#icon-trash"></use></svg>删除整个会话</button></div>
@@ -81,11 +84,16 @@
             <div id="chat-empty" class="chat-empty">
               <span class="empty-mark brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
               <h2>今天想分析什么？</h2>
-              <p>用自然语言探索销售数据，继续追问也能获得基于数据库的分析。</p>
-              <div class="suggestion-grid">
+              <p id="chat-empty-description">用自然语言探索销售数据，继续追问也能获得基于数据库的分析。</p>
+              <div class="suggestion-grid" id="demo-suggestions">
                 <button type="button" data-prompt="哪个城市的销售额最高？"><strong>城市销售排名</strong><span>哪个城市的销售额最高？</span></button>
                 <button type="button" data-prompt="按月份统计销售额和有效订单量"><strong>月度销售趋势</strong><span>每月的销售表现如何？</span></button>
                 <button type="button" data-prompt="销售额最高的商品类别是什么？"><strong>商品分类排行</strong><span>哪些商品类别最畅销？</span></button>
+              </div>
+              <div class="suggestion-grid" id="import-suggestions" hidden>
+                <button type="button" data-prompt="这个数据源有哪些表和字段？"><strong>了解数据结构</strong><span>查看可用数据表</span></button>
+                <button type="button" data-prompt="统计每张表的记录数，并说明主要字段。"><strong>数据概览</strong><span>统计记录数量</span></button>
+                <button type="button" data-prompt="检查数据中的缺失值和可能的数据质量问题。"><strong>数据质量</strong><span>检查缺失值</span></button>
               </div>
             </div>
             <div class="load-earlier-wrap" id="earlier-wrap" hidden><button id="load-earlier" type="button">加载更早的问答</button></div>
@@ -112,7 +120,7 @@
               </div>
             </div>
           </form>
-          <div class="composer-hint"><span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span><span>结果来自模拟销售数据，请核对原始查询。</span></div>
+          <div class="composer-hint"><span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span><span id="source-disclosure">结果来自模拟销售数据，请核对原始查询。</span></div>
         </div>
       </section>
     </main>

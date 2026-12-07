@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,7 +29,7 @@ def build_demo_database(path: Path = DEMO_DB) -> Path:
     rng = random.Random(2025)
     cities = ['北京', '上海', '广州', '深圳', '杭州', '成都', '武汉', '南京']
     try:
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.executescript('''
                 PRAGMA foreign_keys = ON;
                 CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
@@ -64,7 +65,7 @@ def get_dashboard(path: Path = DEMO_DB) -> dict:
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f'未找到示例数据库：{path}')
-    with sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True) as db:
+    with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as db:
         db.row_factory = sqlite3.Row
         condition = "o.status IN ('paid','shipped','completed')"
         totals = db.execute(f'''SELECT COALESCE(SUM(i.quantity*i.unit_price_cents),0) revenue,

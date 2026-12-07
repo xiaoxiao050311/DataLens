@@ -1,0 +1,98 @@
+"""Local file upload and source-bound conversations in real Chromium."""
+import os
+import shutil
+import socket
+import sqlite3
+import tempfile
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+import uvicorn
+from playwright.sync_api import sync_playwright, expect
+from sql_agent.web import create_app
+
+
+def run():
+    os.environ['LLM_PROVIDER']='openai'
+    os.environ['OPENAI_MODEL']='source-browser-stub'
+    os.environ['OPENAI_BASE_URL']='http://127.0.0.1:3425/v1'
+    os.environ['OPENAI_API_KEY']=''
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        calls=[]
+        async def runner(question, **kwargs):
+            calls.append(kwargs)
+            with sqlite3.connect(kwargs['db_path'].resolve().as_uri()+'?mode=ro',uri=True) as db:
+                count=db.execute('SELECT SUM(amount) FROM inventory').fetchone()[0]
+            sql='SELECT SUM(amount) FROM inventory'
+            return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=f'总量为 {count}')]}],
+                    'executed_sql':[sql],'query_results':[{'status':'success','sql':sql,'columns':['total'],
+                    'rows':[[count]],'truncated':False,'error':None,'duration_ms':1}]}
+        app=create_app(root/'demo.db',root/'history.db',agent_runner=runner)
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
+        server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,log_level='warning'))
+        thread=threading.Thread(target=server.run,daemon=True);thread.start()
+        try:
+            for _ in range(100):
+                if server.started:break
+                time.sleep(.05)
+            assert server.started
+            with sync_playwright() as pw:
+                options={'headless':True,'args':['--no-sandbox']}
+                if shutil.which('google-chrome'):options['executable_path']=shutil.which('google-chrome')
+                browser=pw.chromium.launch(**options)
+                page=browser.new_page(viewport={'width':1440,'height':900})
+                errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                url=f'http://127.0.0.1:{port}'
+                page.goto(url+'/sources')
+                expect(page.locator('#detail-title')).to_have_text('电商演示数据')
+                page.locator('#source-file').set_input_files({'name':'inventory.csv','mimeType':'text/csv','buffer':b'item,amount\nTea,4\nCoffee,7'})
+                page.locator('#source-name').fill('库存表')
+                page.locator('#source-upload-button').click()
+                expect(page.locator('#detail-title')).to_have_text('库存表')
+                expect(page.locator('#source-preview tbody tr')).to_have_count(2)
+                expect(page.locator('#source-schema')).to_contain_text('INTEGER')
+                assert not calls
+                page.set_viewport_size({'width':390,'height':844})
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                page.set_viewport_size({'width':1440,'height':900})
+                page.locator('#source-analyze').click()
+                expect(page.locator('#chat-source option:checked')).to_have_text('库存表')
+                expect(page.locator('#import-suggestions')).to_be_visible()
+                expect(page.locator('#demo-suggestions')).to_be_hidden()
+                expect(page.locator('#chat-source')).to_be_enabled()
+                page.locator('#question').fill('统计总量')
+                page.locator('#send').click()
+                expect(page.locator('.answer-content')).to_contain_text('总量为 11')
+                expect(page.locator('#chat-source')).to_be_disabled()
+                expect(page.locator('.session-link')).to_have_count(1)
+                page.reload()
+                expect(page.locator('#chat-source option:checked')).to_have_text('库存表')
+                expect(page.locator('#chat-source')).to_be_disabled()
+                page.locator('#new-session').click()
+                expect(page.locator('#chat-source')).to_be_enabled()
+                page.locator('#chat-source').select_option('demo')
+                expect(page.locator('#demo-suggestions')).to_be_visible()
+                page.goto(url+'/sources')
+                page.locator('.source-item[title="库存表"]').click()
+                expect(page.locator('#detail-title')).to_have_text('库存表')
+                page.locator('#source-archive').click()
+                expect(page.locator('#detail-state')).to_have_text('已归档')
+                expect(page.locator('#source-analyze')).to_be_hidden()
+                page.goto(url+'/#analysis')
+                expect(page.locator('.session-link')).to_have_count(1)
+                expect(page.locator('#chat-source option')).to_have_count(1)
+                page.locator('.session-link').first.click()
+                expect(page.locator('#chat-source option:checked')).to_contain_text('已归档')
+                assert calls[0]['data_source_kind']=='imported'
+                assert len(calls)==1
+                assert not errors,errors
+                browser.close()
+                print('V1.5 browser smoke: import, preview, mobile layout, source binding, restore session, archive passed')
+        finally:
+            server.should_exit=True
+            thread.join(timeout=10)
+
+if __name__=='__main__':run()

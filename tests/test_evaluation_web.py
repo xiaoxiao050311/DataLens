@@ -61,3 +61,60 @@ def test_evaluation_page_and_api(tmp_path):
         assert calls[0]['conversation_history']==[]
         assert calls[0]['db_path'] != tmp_path/'sales.db'
         assert settings_path.read_bytes()==original
+
+
+def test_web_evaluation_real_mcp_and_compatible_tool_cycle(tmp_path):
+    """Exercise the real background worker and temporary DB, including Windows cleanup."""
+    import httpx
+    from sql_agent.agent import run_agent
+    from sql_agent.openai_compat import OpenAICompatibleClient
+    from sql_agent.sql_result import decode_sql_result
+    from sql_agent.evaluation import load_cases
+    settings_path = tmp_path/'model_settings.json'
+    settings_path.write_text(json.dumps({'version':2,'providers':[{'id':'p','name':'Local Test',
+        'protocol':'openai','base_url':'http://localhost:9999/v1','api_key':'',
+        'models':['tool-test']}],'active':{'provider_id':'p','model':'tool-test'}}))
+    reference_sql = load_cases()[0]['sql']
+    requests = []
+    def endpoint(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        if body['messages'][-1]['role'] == 'user':
+            message = {'role':'assistant','content':None,'tool_calls':[
+                {'id':'schema','type':'function','function':{'name':'get_schema','arguments':'{}'}},
+                {'id':'query','type':'function','function':{'name':'run_sql','arguments':json.dumps({'query':reference_sql})}}]}
+        else:
+            outcome = decode_sql_result(body['messages'][-1]['content'])
+            assert outcome['status']=='success'
+            message = {'role':'assistant','content':str(outcome['rows'][0][0])}
+        return httpx.Response(200,json={'choices':[{'message':message}]})
+    async def agent(question, **kwargs):
+        settings=kwargs['model_settings']
+        client=OpenAICompatibleClient(settings.base_url,settings.api_key,settings.model,
+            transport=httpx.MockTransport(endpoint))
+        return await run_agent(question,llm_client=client,**kwargs)
+
+    app=create_app(tmp_path/'sales.db',tmp_path/'history.db', settings_path=settings_path,agent_runner=agent)
+    with TestClient(app,base_url='http://127.0.0.1') as client:
+        def wait():
+            deadline=time.monotonic()+120
+            while time.monotonic()<deadline:
+                run=client.get('/api/evaluation/run').json()['run']
+                if run['status'] in ('completed','failed','cancelled'):
+                    return run
+                time.sleep(.1)
+            raise AssertionError('evaluation timed out')
+        assert client.post('/api/evaluation/run',json={'mode':'safety'}).status_code==202
+        safety=wait()
+        assert safety['status']=='completed',safety['error']
+        assert len(safety['safety'])==16 and all(row['passed'] for row in safety['safety'])
+        assert safety['database_unchanged'] and not requests
+        body={'mode':'live','models':[{'provider_id':'p','model':'tool-test'}],
+              'case_ids':['Q01'],'confirmed':True}
+        assert client.post('/api/evaluation/run',json=body).status_code==202
+        report=wait()
+        assert report['status']=='completed',report['error']
+        assert report['database_unchanged']
+        assert report['models'][0]['summary']['overall']['passed']==1,report['models']
+        assert len(requests)==2 and requests[0]['model']=='tool-test'
+        assert client.get('/api/history').json()==[]

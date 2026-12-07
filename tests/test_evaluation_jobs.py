@@ -54,7 +54,7 @@ class JobTests(unittest.TestCase):
         self.assertEqual(calls[0][1],calls[3][1])
         self.assertFalse(calls[0][1].exists())
         self.assertTrue(done['database_unchanged'])
-        self.assertEqual(json.loads(jobs.report(done['id'],'json').read_text())['run_id'],done['id'])
+        self.assertEqual(json.loads(jobs.report(done['id'],'json').read_text(encoding='utf-8'))['run_id'],done['id'])
         self.assertTrue(jobs.report(done['id'],'md').is_file())
         restored=EvaluationJobs(self.root,agent,safe).snapshot()
         self.assertEqual(restored['id'],done['id'])
@@ -103,7 +103,7 @@ class JobTests(unittest.TestCase):
         self.assertEqual(done['models'][0]['summary']['errors'],1)
         detail=jobs.detail(done['id'],0,self.cases[0]['id'])
         self.assertEqual(detail['error'],'RuntimeError')
-        self.assertNotIn('secret-token',jobs.report(done['id'],'json').read_text())
+        self.assertNotIn('secret-token',jobs.report(done['id'],'json').read_text(encoding='utf-8'))
 
 if __name__=='__main__':
     unittest.main()
