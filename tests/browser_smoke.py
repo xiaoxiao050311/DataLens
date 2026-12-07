@@ -21,7 +21,7 @@ def fixture_answer(question, path):
     base = """FROM orders o JOIN order_items i ON i.order_id=o.id
         JOIN customers c ON c.id=o.customer_id WHERE o.status IN ('paid','shipped','completed')"""
     if '月' in question:
-        sql = "SELECT substr(o.ordered_at,1,7) AS month, SUM(i.quantity*i.unit_price_cents)/100.0 AS revenue_cny " + base + " AND c.city='广州' GROUP BY month ORDER BY month"
+        sql = "SELECT substr(o.ordered_at,1,7) AS month, SUM(i.quantity*i.unit_price_cents)/100.0 AS revenue_cny, COUNT(DISTINCT o.id) AS order_count " + base + " AND c.city='广州' GROUP BY month ORDER BY month"
         answer = '下面是广州的月度销售趋势。'
     else:
         sql = "SELECT c.city, SUM(i.quantity*i.unit_price_cents)/100.0 AS revenue_cny " + base + " GROUP BY c.city ORDER BY revenue_cny DESC LIMIT 3"
@@ -80,7 +80,7 @@ def run():
                 expect(page.locator('.session-link')).to_have_count(4)
                 page.get_by_role('button', name='哪个城市的销售额最高？', exact=True).click()
                 expect(page.locator('.chat-turn')).to_have_count(2)
-                expect(page.locator('.query-chart-card')).to_have_count(2)
+                expect(page.locator('.query-chart-card')).to_have_count(3)
                 expect(page.locator('.raw-result-details')).to_have_count(2)
                 expect(page.locator('.sql-details')).to_have_count(2)
                 assert not calls, 'Restoring history must not call the model'
@@ -103,11 +103,26 @@ def run():
                 assert abs(assistant['x'] + assistant['width'] - composer['x'] - composer['width']) < 2
                 assert page.evaluate('document.documentElement.scrollWidth') <= 1705
                 print(f"Layout QA: sidebar {sidebar['width']:.1f}px, AI reply start {body['x']:.1f}px, composer aligned")
+                # The first turn has one bar chart and the next has two line charts.
+                single = page.locator('.chat-turn').first.locator('.query-chart-card').bounding_box()
+                paired = page.locator('.chat-turn').nth(1).locator('.query-chart-card')
+                first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
+                assert 390 < single['width'] <= 560, single
+                assert abs(first['y'] - second['y']) < 2 and second['x'] > first['x'] + first['width'], (first, second)
+                assert max(first['width'], second['width']) <= 560
+                assert paired.locator('.chart-scroll').evaluate_all('(els) => els.every(el => el.scrollWidth <= el.clientWidth + 2)')
+                print(f"Chart layout QA: single {single['width']:.1f}px, paired {first['width']:.1f}px and {second['width']:.1f}px, same row")
                 screenshot = page.screenshot(type='jpeg',quality=48)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()
                     for i in range(0, len(encoded), 6000):
                         print('VISUAL_QA_SCREENSHOT:' + encoded[i:i+6000])
+                # Narrow view stacks both metrics, and restores two columns on desktop.
+                page.set_viewport_size({'width':390,'height':844})
+                first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
+                assert abs(first['x'] - second['x']) < 2 and second['y'] > first['y']
+                assert page.evaluate('document.documentElement.scrollWidth') <= 390
+                page.set_viewport_size({'width':1705,'height':901})
                 page.locator('.raw-result-details summary').first.click()
                 expect(page.locator('.raw-result-details').first).to_have_attribute('open','')
                 page.locator('.raw-result-details summary').first.click()
