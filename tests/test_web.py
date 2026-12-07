@@ -249,3 +249,23 @@ def test_history_pagination_and_delete_session_isolated(tmp_path):
         assert client.delete('/api/conversations/' + session).status_code == 404
         assert client.get('/api/conversations/' + session).status_code == 404
         assert client.get('/api/history').json() == [other]
+
+
+def test_dashboard_api_applies_global_filters_and_validates_dates(tmp_path):
+    data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
+    build_demo_database(data)
+    with TestClient(create_app(data, history), base_url='http://localhost') as client:
+        full = client.get('/api/dashboard').json()
+        filtered = client.get('/api/dashboard', params={
+            'start_date': '2025-01-01', 'end_date': '2025-06-30',
+            'city': '上海', 'category': '数码电器'})
+        assert filtered.status_code == 200
+        result = filtered.json()
+        assert result['revenue_cents'] <= full['revenue_cents']
+        assert result['orders'] <= full['orders']
+        assert result['filters']['city'] == '上海'
+        assert result['filters']['category'] == '数码电器'
+        assert result['filters']['start_date'] == '2025-01-01'
+        assert result['filters']['end_date'] == '2025-06-30'
+        assert client.get('/api/dashboard', params={
+            'start_date': '2025-06-30', 'end_date': '2025-01-01'}).status_code == 400
