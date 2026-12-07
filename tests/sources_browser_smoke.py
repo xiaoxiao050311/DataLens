@@ -1,4 +1,5 @@
 """Local file upload and source-bound conversations in real Chromium."""
+import base64
 import os
 import shutil
 import socket
