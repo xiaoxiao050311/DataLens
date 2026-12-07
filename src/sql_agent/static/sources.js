@@ -10,7 +10,19 @@ async function api(path,options={}) {
   if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'请求失败');
   return data;
 }
-function message(text){$('source-message').textContent=text;$('source-message').hidden=!text;}
+let messageTimer = null;
+function message(text){
+  const node=$('source-message');
+  if(messageTimer)window.clearTimeout(messageTimer);
+  node.textContent=text||'';node.hidden=!text;
+  node.classList.remove('success','error','pending');
+  if(!text)return;
+  const state=/成功|已更新/.test(text)?'success':/失败|不能|请选择|超过/.test(text)?'error':'pending';
+  node.classList.add(state);
+  if(state==='success')messageTimer=window.setTimeout(()=>{
+    if(node.textContent===text){node.hidden=true;node.textContent='';node.classList.remove('success');}
+  },3200);
+}
 function setBusy(value){busy=value;$('source-upload-button').disabled=value;$('source-refresh').disabled=value;for(const button of $('source-edit').querySelectorAll('button'))button.disabled=value;}
 function renderList(){
   $('source-count').textContent=fmt(sources.length)+' 个数据源 · '+fmt(sources.filter(s=>s.archived).length)+' 个已归档';
