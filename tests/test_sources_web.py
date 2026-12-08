@@ -5,22 +5,19 @@ from sql_agent.web import create_app
 
 
 def test_source_workflow(tmp_path):
-    data, history = tmp_path/'demo.db', tmp_path/'history.db'
+    history = tmp_path/'history.db'
     calls = []
     async def runner(question, **kwargs):
         calls.append(kwargs)
         path = kwargs['db_path']
         with sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True) as db:
-            if kwargs.get('data_source_kind') == 'imported':
-                value = db.execute('SELECT SUM(amount) FROM inventory').fetchone()[0]
-            else:
-                value = db.execute('SELECT COUNT(*) FROM orders').fetchone()[0]
+            value = db.execute('SELECT SUM(amount) FROM inventory').fetchone()[0]
         return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=str(value))]}],
                 'executed_sql':[], 'query_results':[]}
-    app = create_app(data,history,agent_runner=runner)
+    app = create_app(history,agent_runner=runner)
     with TestClient(app,base_url='http://127.0.0.1') as c:
         assert c.get('/sources').status_code == 200
-        assert [s['id'] for s in c.get('/api/sources').json()] == ['demo']
+        assert c.get('/api/sources').json() == []
         url='/api/sources/import?filename=inventory.csv'
         headers={'Content-Type':'application/octet-stream'}
         assert c.post(url,content=b'amount\n4\n7',headers={**headers,'Origin':'https://evil.invalid'}).status_code == 403
@@ -66,12 +63,13 @@ def test_source_workflow(tmp_path):
         assert aggregation_before_confirmation.status_code == 400
         assert c.get(f'/api/sources/{sid}/preview?table=inventory').json()['rows'] == [[4],[7]]
         assert not calls
-        demo=c.post('/api/query',json={'question':'demo'})
-        assert demo.status_code == 200,demo.text
+        no_source=c.post('/api/query',json={'question':'sum'})
+        assert no_source.status_code == 400,no_source.text
+        assert '导入并选择' in no_source.json()['detail']
         result=c.post('/api/query',json={'question':'sum','source_id':sid})
         assert result.status_code==200,result.text
         assert result.json()['answer']=='11'
-        assert calls[-1]['db_path'] != data
+        assert calls[-1]['db_path'].name == 'data.db'
         session=result.json()['session_id']
         assert c.get('/api/conversations/'+session).json()['source_id']==sid
         assert c.post('/api/query',json={'question':'switch','session_id':session,'source_id':'demo'}).status_code==409
@@ -85,7 +83,7 @@ def test_source_workflow(tmp_path):
         assert c.get('/api/sources',headers={'Host':'evil.invalid'}).status_code==403
         assert c.get('/api/conversations/'+session,headers={'Host':'evil.invalid'}).status_code==403
         assert c.put('/api/sources/'+sid,json={'archived':False}).status_code==200
-    with TestClient(create_app(data,history,agent_runner=runner),base_url='http://127.0.0.1') as c:
+    with TestClient(create_app(history,agent_runner=runner),base_url='http://127.0.0.1') as c:
         assert c.get('/api/sources/'+sid).json()['name']=='Archived inventory'
         persisted = c.get(f'/api/sources/{sid}/profile').json()
         amount = persisted['tables'][0]['columns'][0]['semantic']
@@ -99,7 +97,7 @@ async def test_imported_source_real_mcp_read_only(tmp_path):
     from sql_agent.sources import SourceStore
     from sql_agent.agent import mcp_tool_runner
     from sql_agent.sql_result import decode_sql_result
-    store = SourceStore(tmp_path/'数据 目录#'/'sources',tmp_path/'demo.db')
+    store = SourceStore(tmp_path/'数据 目录#'/'sources')
     source = store.import_file('库存.csv','商品,数量\n茶叶,4\n咖啡,7'.encode())
     path,_ = store.resolve(source['id'])
     before=path.read_bytes()
@@ -114,7 +112,7 @@ async def test_imported_source_real_mcp_read_only(tmp_path):
 def test_query_receives_only_the_bound_source_semantic_context(tmp_path):
     import json
 
-    data, history = tmp_path / 'demo.db', tmp_path / 'history.db'
+    history = tmp_path / 'history.db'
     calls = []
 
     async def runner(question, **kwargs):
@@ -125,7 +123,7 @@ def test_query_receives_only_the_bound_source_semantic_context(tmp_path):
             'query_results': [],
         }
 
-    with TestClient(create_app(data, history, agent_runner=runner), base_url='http://127.0.0.1') as client:
+    with TestClient(create_app(history, agent_runner=runner), base_url='http://127.0.0.1') as client:
         headers = {'Content-Type': 'application/octet-stream'}
 
         amount = client.post('/api/sources/import?filename=amount.csv',
