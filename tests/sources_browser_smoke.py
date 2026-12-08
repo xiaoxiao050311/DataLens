@@ -185,11 +185,10 @@ def run():
                 count_row = page.locator('#profile-fields tbody tr').filter(has_text='cnt')
                 index_row = page.locator('#profile-fields tbody tr').filter(has_text='instant')
                 expect(date_row.locator('.profile-status')).to_have_text('待确认')
-                expect(count_row.locator('.profile-status')).to_have_text('待确认')
+                expect(count_row.locator('.profile-status')).to_have_text('自动识别')
                 expect(index_row.locator('.profile-status')).to_have_text('待确认')
                 date_row.locator('.profile-confirm').click()
                 count_row.locator('.profile-unit').fill('rentals')
-                count_row.locator('.profile-confirm').click()
                 count_row.locator('.profile-aggregation').select_option('sum')
                 page.locator('#profile-save').click()
                 expect(date_row.locator('.profile-status')).to_have_text('已确认')
@@ -209,7 +208,7 @@ def run():
                 expect(page.locator('.answer-content')).to_contain_text('总租赁量为')
                 expect(page.locator('#chat-source')).to_be_disabled()
                 assert calls[1]['data_source_kind'] == 'imported'
-                semantic_payload = json.loads(calls[1]['semantic_context'].split('\\n', 1)[1])
+                semantic_payload = json.loads(calls[1]['semantic_context'].split('\n', 1)[1])
                 semantic_fields = {field['column']: field for field in semantic_payload['fields']}
                 assert semantic_fields['dteday']['status'] == 'user_confirmed'
                 assert semantic_fields['dteday']['role'] == 'time'
