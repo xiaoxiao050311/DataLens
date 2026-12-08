@@ -359,7 +359,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             path = jobs.report(run_id,fmt)
         except JobNotFound as exc:
             raise HTTPException(404,str(exc)) from None
-        return FileResponse(path, filename=f'sales-studio-evaluation-{run_id}.{fmt}',
+        return FileResponse(path, filename=f'sql-analyst-agent-evaluation-{run_id}.{fmt}',
                             media_type='application/json' if fmt == 'json' else 'text/markdown',
                             headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
 
@@ -461,7 +461,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
                 'md': (export_markdown, 'text/markdown'),
                 'html': (export_html, 'text/html'),
             }[fmt]
-            return attachment(content(turn), f'sales-studio-analysis-{turn_id}.{fmt}', media_type)
+            return attachment(content(turn), f'sql-analyst-agent-analysis-{turn_id}.{fmt}', media_type)
         except ExportError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -473,7 +473,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             raise HTTPException(404, '表格不存在。')
         try:
             return attachment(export_ai_table(body.rows),
-                              f'sales-studio-analysis-{turn_id}-ai-table-{table_index}.xlsx',
+                              f'sql-analyst-agent-analysis-{turn_id}-ai-table-{table_index}.xlsx',
                               'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         except ExportError as exc:
             raise HTTPException(422, str(exc)) from None
@@ -486,7 +486,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             content = export_csv(turn, query_index)
             partial = '-partial' if turn['query_results'][query_index-1].get('truncated') else ''
             return attachment(content,
-                              f'sales-studio-analysis-{turn_id}-query-{query_index}{partial}.csv', 'text/csv')
+                              f'sql-analyst-agent-analysis-{turn_id}-query-{query_index}{partial}.csv', 'text/csv')
         except ExportError as exc:
             raise HTTPException(409, str(exc)) from None
 
@@ -505,7 +505,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     def prepare_query(body: Question):
         question = body.question.strip()
         if not question:
-            raise HTTPException(400, '请输入销售数据问题。')
+            raise HTTPException(400, '请输入数据分析问题。')
         try:
             revision, context = store.context(body.session_id)
             source_id = body.source_id or DEMO_ID
