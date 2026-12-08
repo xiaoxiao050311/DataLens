@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const fmt = n => Number(n).toLocaleString('zh-CN');
-const types = {demo:'内置',csv:'CSV',xlsx:'XLSX'};
+const types = {csv:'CSV',xlsx:'XLSX'};
 const importDetails=$('source-import-details');
 let importDisclosureTouched=false;
 if(importDetails){
@@ -124,7 +124,7 @@ async function selectSource(id){
   try{
     const data=await api('/api/sources/'+encodeURIComponent(id));
     if(ticket!==serial)return;
-    detail=data;$('detail-title').textContent=data.name;$('detail-subtitle').textContent=data.filename||'内置示例数据库（电商）';
+    detail=data;$('detail-title').textContent=data.name;$('detail-subtitle').textContent=data.filename||'—';
     $('detail-tables').textContent=fmt(data.table_count);$('detail-rows').textContent=fmt(data.row_count);$('detail-state').textContent=data.archived?'已归档':'可使用';
     const metadata=[
       ['类型',types[data.kind]||String(data.kind||'').toUpperCase()],
@@ -135,7 +135,7 @@ async function selectSource(id){
     }));
 
     $('source-analyze').hidden=data.archived;$('source-analyze').href='/?source='+encodeURIComponent(id)+'#analysis';
-    $('source-edit').hidden=id==='demo';$('edit-name').value=data.name;$('source-archive').textContent=data.archived?'恢复':'归档';
+    $('source-edit').hidden=false;$('edit-name').value=data.name;$('source-archive').textContent=data.archived?'恢复':'归档';
     $('source-table').replaceChildren(...data.tables.map(t=>{const opt=el('option',t.name);opt.value=t.name;return opt;}));
     renderTableList(data.tables,data.tables[0]?.name);
     $('detail-body').hidden=false;$('detail-empty').hidden=true;
