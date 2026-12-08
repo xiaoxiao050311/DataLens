@@ -30,10 +30,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    database = args.database.expanduser().resolve()
+    if not database.is_file():
+        parser.error("SQLite database file does not exist: " + str(database))
     try:
         final_state = asyncio.run(run_agent(args.question, verbose=not args.quiet,
-                                             db_path=args.database))
+                                             db_path=database))
     except RuntimeError as exc:
         # Raised by create_llm_client when ANTHROPIC_API_KEY is missing.
         print(f"Error: {exc}", file=sys.stderr)
