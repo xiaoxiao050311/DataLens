@@ -110,3 +110,58 @@ async def test_imported_source_real_mcp_read_only(tmp_path):
     failed=decode_sql_result(await mcp_tool_runner('run_sql',{'query':'DELETE FROM "库存"'},path))
     assert failed['status']=='error'
     assert path.read_bytes()==before
+
+def test_query_receives_only_the_bound_source_semantic_context(tmp_path):
+    import json
+
+    data, history = tmp_path / 'demo.db', tmp_path / 'history.db'
+    calls = []
+
+    async def runner(question, **kwargs):
+        calls.append(kwargs)
+        return {
+            'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已完成')]}],
+            'executed_sql': [],
+            'query_results': [],
+        }
+
+    with TestClient(create_app(data, history, agent_runner=runner), base_url='http://127.0.0.1') as client:
+        headers = {'Content-Type': 'application/octet-stream'}
+
+        amount = client.post('/api/sources/import?filename=amount.csv',
+                             content=b'amount\\n12\\n18', headers=headers).json()
+        amount_id = amount['id']
+        updated = client.put(f'/api/sources/{amount_id}/semantics', json={'updates': [{
+            'table': 'amount', 'column': 'amount', 'role': 'measure',
+            'aggregation': 'sum', 'unit': 'USD',
+        }]})
+        assert updated.status_code == 200, updated.text
+
+        status = client.post('/api/sources/import?filename=status.csv',
+                             content=b'status\\npaid\\nfailed', headers=headers).json()
+        status_id = status['id']
+
+        first = client.post('/api/query', json={'question': '统计金额', 'source_id': amount_id})
+        assert first.status_code == 200, first.text
+        amount_context = calls[-1]['semantic_context']
+        amount_payload = json.loads(amount_context.split('\\n', 1)[1])
+        amount_field = amount_payload['fields'][0]
+        assert amount_field['table'] == 'amount'
+        assert amount_field['column'] == 'amount'
+        assert amount_field['status'] == 'user_confirmed'
+        assert amount_field['role'] == 'measure'
+        assert amount_field['unit'] == 'USD'
+        assert amount_field['aggregation'] == 'sum'
+
+        second = client.post('/api/query', json={'question': '统计状态', 'source_id': status_id})
+        assert second.status_code == 200, second.text
+        status_context = calls[-1]['semantic_context']
+        status_payload = json.loads(status_context.split('\\n', 1)[1])
+        status_field = status_payload['fields'][0]
+        assert status_field['table'] == 'status'
+        assert status_field['column'] == 'status'
+        assert status_field['status'] == 'auto_applied'
+        assert status_field['role'] == 'status'
+        assert 'amount' not in status_context
+        assert 'USD' not in status_context
+\n
