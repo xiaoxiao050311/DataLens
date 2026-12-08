@@ -70,7 +70,7 @@ def run():
                 assert not calls
                 page.set_viewport_size({'width':390,'height':844})
                 assert not page.locator('#source-import-details').evaluate('(el)=>el.open')
-                expect(page.locator('#source-list .source-item')).to_be_visible()
+                expect(page.locator('#source-list .source-item').first).to_be_visible()
                 rail = page.locator('.app-rail').bounding_box()
                 context = page.locator('.context-sidebar').bounding_box()
                 assert abs(rail['height'] - 60) < 1, rail
