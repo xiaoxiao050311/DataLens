@@ -93,7 +93,7 @@ role 是当前已应用角色；suggested_role 是系统建议。对于待确认
       ]
     }
 
-每次更新都必须提供表名、字段名和角色。可选聚合方式：sum、avg、min、max、count、count_distinct、none。单位最多 32 个字符。用户确认结果标记为 source=user、status=confirmed，并保留原始自动识别建议和置信度供审计。
+每次更新必须提供表名、字段名，并至少提供角色、聚合方式或单位之一。角色字段可以省略：只有显式提交角色时才标记为 source=user、status=confirmed；仅修改单位不会把待确认建议自动变成已确认角色。聚合方式仅允许用于已应用或已确认的 measure 字段，可选值为 sum、avg、min、max、count、count_distinct、none。单位最多 32 个字符。用户确认结果会保留原始自动识别建议和置信度供审计。
 
 两个接口沿用现有本机访问与跨站请求保护策略；写接口必须使用 JSON。
 
