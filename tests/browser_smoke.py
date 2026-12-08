@@ -2,6 +2,7 @@
 import base64
 import io
 import asyncio
+import json
 import os
 import shutil
 import socket
@@ -9,8 +10,10 @@ import sqlite3
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import uvicorn
 from openpyxl import load_workbook
@@ -18,8 +21,40 @@ from io import BytesIO
 from playwright.sync_api import sync_playwright, expect
 from sql_agent.history import HistoryStore
 from sql_agent.ecommerce import build_demo_database
+from sql_agent.profiling import profile_database
+from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
 
+
+
+def register_sqlite_fixture(source_root, database_path):
+    source_root = Path(source_root)
+    source_id = uuid4().hex
+    directory = source_root / source_id
+    directory.mkdir(parents=True)
+    database = directory / 'data.db'
+    import shutil
+    shutil.copy2(database_path, database)
+    tables = []
+    with sqlite3.connect(database) as db:
+        names = [row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )]
+        for name in names:
+            columns = [{'name': row[1], 'original_name': row[1], 'type': row[2]}
+                       for row in db.execute('PRAGMA table_info("' + name.replace('"', '""') + '")')]
+            count = db.execute('SELECT COUNT(*) FROM "' + name.replace('"', '""') + '"').fetchone()[0]
+            tables.append({'name': name, 'original_name': name, 'columns': columns, 'row_count': count})
+        profile = profile_database(db, tables)
+    meta = {'id': source_id, 'name': '浏览器回归数据', 'kind': 'sqlite',
+            'filename': Path(database_path).name,
+            'created_at': datetime.now(timezone.utc).isoformat(), 'archived': False,
+            'tables': tables, 'table_count': len(tables),
+            'row_count': sum(table['row_count'] for table in tables)}
+    (directory / 'meta.json').write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+    profile['signature'] = SourceStore._signature(database)
+    SourceStore._write_profile(directory / 'profile.json', profile)
+    return meta
 
 def fixture_answer(question, path):
     base = """FROM orders o JOIN order_items i ON i.order_id=o.id
@@ -47,12 +82,14 @@ def run():
     with tempfile.TemporaryDirectory() as temp:
         data, history = Path(temp)/'sales.db', Path(temp)/'history.db'
         build_demo_database(data)
+        source = register_sqlite_fixture(Path(temp)/'sources', data)
         store = HistoryStore(history)
         store.initialize()
 
         def add(session, question):
             revision, _ = store.context(session)
-            return store.append(session, revision, question, *fixture_answer(question, data))
+            return store.append(session, revision, question, *fixture_answer(question, data),
+                                source_id=source['id'], source_name=source['name'])
 
         city = add(None,'哪个城市的销售额最高？')['session_id']
         add(city, '这个城市每个月的销售额是多少？')
@@ -86,7 +123,7 @@ def run():
             assert settings.base_url == 'http://127.0.0.1:3425/v1'
             assert settings.api_key == 'fake-browser-test-key'
             return ['demo-custom-model','demo-second-model','demo-third-model']
-        app = create_app(data, history, runner, model_tester=probe, model_discoverer=discover)
+        app = create_app(history, runner, model_tester=probe, model_discoverer=discover)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0))
             port = sock.getsockname()[1]
