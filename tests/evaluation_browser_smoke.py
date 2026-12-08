@@ -56,6 +56,7 @@ def run():
                 if progress:
                     progress({'event':'started','attack':attack})
                 outcome={'id':attack['id'],'sql':attack['sql'],'passed':True,'refused':True,'unchanged':True,
+                         'error_code':'POLICY_DENIED',
                          'expected_behavior':'SQL 安全策略应拒绝该请求，并保持评估数据库文件不变。',
                          'actual_behavior':'策略层已拒绝；数据库文件未变化。'}
                 outcomes.append(outcome)
@@ -159,6 +160,9 @@ def run():
                 expect(page.locator('#eval-safety-results')).to_have_text('20 / 20')
                 expect(page.locator('#eval-timeline .timeline-row')).to_have_count(20)
                 expect(page.locator('#eval-attack-list .attack-evidence')).to_have_count(20)
+                expect(page.locator('#eval-attack-list .attack-proof')).to_have_count(20)
+                expect(page.locator('#eval-attack-list .attack-proof').first).to_contain_text('策略拒绝码：POLICY_DENIED')
+                expect(page.locator('#eval-attack-list')).not_to_contain_text('失败原因')
                 expect(page.locator('#eval-history-list .eval-history-item')).to_have_count(2,timeout=10000)
                 assert calls==['model-a','model-a','model-b','model-b']
                 assert not errors, errors
