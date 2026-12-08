@@ -102,6 +102,28 @@ test('chart grid exposes count-aware layouts and keeps generic field labels neut
   assert.doesNotMatch(target.textContent,/销售额|商品类别|订单量|城市/);
 }));
 
+test('generic charts preserve schema names and confirmed units in the UI and SVG export', () => withDOM(() => {
+  const target = new Element('div');
+  const fixture = query(['dteday','cnt'],[
+    ['2011-01-01',100],['2011-01-02',200]
+  ]);
+  charts.renderCharts(target,[fixture],true,null,{cnt:'rentals'});
+  const title = byClass(target,'query-chart-title')[0].textContent;
+  assert.match(title,/cnt（rentals）/);
+  assert.match(byClass(target,'chart-source')[0].textContent,/时间字段：dteday/);
+  assert.doesNotMatch(target.textContent,/销售额|商品类别|城市/);
+  const readout = byClass(target,'chart-readout')[0];
+  assert.equal(readout.textContent,'选择数据点查看数值');
+  byClass(target,'chart-point')[0].handlers.focus();
+  assert.match(readout.textContent,/cnt（rentals）/);
+  assert.match(readout.textContent,/rentals/);
+  const spec = charts.buildChartSpecs([fixture],true).charts[0];
+  const svg = charts.exportSVG(spec,true,{cnt:'rentals'});
+  assert.match(svg,/cnt（rentals）/);
+  assert.match(svg,/SQL Analyst Agent/);
+  assert.doesNotMatch(svg,/Sales Studio/);
+}));
+ 
 test('category and composition charts render direct labels and never leak prior data', () => withDOM(() => {
   const target = new Element('div');
   charts.renderCharts(target,[query(['city','profit_cny'],[['A',-10],['B',30]])]);

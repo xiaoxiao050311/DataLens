@@ -1,6 +1,6 @@
 /* Session navigation and chronological messages. Data and context live on the server. */
 const storageKey = 'sales-studio-active-session';
-const chatState = {sessions: [], active: null, turns: [], nextBefore: null, total: 0, busy: false, listReady: false, sourceId: "demo", sources: [{id:"demo",name:"电商演示数据",archived:false}]};
+const chatState = {sessions: [], active: null, turns: [], nextBefore: null, total: 0, busy: false, listReady: false, sourceId: "demo", fieldUnits: {}, sources: [{id:"demo",name:"电商演示数据",archived:false}]};
 const node = (tag, className, text) => {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -68,6 +68,37 @@ function formatTime(date) {
   if (!date) return '';
   const parsed = new Date(date.replace(' ', 'T') + 'Z');
   return Number.isNaN(parsed.getTime()) ? date : parsed.toLocaleString('zh-CN', {hour12:false});
+}
+async function loadSourceUnits(sourceId = chatState.sourceId) {
+  chatState.fieldUnits = {};
+  if (!sourceId || sourceId === 'demo') return;
+  try {
+    const profile = await request('/api/sources/' + encodeURIComponent(sourceId) + '/profile');
+    const fields = new Map();
+    for (const table of profile.tables || []) {
+      for (const column of table.columns || []) {
+        if (!column || typeof column.name !== 'string' || !column.name) continue;
+        const entry = fields.get(column.name) || {count:0, confirmed:0, units:new Set()};
+        entry.count += 1;
+        const semantic = column.semantic || {};
+        if (semantic.status === 'confirmed' && semantic.role === 'measure'
+            && typeof semantic.unit === 'string' && semantic.unit.trim()) {
+          entry.confirmed += 1;
+          entry.units.add(semantic.unit.trim());
+        }
+        fields.set(column.name, entry);
+      }
+    }
+    const units = {};
+    for (const [name, entry] of fields) {
+      if (entry.count === entry.confirmed && entry.units.size === 1) {
+        units[name] = entry.units.values().next().value;
+      }
+    }
+    chatState.fieldUnits = units;
+  } catch (_) {
+    chatState.fieldUnits = {};
+  }
 }
 function renderSidebar() {
   const list = byId('session-list');
@@ -215,11 +246,11 @@ function renderTurn(turn) {
     catch(error) { messageError('导出失败：'+error.message); }
   };
   const count = renderDataCharts(charts, turn.query_results, generic, exporter
-    ? (spec,format,index) => download(() => exporter.chartExport(turn,spec,format,index,generic)) : null);
+    ? (spec,format,index) => download(() => exporter.chartExport(turn,spec,format,index,generic,chatState.fieldUnits)) : null, chatState.fieldUnits);
   renderAnswer(answer, turn.answer, count > 0, exporter && session
     ? (index,rows) => download(() => exporter.aiTableExport(session,turn,index,rows)) : null);
   const results = node('div', 'database-results');
-  renderQueryResults(results, turn.query_results, count > 0, exporter && session
+  renderQueryResults(results, turn.query_results, true, exporter && session
     ? (index,query) => download(() => exporter.csvExport(session,turn,index,query)) : null);
   const sql = node('div', 'turn-sql');
   renderSql(sql, turn.query_results, turn.sql);
@@ -240,7 +271,7 @@ function renderTurn(turn) {
       button.type = 'button';
       button.addEventListener('click', () => {
         menu.open = false;
-        download(() => exporter.reportExport(session,turn,format,generic));
+        download(() => exporter.reportExport(session,turn,format,generic,chatState.fieldUnits));
       });
       options.append(button);
     }
@@ -262,10 +293,11 @@ function renderTranscript() {
   byId('messages').replaceChildren(...chatState.turns.map(renderTurn));
   renderHeader();
 }
-function applySession(session) {
+async function applySession(session) {
   chatState.active = session;
   if (session) chatState.sourceId = session.source_id || 'demo';
   else if (!chatState.sources.some(s => s.id === chatState.sourceId && !s.archived)) chatState.sourceId = 'demo';
+  await loadSourceUnits(chatState.sourceId);
   chatState.turns = session?.turns || [];
   chatState.total = session?.turn_count || 0;
   chatState.nextBefore = session?.next_before_id ?? null;
@@ -296,7 +328,7 @@ async function selectSession(id) {
   setBusy(true);
   try {
     const data = id ? await request('/api/conversations/' + encodeURIComponent(id)) : null;
-    applySession(data);
+    await applySession(data);
     openAnalysis();
     scrollBottom();
   } catch (error) { showNotice('会话加载失败：' + error.message); }
@@ -314,7 +346,7 @@ async function initialize() {
     if (requested) {
       if (chatState.sources.some(s => s.id === requested && !s.archived)) {
         chatState.sourceId = requested;
-        applySession(null);
+        await applySession(null);
         openAnalysis();
         if (prompt) {
           byId('question').value = prompt;
@@ -326,7 +358,7 @@ async function initialize() {
       }
       showNotice('所选数据源不可用，请在数据源管理中重新选择。');
     } else if (prompt) {
-      applySession(null);
+      await applySession(null);
       openAnalysis();
       byId('question').value = prompt;
       resizeComposer();
@@ -337,8 +369,8 @@ async function initialize() {
     let saved = null;
     try { saved = localStorage.getItem(storageKey); } catch (_) {}
     const matched = chatState.sessions.find(s => s.session_id === saved);
-    if (matched) applySession(await request('/api/conversations/' + encodeURIComponent(saved)));
-    else applySession(null);
+    if (matched) await applySession(await request('/api/conversations/' + encodeURIComponent(saved)));
+    else await applySession(null);
   } catch (error) { showNotice('恢复会话失败：' + error.message); }
   finally { setBusy(false); }
 }
@@ -365,7 +397,7 @@ async function refreshAfterDeletion(sessionId) {
   const ok = await getSessions();
   if (!ok) { applySession(null); return; }
   const exists = chatState.sessions.some(s => s.session_id === sessionId);
-  applySession(exists ? await request('/api/conversations/' + encodeURIComponent(sessionId)) : null);
+  await applySession(exists ? await request('/api/conversations/' + encodeURIComponent(sessionId)) : null);
 }
 async function deleteTurn(id) {
   if (chatState.busy || !window.confirm('确定删除这轮问答？它也将从后续上下文中移除。')) return;
@@ -572,10 +604,12 @@ async function submitQuestion(event) {
   }
 }
 function bindChat() {
-  byId('chat-source').addEventListener('change', event => {
+  byId('chat-source').addEventListener('change', async event => {
     if (chatState.active || chatState.busy) return;
     chatState.sourceId = event.target.value;
-    renderHeader();
+    setBusy(true);
+    try { await loadSourceUnits(chatState.sourceId); }
+    finally { setBusy(false); renderHeader(); }
   });
   byId('new-session').addEventListener('click', () => selectSession(null));
   byId('session-search').addEventListener('input', renderSidebar);

@@ -296,6 +296,57 @@ def run():
                 assert abs(first['y'] - second['y']) < 2 and second['x'] > first['x'] + first['width'], (first, second)
                 assert max(first['width'], second['width']) <= 560
                 assert paired.locator('.chart-scroll').evaluate_all('(els) => els.every(el => el.scrollWidth <= el.clientWidth + 2)')
+                assert abs((single['x'] + single['width'] / 2) - (page.locator('.assistant-body').first.bounding_box()['x'] + page.locator('.assistant-body').first.bounding_box()['width'] / 2)) < 4, single
+                layout_qa = page.evaluate("""() => {
+                    const parent = document.querySelector('.assistant-body');
+                    const host = document.createElement('div');
+                    host.className = 'query-charts';
+                    host.style.cssText = 'position:fixed;left:-1200px;top:0;width:1100px;visibility:hidden;pointer-events:none';
+                    parent.append(host);
+                    const measure = count => {
+                        let remaining = count, metric = 0;
+                        const queries = [];
+                        while (remaining > 0) {
+                            const batch = Math.min(3, remaining);
+                            const columns = ['dteday', ...Array.from({length:batch}, () => 'metric_' + metric++)];
+                            const rows = [
+                                ['2025-01-01', ...Array.from({length:batch}, (_,i) => i + 10)],
+                                ['2025-01-02', ...Array.from({length:batch}, (_,i) => i + 20)]
+                            ];
+                            queries.push({status:'success',truncated:false,columns,rows});
+                            remaining -= batch;
+                        }
+                        window.SalesCharts.renderCharts(host,queries,true,null,{});
+                        const cards = [...host.querySelectorAll('.query-chart-card')].map(card => {
+                            const r = card.getBoundingClientRect();
+                            return {x:r.x,y:r.y,width:r.width,height:r.height};
+                        });
+                        const r = host.getBoundingClientRect();
+                        return {host:{x:r.x,width:r.width},cards};
+                    };
+                    const result = {};
+                    for (const count of [1,2,3,4,5]) result[count] = measure(count);
+                    host.style.width = '350px';
+                    result.mobile = measure(3);
+                    host.remove();
+                    return result;
+                }""")
+                one = layout_qa['1']['cards'][0]
+                assert abs((one['x'] + one['width']/2) - (layout_qa['1']['host']['x'] + layout_qa['1']['host']['width']/2)) < 2
+                for count in [1,2,3,4,5]:
+                    cards = layout_qa[str(count)]['cards']
+                    assert len(cards) == count, (count,cards)
+                    assert all(280 <= card['height'] <= 320 for card in cards), (count,cards)
+                assert abs(layout_qa['2']['cards'][0]['y'] - layout_qa['2']['cards'][1]['y']) < 2
+                assert layout_qa['3']['cards'][2]['y'] > layout_qa['3']['cards'][0]['y']
+                assert abs(layout_qa['4']['cards'][0]['y'] - layout_qa['4']['cards'][1]['y']) < 2
+                assert layout_qa['4']['cards'][2]['y'] > layout_qa['4']['cards'][0]['y']
+                assert abs(layout_qa['4']['cards'][2]['y'] - layout_qa['4']['cards'][3]['y']) < 2
+                assert layout_qa['5']['cards'][4]['y'] > layout_qa['5']['cards'][2]['y']
+                mobile_cards = layout_qa['mobile']['cards']
+                assert len(mobile_cards) == 3
+                assert abs(mobile_cards[0]['x'] - mobile_cards[1]['x']) < 2
+                assert mobile_cards[1]['y'] > mobile_cards[0]['y'] and mobile_cards[2]['y'] > mobile_cards[1]['y']
                 bar_color = first_turn.locator('.result-bar-fill').first.evaluate('(el) => getComputedStyle(el).backgroundColor')
                 line_color = paired_turn.locator('.chart-line').first.evaluate('(el) => getComputedStyle(el).stroke')
                 assert bar_color == 'rgb(71, 120, 232)', bar_color

@@ -205,9 +205,26 @@ def run():
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source option:checked')).to_have_text('Capital Bikeshare')
                 expect(page.locator('#demo-suggestions')).to_be_visible()
+                units = page.evaluate('chatState.fieldUnits')
+                assert units.get('cnt') == 'rentals', units
+                chart_title = page.evaluate("""() => {
+                    const host = document.createElement('div');
+                    host.className = 'query-charts';
+                    host.style.width = '600px';
+                    document.querySelector('.assistant-body').append(host);
+                    window.SalesCharts.renderCharts(host,[{
+                        status:'success',truncated:false,columns:['dteday','cnt'],
+                        rows:[['2011-01-01',100],['2011-01-02',200]]
+                    }],true,null,chatState.fieldUnits);
+                    const title = host.querySelector('.query-chart-title')?.textContent || '';
+                    host.remove();
+                    return title;
+                }""")
+                assert 'cnt（rentals）' in chart_title, chart_title
                 page.locator('#question').fill('统计总租赁量')
                 page.locator('#send').click()
                 expect(page.locator('.answer-content')).to_contain_text('总租赁量为')
+                expect(page.locator('.raw-result-details')).not_to_have_attribute('open','')
                 expect(page.locator('#chat-source')).to_be_disabled()
                 assert calls[1]['data_source_kind'] == 'imported'
                 semantic_payload = json.loads(calls[1]['semantic_context'].split('\n', 1)[1])
