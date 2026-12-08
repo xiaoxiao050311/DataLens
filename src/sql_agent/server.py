@@ -1,5 +1,5 @@
 """
-server.py -- FastMCP server exposing the sales database over stdio.
+server.py -- FastMCP server exposing an explicitly selected SQLite database over stdio.
 
 Two tools are published to the agent:
   get_schema()      -> the CREATE TABLE statements for every user table
