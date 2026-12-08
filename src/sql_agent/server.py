@@ -32,11 +32,9 @@ from fastmcp import FastMCP
 from .guardrails import SQLGuardError, check_read_only, make_read_only_authorizer, MAX_SQL_CHARS
 from .sql_result import encode_sql_result, encoded_row_bytes
 
-# Paths are resolved relative to this file, never the current working
-# directory, so the server behaves identically however it is launched.
-# SQL_AGENT_DB overrides the location, which the test suite uses to point the
-# real server at a throwaway copy of the database.
-DB_PATH = Path(os.environ["SQL_AGENT_DB"]).expanduser() if os.environ.get("SQL_AGENT_DB") else None
+# The caller must supply SQL_AGENT_DB. Resolve it before opening the read-only
+# connection so the subprocess working directory cannot change its meaning.
+DB_PATH = Path(os.environ["SQL_AGENT_DB"]).expanduser().resolve() if os.environ.get("SQL_AGENT_DB") else None
 
 MAX_ROWS = 100
 MAX_RESULT_BYTES = 256 * 1024
