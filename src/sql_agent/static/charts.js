@@ -337,7 +337,7 @@
         out.push(txt(30,y+16,p.label,15,'#203653','start',17),rect(l,y,r-l,19,'#f0f4fb'));
         if(p.value!==null)out.push(rect(Math.min(zero,x(p.value)),y,Math.abs(x(p.value)-zero),19,p.value<0?'#b15860':blue));
         if(low<0&&high>0)out.push(line(zero,y-2,zero,y+21,muted));
-        out.push(txt(930,y+16,formatValue(p.value)+(unit?' '+unit:''),15,'#203d31','end',24));
+        out.push(txt(930,y+16,formatValue(p.value)+(unit?' '+unit:''),15,'#203653','end',24));
       });
     } else {
       const radius=117,circ=2*Math.PI*radius,total=points.reduce((a,p)=>a+p.percent,0);
@@ -346,7 +346,7 @@
         const length=p.percent/total*circ, color=palette[i], y=112+i*35;
         out.push('<circle cx="205" cy="239" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="52" stroke-dasharray="'+length+' '+(circ-length)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 205 239)"><title>'+escape(p.label+'：'+formatValue(p.percent)+'%')+'</title></circle>');
         offset+=length;
-        out.push(rect(410,y-13,18,18,color),txt(443,y+1,p.label,16,'#203d31','start',24),txt(925,y+1,formatValue(p.percent)+'%',16,'#203d31','end',18));
+        out.push(rect(410,y-13,18,18,color),txt(443,y+1,p.label,16,'#203653','start',24),txt(925,y+1,formatValue(p.percent)+'%',16,'#203653','end',18));
       });
       out.push(txt(205,240,formatValue(total)+'%',23,blue,'middle'),txt(205,264,'返回比例合计',14,muted,'middle'));
     }
