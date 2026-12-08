@@ -46,9 +46,12 @@ def test_source_workflow(tmp_path):
             headers=headers
         )
         assert state_response.status_code == 201, state_response.text
-        state_id = state_response.json()['id']
+        state_source = state_response.json()
+        state_id = state_source['id']
+        state_table = state_source['tables'][0]['name']
+        state_column = state_source['tables'][0]['columns'][0]['name']
         metadata_only = c.put(f'/api/sources/{state_id}/semantics', json={'updates': [{
-            'table': 'states', 'column': 'state', 'unit': 'state code'
+            'table': state_table, 'column': state_column, 'unit': 'state code'
         }]})
         assert metadata_only.status_code == 200, metadata_only.text
         state_semantic = metadata_only.json()['tables'][0]['columns'][0]['semantic']
@@ -57,7 +60,7 @@ def test_source_workflow(tmp_path):
         assert state_semantic['unit'] == 'state code'
         aggregation_before_confirmation = c.put(
             f'/api/sources/{state_id}/semantics',
-            json={'updates': [{'table': 'states', 'column': 'state', 'aggregation': 'count'}]}
+            json={'updates': [{'table': state_table, 'column': state_column, 'aggregation': 'count'}]}
         )
         assert aggregation_before_confirmation.status_code == 400
         assert c.get(f'/api/sources/{sid}/preview?table=inventory').json()['rows'] == [[4],[7]]
