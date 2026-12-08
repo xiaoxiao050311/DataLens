@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 MAX_SEMANTIC_CONTEXT_CHARS = 16_000
@@ -42,10 +43,10 @@ def _field_entry(table: dict[str, Any], column: dict[str, Any]) -> tuple[int, di
 
     status = semantic.get("status")
     role = semantic.get("role")
-    if status == "confirmed" and role in _ROLES:
+    if status == "confirmed" and isinstance(role, str) and role in _ROLES:
         effective_status = "user_confirmed"
         effective_role = role
-    elif status == "auto" and role in _ROLES:
+    elif status == "auto" and isinstance(role, str) and role in _ROLES:
         effective_status = "auto_applied"
         effective_role = role
     elif status == "needs_confirmation":
@@ -65,11 +66,11 @@ def _field_entry(table: dict[str, Any], column: dict[str, Any]) -> tuple[int, di
         entry["role"] = effective_role
 
     suggested = semantic.get("suggested_role")
-    if effective_status in {"needs_confirmation", "unclassified"} and suggested in _ROLES:
+    if effective_status in {"needs_confirmation", "unclassified"} and isinstance(suggested, str) and suggested in _ROLES:
         entry["suggested_role"] = suggested
 
     confidence = semantic.get("confidence")
-    if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
+    if isinstance(confidence, (int, float)) and not isinstance(confidence, bool) and math.isfinite(float(confidence)):
         entry["confidence"] = round(max(0.0, min(1.0, float(confidence))), 2)
 
     unit = _text(semantic.get("unit"), 32)
@@ -80,11 +81,11 @@ def _field_entry(table: dict[str, Any], column: dict[str, Any]) -> tuple[int, di
         entry["unit_hint"] = unit_hint
 
     aggregation = semantic.get("aggregation")
-    if effective_role == "measure" and aggregation in _AGGREGATIONS:
+    if effective_role == "measure" and isinstance(aggregation, str) and aggregation in _AGGREGATIONS:
         entry["aggregation"] = aggregation
 
     aggregation_suggestion = semantic.get("recommended_aggregation")
-    if aggregation_suggestion in _AGGREGATIONS:
+    if isinstance(aggregation_suggestion, str) and aggregation_suggestion in _AGGREGATIONS:
         entry["aggregation_suggestion"] = aggregation_suggestion
 
     return _PRIORITY[effective_status], entry
