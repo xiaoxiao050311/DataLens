@@ -72,7 +72,7 @@ class SourceTests(unittest.TestCase):
         for filename, data in [('bad.csv', b'a,b\n1,2,3'), ('bad.xlsx',b'not a workbook'), ('bad.exe',b'1'), ('bad.csv',b'')]:
             with self.assertRaises(SourceError):
                 self.store.import_file(filename,data)
-        self.assertEqual(len(self.store.list()),1)
+        self.assertEqual(self.store.list(), [])
         with self.assertRaises(SourceNotFound):
             self.store.resolve('../demo')
         with self.assertRaises(SourceNotFound):
