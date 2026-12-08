@@ -238,6 +238,20 @@ test('model Markdown renders headings, lists and code as safe DOM without raw ##
   assert.equal(byClass(target,'ai-table-details').length,1);
 });
 
+test('explicit chart preferences flow from the user question into the multi-chart renderer', () => {
+  const scope = frontendContext();
+  const target = new Element('div');
+  const orders = query(['status','order_count'], [['cancelled',87],['completed',1378],['paid',180],['shipped',155]]);
+  const products = query(['category','product_count'], [['家居生活',2],['数码电器',2],['服饰配件',2],['美妆个护',2],['食品饮品',2]]);
+  const question = '请分别统计：\n1. 统计 orders 表中不同 status 对应的订单数量，使用柱状图展示。\n2. 统计 products 表中不同 category 对应的商品数量，使用环形图展示。\n要求：图表必须使用真实数据。';
+  assert.equal(scope.renderDataCharts(target,[orders,products],false,null,{},question),2);
+  assert.equal(byClass(target,'result-bar-row').length,4);
+  assert.equal(byClass(target,'donut-chart').length,1);
+  assert.match(byClass(target,'query-chart-title')[1].textContent,/商品分类数量/);
+  assert.match(byClass(target,'donut-legend')[0].textContent,/家居生活2.*20%/);
+  assert.match(byClass(target,'donut-total')[0].textContent,/10/);
+});
+
 test('raw model SVG is removed from the answer while surrounding analysis remains readable', () => {
   const scope = frontendContext();
   const target = new Element('div');

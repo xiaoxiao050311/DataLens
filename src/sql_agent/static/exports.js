@@ -66,7 +66,7 @@
     const parser = new DOMParser();
     const doc = parser.parseFromString(await res.text(),'text/html');
     const section = doc.getElementById('report-charts');
-    const charts = root.SalesCharts.buildChartSpecs(turn.query_results,generic).charts;
+    const charts = root.SalesCharts.buildChartSpecs(turn.query_results,generic,turn.question).charts;
     if (section && charts.length) {
       const heading=doc.createElement('h2');
       heading.textContent='数据可视化（基于已保存的查询结果）';
