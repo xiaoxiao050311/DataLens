@@ -154,3 +154,9 @@ dialog{border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 46px #1
   .timeline-duration{grid-column:1/-1;text-align:left;padding-left:50px}
 }
 @media(prefers-reduced-motion:reduce){.metric-chart-fill{transition:none}}
+
+
+/* Temporary custom-dataset empty state while the dataset workbench is wired in. */
+.custom-dataset-empty{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:92px;padding:18px 20px;border:1px dashed var(--border);border-radius:14px;background:var(--surface-subtle)}
+.custom-dataset-empty .hint{margin:0;max-width:58ch}
+@media(max-width:760px){.custom-dataset-empty{align-items:flex-start;flex-direction:column}}

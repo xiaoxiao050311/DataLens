@@ -323,7 +323,7 @@ def write_report(report: dict, directory: Path) -> None:
         if report.get("error"):
             lines.extend([f"说明：{cell(report['error'])}", ""])
     if "reference_cases" in report:
-        lines.extend([f"参考 SQL 校验：{report['reference_cases']}；拒答问题：{report['reference_refusals']}", ""])
+        lines.extend([f"已确认参考基准题：{report['reference_cases']}", ""])
     if "database_unchanged" in report:
         lines.extend([f"评估数据库未修改：{report['database_unchanged']}", ""])
     if report.get("safety"):

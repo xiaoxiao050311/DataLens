@@ -158,6 +158,7 @@ class EvaluationDatasetStore:
         if (
             not isinstance(data, dict)
             or data.get("id") != dataset_id
+            or not isinstance(data.get("source_id"), str)
             or not _ID.fullmatch(data.get("source_id", ""))
             or not isinstance(data.get("name"), str)
             or not isinstance(data.get("cases"), list)
@@ -166,8 +167,13 @@ class EvaluationDatasetStore:
             or not re.fullmatch(r"[a-f0-9]{64}", data["source_fingerprint"])
             or not isinstance(data.get("schema_fingerprint"), str)
             or not re.fullmatch(r"[a-f0-9]{64}", data["schema_fingerprint"])
-            or any(not isinstance(case, dict) or not _ID.fullmatch(case.get("id", ""))
-                   or not isinstance(case.get("question"), str) for case in data["cases"])
+            or any(
+                not isinstance(case, dict)
+                or not isinstance(case.get("id"), str)
+                or not _ID.fullmatch(case.get("id", ""))
+                or not isinstance(case.get("question"), str)
+                for case in data["cases"]
+            )
         ):
             raise EvaluationDatasetError("测试集文件结构无效。")
         return data
@@ -243,7 +249,7 @@ class EvaluationDatasetStore:
                     item = self._decorate(dataset)
                     item.pop("cases", None)
                     items.append(item)
-                except (DatasetNotFound, EvaluationDatasetError, OSError, ValueError):
+                except (DatasetNotFound, EvaluationDatasetError, OSError, ValueError, TypeError, KeyError):
                     continue
             items.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
             return items[:MAX_DATASETS]
