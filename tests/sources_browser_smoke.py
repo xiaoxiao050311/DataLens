@@ -211,7 +211,7 @@ def run():
                     const host = document.createElement('div');
                     host.className = 'query-charts';
                     host.style.width = '600px';
-                    document.querySelector('.assistant-body').append(host);
+                    document.body.append(host);
                     window.SalesCharts.renderCharts(host,[{
                         status:'success',truncated:false,columns:['dteday','cnt'],
                         rows:[['2011-01-01',100],['2011-01-02',200]]
