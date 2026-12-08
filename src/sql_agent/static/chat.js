@@ -106,7 +106,7 @@ function renderSourceControls() {
   byId('demo-suggestions').hidden = false;
   byId('chat-empty-description').textContent = '直接提出问题，Agent 会依据当前数据源的真实结构执行 SQL，并返回可核查的分析结果。';
   byId('question').placeholder = '向当前数据源提问…';
-  byId('source-disclosure').textContent = '分析基于当前数据源；可展开核对 SQL 与数据库实际结果。';
+  byId('source-disclosure').textContent = '问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。';
 }
 function renderHeader() {
   renderSourceControls();
