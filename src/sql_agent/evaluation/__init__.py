@@ -131,7 +131,7 @@ def _prompt(case: dict) -> str:
         "none": "请根据成功执行的查询结果回答；没有查询依据时明确说明，不要编造数据。",
     }
     answer_format = case.get("answer_format", "none")
-    return f"{case['question']}\\n{formats.get(answer_format, formats['none'])}"
+    return f"{case['question']}\n{formats.get(answer_format, formats['none'])}"
 
 
 def error_hint(exc: Exception) -> str:

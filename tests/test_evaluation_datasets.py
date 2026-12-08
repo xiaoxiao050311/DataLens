@@ -90,6 +90,21 @@ def test_source_change_invalidates_confirmed_reference_results(tmp_path):
         store.preview(dataset["id"], "按类别统计金额", "SELECT category, SUM(amount) FROM metrics GROUP BY category")
 
 
+
+
+def test_scalar_reference_requires_one_cell(self, tmp_path):
+    _, source, store = make_store(tmp_path)
+    dataset = store.create(source["id"], "Scalar validation")
+    preview = store.preview(
+        dataset["id"], "按类别统计金额",
+        "SELECT category, SUM(amount) FROM metrics GROUP BY category ORDER BY category",
+    )
+    with pytest.raises(EvaluationDatasetError, match="1 行、1 列"):
+        store.confirm_case(
+            dataset["id"], preview["preview_id"], confirmed=True, answer_format="scalar"
+        )
+
+
 def test_archived_source_cannot_be_used_for_new_reference_results(tmp_path):
     sources, source, store = make_store(tmp_path)
     dataset = store.create(source["id"], "归档检查")

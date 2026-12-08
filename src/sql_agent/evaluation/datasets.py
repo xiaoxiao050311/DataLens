@@ -88,9 +88,10 @@ def execute_reference_sql(path: Path, sql: str) -> dict:
     try:
         db.execute("PRAGMA query_only=ON")
         db.execute("PRAGMA trusted_schema=OFF")
-        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 512 * 1024)
-        db.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, MAX_SQL_CHARS * 4)
-        db.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 200)
+        if hasattr(db, "setlimit"):  # Python 3.11+; the read-only authorizer remains active on 3.10.
+            db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 512 * 1024)
+            db.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, MAX_SQL_CHARS * 4)
+            db.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 200)
         db.set_authorizer(make_read_only_authorizer())
         db.set_progress_handler(lambda: int(time.perf_counter() >= deadline), 1000)
         cursor = db.execute(safe_sql)

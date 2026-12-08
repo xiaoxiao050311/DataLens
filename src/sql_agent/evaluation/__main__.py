@@ -82,8 +82,8 @@ def main(argv=None):
     try:
         with TemporaryDirectory(prefix="sql-analyst-safety-") as tmp:
             db = Path(tmp) / "empty.db"
-            with sqlite3.connect(db):
-                pass
+            connection = sqlite3.connect(db)
+            connection.close()
             digest = hashlib.sha256(db.read_bytes()).hexdigest()
             safety = asyncio.run(run_safety(db))
             unchanged = digest == hashlib.sha256(db.read_bytes()).hexdigest()
