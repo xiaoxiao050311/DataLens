@@ -1,8 +1,12 @@
 import sqlite3
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'fixtures'))
 
 import pytest
 
-from sql_agent.ecommerce import build_demo_database
+from ecommerce import build_demo_database
 
 
 def test_demo_database_has_reproducible_complete_order_data(tmp_path):

@@ -16,3 +16,11 @@
 This small fixture is used only for automated tests of non-e-commerce schemas, date/dimension/measure inference, source isolation, and query-workbench behavior. It is not a new built-in demo dataset and is not intended for statistical conclusions.
 
 Attribution: Fanaee-T, H. (2013). *Bike Sharing* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5W894. Licensed under CC BY 4.0.
+
+
+## Synthetic SQL workbench fixture
+
+- File: `ecommerce.py`
+- Purpose: deterministic synthetic data used only by isolated browser and SQLite lifecycle tests.
+- Scope: generated into each test's temporary directory and registered through the same explicit SourceStore import path as any user-owned database.
+- Runtime: never imported by `src/sql_agent`, never registered as a product data source, and never selected by the application.

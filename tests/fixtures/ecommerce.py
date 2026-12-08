@@ -1,4 +1,7 @@
-"""Legacy fixture generator used only by the pre-V1.9 evaluation workflow."""
+"""Synthetic e-commerce fixture generator for isolated automated tests only.
+
+This module lives under tests/fixtures and is never imported by product runtime code.
+"""
 
 from __future__ import annotations
 

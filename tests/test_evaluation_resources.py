@@ -1,16 +1,18 @@
 """SQLite handles must be closed before temporary fixtures are deleted on Windows."""
 import sqlite3
+import sys
 from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'fixtures'))
 from unittest.mock import patch
 
-from sql_agent.ecommerce import build_demo_database
+from ecommerce import build_demo_database
 
 
 class ResourceTests(unittest.TestCase):
-    def test_demo_builder_immediately_releases_sqlite_handle(self):
+    def test_test_fixture_builder_immediately_releases_sqlite_handle(self):
         self.check_closed(build_demo_database)
 
     def check_closed(self, operation, prepare=False):
@@ -25,7 +27,7 @@ class ResourceTests(unittest.TestCase):
             if prepare:
                 build_demo_database(path)
             try:
-                with patch("sql_agent.ecommerce.sqlite3.connect", side_effect=capture):
+                with patch("ecommerce.sqlite3.connect", side_effect=capture):
                     operation(path)
                 self.assertTrue(connections)
                 for conn in connections:

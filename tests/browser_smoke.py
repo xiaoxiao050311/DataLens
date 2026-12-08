@@ -12,6 +12,8 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'fixtures'))
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -20,7 +22,7 @@ from openpyxl import load_workbook
 from io import BytesIO
 from playwright.sync_api import sync_playwright, expect
 from sql_agent.history import HistoryStore
-from sql_agent.ecommerce import build_demo_database
+from ecommerce import build_demo_database
 from sql_agent.profiling import profile_database
 from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
