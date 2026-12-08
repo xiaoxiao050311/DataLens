@@ -319,3 +319,11 @@ def _row_count(path: Path) -> int:
         return conn.execute("SELECT COUNT(*) FROM sales").fetchone()[0]
     finally:
         conn.close()
+
+
+def test_mcp_requires_an_explicit_database_path(monkeypatch):
+    from sql_agent import server
+
+    monkeypatch.setattr(server, "DB_PATH", None)
+    with pytest.raises(FileNotFoundError, match="SQL_AGENT_DB"):
+        server._connect()
