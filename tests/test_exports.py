@@ -65,7 +65,7 @@ class ExportTests(unittest.TestCase):
         saved=sample()
         md=export_markdown(saved).decode()
         report=export_html(saved).decode()
-        for value in ("数据库查询证据","AI 分析（模型生成）","模拟数据","仅部分数据","广州","NULL","SELECT city"):
+        for value in ("数据库查询证据","AI 分析（模型生成）","测试数据源","仅部分数据","广州","NULL","SELECT city"):
             self.assertIn(value,md)
             self.assertIn(value,report)
         self.assertIn("&lt;script&gt;",report)
