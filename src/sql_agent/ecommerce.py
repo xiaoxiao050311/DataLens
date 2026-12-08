@@ -1,4 +1,4 @@
-"""Reproducible built-in demonstration dataset for local analysis."""
+"""Legacy fixture generator used only by the pre-V1.9 evaluation workflow."""
 
 from __future__ import annotations
 
@@ -6,9 +6,6 @@ import random
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2]
-DEMO_DB = ROOT / 'data' / 'ecommerce.db'
 
 PRODUCTS = [
     ('无线耳机', '数码电器', 19900), ('便携充电宝', '数码电器', 12900),
@@ -19,7 +16,7 @@ PRODUCTS = [
 ]
 
 
-def build_demo_database(path: Path = DEMO_DB) -> Path:
+def build_demo_database(path: Path) -> Path:
     """Build a separate demo once; refuse to modify any existing file."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
