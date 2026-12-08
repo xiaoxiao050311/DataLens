@@ -149,8 +149,13 @@ function renderProfile(profile,tableName){
   const pending=fields.filter(field=>field.semantic?.status==='needs_confirmation').length;
   const unclassified=fields.filter(field=>field.semantic?.status==='unclassified').length;
   const confirmed=fields.filter(field=>field.semantic?.status==='confirmed').length;
+  const drafts=fields.filter(field=>profileDrafts.has(tableName+'::'+field.name)).length;
   $('profile-summary').textContent=fmt(table.row_count)+' 行 · '+fields.length+' 个字段 · '+confirmed+' 个已确认';
-  $('profile-pending').textContent=pending?pending+' 个待确认'+(unclassified?' · '+unclassified+' 个未识别':''):'';
+  $('profile-pending').textContent=[
+    pending?pending+' 个待确认':'',
+    unclassified?unclassified+' 个未识别':'',
+    drafts?drafts+' 个待保存':''
+  ].filter(Boolean).join(' · ');
   const nullPercent=table.null_ratio===null||table.null_ratio===undefined?'—':(table.null_ratio*100).toFixed(1)+'%';
   const completePercent=table.null_ratio===null||table.null_ratio===undefined?'—':((1-table.null_ratio)*100).toFixed(1)+'%';
   $('profile-metrics').replaceChildren(
@@ -174,8 +179,18 @@ function renderProfile(profile,tableName){
     if(field.date_parse_ratio!==null&&field.date_parse_ratio!==undefined&&field.date_parse_ratio>0){
       type.append(el('small','日期解析 '+(field.date_parse_ratio*100).toFixed(0)+'%','profile-date-rate'));
     }
+    if(field.minimum!==null&&field.minimum!==undefined&&field.maximum!==null&&field.maximum!==undefined){
+      const min=Number(field.minimum).toLocaleString('zh-CN',{maximumFractionDigits:4});
+      const max=Number(field.maximum).toLocaleString('zh-CN',{maximumFractionDigits:4});
+      type.append(el('small','范围 '+min+' – '+max,'profile-range'));
+    }
     const missing=field.null_ratio===null||field.null_ratio===undefined?'—':(field.null_ratio*100).toFixed(1)+'%';
     const distinct=field.distinct_count===undefined?'—':fmt(field.distinct_count);
+    const distinctCell=el('td',undefined,'profile-number');
+    distinctCell.append(el('span',distinct));
+    if(field.distinct_ratio!==null&&field.distinct_ratio!==undefined){
+      distinctCell.append(el('small',(field.distinct_ratio*100).toFixed(1)+'%','profile-subvalue'));
+    }
     const role=el('td');
     const roleSelect=el('select',undefined,'field profile-role');
     for(const [value,label] of Object.entries(semanticRoles)){
@@ -255,7 +270,7 @@ function renderProfile(profile,tableName){
     row.append(
       name,type,
       el('td',missing,'profile-number'),
-      el('td',distinct,'profile-number'),
+      distinctCell,
       role,
       confidence,
       unitCell,
