@@ -15,10 +15,7 @@ class SourceTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.demo = self.root / 'demo.db'
-        with closing(sqlite3.connect(self.demo)) as db, db:
-            db.execute('CREATE TABLE demo (id INTEGER)')
-        self.store = SourceStore(self.root / 'sources', self.demo)
+        self.store = SourceStore(self.root / 'sources')
 
     def _recompute_profile(self, source_id):
         cached = self.store.profile(source_id)
@@ -36,13 +33,12 @@ class SourceTests(unittest.TestCase):
         self.assertEqual([c['type'] for c in table['columns']], ['TEXT','INTEGER','REAL','TEXT','TEXT'])
         self.assertEqual(table['columns'][-1]['name'], '城市_2')
         self.assertEqual(self.store.preview(source['id'],table['name'])['rows'][0], ['长沙',3,2.5,'001','湖南'])
-        self.assertEqual(len(self.store.list()), 2)
+        self.assertEqual(len(self.store.list()), 1)
         self.store.update(source['id'], name='改名', archived=True)
         self.assertRaises(SourceError, self.store.resolve, source['id'])
         self.assertEqual(self.store.resolve(source['id'], allow_archived=True)[1]['name'], '改名')
         self.store.update(source['id'], archived=False)
         self.assertEqual(self.store.resolve(source['id'])[1]['archived'], False)
-        self.assertEqual(self.store.preview('demo','demo')['rows'], [])
 
     def test_excel(self):
         book = Workbook()
@@ -80,8 +76,10 @@ class SourceTests(unittest.TestCase):
         with self.assertRaises(SourceNotFound):
             self.store.resolve('../demo')
         with self.assertRaises(SourceNotFound):
+            self.store.resolve('demo')
+        with self.assertRaises(SourceNotFound):
             self.store.preview('demo','demo; DROP TABLE demo')
-        with self.assertRaises(SourceError):
+        with self.assertRaises(SourceNotFound):
             self.store.update('demo',archived=True)
 
     def test_profile_and_semantic_confirmation_persist(self):
@@ -127,7 +125,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(amount['semantic']['aggregation'], 'avg')
         self.assertEqual(amount['semantic']['unit'], 'USD')
 
-        reopened = SourceStore(self.root / 'sources', self.demo)
+        reopened = SourceStore(self.root / 'sources')
         persisted = reopened.profile(source['id'])
         amount = next(c for c in persisted['tables'][0]['columns'] if c['name'] == 'amount')
         self.assertEqual(amount['semantic']['role'], 'measure')
@@ -302,27 +300,14 @@ class SourceTests(unittest.TestCase):
                 'table': 'inventory', 'column': 'missing', 'role': 'measure'
             }])
 
-    def test_demo_semantic_confirmation_uses_sidecar(self):
-        profile = self.store.profile('demo')
-        column = profile['tables'][0]['columns'][0]
-        updated = self.store.update_semantics('demo', [{
-            'table': 'demo', 'column': column['name'], 'role': 'identifier'
-        }])
-        self.assertEqual(updated['tables'][0]['columns'][0]['semantic']['source'], 'user')
-        reopened = SourceStore(self.root / 'sources', self.demo)
-        self.assertEqual(
-            reopened.profile('demo')['tables'][0]['columns'][0]['semantic']['status'],
-            'confirmed',
-        )
-
     def test_history_binding_and_migration(self):
         history = HistoryStore(self.root / 'history.db')
         with closing(sqlite3.connect(history.path)) as db, db:
             db.execute("CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), revision INTEGER NOT NULL DEFAULT 0)")
         history.initialize()
-        original = history.append(None,None,'old','answer',[],[])
+        original = history.append(None,None,'old','answer',[],[],source_id='a'*32,source_name='测试数据源')
         history.initialize()
-        self.assertEqual(history.source(original['session_id'])[0],'demo')
+        self.assertEqual(history.source(original['session_id'])[0],'a'*32)
         entry = history.append(None,None,'q','a',[],[],source_id='a'*32,source_name='销售')
         sid = entry['session_id']
         self.assertEqual(history.detail(sid)['source_id'],'a'*32)
