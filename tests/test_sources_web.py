@@ -40,6 +40,26 @@ def test_source_workflow(tmp_path):
         }]})
         assert semantic_response.status_code == 200, semantic_response.text
         assert semantic_response.json()['tables'][0]['columns'][0]['semantic']['status'] == 'confirmed'
+        state_response = c.post(
+            '/api/sources/import?filename=states.csv',
+            content=b'state\\nCA\\nNY',
+            headers=headers
+        )
+        assert state_response.status_code == 201, state_response.text
+        state_id = state_response.json()['id']
+        metadata_only = c.put(f'/api/sources/{state_id}/semantics', json={'updates': [{
+            'table': 'states', 'column': 'state', 'unit': 'state code'
+        }]})
+        assert metadata_only.status_code == 200, metadata_only.text
+        state_semantic = metadata_only.json()['tables'][0]['columns'][0]['semantic']
+        assert state_semantic['role'] is None
+        assert state_semantic['status'] == 'needs_confirmation'
+        assert state_semantic['unit'] == 'state code'
+        aggregation_before_confirmation = c.put(
+            f'/api/sources/{state_id}/semantics',
+            json={'updates': [{'table': 'states', 'column': 'state', 'aggregation': 'count'}]}
+        )
+        assert aggregation_before_confirmation.status_code == 400
         assert c.get(f'/api/sources/{sid}/preview?table=inventory').json()['rows'] == [[4],[7]]
         assert not calls
         demo=c.post('/api/query',json={'question':'demo'})
