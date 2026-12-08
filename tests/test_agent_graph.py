@@ -352,6 +352,9 @@ async def test_run_agent_appends_source_semantics_to_system_prompt(monkeypatch):
     assert agent_module.GENERAL_SYSTEM_PROMPT in system
     assert semantic_context in system
     assert "causal explanation" in system
+    assert "Do not assume an ecommerce schema" in system
+    assert "needs_confirmation" in system
+    assert "ask one concise clarification" in system
 
 
 async def test_non_retryable_policy_denial_blocks_further_sql_and_records_skips():
