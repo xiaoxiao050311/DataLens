@@ -330,6 +330,22 @@ def run():
                     for (const count of [1,2,3,4,5]) result[count] = measure(count);
                     host.style.width = '350px';
                     result.mobile = measure(3);
+                    const categoryHost = document.createElement('div');
+                    categoryHost.className = 'query-charts';
+                    categoryHost.style.cssText = 'position:fixed;left:-1200px;top:0;width:600px;visibility:hidden;pointer-events:none';
+                    parent.append(categoryHost);
+                    const categoryRows = Array.from({length:20}, (_,i) => ['category-' + (i+1), 20-i]);
+                    window.SalesCharts.renderCharts(categoryHost,[{
+                        status:'success',truncated:false,columns:['category','metric'],rows:categoryRows
+                    }],true,null,{});
+                    const categoryList = categoryHost.querySelector('.result-bars');
+                    result.categories = {
+                        rows: categoryList.querySelectorAll('.result-bar-row').length,
+                        scrollHeight: categoryList.scrollHeight,
+                        clientHeight: categoryList.clientHeight,
+                        cardHeight: categoryHost.querySelector('.query-chart-card').getBoundingClientRect().height
+                    };
+                    categoryHost.remove();
                     host.remove();
                     return result;
                 }""")
@@ -349,6 +365,10 @@ def run():
                 assert len(mobile_cards) == 3
                 assert abs(mobile_cards[0]['x'] - mobile_cards[1]['x']) < 2
                 assert mobile_cards[1]['y'] > mobile_cards[0]['y'] and mobile_cards[2]['y'] > mobile_cards[1]['y']
+                categories = layout_qa['categories']
+                assert categories['rows'] == 20, categories
+                assert categories['scrollHeight'] > categories['clientHeight'], categories
+                assert categories['cardHeight'] <= 320, categories
                 bar_color = first_turn.locator('.result-bar-fill').first.evaluate('(el) => getComputedStyle(el).backgroundColor')
                 line_color = paired_turn.locator('.chart-line').first.evaluate('(el) => getComputedStyle(el).stroke')
                 assert bar_color == 'rgb(71, 120, 232)', bar_color
