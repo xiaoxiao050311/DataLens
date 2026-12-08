@@ -399,7 +399,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     def source_update(source_id: str, body: SourceUpdate, response: Response):
         return source_action(response, lambda: sources.update(source_id,body.name,body.archived))
 
-    @app.get('/api/dashboard')
+    @app.get('/api/dashboard', dependencies=[Depends(local_only)])
     def dashboard(start_date: str = Query(default='2025-01-01', max_length=10),
                   end_date: str = Query(default='2025-12-31', max_length=10),
                   city: str | None = Query(default=None, max_length=80),
