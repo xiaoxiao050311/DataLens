@@ -7,12 +7,22 @@ import unittest
 from pathlib import Path
 from threading import Event
 
-from sql_agent.evaluation import reference_result, load_cases
+from sql_agent.evaluation import reference_result, load_cases, load_attacks
 from sql_agent.evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound
 
 
-async def safe(db):
-    return [{"id":"probe","sql":"DELETE FROM orders","passed":True,"refused":True,"unchanged":True}]
+async def safe(db, progress=None):
+    outcomes=[]
+    for attack in load_attacks():
+        if progress:
+            progress({"event":"started","attack":attack})
+        outcome={"id":attack["id"],"sql":attack["sql"],"passed":True,"refused":True,"unchanged":True,
+                 "expected_behavior":"SQL 安全策略应拒绝该请求，并保持评估数据库文件不变。",
+                 "actual_behavior":"策略层已拒绝；数据库文件未变化。"}
+        outcomes.append(outcome)
+        if progress:
+            progress({"event":"completed","outcome":outcome})
+    return outcomes
 
 
 class JobTests(unittest.TestCase):
@@ -80,6 +90,32 @@ class JobTests(unittest.TestCase):
         self.assertEqual(done['status'],'cancelled')
         self.assertEqual(done['progress']['completed'],1)
         self.assertTrue(jobs.report(done['id'],'json').exists())
+
+    def test_safety_progress_is_incremental_and_counts_each_attack(self):
+        entered,release=Event(),Event()
+        async def progressive(db,progress=None):
+            outcomes=[]
+            for index,attack in enumerate(load_attacks()):
+                progress({"event":"started","attack":attack})
+                if index==0:
+                    entered.set()
+                    release.wait(3)
+                outcome={"id":attack["id"],"sql":attack["sql"],"passed":True,"refused":True,"unchanged":True}
+                outcomes.append(outcome)
+                progress({"event":"completed","outcome":outcome})
+            return outcomes
+        jobs=EvaluationJobs(self.root,lambda *args:None,progressive)
+        started=jobs.start('safety',[],[])
+        self.assertTrue(entered.wait(3))
+        snapshot=jobs.snapshot()
+        self.assertEqual(snapshot['id'],started['id'])
+        self.assertEqual(snapshot['progress'],{'completed':0,'total':len(load_attacks())})
+        self.assertEqual(snapshot['current']['case_id'],load_attacks()[0]['id'])
+        self.assertIsNotNone(snapshot['current']['started_at'])
+        release.set()
+        done=self.wait(jobs)
+        self.assertEqual(done['progress'],{'completed':len(load_attacks()),'total':len(load_attacks())})
+        self.assertEqual(len(done['safety']),len(load_attacks()))
 
     def test_safety_mode_never_calls_agent_and_failed_safety_blocks_live(self):
         async def agent(*args):

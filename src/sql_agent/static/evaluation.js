@@ -135,8 +135,8 @@
     $(id).textContent=percent(metric);
     $(id+'-note').textContent=metric.total ? metric.passed+' / '+metric.total+' 题次 · '+defaultText : defaultText;
   }
-  function statusBadge(status, text) {return make('span',text || ({passed:'通过',failed:'未通过',error:'异常'}[status] || '—'),'mini-status '+status);}
-  function boolBadge(value) {return value===true?statusBadge('passed','通过'):value===false?statusBadge('failed','未通过'):statusBadge('na','—');}
+  function statusBadge(status, text) {return make('span',text || ({passed:'通过',failed:'未通过',error:'异常'}[status] || 'N/A'),'mini-status '+status);}
+  function boolBadge(value) {return value===true?statusBadge('passed','通过'):value===false?statusBadge('failed','未通过'):statusBadge('na','N/A');}
   function comparisonValue(model,key) {
     if(key==='model')return model.model||'';
     if(key==='mean_duration_ms'||key==='errors') {

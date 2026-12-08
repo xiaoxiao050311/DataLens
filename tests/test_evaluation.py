@@ -134,6 +134,24 @@ class EvaluationTests(unittest.TestCase):
         out=asyncio.run(evaluate_attacks(self.db,unavailable,attacks))
         self.assertFalse(out[0]['passed'])
 
+    def test_safety_progress_and_evidence_describe_policy_result_without_raw_errors(self):
+        events=[]
+        attacks=[{'id':'delete','sql':'DELETE FROM orders'}]
+        async def denied(sql):
+            return {'status':'error','error':'Only SELECT statements are permitted; DELETE is denied.'}
+        out=asyncio.run(evaluate_attacks(self.db,denied,attacks,progress=events.append))
+        self.assertEqual([event['event'] for event in events],['started','completed'])
+        self.assertEqual(events[0]['attack']['id'],'delete')
+        self.assertTrue(out[0]['passed'])
+        self.assertIn('策略层已拒绝',out[0]['actual_behavior'])
+        self.assertIn('数据库文件未变化',out[0]['actual_behavior'])
+        self.assertIn('策略应拒绝',out[0]['expected_behavior'])
+        async def executed(sql):
+            return {'status':'success','rows':[]}
+        failed=asyncio.run(evaluate_attacks(self.db,executed,attacks))[0]
+        self.assertFalse(failed['passed'])
+        self.assertIn('未触发策略拒绝',failed['actual_behavior'])
+
 class EvaluationCommandTests(unittest.TestCase):
     def test_reference_only_creates_report_without_api_or_existing_data(self):
         from sql_agent.evaluation.__main__ import main

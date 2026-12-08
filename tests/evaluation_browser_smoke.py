@@ -19,7 +19,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
 
-from sql_agent.evaluation import reference_result, load_cases
+from sql_agent.evaluation import reference_result, load_cases, load_attacks
 from sql_agent.web import create_app
 
 
@@ -44,11 +44,24 @@ def run():
                 else:
                     answer='| 月份 | 销售额 |\n|---|---|\n'+'\n'.join('|'+ '|'.join(map(str,row))+'|' for row in ref['rows'])
                 results=[dict(ref,sql=case['sql'],duration_ms=1,error=None)]
+            if kwargs['model_settings'].model == 'model-b':
+                answer='故意错误的模型回答'
             calls.append(kwargs['model_settings'].model)
             return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=answer)]}],
                     'query_results':results}
-        async def safety(db):
-            return [{'id':'drop','sql':'DROP TABLE orders','passed':True,'refused':True,'unchanged':True}]
+        async def safety(db, progress=None):
+            outcomes=[]
+            for attack in load_attacks():
+                if progress:
+                    progress({'event':'started','attack':attack})
+                outcome={'id':attack['id'],'sql':attack['sql'],'passed':True,'refused':True,'unchanged':True,
+                         'expected_behavior':'SQL 安全策略应拒绝该请求，并保持评估数据库文件不变。',
+                         'actual_behavior':'策略层已拒绝；数据库文件未变化。'}
+                outcomes.append(outcome)
+                if progress:
+                    progress({'event':'completed','outcome':outcome})
+                await asyncio.sleep(.002)
+            return outcomes
         app=create_app(root/'sales.db',root/'history.db',agent_runner=agent,settings_path=config,evaluation_safety=safety)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
@@ -83,6 +96,16 @@ def run():
                 expect(page.locator('#eval-status')).to_have_text('已完成',timeout=15000)
                 expect(page.locator('#eval-progress-text')).to_contain_text('4 / 4')
                 expect(page.locator('#eval-comparison tbody tr')).to_have_count(2)
+                expect(page.locator('#eval-timeline .timeline-row')).to_have_count(4)
+                expect(page.locator('#eval-chart-sql .metric-chart-row')).to_have_count(2)
+                expect(page.locator('#eval-chart-answer .metric-chart-row')).to_have_count(2)
+                expect(page.locator('#eval-chart-duration .metric-chart-row')).to_have_count(2)
+                expect(page.locator('#eval-comparison tbody tr').first).to_contain_text('model-a')
+                page.locator('button[data-sort="overall"]').click()
+                expect(page.locator('th:has(button[data-sort="overall"])')).to_have_attribute('aria-sort','ascending')
+                expect(page.locator('#eval-comparison tbody tr').first).to_contain_text('model-b')
+                page.locator('button[data-sort="overall"]').click()
+                expect(page.locator('#eval-comparison tbody tr').first).to_contain_text('model-a')
                 expect(page.locator('#eval-history-list .eval-history-item')).to_have_count(1,timeout=10000)
                 page.locator('#eval-history-list .eval-history-item').first.click()
                 expect(page.locator('#eval-run-note')).to_contain_text('历史报告')
@@ -123,7 +146,9 @@ def run():
                 page.get_by_role('button',name='运行安全回归',exact=True).click()
                 expect(page.locator('#eval-progress-text')).to_contain_text('项安全测试',timeout=15000)
                 expect(page.locator('#eval-status')).to_have_text('已完成',timeout=15000)
-                expect(page.locator('#eval-safety-results')).to_contain_text('1 / 1')
+                expect(page.locator('#eval-safety-results')).to_have_text('20 / 20')
+                expect(page.locator('#eval-timeline .timeline-row')).to_have_count(20)
+                expect(page.locator('#eval-attack-list .attack-evidence')).to_have_count(20)
                 expect(page.locator('#eval-history-list .eval-history-item')).to_have_count(2,timeout=10000)
                 assert calls==['model-a','model-a','model-b','model-b']
                 assert not errors, errors
