@@ -48,7 +48,7 @@ def run():
             return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=answer)]}],
                     'executed_sql':[sql],'query_results':[{'status':'success','sql':sql,'columns':['total'],
                     'rows':[[count]],'truncated':False,'error':None,'duration_ms':1}]}
-        app=create_app(root/'demo.db',root/'history.db',agent_runner=runner)
+        app=create_app(root/'history.db',agent_runner=runner)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
         server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,log_level='warning'))
@@ -66,7 +66,9 @@ def run():
                 errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 url=f'http://127.0.0.1:{port}'
                 page.goto(url+'/sources')
-                expect(page.locator('#detail-title')).to_have_text('电商演示数据')
+                expect(page.locator('#detail-title')).to_have_text('数据详情')
+                expect(page.locator('#source-empty')).to_be_visible()
+                expect(page.locator('#source-list .source-item')).to_have_count(0)
                 page.locator('#source-file').set_input_files({'name':'inventory.csv','mimeType':'text/csv','buffer':b'item,amount\nTea,4\nCoffee,7'})
                 expect(page.locator('#source-file-name')).to_have_text('inventory.csv')
                 page.locator('#source-name').fill('库存表')
@@ -108,7 +110,7 @@ def run():
                     encoded=base64.b64encode(source_desktop).decode()
                     for i in range(0,len(encoded),6000):
                         print('SOURCE_DESKTOP_SCREENSHOT:'+encoded[i:i+6000])
-                expect(page.locator('#source-active-count')).to_have_text('2')
+                expect(page.locator('#source-active-count')).to_have_text('1')
                 page.locator('#source-search').fill('库存表')
                 expect(page.locator('#source-list .source-item')).to_have_count(1)
                 expect(page.locator('#source-list .source-item')).to_have_attribute('title','库存表')
@@ -130,7 +132,7 @@ def run():
                 page.set_viewport_size({'width':1440,'height':900})
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source option:checked')).to_have_text('库存表')
-                expect(page.locator('#demo-suggestions')).to_be_visible()
+                expect(page.locator('#analysis-suggestions')).to_be_visible()
                 expect(page.locator('#chat-source')).to_be_enabled()
                 page.locator('#question').fill('统计总量')
                 page.locator('#send').click()
@@ -142,8 +144,8 @@ def run():
                 expect(page.locator('#chat-source')).to_be_disabled()
                 page.locator('#new-session').click()
                 expect(page.locator('#chat-source')).to_be_enabled()
-                page.locator('#chat-source').select_option('demo')
-                expect(page.locator('#demo-suggestions')).to_be_visible()
+                expect(page.locator('#chat-source option:checked')).to_have_text('库存表')
+                expect(page.locator('#analysis-suggestions')).to_be_visible()
                 page.goto(url+'/sources')
                 page.locator('.source-item[title="库存表"]').click()
                 expect(page.locator('#detail-title')).to_have_text('库存表')
@@ -165,7 +167,8 @@ def run():
                 expect(page.locator('#chat-source option')).to_have_count(1)
                 page.locator('.session-link').first.click()
                 expect(page.locator('#chat-source option:checked')).to_contain_text('已归档')
-                assert calls[0]['data_source_kind']=='imported'
+                assert 'data_source_kind' not in calls[0]
+                assert calls[0]['semantic_context']
                 assert len(calls)==1
                 page.goto(url+'/sources')
                 page.locator('#source-archived-list .source-item').click()
@@ -214,7 +217,7 @@ def run():
 
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source option:checked')).to_have_text('Capital Bikeshare')
-                expect(page.locator('#demo-suggestions')).to_be_visible()
+                expect(page.locator('#analysis-suggestions')).to_be_visible()
                 units = page.evaluate('chatState.fieldUnits')
                 assert units.get('cnt') == 'rentals', units
                 chart_title = page.evaluate("""() => {
@@ -236,7 +239,8 @@ def run():
                 expect(page.locator('.answer-content')).to_contain_text('总租赁量为')
                 expect(page.locator('.raw-result-details')).not_to_have_attribute('open','')
                 expect(page.locator('#chat-source')).to_be_disabled()
-                assert calls[1]['data_source_kind'] == 'imported'
+                assert 'data_source_kind' not in calls[1]
+                assert calls[1]['semantic_context']
                 semantic_payload = json.loads(calls[1]['semantic_context'].split('\n', 1)[1])
                 semantic_fields = {field['column']: field for field in semantic_payload['fields']}
                 assert semantic_fields['dteday']['status'] == 'user_confirmed'
