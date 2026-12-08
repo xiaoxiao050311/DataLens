@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from sql_agent.model_catalog import ModelCatalogStore, discover_models
 from sql_agent.model_settings import ModelSettings
+from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
 
 
@@ -29,13 +30,14 @@ def test_migrates_old_settings_and_persists_multiple_groups(tmp_path, env):
     cfg=tmp_path/'model_settings.json'
     cfg.write_text(json.dumps({'provider':'openai','base_url':'http://127.0.0.1:3425/v1',
                                'model':'legacy-model','api_key':'legacy-private-key'}))
-    data,history=tmp_path/'sales.db',tmp_path/'history.db'
+    history=tmp_path/'history.db'
+    source=SourceStore(tmp_path/'sources').import_file('metrics.csv',b'value\n1\n')
     calls=[]
     async def runner(question,**kwargs):
         calls.append(kwargs['model_settings'])
         return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text='ok')]}]}
     def app():
-        return create_app(data,history,runner)
+        return create_app(history,runner)
     with TestClient(app(),base_url='http://localhost') as client:
         result=client.get('/api/model-catalog')
         first=result.json()['providers'][0]
@@ -53,15 +55,15 @@ def test_migrates_old_settings_and_persists_multiple_groups(tmp_path, env):
         assert remote['models']==['model-a','model-b']
         selection=client.put('/api/model-catalog/active',json={'provider_id':remote['id'],'model':'model-b'})
         assert selection.json()['active']=={'provider_id':remote['id'],'model':'model-b'}
-        reply=client.post('/api/query',json={'question':'one'}).json()
+        reply=client.post('/api/query',json={'question':'one','source_id':source['id']}).json()
         assert calls[-1].base_url==remote['base_url'] and calls[-1].model=='model-b'
         assert calls[-1].api_key=='remote-private-key'
         # Exact per-message model also works if another tab changed the default.
-        res=client.post('/api/query',json={'question':'two','session_id':reply['session_id'],
+        res=client.post('/api/query',json={'question':'two','session_id':reply['session_id'],'source_id':source['id'],
                          'model_provider_id':first['id'],'model_id':'local-b'})
         assert res.status_code==200 and calls[-1].api_key=='legacy-private-key' and calls[-1].model=='local-b'
         assert res.json()['session_id']==reply['session_id']
-        assert client.post('/api/query',json={'question':'invalid','model_provider_id':remote['id'],'model_id':'unknown'}).status_code==400
+        assert client.post('/api/query',json={'question':'invalid','source_id':source['id'],'model_provider_id':remote['id'],'model_id':'unknown'}).status_code==400
         # Stale pre-catalog UI cannot erase the new collection.
         assert client.delete('/api/model-settings').status_code==409
     with TestClient(app(),base_url='http://localhost') as client:
@@ -82,7 +84,7 @@ def test_env_migration_and_discovery_does_not_persist_or_transfer_secrets(tmp_pa
     def probe(settings):
         seen.append(settings)
         return {'ok':True,'tool_call_supported':True}
-    app=create_app(tmp_path/'sales.db',tmp_path/'history.db',model_tester=probe,model_discoverer=discover)
+    app=create_app(tmp_path/'history.db',model_tester=probe,model_discoverer=discover)
     with TestClient(app,base_url='http://localhost') as client:
         get=client.get('/api/model-catalog')
         p=get.json()['providers'][0]
