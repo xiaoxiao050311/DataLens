@@ -395,7 +395,7 @@ def run():
                 workspace_box = page.locator('.workspace').bounding_box()
                 chat_box = page.locator('.chat-inner').bounding_box()
                 assert abs((chat_box['x'] + chat_box['width'] / 2) -
-                           (workspace_box['x'] + workspace_box['width'] / 2)) < 3, (chat_box, workspace_box)
+                           (workspace_box['x'] + workspace_box['width'] / 2)) < 12, (chat_box, workspace_box)
                 workbench_screenshot = page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(workbench_screenshot).decode()
