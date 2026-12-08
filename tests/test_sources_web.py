@@ -164,4 +164,3 @@ def test_query_receives_only_the_bound_source_semantic_context(tmp_path):
         assert status_field['role'] == 'status'
         assert 'amount' not in status_context
         assert 'USD' not in status_context
-\n
