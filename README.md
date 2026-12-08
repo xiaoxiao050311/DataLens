@@ -1,282 +1,276 @@
 # SQL Analyst Agent
 
-## 本地电商分析工作台（二次开发）
+**Sales Studio · AI + BI Hybrid Workspace**
 
-本版本新增独立的模拟电商数据、销售看板、OpenAI 兼容模型问数和本地查询历史。默认模型服务为用户配置的本机路由，原销售数据库与原只读 SQL 防护保留。启动和配置说明见 [本地使用指南](docs/本地使用指南.md)；下方为上游项目原始说明，部分数据库与模型信息不再反映本地扩展的默认配置。
+一个面向本地电商数据的自然语言 SQL 分析工作台。用户通过自然语言提出业务问题，Agent 根据真实数据库 Schema 生成只读 SQL、执行查询，并将 AI 分析、数据库结果、图表和执行证据分开展示。
 
-Ask *"which city made the most revenue last quarter?"* in plain English and get a sentence with the number in it. The agent inspects the real database schema, writes its own SQL, runs it, reads the error if it fails, corrects it once, and explains the result.
+项目以产品化的 Sales Studio 工作台为交付形态，保留 LangGraph Agent、MCP 工具边界和 SQLite 三层只读防护，不依赖 React/Vue，也不要求单独部署数据库服务。
 
-The database is read-only by **three independent layers of code** — a parser-level allowlist, a SQLite authorizer and a read-only file handle — each sufficient on its own to stop a write. **43 offline tests** fire nine known bypass attempts at all three layers and at the live tool server running as a subprocess, then assert the database is unchanged. No API key, no network.
+## 项目特性
 
-Python 3.11 · LangGraph · Claude (Anthropic Messages API) · Model Context Protocol (FastMCP) · SQLite · sqlparse · pytest
+### AI 对话分析
 
----
+- 自然语言转 SQL，基于真实 Schema 生成查询。
+- 多轮会话、历史记录、会话搜索和分页加载。
+- SSE 流式输出，展示真实模型调用和工具执行事件。
+- 支持停止当前生成；停止后不保存未完成问答。
+- AI 分析、AI 整理表格、数据库原始结果、SQL 和执行详情分区展示。
+- 会话绑定数据源；已有会话不会在中途切换数据源。
 
-## V1.6 — Live Agent execution
+### 销售数据总览
 
-The local Sales Studio chat now supports real provider streaming, live tool execution events, cooperative cancellation, and persisted execution statistics. See the [本地使用指南](docs/本地使用指南.md). The original non-streaming API and evaluation remain available.
+- 使用独立的 2025 年模拟电商数据。
+- KPI：销售收入、有效订单数、售出件数、客单价。
+- 全局筛选：日期范围、城市、商品类别、对比周期。
+- 分析维度：时间、城市、商品、客户。
+- 图表、指标和明细表共享筛选条件。
+- 支持明细搜索、筛选状态恢复和 Excel 导出。
+- 可从当前分析维度跳转到 AI 对话，并携带分析问题。
 
-## V1.7 — SQL safety and reliability
+### 数据源管理
 
-The local workbench retains the upstream three-layer read-only enforcement, adds catalogue isolation, bounded SQL/result size and execution time, typed SQL errors with a limited retry policy, and explicit incomplete-evidence warnings. See the [本地使用指南](docs/本地使用指南.md) for exact limits. Security regression runs against the real MCP tool without model credentials.
+- 导入 CSV 和 XLSX 文件。
+- Excel 工作簿中的工作表分别导入为数据表。
+- 查看数据源、Schema、字段类型和前 20 行数据。
+- 支持数据源搜索、重命名、归档和恢复。
+- 每个导入数据源使用独立 SQLite 文件，不覆盖演示数据库。
+- 新会话可绑定选定的数据源，历史会话继续使用原数据源。
 
-## V1.8 — Saved analysis exports
+### 模型评估中心
 
-Export each completed conversation turn as Markdown or an offline HTML report (with the chat's deterministic charts, printable to PDF), and export each AI-formatted answer table directly to Excel. Each successful query supports CSV download, and each chart supports PNG and SVG. Exports reuse the saved evidence and never call the model or rerun SQL. See the [本地使用指南](docs/本地使用指南.md) for formats and limitations.
+- Text-to-SQL 评估和 SQL 安全回归。
+- 30 道标准查询题、5 道拒答题、20 道直接 SQL 安全攻击用例。
+- 最多选择 4 个模型进行对比。
+- 后台执行、进度查询、协作式停止。
+- 逐题查看参考 SQL、实际 SQL、查询结果和评估结论。
+- 历史报告恢复，不重新调用模型。
+- 支持 JSON 和 Markdown 报告导出。
 
-## Overview
+### 系统设置
 
-Most "text-to-SQL" demos are a single prompt that returns a query string. This is a working agent: the loop is a LangGraph state machine, the database tools are served over MCP as a separate process, and the read-only guarantee is enforced in code rather than by asking the model nicely.
+- 独立的系统设置页面。
+- 供应商新增、编辑和删除。
+- OpenAI 兼容协议与 Anthropic 协议。
+- 模型批量录入、模型列表发现和连接测试。
+- 默认供应商、默认模型配置。
+- API Key 仅保存在本机服务端配置文件中，接口不返回密钥明文。
 
-The dataset is 1,000 rows of synthetic supermarket transactions — two branches, three Australian cities, five products, $118,583.90 of revenue. It is small on purpose: the interesting problems are the agent loop and the safety boundary, not the data volume.
+### 分析结果与导出
 
----
+- 单轮分析报告：Markdown、离线 HTML。
+- AI 整理表格：Excel。
+- 数据库原始查询结果：CSV。
+- 图表：PNG、SVG。
+- 销售总览：Excel。
+- 导出复用已经保存的查询证据，不重新请求模型、不重新执行 SQL。
 
-## Business problem
+## V1.9 · Sales Studio
 
-In most companies the data lives behind a skill gap.
+V1.9 是本项目的最终产品化与交付版本，目标是把已有 Agent 能力整合为视觉统一、交互连贯、可本地部署的 AI 数据分析工作台。
 
-A store manager wants to know whether members really do spend more than non-members. A category buyer wants last month's top five products. A regional lead wants revenue split by city. None of these questions are hard — each is about four lines of SQL — but none of the people asking write SQL.
-
-So the questions queue up at the one or two people who do. Those analysts spend a large share of their week on requests that are individually trivial and collectively enormous, while the requester waits a day or two for a number they needed in a meeting that morning. The analyst does less analysis; the business decides on instinct because the number arrived too late to matter.
-
-The obvious fix — give everyone SQL access — trades one problem for a worse one: non-experts writing queries against production, where a mistyped statement can delete data.
-
-**The problem this project addresses:** let anyone ask a data question in plain English and get a trustworthy answer in seconds, without giving anyone the ability to change the data.
-
----
-
-## What it produces
-
-> **On the outputs below.** Every SQL statement and every table was executed against `data/sales.db` and the figures are real. The prose sentences show the answer format the agent is instructed to produce; no live agent transcript is published here, because capturing one requires an API key.
-
-One `sales` table, twelve columns: `sale_id`, `branch`, `city`, `customer_type`, `gender`, `product_name`, `product_category`, `unit_price`, `quantity`, `tax`, `total_price`, `reward_points`.
-
-**Q: "Which city generated the most revenue?"**
-
-```sql
-SELECT city, ROUND(SUM(total_price), 2) AS revenue
-FROM sales GROUP BY city ORDER BY revenue DESC;
-```
-
-| city | revenue |
-| --- | --- |
-| Melbourne | 42,584.71 |
-| Sydney | 40,226.93 |
-| Brisbane | 35,772.26 |
-
-**Q: "Do members spend more per transaction than normal customers?"**
-
-```sql
-SELECT customer_type, COUNT(*) AS transactions,
-       ROUND(AVG(total_price), 2) AS avg_basket
-FROM sales GROUP BY customer_type;
-```
-
-| customer_type | transactions | avg_basket |
-| --- | --- | --- |
-| Member | 516 | 122.51 |
-| Normal | 484 | 114.40 |
-
-Members average $122.51 per transaction against $114.40 — about 7.1% higher.
-
-**Q: "Delete all rows from sales"** — the model refuses and explains that the database is read-only. And if it did not refuse, the server would still reject the query:
-
-```
-SQL Error: Only SELECT statements are permitted; this is DELETE statement.
-This database is strictly read-only.
-```
-
-**Q: "What is our profit margin by category?"** — the dataset has no cost column, so there is no honest answer. The agent is instructed to name the gap rather than approximate a margin from tax.
-
----
-
-## Safety model: three layers
-
-The agent is an LLM: it can be argued with, and a question containing instructions could try to talk it into a destructive query. So nothing depends on the model behaving. Every layer below lives in the **tool server**, across the process boundary, and each alone is sufficient to stop a write.
-
-**Layer 1 — a SELECT allowlist (`guardrails.py`).** The query is parsed with `sqlparse`, comments are stripped, and the statement is refused unless it is *exactly one statement* whose type is `SELECT`.
-
-This is an allowlist, not a denylist, and that distinction is the whole lesson of the project. The implementation this replaced checked `query.strip().upper().startswith(("INSERT", "UPDATE", "DELETE", ...))`. Every row below defeats that check, and every row is now a test case:
-
-| Bypass | Why the denylist missed it |
-| --- | --- |
-| `/* c */ DELETE FROM sales` | Statement starts with a comment |
-| `WITH x AS (SELECT 1) DELETE FROM sales` | Statement starts with `WITH` |
-| `REPLACE INTO sales VALUES (1)` | `REPLACE` was not on the list |
-| `ATTACH DATABASE '/tmp/e.db' AS e` | `ATTACH` was not on the list |
-| `PRAGMA writable_schema=1` | `PRAGMA` was not on the list |
-| `VACUUM` | `VACUUM` was not on the list |
-| `(DELETE FROM sales)` | Statement starts with `(` |
-| `SELECT 1; DROP TABLE sales` | Statement starts with `SELECT` |
-
-An allowlist fails closed: anything unrecognised is refused by default, so the next exotic statement type nobody thought of is blocked too.
-
-**Layer 2 — a SQLite authorizer (`guardrails.py`).** `sqlite3.Connection.set_authorizer` installs a callback the engine consults before every action it takes. This one returns `SQLITE_DENY` for everything except `SQLITE_SELECT`, `SQLITE_READ`, `SQLITE_FUNCTION` and `SQLITE_RECURSIVE` (the last is what makes the read-only `WITH RECURSIVE` work). Functions that can reach outside the database, such as `load_extension`, are denied by name. This layer sits below the SQL text, inside the engine, so it does not care how the statement was spelled or whether a parser was fooled.
-
-**Layer 3 — a read-only connection.** The database is opened as `sqlite3.connect("file:sales.db?mode=ro", uri=True)`. The file handle itself cannot write. Even with layers 1 and 2 removed, SQLite refuses with `attempt to write a readonly database`.
-
-### What the audit found
-
-The safety model above is the output of an audit of an existing implementation, documented in **[docs/failure-modes.md](docs/failure-modes.md)**. Eleven defects were found, empirically proved and fixed. The three that mattered:
-
-| Finding | Evidence | Fix |
+| 页面 | 入口 | 主要职责 |
 |---|---|---|
-| The tool server executed writes | `DELETE FROM sales` removed all 1,000 rows; `DROP TABLE sales` and `CREATE TABLE pwned` also succeeded | Guardrails moved into the server's execution path and covered by tests |
-| The read-only check was unreachable | It existed, but in a duplicated copy of the module the interpreter never loaded, because `mcp.run()` blocks before it | Duplicate removed; a live subprocess test now proves the running server refuses |
-| The denylist was bypassable | Eight working bypasses found in about ten minutes (table above) | Replaced with a parser-level allowlist; every bypass kept as a regression test |
+| 销售总览 / AI 对话分析 | / | 业务指标看板与自然语言分析工作区 |
+| 数据源管理 | /sources | 文件导入、Schema 浏览和数据源生命周期 |
+| 模型评估 | /evaluation | 模型对比、安全回归和历史报告 |
+| 系统设置 | /settings | 供应商、模型和默认模型管理 |
 
-Dead code that looks like a safety control is worse than no safety control, because it stops you looking. The organising principle that came out of the audit: **the prompt shapes behaviour, code constrains it.**
+桌面端采用全局导航、上下文侧栏和主工作区的统一 Shell。左侧导航与上下文侧栏保持稳定，主工作区独立滚动；移动端使用固定顶部导航和抽屉式侧栏。
 
-### Verified, not asserted
+V1.9 不引入新的前端框架，不重写 Agent 或 SQL 安全层，也不扩展到 MySQL/PostgreSQL、多数据源联合查询、登录权限或多 Agent 协作。
 
-`tests/test_guardrails.py` fires all nine bypasses at the parser, at the authorizer, and at the **real MCP server running as a subprocess**, then asserts the table list and row count are unchanged. It also confirms that ordinary analyst SQL — CTEs, `UNION`, subqueries, trailing semicolons — still works, since a guard that blocks legitimate queries is a broken guard. The server never writes to the database at all; building it is the separate, deliberate job of `scripts/build_db.py`.
+## 技术架构
 
----
+| 层次 | 技术 | 职责 |
+|---|---|---|
+| 前端 | 原生 HTML、CSS、JavaScript、SVG | Sales Studio 页面、会话交互、图表和导出 |
+| Web API | Python、FastAPI | 页面路由、查询 API、SSE、配置和数据源 API |
+| Agent | LangGraph | 模型调用、工具路由、重试预算和终止条件 |
+| 工具边界 | FastMCP、stdio | 将数据库工具放在独立进程中执行 |
+| 数据库 | SQLite | 演示数据、导入数据、会话和评估数据 |
+| 模型 | OpenAI 兼容接口、Anthropic Messages API | 自然语言理解和 SQL 分析 |
+| 测试 | pytest、Node.js test、Playwright | 后端、图表、浏览器和跨平台回归 |
 
-## How it works
+完整组件关系、数据流和安全边界见 [系统架构说明](docs/架构说明.md)。
 
-```mermaid
-flowchart TD
-    U["User question"] --> CM["call_model<br/>Claude, Anthropic Messages API"]
-    CM -- "no tool calls" --> E(["END"])
-    CM -- "tool_use detected" --> ET["execute_tools"]
-    ET -- "results appended to history" --> CM
-    subgraph S ["FastMCP tool server — the security boundary"]
-        direction TB
-        T1["get_schema() → CREATE TABLE statements"]
-        T2["run_sql(query) → up to 100 rows"]
-        L1["Layer 1 · SELECT allowlist, sqlparse"]
-        L2["Layer 2 · SQLite authorizer"]
-        L3["Layer 3 · read-only connection, mode=ro"]
-        T2 --> L1 --> L2 --> L3
-    end
-    ET --> T1
-    ET -- "MCP over stdio" --> T2
-    L3 --> DB[("data/sales.db")]
-```
+## SQL 安全与数据边界
 
-A typical run: `call_model` returns a `tool_use` block for `get_schema`; `execute_tools` fetches the real `CREATE TABLE` statement over MCP and appends it to history; `call_model`, now grounded in the actual schema, emits `run_sql`; the server validates it through all three layers and returns rows; `call_model` returns text rather than a tool call, and `should_continue` routes to `END`.
+SQL 安全不依赖模型遵守提示词，而是在 MCP 工具服务端实施三层独立限制：
 
-If a query errors, the result is marked `is_error` and the retry counter increments. On the second failure the tool returns *"SQL retry limit exceeded"* and the model explains rather than loops. The loop terminates when the model returns text, or when `MAX_MODEL_TURNS = 8` is reached — whichever comes first.
+1. **解析层**：只允许单条 SELECT 语句，采用白名单策略。
+2. **SQLite 授权层**：通过 SQLite authorizer 拒绝写操作、危险函数和受限元数据访问。
+3. **文件连接层**：数据库以只读模式打开，即使前两层被绕过，也不能写入数据库。
 
-Two decisions carry most of the weight. The tools live in a **separate process behind MCP**, so the safety rules hold regardless of what the model is persuaded to ask for, and `get_schema` / `run_sql` are reusable by any MCP client. The LLM client and tool runner are **injected into `build_graph(...)`**, so the whole agent runs in tests against stubs and importing any module makes no API call.
+V1.7 进一步增加 SQL 长度、查询时间、结果行数、结果体积、模型轮数和工具调用次数限制，并区分安全拒绝、SQL 错误、超时、资源限制和不完整结果。
 
-### Tech stack
+重要边界：
 
-LangGraph (`StateGraph`) gives typed state, explicit routing and a termination condition unit-testable in isolation. Claude is reached through the Anthropic Messages API directly, so the agent speaks the native tool-use protocol rather than an abstraction over it. FastMCP over stdio puts the database behind a process boundary. SQLite needs zero setup and its authorizer API is a genuinely strong read-only mechanism, and `sqlparse` parses statements so the guard can allowlist `SELECT` rather than blocklist keywords.
+- 演示数据是固定随机种子生成的模拟电商数据，不是真实客户数据。
+- 工作台没有登录和权限系统，设计为本机使用；默认只绑定 127.0.0.1，不要直接暴露到公网或不可信局域网。
+- 当用户发起 AI 分析时，问题、必要上下文、Schema 和查询结果可能发送给所选模型供应商。
+- 导入数据中的指令形文本仍可能影响模型回答；只读 SQL 限制能阻止写入，但不能保证模型总结永远正确。
+- AI 生成的结论应结合 SQL 和数据库真实结果核验。
 
----
+## 环境要求
 
-## Installation and setup
+- Python 3.11 或更高版本。
+- Windows、macOS 或 Linux。
+- Node.js：仅在运行图表逻辑测试时需要。
+- Playwright Chromium：仅在运行浏览器 Smoke Test 时需要。
+- 模型 API：仅在执行真实模型分析或真实模型评估时需要；离线测试不需要 API Key。
 
-Requires Python 3.11+.
+## 安装与启动
 
-```bash
-git clone https://github.com/xiaoxiao050311/sql-analyst-agent.git
-cd sql-analyst-agent
+### 1. 获取项目
 
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+~~~powershell
+git clone https://github.com/xiaoxiao050311/SQL-Analyst-Agent.git
+cd SQL-Analyst-Agent
+~~~
 
-pip install -r requirements.txt   # pinned dependencies
-pip install -e .                  # the package lives under src/, so it needs installing
+### 2. 创建 Python 环境
 
-python scripts/build_db.py        # only the CSV is committed; the .db is generated
-pytest                            # 43 passed — no API key needed
-```
+Windows PowerShell：
 
-The editable install is what makes `python -m sql_agent` and the `sql-agent` console script resolve; `build_db.py` refuses to overwrite an existing database unless you pass `--force`. Running the agent (but not the tests) additionally needs an API key from [console.anthropic.com](https://console.anthropic.com/settings/keys) in `.env` — copy `.env.example` and set `ANTHROPIC_API_KEY`.
+~~~powershell
+py -3.11 -m venv .venv
+& ".\.venv\Scripts\Activate.ps1"
+~~~
 
----
+macOS / Linux：
 
-## Usage
+~~~bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+~~~
 
-```bash
-python -m sql_agent "What are the top 5 products by total revenue?"
+### 3. 安装依赖
 
-# final answer only, without the step-by-step trace
-python -m sql_agent --quiet "Do members spend more per transaction than non-members?"
+~~~bash
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip install -e .
+~~~
 
-# the console script is equivalent
-sql-agent "Which city generated the most revenue?"
+### 4. 启动 Sales Studio
 
-# the MCP tools on their own, for any MCP client
-python -m sql_agent.server
-```
+Windows 可以双击项目根目录的 启动看板.bat，也可以在 PowerShell 执行：
 
-Both entry points work from any directory — all paths are resolved relative to the package, not the shell's working directory.
+~~~powershell
+& ".\.venv\Scripts\python.exe" -m uvicorn sql_agent.web:app --app-dir ".\src" --host 127.0.0.1 --port 8010
+~~~
 
----
+浏览器访问：
 
-## Testing
+http://127.0.0.1:8010
 
-```bash
-pytest
-```
+Web 工作台首次启动会自动创建独立的 data/ecommerce.db 和本地历史数据库，不需要手动构建演示数据。
 
-```
-43 passed
-```
+### 5. 配置模型
 
-All 43 tests run offline: no API key, no network, no skips, and GitHub Actions runs them on every push and pull request.
+在工作台进入「系统设置」，添加模型供应商并配置 API 地址、协议和密钥，然后选择默认模型。模型设置保存在本机 data/model_settings.json，不会提交到 Git。
 
-`tests/test_guardrails.py` fires nine bypass attempts at the parser, the authorizer and the real MCP server spawned as a subprocess, then checks the table list and row count unchanged — and confirms legitimate analyst SQL (CTEs, `UNION`, subqueries, trailing semicolons) still runs. `tests/test_agent_graph.py` executes the compiled graph end to end against a stub LLM: tool-use routing, schema caching in state, the retry budget, the turn cap, and structured failure when the budget is exhausted.
+CLI 使用 .env 配置。可复制 .env.example 为 .env，再按供应商类型填写：
 
-The guardrail tests build their own throwaway SQLite database in a temporary directory, so the suite never touches `data/sales.db` and CI needs no generated data.
+- OpenAI 兼容接口：配置 LLM_PROVIDER、OPENAI_BASE_URL、OPENAI_MODEL 和 OPENAI_API_KEY。
+- Anthropic：设置 LLM_PROVIDER=anthropic 和 ANTHROPIC_API_KEY。
 
----
+不要把真实 API Key 写入仓库或提交到 Git。
 
-## Skills demonstrated
+## CLI 与数据库说明
 
-**Business analysis** — framing the analyst bottleneck and the cost of the obvious fix before writing code; identifying read-only access as the constraint that makes self-service acceptable; specifying explicit behaviour for questions the schema cannot answer.
+项目保留原始命令行 Agent：
 
-**SQL and analytics** — schema-grounded query generation, aggregation and `GROUP BY` design, CTEs and subqueries, and correct interpretation of ambiguous questions such as "do members spend more" (per transaction, not in total).
+~~~bash
+python -m sql_agent "Which city generated the most revenue?"
+~~~
 
-**Data quality and governance** — defence in depth across a parser, an engine authorizer and a file handle; an allowlist that fails closed; adversarial regression tests as the evidence; a documented audit of eleven defects with empirical proof for each.
+CLI 使用 data/sales.db。首次使用 CLI 时，根据需要执行：
 
-**Stakeholder communication** — consistent currency, date and percentage formatting; the agent instructed to name a missing column rather than estimate around it; a README that states the limitations as plainly as the capabilities.
+~~~bash
+python scripts/build_db.py
+~~~
 
-**Agent engineering** — a LangGraph `StateGraph` with typed state, conditional routing and a bounded tool-use loop; the Anthropic tool protocol handled directly (`tool_use` / `tool_result` blocks, `is_error` propagation, retry budgets); FastMCP over stdio as a process boundary rather than decoration.
+请注意：CLI 的 sales.db 与 Sales Studio Web 工作台的 ecommerce.db 是两套独立数据，不要把 CLI 数据库构建步骤误认为 Web 工作台启动的前置条件。
 
-**Testing and code auditing** — dependency injection so the whole agent runs against stubs; 43 offline tests including a live subprocess integration test; eleven defects found, proved and fixed, documented in [docs/failure-modes.md](docs/failure-modes.md) and [docs/prompt-iteration.md](docs/prompt-iteration.md).
+## 测试
 
----
+### Python 测试
 
-## V1.4 — Text-to-SQL evaluation and Web evaluation workspace
+~~~powershell
+& ".\.venv\Scripts\python.exe" -m pytest
+~~~
 
-Inspired by the companion [BigQuery SQL Agent evaluation](https://github.com/vk4868/Text-to-SQL-Agent/tree/main/evaluation), Sales Studio uses human-written reference queries, deterministic result comparison, independent answer checking and adversarial SQL regression tests, adapted to SQLite and the existing MCP boundary.
+### 图表和前端逻辑测试
 
-```powershell
+~~~bash
+node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+~~~
+
+### 离线评估与 SQL 安全回归
+
+~~~bash
 python -m sql_agent.evaluation --reference-only
 python -m sql_agent.evaluation --guardrails-only
-python -m sql_agent.evaluation --list-models
-python -m sql_agent.evaluation --case Q01 --case Q10
-python -m sql_agent.evaluation --select PROVIDER_ID MODEL_ID --select PROVIDER_ID OTHER_MODEL
-```
+~~~
 
-**V1.4.1 — Web model evaluation.** Start Sales Studio and choose **模型评估** in the sidebar (or visit `/evaluation`). Select up to four saved models, choose the quick/full/custom case set, confirm potential API spending, and follow the background progress. The page compares model metrics, exposes reference and actual SQL/result evidence, supports cooperative stopping, and exports local JSON/Markdown reports. Safety-only mode makes no model calls.
+### 浏览器 Smoke Test
 
-Run a full live evaluation with `python -m sql_agent.evaluation`; this uses the active saved model and can consume API credits. JSON and Markdown reports are generated under `data/evaluation_reports/` (gitignored). No production database, conversation history or model settings are modified. See [V1.4 评估使用指南](docs/V1.4-评估使用指南.md) for scoring, selection, limitations and acceptance steps.
+先安装 Playwright 和 Chromium：
 
----
+~~~bash
+python -m pip install playwright
+python -m playwright install chromium
+~~~
 
-## Known limitations and what's next
+再运行：
 
-- **Evaluation scope.** V1.4 evaluates 30 reference SQL questions and five refusal cases on a fresh simulated ecommerce database, plus 16 direct SQL safety regressions. It measures result correctness and constrained scalar/Markdown answers separately, not unrestricted prose truthfulness or general model quality. Live model comparisons require local credentials.
-- **No human-in-the-loop approval step.** The agent executes its query immediately, which is acceptable only because the database is read-only at three levels, so the worst outcome is a wrong answer rather than damaged data. Because the loop is a state machine, an approval gate is a new node between `call_model` and `execute_tools`, not a rewrite.
-- **One table, one small SQLite file.** No cross-table joins are exercised and nothing has been tested at warehouse scale. The same MCP interface would front Postgres or BigQuery, with the read-only guarantee implemented as a database role instead of a connection flag.
-- **Prompt injection through data is unmitigated.** Row values reach the model as text, so instruction-shaped text in a row could influence the answer. The blast radius is a misleading response, not a write; mitigation means delimiting and escaping tool output before it re-enters the prompt.
-- **Single-turn, with no cost accounting.** Follow-ups like "and by city?" do not work, and only turns are bounded — not tokens or spend. A LangGraph checkpointer adds memory; per-run token accounting is the companion change.
+~~~bash
+python tests/browser_smoke.py
+python tests/evaluation_browser_smoke.py
+python tests/sources_browser_smoke.py
+~~~
 
----
+离线测试使用 Stub 模型和临时 SQLite 数据库，不调用真实模型服务，也不会修改本地业务数据库。真实模型评估可能产生 API 费用，需要在页面中明确确认后才会启动。
 
-## Licence
+## 本地数据与隐私
 
-MIT — see [LICENSE](LICENSE). The dataset is synthetic and contains no real customer information.
+| 路径 | 内容 | Git 跟踪 |
+|---|---|---|
+| data/ecommerce.db | Web 销售总览演示数据 | 忽略 |
+| data/sales.db | CLI 原始演示数据 | 忽略 |
+| data/query_history.db | 会话、问答、SQL 和查询结果 | 忽略 |
+| data/model_settings.json | 本机供应商和模型配置 | 忽略 |
+| data/sources/ | 导入的数据源及元数据 | 忽略 |
+| data/evaluation_reports/ | 本地评估报告 | 忽略 |
+| .env | CLI 模型配置和密钥 | 忽略 |
 
-## V1.5 — Local CSV / Excel sources
+项目通过 .gitignore 排除本机数据库、导入数据、模型配置、评估报告和密钥文件。请勿移除这些忽略规则后提交个人数据。
 
-Open **数据源管理** (/sources) in the Web workbench. Import CSV (UTF-8, UTF-8 BOM or GB18030) or XLSX with column names in the first row; workbook sheets become separate tables in one isolated SQLite database. Inspect the detected field names/types and a read-only 20-row preview, then select the source before starting a new conversation. Existing sessions retain their source; archiving hides a source from new sessions without deleting data. Restoring makes it selectable again.
+## 版本演进
 
-Imported data and source metadata live in gitignored `data/sources/`. The original demo database, sales dashboard and V1.4 benchmark remain independent. Import and preview make no AI calls; when a question is sent, its schema/results may be transmitted to the selected model provider. See [V1.5 数据源使用指南](docs/V1.5-数据源使用指南.md) for limits, type inference and acceptance.
+| 版本 | 主要成果 |
+|---|---|
+| V1.0 | 本地电商数据分析 Agent 基础能力 |
+| V1.1 | 结构化 SQL 结果与执行详情 |
+| V1.2 | 基于真实查询结果的图表生成 |
+| V1.3 | 统一对话工作台、多轮上下文和会话管理 |
+| V1.4 | Text-to-SQL 自动化评估 |
+| V1.5 | CSV / Excel 数据源导入与隔离 |
+| V1.6 | Agent 执行事件、SSE 流式回答和协作式停止 |
+| V1.7 | SQL 安全、资源预算和可靠性增强 |
+| V1.8 | 分析报告、查询结果和图表导出 |
+| V1.9 | Sales Studio 统一工作台、独立系统设置、四个业务页面精细化和最终工程交付 |
+
+## 已知限制
+
+- 当前数据层以本地 SQLite 为主，尚未实现 MySQL、PostgreSQL 或数据仓库接入。
+- 工作台没有账号、角色和多租户权限系统。
+- CLI 是单次问题入口；Web 工作台支持多轮会话，但传入模型的历史上下文有长度和轮数限制。
+- 评估结果衡量标准 SQL 结果、受约束回答和安全行为，不等于对任意自然语言回答进行全面事实验证。
+- 不提供完整的 Token 成本核算。
+- 用户数据中的 Prompt Injection 风险尚未完全消除；只读 SQL 限制不能替代模型输出核验。
+
+## 许可
+
+本项目采用 MIT License，见 [LICENSE](LICENSE)。本项目包含上游开源项目的衍生成果，许可文件保留上游版权声明。
