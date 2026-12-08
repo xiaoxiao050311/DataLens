@@ -19,6 +19,25 @@ if(importDetails){
 let sources=[], selected=null, detail=null, serial=0, busy=false;
 let profileData=null;
 const profileDrafts=new Map();
+window.addEventListener('beforeunload',event=>{
+  if(profileDrafts.size===0)return;
+  event.preventDefault();
+  event.returnValue='';
+});
+function syncProfileDraftControls(){
+  const count=profileDrafts.size;
+  $('profile-save').textContent=count?'保存 '+count+' 项修改':'保存字段设置';
+  $('profile-save').disabled=busy||count===0;
+}
+function syncProfileDraftSummary(pending=0,unclassified=0){
+  const labels=[
+    pending?pending+' 个待确认':'',
+    unclassified?unclassified+' 个未识别':'',
+    profileDrafts.size?profileDrafts.size+' 项待保存':''
+  ].filter(Boolean);
+  $('profile-pending').textContent=labels.join(' · ');
+  syncProfileDraftControls();
+}
 const semanticRoles={
   time:'时间维度',dimension:'分类维度',measure:'数值指标',identifier:'标识符',
   status:'状态字段',geo:'地理维度',text:'文本字段',boolean:'布尔字段',unknown:'未分类'
@@ -52,13 +71,13 @@ function message(text){
     if(node.textContent===text){node.hidden=true;node.textContent='';node.classList.remove('success');}
   },3200);
 }
-function setBusy(value){busy=value;$('source-upload-button').disabled=value;$('source-refresh').disabled=value;$('source-table').disabled=value;$('profile-save').disabled=value||profileDrafts.size===0;$('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy',value);for(const button of $('source-edit').querySelectorAll('button'))button.disabled=value;}
+function setBusy(value){busy=value;$('source-upload-button').disabled=value;$('source-refresh').disabled=value;$('source-table').disabled=value;$('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy',value);for(const button of $('source-edit').querySelectorAll('button'))button.disabled=value;for(const button of document.querySelectorAll('#source-list button,#source-archived-list button,#source-table-list button'))button.disabled=value;syncProfileDraftControls();}
 function sourceMatches(source, query) {
   return !query || [source.name,source.filename,source.kind].filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
 }
 function renderSourceItems(target, items) {
   target.replaceChildren(...items.map(s=>{
-    const button=el('button',undefined,'source-item');button.type='button';button.title=s.name;
+    const button=el('button',undefined,'source-item');button.type='button';button.title=s.name;button.disabled=busy;
     if(s.id===selected)button.setAttribute('aria-current','true');
     const label=el('span');label.append(el('strong',s.name),el('small',fmt(s.table_count)+' 张表 · '+fmt(s.row_count)+' 行'));
     button.append(el('span',types[s.kind]||s.kind,'source-kind'),label);
@@ -82,7 +101,7 @@ function renderTableList(tables, active) {
   const target=$('source-table-list');
   target.replaceChildren(...tables.map(table=>{
     const button=el('button',undefined,'source-table-item');
-    button.type='button';button.textContent=table.name;button.title=table.original_name||table.name;
+    button.type='button';button.textContent=table.name;button.title=table.original_name||table.name;button.disabled=busy;
     if(table.name===active)button.setAttribute('aria-current','true');
     button.addEventListener('click',()=>{$('source-table').value=table.name;preview();});
     return button;
@@ -140,7 +159,7 @@ function renderProfile(profile,tableName){
   if(!table){
     $('profile-summary').textContent='当前数据表暂无可用画像。';
     $('profile-metrics').replaceChildren();
-    $('profile-pending').textContent='';
+    syncProfileDraftSummary();
     $('profile-empty').hidden=false;
     $('profile-empty').textContent='当前数据表没有可分析字段。';
     return;
@@ -149,13 +168,8 @@ function renderProfile(profile,tableName){
   const pending=fields.filter(field=>field.semantic?.status==='needs_confirmation').length;
   const unclassified=fields.filter(field=>field.semantic?.status==='unclassified').length;
   const confirmed=fields.filter(field=>field.semantic?.status==='confirmed').length;
-  const drafts=fields.filter(field=>profileDrafts.has(tableName+'::'+field.name)).length;
   $('profile-summary').textContent=fmt(table.row_count)+' 行 · '+fields.length+' 个字段 · '+confirmed+' 个已确认';
-  $('profile-pending').textContent=[
-    pending?pending+' 个待确认':'',
-    unclassified?unclassified+' 个未识别':'',
-    drafts?drafts+' 个待保存':''
-  ].filter(Boolean).join(' · ');
+  syncProfileDraftSummary(pending,unclassified);
   const nullPercent=table.null_ratio===null||table.null_ratio===undefined?'—':(table.null_ratio*100).toFixed(1)+'%';
   const completePercent=table.null_ratio===null||table.null_ratio===undefined?'—':((1-table.null_ratio)*100).toFixed(1)+'%';
   $('profile-metrics').replaceChildren(
@@ -174,6 +188,9 @@ function renderProfile(profile,tableName){
     const nameText=el('strong',field.name);
     nameText.title=field.original_name||field.name;
     name.append(nameText);
+    if(field.original_name&&field.original_name!==field.name){
+      name.append(el('small','原始名：'+field.original_name,'profile-original-name'));
+    }
     const type=el('td',undefined,'profile-type');
     type.append(el('span',field.storage_type||'—'));
     if(field.date_parse_ratio!==null&&field.date_parse_ratio!==undefined&&field.date_parse_ratio>0){
@@ -184,7 +201,12 @@ function renderProfile(profile,tableName){
       const max=Number(field.maximum).toLocaleString('zh-CN',{maximumFractionDigits:4});
       type.append(el('small','范围 '+min+' – '+max,'profile-range'));
     }
-    const missing=field.null_ratio===null||field.null_ratio===undefined?'—':(field.null_ratio*100).toFixed(1)+'%';
+    const nonNullCell=el('td',field.non_null_count===undefined?'—':fmt(field.non_null_count),'profile-number profile-non-null');
+    const missingCell=el('td',undefined,'profile-number profile-null-count');
+    missingCell.append(el('span',field.null_count===undefined?'—':fmt(field.null_count)));
+    if(field.null_ratio!==null&&field.null_ratio!==undefined){
+      missingCell.append(el('small',(field.null_ratio*100).toFixed(1)+'% 缺失率','profile-subvalue'));
+    }
     const distinct=field.distinct_count===undefined?'—':fmt(field.distinct_count);
     const distinctCell=el('td',undefined,'profile-number');
     distinctCell.append(el('span',distinct));
@@ -193,6 +215,7 @@ function renderProfile(profile,tableName){
     }
     const role=el('td');
     const roleSelect=el('select',undefined,'field profile-role');
+    roleSelect.setAttribute('aria-label',field.name+' 字段角色');
     for(const [value,label] of Object.entries(semanticRoles)){
       const option=el('option',label);option.value=value;roleSelect.append(option);
     }
@@ -231,12 +254,13 @@ function renderProfile(profile,tableName){
 
     const unitCell=el('td');
     const unit=el('input',undefined,'field profile-unit');
-    unit.type='text';unit.maxLength=32;unit.value=draft?.unit??semantic.unit??'';
+    unit.type='text';unit.maxLength=32;unit.setAttribute('aria-label',field.name+' 字段单位');unit.value=draft?.unit??semantic.unit??'';
     unit.placeholder=semantic.inferred_unit?'建议 '+semantic.inferred_unit:'—';
     unitCell.append(unit);
 
     const aggregationCell=el('td');
     const aggregation=el('select',undefined,'field profile-aggregation');
+    aggregation.setAttribute('aria-label',field.name+' 聚合方式');
     for(const [value,label] of Object.entries(aggregations)){
       const option=el('option',label);option.value=value;aggregation.append(option);
     }
@@ -252,7 +276,7 @@ function renderProfile(profile,tableName){
         if(roleSelect.value==='measure')update.aggregation=aggregation.value;
       }
       profileDrafts.set(key,update);
-      $('profile-save').disabled=busy||profileDrafts.size===0;
+      syncProfileDraftSummary(pending,unclassified);
       statusNode.textContent='待保存';
       statusNode.className='profile-status draft';
       statusNode.title='当前字段修改尚未保存';
@@ -269,7 +293,8 @@ function renderProfile(profile,tableName){
 
     row.append(
       name,type,
-      el('td',missing,'profile-number'),
+      nonNullCell,
+      missingCell,
       distinctCell,
       role,
       confidence,
