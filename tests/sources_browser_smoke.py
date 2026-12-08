@@ -1,5 +1,6 @@
 """Local file upload and source-bound conversations in real Chromium."""
 import base64
+import io
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from openpyxl import Workbook
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
 from sql_agent.web import create_app
@@ -243,9 +245,72 @@ def run():
                     encoded = base64.b64encode(bike_screenshot).decode()
                     for i in range(0,len(encoded),6000):
                         print('BIKE_DATASET_WORKBENCH_SCREENSHOT:'+encoded[i:i+6000])
+                # Phase D: XLSX multi-sheet navigation, field-quality counts, original headers and draft safety.
+                page.goto(url+'/sources')
+                workbook=Workbook()
+                events=workbook.active
+                events.title='Event Log'
+                events.append(['record id','amount','segment'])
+                events.append(['evt-1',12,'A'])
+                events.append(['evt-2',None,'B'])
+                events.append(['evt-3',20,'C'])
+                summary=workbook.create_sheet('Summary')
+                summary.append(['metric','value'])
+                summary.append(['events',3])
+                workbook_buffer=io.BytesIO()
+                workbook.save(workbook_buffer)
+                page.locator('#source-file').set_input_files({
+                    'name':'quality.xlsx',
+                    'mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    'buffer':workbook_buffer.getvalue()
+                })
+                page.locator('#source-name').fill('质量数据')
+                page.locator('#source-upload-button').click()
+                expect(page.locator('#detail-title')).to_have_text('质量数据')
+                expect(page.locator('#source-table-list .source-table-item')).to_have_count(2)
+                event_table=page.locator('#source-table-list .source-table-item').filter(has_text='Event_Log')
+                event_table.click()
+                expect(page.locator('#profile-fields tbody tr')).to_have_count(3)
+                amount_row=page.locator('#profile-fields tbody tr').filter(has_text='amount')
+                expect(amount_row.locator('.profile-non-null')).to_have_text('2')
+                expect(amount_row.locator('.profile-null-count > span')).to_have_text('1')
+                expect(amount_row.locator('.profile-null-count .profile-subvalue')).to_have_text('33.3% 缺失率')
+                record_row=page.locator('#profile-fields tbody tr').filter(has_text='record_id')
+                expect(record_row.locator('.profile-original-name')).to_have_text('原始名：record id')
+                segment_row=page.locator('#profile-fields tbody tr').filter(has_text='segment')
+                expect(segment_row.locator('.profile-status')).to_have_text('待确认')
+                segment_row.locator('.profile-role').select_option('dimension')
+                expect(segment_row.locator('.profile-status')).to_have_text('待保存')
+                expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
+                expect(page.locator('#profile-save')).to_have_text('保存 1 项修改')
+                dialogs=[]
+                def dismiss_beforeunload(dialog):
+                    dialogs.append(dialog.type)
+                    dialog.dismiss()
+                page.once('dialog',dismiss_beforeunload)
+                page.locator('#source-analyze').click()
+                expect(page).to_have_url(url+'/sources')
+                assert dialogs==['beforeunload'],dialogs
+                page.locator('#source-table-list .source-table-item').filter(has_text='Summary').click()
+                expect(page.locator('#table-row-count')).to_contain_text('1 行 · 2 列')
+                expect(page.locator('#source-preview tbody tr')).to_have_count(1)
+                expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
+                expect(page.locator('#profile-save')).to_have_text('保存 1 项修改')
+                page.locator('#source-table-list .source-table-item').filter(has_text='Event_Log').click()
+                segment_row=page.locator('#profile-fields tbody tr').filter(has_text='segment')
+                expect(segment_row.locator('.profile-role')).to_have_value('dimension')
+                expect(segment_row.locator('.profile-status')).to_have_text('待保存')
+                page.locator('#profile-save').click()
+                expect(page.locator('#source-message')).to_contain_text('字段语义已保存')
+                expect(page.locator('#profile-save')).to_have_text('保存字段设置')
+                expect(page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.profile-status')).to_have_text('已确认')
+                page.reload()
+                page.locator('.source-item[title="质量数据"]').click()
+                expect(page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.profile-status')).to_have_text('已确认')
+                expect(page.locator('#profile-fields tbody tr').filter(has_text='amount').locator('.profile-null-count > span')).to_have_text('1')
                 assert not errors,errors
                 browser.close()
-                print('V1.9 browser smoke: CSV import, semantic confirmation, source binding, archive, UCI Bike Sharing schema passed')
+                print('V1.9 browser smoke: CSV/XLSX import, multi-sheet preview, field quality, semantic drafts and source binding passed')
         finally:
             server.should_exit=True
             thread.join(timeout=10)
