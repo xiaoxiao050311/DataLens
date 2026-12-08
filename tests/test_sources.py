@@ -20,6 +20,14 @@ class SourceTests(unittest.TestCase):
             db.execute('CREATE TABLE demo (id INTEGER)')
         self.store = SourceStore(self.root / 'sources', self.demo)
 
+    def _recompute_profile(self, source_id):
+        cached = self.store.profile(source_id)
+        path, _ = self.store.resolve(source_id, allow_archived=True)
+        cached['version'] = -1
+        cached['signature'] = self.store._signature(path)
+        self.store._write_profile(self.store._profile_path(source_id), cached)
+        return self.store.profile(source_id)
+
     def test_csv(self):
         data = '城市,数量,金额,编码,城市\n长沙,3,2.5,001,湖南\n深圳,4,,002,广东\n'.encode('gb18030')
         source = self.store.import_file('销售.csv', data, '我的销售')
@@ -224,6 +232,11 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(semantic['source'], 'none')
         self.assertEqual(semantic['unit'], 'state code')
 
+        refreshed = self._recompute_profile(source['id'])
+        refreshed_semantic = refreshed['tables'][0]['columns'][0]['semantic']
+        self.assertEqual(refreshed_semantic['status'], 'needs_confirmation')
+        self.assertEqual(refreshed_semantic['unit'], 'state code')
+
         with self.assertRaises(SourceError):
             self.store.update_semantics(source['id'], [{
                 'table': table_name, 'column': column_name, 'aggregation': 'count'
@@ -246,6 +259,12 @@ class SourceTests(unittest.TestCase):
         self.assertFalse(field['semantic']['confirmed'])
         self.assertEqual(field['semantic']['unit'], 'USD')
         self.assertEqual(field['semantic']['aggregation'], 'avg')
+
+        refreshed = self._recompute_profile(source['id'])
+        refreshed_field = refreshed['tables'][0]['columns'][0]
+        self.assertEqual(refreshed_field['semantic']['status'], 'auto')
+        self.assertEqual(refreshed_field['semantic']['unit'], 'USD')
+        self.assertEqual(refreshed_field['semantic']['aggregation'], 'avg')
 
     def test_mixed_type_and_partial_date_columns_are_profiled_conservatively(self):
         data = (
