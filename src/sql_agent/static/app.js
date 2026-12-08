@@ -142,8 +142,10 @@ function renderDashboard(data) {
   const filters = data.filters || {};
   byId('overview-start-date').value = filters.start_date || '2025-01-01';
   byId('overview-end-date').value = filters.end_date || '2025-12-31';
-  setDashboardOptions(byId('overview-city'), filters.cities || [], filters.city || '', '全部城市');
-  setDashboardOptions(byId('overview-category'), filters.categories || [], filters.category || '', '全部类目');
+  const restoredFilters = dashboardUrlFilters;
+  setDashboardOptions(byId('overview-city'), filters.cities || [], restoredFilters?.city ?? filters.city ?? '', '全部城市');
+  setDashboardOptions(byId('overview-category'), filters.categories || [], restoredFilters?.category ?? filters.category ?? '', '全部类目');
+  dashboardUrlFilters = null;
   byId('overview-compare').value = filters.compare || 'none';
   const period = byId('overview-period');
   if (period) period.textContent = '统计周期：' + dashboardFormatDate(filters.start_date) + ' — ' + dashboardFormatDate(filters.end_date);
@@ -418,7 +420,6 @@ async function loadDashboard() {
   const restored = dashboardUrlFilters;
   const city = restored ? restored.city : byId('overview-city').value;
   const category = restored ? restored.category : byId('overview-category').value;
-  dashboardUrlFilters = null;
   if (city) params.set('city',city);
   if (category) params.set('category',category);
   persistDashboardUrl(startDate,endDate,city,category,byId('overview-compare').value);
@@ -443,7 +444,10 @@ function bindDashboardControls() {
     byId(id).addEventListener('change',()=>{byId('overview-range').value='custom';loadDashboard();});
   }
   for (const id of ['overview-city','overview-category','overview-compare']) {
-    byId(id).addEventListener('change',loadDashboard);
+    byId(id).addEventListener('change',()=>{
+      dashboardUrlFilters = null;
+      loadDashboard();
+    });
   }
   byId('overview-reset').addEventListener('click',()=>{
     const filters=dashboardData?.filters;
@@ -453,6 +457,7 @@ function bindDashboardControls() {
     byId('overview-city').value='';
     byId('overview-category').value='';
     byId('overview-compare').value='none';
+    dashboardUrlFilters = null;
     loadDashboard();
   });
   document.querySelectorAll('.dimension-tab').forEach(tab=>tab.addEventListener('click',()=>{
