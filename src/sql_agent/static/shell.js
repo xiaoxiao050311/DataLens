@@ -45,10 +45,6 @@
   }
 
   bindScrollSpy(
-    document.getElementById('overview-context'),
-    document.getElementById('overview')
-  );
-  bindScrollSpy(
     document.querySelector('.eval-context .context-nav'),
     document.querySelector('.eval-main')
   );
