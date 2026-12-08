@@ -1,5 +1,6 @@
 """SQLite handles must be closed before temporary fixtures are deleted on Windows."""
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,7 +43,7 @@ class DiagnosticTests(unittest.TestCase):
         from sql_agent.evaluation import evaluate_case, reference_result
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "fixture.db"
-            with sqlite3.connect(db) as conn:
+            with closing(sqlite3.connect(db)) as conn:
                 conn.execute("CREATE TABLE metrics(amount INTEGER)")
                 conn.execute("INSERT INTO metrics VALUES (1)")
             sql = "SELECT SUM(amount) FROM metrics"

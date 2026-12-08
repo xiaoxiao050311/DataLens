@@ -345,6 +345,11 @@ class EvaluationDatasetStore:
                     or preview["source_fingerprint"] != dataset["source_fingerprint"]
                     or preview["schema_fingerprint"] != dataset["schema_fingerprint"]):
                 raise DatasetStale("预览后数据源发生变化，请重新执行预览。")
+            expected_result = preview["expected_result"]
+            if answer_format == "scalar" and (
+                len(expected_result["columns"]) != 1 or len(expected_result["rows"]) != 1
+            ):
+                raise EvaluationDatasetError("标量回答评分要求参考结果恰好为 1 行、1 列。")
             if len(dataset["cases"]) >= MAX_CASES:
                 raise EvaluationDatasetError("每个测试集最多包含 100 道测试题。")
             case = {

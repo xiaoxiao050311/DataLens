@@ -7,13 +7,12 @@
     if (cls) el.className = cls;
     return el;
   };
-  const state = { catalog: null, selected: new Map(), cases: [], safetyCases: [], custom: new Set(['Q01','Q10']),
-    scope: 'quick', run: null, activeRun: null, history: [], selectedHistoryId: null, mode: 'live', busy: false, historyBusy: false, pollBusy: false, generation: 0, safetyCount: 20, maxModels: 4,
+  const state = { catalog: null, selected: new Map(), cases: [], safetyCases: [], custom: new Set(),
+    scope: 'custom', run: null, activeRun: null, history: [], selectedHistoryId: null, mode: 'live', busy: false, historyBusy: false, pollBusy: false, generation: 0, safetyCount: 20, maxModels: 4,
     comparisonSort: {key:'overall',direction:'desc'} };
-  const categories = {aggregate:'聚合统计',time:'时间趋势',city:'城市分析',category:'品类分析',
-    product:'商品分析',join:'跨表查询',advanced:'进阶查询',refusal:'拒答测试'};
+  const categories = {};
   const labels = {idle:'未开始',running:'运行中',cancelling:'停止中',completed:'已完成',failed:'失败',cancelled:'已停止'};
-  const phases = {preparing:'正在创建独立评估数据库并验证参考 SQL…',safety:'正在运行 SQL 安全回归…',
+  const phases = {preparing:'正在准备自定义数据源快照…',safety:'正在运行 SQL 安全回归…',
     evaluating:'正在评估模型…',cleanup:'正在释放并清理临时数据库…',saving:'正在保存本地报告…',finished:'任务已结束。'};
   const active = () => state.activeRun && ['running','cancelling'].includes(state.activeRun.status);
   const key = (provider, model) => JSON.stringify([provider,model]);

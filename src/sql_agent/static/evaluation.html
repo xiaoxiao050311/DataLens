@@ -62,12 +62,11 @@
             <div class="field-foot"><a href="/settings">前往系统设置配置模型 <span aria-hidden="true">↗</span></a><span>最多选择 4 个模型</span></div>
           </div>
           <div class="config-column">
-            <div class="field-head"><h3>测试范围 <span id="eval-case-count" class="count-chip">2 题</span></h3></div>
-            <p class="hint">同一批任务使用相同的题目和数据，保证比较口径一致。</p>
-            <div class="scope-grid" role="radiogroup" aria-label="测试范围">
-              <label class="scope-option"><input type="radio" name="eval-scope" value="quick" checked><span><strong>快速测试</strong><small>2 题 · 销售额、月度趋势</small></span><span class="scope-num">02</span></label>
-              <label class="scope-option"><input type="radio" name="eval-scope" value="full"><span><strong>完整评估</strong><small>30 道 SQL 题 + 5 道拒答题</small></span><span class="scope-num">35</span></label>
-              <label class="scope-option"><input type="radio" name="eval-scope" value="custom"><span><strong>自定义题目</strong><small>按业务类别或单题选择</small></span><span class="scope-num">···</span></label>
+            <div class="field-head"><h3>测试范围 <span id="eval-case-count" class="count-chip">0 题</span></h3></div>
+            <p class="hint">选择已创建的自定义测试集；没有参考标准的测试题只统计执行成功率和耗时。</p>
+            <div class="custom-dataset-empty">
+              <p class="hint">自定义测试集管理正在接入。评估只使用你选择的数据源和明确确认的参考结果。</p>
+              <a class="text-button" href="/sources">管理数据源 <span aria-hidden="true">↗</span></a>
             </div>
             <div id="eval-custom" class="custom-cases" hidden><div class="custom-toolbar"><label for="eval-category" class="visually-hidden">筛选题目类别</label><select id="eval-category" class="field"><option value="all">全部题型</option></select><button id="eval-select-visible" type="button" class="text-button">选择当前分类</button><button id="eval-clear-cases" type="button" class="text-button">清空</button></div><div id="eval-case-list" class="case-list"></div></div>
           </div>
