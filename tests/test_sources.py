@@ -149,6 +149,23 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(semantic['suggested_role'], 'geo')
         self.assertEqual(semantic['status'], 'needs_confirmation')
 
+    def test_metadata_only_update_does_not_confirm_suggested_role(self):
+        source = self.store.import_file('states.csv', b'state\\nCA\\nNY')
+        updated = self.store.update_semantics(source['id'], [{
+            'table': 'states', 'column': 'state', 'unit': 'state code'
+        }])
+        semantic = updated['tables'][0]['columns'][0]['semantic']
+        self.assertIsNone(semantic['role'])
+        self.assertEqual(semantic['suggested_role'], 'geo')
+        self.assertEqual(semantic['status'], 'needs_confirmation')
+        self.assertEqual(semantic['source'], 'none')
+        self.assertEqual(semantic['unit'], 'state code')
+
+        with self.assertRaises(SourceError):
+            self.store.update_semantics(source['id'], [{
+                'table': 'states', 'column': 'state', 'aggregation': 'count'
+            }])
+
     def test_semantic_update_rejects_unknown_column(self):
         source = self.store.import_file('inventory.csv', b'item,quantity\nTea,4')
         with self.assertRaises(SourceError):
