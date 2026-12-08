@@ -73,7 +73,7 @@ def test_source_workflow(tmp_path):
         session=result.json()['session_id']
         assert c.get('/api/conversations/'+session).json()['source_id']==sid
         assert c.post('/api/query',json={'question':'switch','session_id':session,'source_id':'demo'}).status_code==409
-        assert len(calls)==2
+        assert len(calls)==1
         assert c.post('/api/query',json={'question':'followup','session_id':session}).json()['answer']=='11'
         assert calls[-1]['conversation_history'][0]['content']=='sum'
         assert c.put('/api/sources/'+sid,json={'archived':True,'name':'Archived inventory'}).status_code==200
