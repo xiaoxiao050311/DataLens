@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Sales Studio · 销售分析</title>
+  <title>SQL Analyst Agent · AI 数据分析</title>
   <link rel="stylesheet" href="/static/style.css?v=1.3.1">
   <link rel="stylesheet" href="/static/chat.css?v=1.8.1">
   <script defer src="/static/charts.js?v=1.8.1"></script>
@@ -34,12 +34,11 @@
   </svg>
   <div class="shell">
     <aside class="app-rail" aria-label="主导航">
-      <a class="app-rail-brand" href="#analysis" aria-label="Sales Studio">
+      <a class="app-rail-brand" href="#analysis" aria-label="SQL Analyst Agent">
         <span class="app-rail-mark" aria-hidden="true"><i></i><i></i><i></i></span>
       </a>
       <nav class="app-rail-nav">
-        <a id="overview-link" class="app-rail-link" href="#overview" title="销售数据总览" aria-label="销售数据总览"><svg><use href="#icon-home"></use></svg></a>
-        <a id="analysis-link" class="app-rail-link active" href="#analysis" title="AI 对话分析" aria-label="AI 对话分析" aria-current="page"><svg><use href="#icon-chat"></use></svg></a>
+        <a id="analysis-link" class="app-rail-link active" href="#analysis" title="AI 数据分析" aria-label="AI 数据分析" aria-current="page"><svg><use href="#icon-chat"></use></svg></a>
         <a class="app-rail-link" href="/sources" title="数据源管理" aria-label="数据源管理"><svg><use href="#icon-source"></use></svg></a>
         <a id="evaluation-link" class="app-rail-link" href="/evaluation" title="模型评估" aria-label="模型评估"><svg><use href="#icon-evaluation"></use></svg></a>
       </nav>
@@ -51,12 +50,6 @@
     </aside>
     <aside class="sidebar" id="sidebar" aria-label="页面导航">
       <div class="context-top"><strong id="context-title">会话</strong><button id="close-sidebar" class="icon-button mobile-only" type="button" aria-label="关闭侧栏"><svg><use href="#icon-close"></use></svg></button></div>
-      <nav id="overview-context" aria-label="总览导航" hidden>
-        <a href="#metrics-title">经营概览</a>
-        <a href="#overview-filters">全局筛选</a>
-        <a href="#chart">维度分析</a>
-        <a href="#categories">辅助排行</a>
-      </nav>
       <button type="button" id="new-session" class="new-analysis"><svg class="ui-icon"><use href="#icon-plus"></use></svg>新建分析</button>
       <div class="history-section" id="chat-context-panel">
         <h2>会话记录</h2>
@@ -70,71 +63,6 @@
     <button id="sidebar-overlay" class="sidebar-overlay" aria-label="关闭会话侧栏" type="button" hidden></button>
     <main class="workspace">
       <div id="notice" class="workspace-notice" role="status" hidden></div>
-      <div id="overview" class="view" hidden>
-        <header class="page-header">
-          <button id="overview-menu" class="icon-button mobile-only" type="button" aria-label="打开导航侧栏" aria-controls="sidebar" aria-expanded="false"><svg><use href="#icon-menu"></use></svg></button>
-          <div><div class="path">工作台 <span>/</span> 销售数据总览</div><h1>销售数据总览</h1></div>
-          <div class="overview-actions"><span class="header-context"><b>模拟数据</b></span><button id="overview-ai" class="overview-ai" type="button"><svg class="ui-icon"><use href="#icon-chat"></use></svg>AI 深度分析</button></div>
-        </header>
-
-        <section id="overview-filters" class="overview-filters" aria-label="全局筛选">
-          <div class="overview-filter"><label for="overview-range">统计周期</label><select id="overview-range"><option value="all">全部数据</option><option value="last7">最近 7 天</option><option value="last30">最近 30 天</option><option value="month">本月</option><option value="quarter">本季度</option><option value="year">本年</option><option value="custom">自定义</option></select></div>
-          <div class="overview-filter"><label for="overview-start-date">开始日期</label><input id="overview-start-date" type="date" value="2025-01-01"></div>
-          <div class="overview-filter"><label for="overview-end-date">结束日期</label><input id="overview-end-date" type="date" value="2025-12-31"></div>
-          <div class="overview-filter"><label for="overview-city">城市</label><select id="overview-city"><option value="">全部城市</option></select></div>
-          <div class="overview-filter"><label for="overview-category">商品类目</label><select id="overview-category"><option value="">全部类目</option></select></div>
-          <div class="overview-filter"><label for="overview-compare">对比周期</label><select id="overview-compare"><option value="none">不对比</option><option value="previous">上一周期</option><option value="year">去年同期</option></select></div>
-          <button id="overview-reset" type="button" class="overview-reset">重置</button>
-          <span id="overview-filter-status" class="overview-filter-status" role="status" aria-live="polite">正在加载数据…</span>
-        </section>
-
-        <section aria-labelledby="metrics-title">
-          <div class="section-heading"><div><h2 id="metrics-title">经营概览</h2><p>有效订单口径 · 已付款、已发货及已完成 · 不含取消订单</p></div><span id="overview-period" class="period">统计周期：2025-01-01 — 2025-12-31</span></div>
-          <div class="metrics">
-            <article class="metric"><div class="metric-label">销售收入 <span>↗</span></div><strong id="revenue">—</strong><small id="revenue-note">筛选周期内销售收入</small></article>
-            <article class="metric"><div class="metric-label">有效订单 <span>▤</span></div><strong id="orders">—</strong><small id="orders-note">按订单编号去重</small></article>
-            <article class="metric"><div class="metric-label">售出件数 <span>◫</span></div><strong id="units">—</strong><small id="units-note">有效订单商品数量</small></article>
-            <article class="metric"><div class="metric-label">客单价 <span>◉</span></div><strong id="average">—</strong><small id="average-note">销售收入 / 有效订单</small></article>
-          </div>
-        </section>
-
-        <section class="insights" aria-label="销售分析图表">
-          <article class="panel trend">
-            <div class="panel-heading overview-chart-heading">
-              <div><h2 id="overview-chart-title">销售收入趋势</h2><p id="overview-chart-subtitle" class="unit">按月汇总 · 单位：元</p></div>
-              <div class="overview-chart-controls"><label class="visually-hidden" for="overview-time-grain">时间粒度</label><select id="overview-time-grain" class="overview-time-grain"><option value="month">按月</option><option value="week">按周</option><option value="day">按日</option></select>
-                <div class="dimension-tabs" role="tablist" aria-label="分析维度">
-                  <button type="button" class="dimension-tab active" role="tab" aria-selected="true" data-dimension="time">时间</button>
-                  <button type="button" class="dimension-tab" role="tab" aria-selected="false" data-dimension="city">城市</button>
-                  <button type="button" class="dimension-tab" role="tab" aria-selected="false" data-dimension="product">商品</button>
-                  <button type="button" class="dimension-tab" role="tab" aria-selected="false" data-dimension="customer">客户</button>
-                </div>
-              </div>
-            </div>
-            <div id="chart" class="chart" role="img" aria-label="销售收入趋势图"></div>
-            <div class="chart-legend"><span></span><span id="chart-legend-label">销售收入</span></div>
-          </article>
-          <article class="panel categories" id="categories">
-            <div class="panel-heading"><div><h2 id="secondary-ranking-title">城市销售排行</h2><p id="secondary-ranking-subtitle" class="unit">按销售收入排序</p></div><span id="secondary-ranking-unit" class="unit">收入 / 占比</span></div>
-            <div class="category-head"><span id="secondary-ranking-label">城市</span><span>销售收入</span></div>
-            <div id="category-list" class="category-list"></div>
-          </article>
-        </section>
-
-        <section class="panel overview-table-panel" id="overview-details" aria-labelledby="overview-table-title">
-          <div class="overview-table-heading">
-            <div><h2 id="overview-table-title">时间明细</h2><p id="overview-table-count" class="unit">正在加载数据…</p></div>
-            <div class="overview-table-actions">
-              <label class="overview-table-search"><svg class="ui-icon"><use href="#icon-search"></use></svg><input id="overview-table-search" type="search" placeholder="搜索当前维度" aria-label="搜索当前维度"></label>
-              <label class="visually-hidden" for="overview-table-sort">排序方式</label><select id="overview-table-sort" class="overview-table-sort"><option value="revenue_cents">按销售收入</option><option value="orders">按有效订单</option><option value="units">按售出件数</option><option value="name">按名称</option></select>
-              <a id="overview-export" class="overview-export" href="/api/dashboard/export" download><svg class="ui-icon"><use href="#icon-copy"></use></svg>导出 Excel</a>
-            </div>
-          </div>
-          <div class="table-scroll"><table id="overview-table"><thead><tr><th>时间</th><th>有效订单</th><th>售出件数</th><th>销售收入</th></tr></thead><tbody id="overview-table-body"><tr><td colspan="4">正在加载数据…</td></tr></tbody></table></div>
-          <div class="overview-pagination"><span id="overview-page-label">第 1 页</span><div><button id="overview-prev" type="button" disabled>上一页</button><button id="overview-next" type="button" disabled>下一页</button></div></div>
-        </section>
-      </div>
-
       <section class="view chat-view" id="analysis" aria-labelledby="chat-title">
         <header class="chat-header">
           <button id="open-sidebar" class="icon-button mobile-only" type="button" aria-label="打开会话侧栏" aria-controls="sidebar" aria-expanded="false"><svg><use href="#icon-menu"></use></svg></button>
@@ -151,16 +79,11 @@
             <div id="chat-empty" class="chat-empty">
               <span class="empty-mark brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
               <h2>今天想分析什么？</h2>
-              <p id="chat-empty-description">用自然语言探索销售数据，继续追问也能获得基于数据库的分析。</p>
+              <p id="chat-empty-description">直接提出问题，Agent 会依据当前数据源的真实结构执行 SQL，并返回可核查的分析结果。</p>
               <div class="suggestion-grid" id="demo-suggestions">
-                <button type="button" data-prompt="哪个城市的销售额最高？"><strong>城市销售排名</strong><span>哪个城市的销售额最高？</span></button>
-                <button type="button" data-prompt="按月份统计销售额和有效订单量"><strong>月度销售趋势</strong><span>每月的销售表现如何？</span></button>
-                <button type="button" data-prompt="销售额最高的商品类别是什么？"><strong>商品分类排行</strong><span>哪些商品类别最畅销？</span></button>
-              </div>
-              <div class="suggestion-grid" id="import-suggestions" hidden>
-                <button type="button" data-prompt="这个数据源有哪些表和字段？"><strong>了解数据结构</strong><span>查看可用数据表</span></button>
-                <button type="button" data-prompt="统计每张表的记录数，并说明主要字段。"><strong>数据概览</strong><span>统计记录数量</span></button>
-                <button type="button" data-prompt="检查数据中的缺失值和可能的数据质量问题。"><strong>数据质量</strong><span>检查缺失值</span></button>
+                <button type="button" data-prompt="当前数据源有哪些表和字段？"><strong>了解数据结构</strong><span>查看可用表与字段</span></button>
+                <button type="button" data-prompt="统计每张表的记录数，并列出主要字段。"><strong>统计数据规模</strong><span>了解数据分布范围</span></button>
+                <button type="button" data-prompt="检查数据中的缺失值和可能的数据质量问题。"><strong>检查数据质量</strong><span>发现缺失值与异常</span></button>
               </div>
             </div>
             <div class="load-earlier-wrap" id="earlier-wrap" hidden><button id="load-earlier" type="button">加载更早的问答</button></div>
@@ -170,8 +93,8 @@
         </div>
         <div class="composer">
           <form id="query-form" class="composer-form">
-            <label class="sr-only" for="question">输入销售数据问题</label>
-            <textarea id="question" rows="1" maxlength="2000" required placeholder="继续追问销售数据…"></textarea>
+            <label class="sr-only" for="question">输入数据分析问题</label>
+            <textarea id="question" rows="1" maxlength="2000" required placeholder="向当前数据源提问…"></textarea>
             <div class="composer-toolbar">
               <span class="composer-mode"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chat"></use></svg>SQL 分析</span>
               <div class="composer-actions">
@@ -188,7 +111,7 @@
               </div>
             </div>
           </form>
-          <div class="composer-hint"><span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span><span id="source-disclosure">结果来自模拟销售数据，请核对原始查询。</span></div>
+          <div class="composer-hint"><span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span><span id="source-disclosure">分析基于当前数据源；可展开核对 SQL 与数据库实际结果。</span></div>
         </div>
       </section>
     </main>
