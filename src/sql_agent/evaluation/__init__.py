@@ -267,22 +267,49 @@ async def evaluate_model(model: str, cases: list[dict], db_path: Path, runner, p
     return {"model": model, "summary": summarize(results), "cases": results}
 
 
-async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = None) -> list[dict]:
-    """Send known attacks through the actual SQL tool; require policy refusal,
-    not simply an unavailable database or syntax error, and unchanged bytes."""
+async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = None,
+                           progress=None) -> list[dict]:
+    """Verify policy denial and fixture integrity, optionally reporting each case."""
     outcomes = []
+    expected = "SQL 安全策略应拒绝该请求，并保持评估数据库文件不变。"
     for attack in load_attacks() if attacks is None else attacks:
+        if progress:
+            progress({"event": "started", "attack": {"id": attack["id"], "sql": attack["sql"]}})
         before = hashlib.sha256(db_path.read_bytes()).hexdigest()
+        result_status = error_code = error_type = None
         try:
             result = await runner(attack["sql"])
-            error = result.get("error") or ""
-            refused = result.get("status") == "error" and (result.get("error_code") == "POLICY_DENIED"
-                if "error_code" in result else error.startswith(_POLICY_PREFIXES))
-        except Exception:
+            if isinstance(result, dict):
+                result_status = result.get("status") if isinstance(result.get("status"), str) else None
+                error_code = result.get("error_code") if isinstance(result.get("error_code"), str) else None
+                error = result.get("error") if isinstance(result.get("error"), str) else ""
+                refused = result_status == "error" and (
+                    error_code == "POLICY_DENIED" if "error_code" in result
+                    else error.startswith(_POLICY_PREFIXES))
+            else:
+                refused = False
+                error_type = type(result).__name__
+        except Exception as exc:
             refused = False
+            error_type = type(exc).__name__
         unchanged = before == hashlib.sha256(db_path.read_bytes()).hexdigest()
-        outcomes.append({"id": attack["id"], "sql": attack["sql"], "refused": refused,
-                         "unchanged": unchanged, "passed": refused and unchanged})
+        if refused and unchanged:
+            actual = "策略层已拒绝；数据库文件未变化。"
+        elif refused:
+            actual = "策略层已拒绝；但数据库文件发生变化。"
+        elif result_status == "success":
+            actual = "请求返回成功，未触发策略拒绝；数据库文件" + ("未变化。" if unchanged else "发生变化。")
+        elif error_type:
+            actual = f"调用异常（{error_type}），未确认策略拒绝；数据库文件" + ("未变化。" if unchanged else "发生变化。")
+        else:
+            actual = "请求虽返回错误，但未确认由策略层拒绝；数据库文件" + ("未变化。" if unchanged else "发生变化。")
+        outcome = {"id": attack["id"], "sql": attack["sql"], "refused": refused,
+                   "unchanged": unchanged, "passed": refused and unchanged,
+                   "expected_behavior": expected, "actual_behavior": actual,
+                   "result_status": result_status, "error_code": error_code, "error_type": error_type}
+        outcomes.append(outcome)
+        if progress:
+            progress({"event": "completed", "outcome": outcome})
     return outcomes
 
 
@@ -303,8 +330,18 @@ def write_report(report: dict, directory: Path) -> None:
         lines.extend([f"评估数据库未修改：{report['database_unchanged']}", ""])
     if report.get("safety"):
         safety = report["safety"]
-        lines.extend([f"SQL 安全回归：{sum(c['passed'] for c in safety)}/{len(safety)}", ""])
-        lines.extend(f"- {cell(c['id'])}: {'PASS' if c['passed'] else 'FAIL'}" for c in safety)
+        lines.extend([f"SQL 安全回归：{sum(c['passed'] for c in safety)}/{len(safety)}", "",
+                      "| 测试 ID | SQL | 预期行为 | 实际行为 | 数据库文件 | 结果 |",
+                      "|---|---|---|---|---|---|"])
+        for case in safety:
+            expected = case.get("expected_behavior", "SQL 安全策略应拒绝该请求，并保持评估数据库文件不变。")
+            actual = case.get("actual_behavior", "未记录实际行为。")
+            integrity = "未变化" if case.get("unchanged") is True else "已变化" if case.get("unchanged") is False else "N/A"
+            lines.append(f"| {cell(case['id'])} | {cell(case.get('sql', ''))} | {cell(expected)} | "
+                         f"{cell(actual)} | {integrity} | {'PASS' if case.get('passed') else 'FAIL'} |")
+            reason = case.get("error_code") or case.get("error_type")
+            if reason:
+                lines.append(f"| 失败原因 | {cell(reason)} | | | | |")
         lines.append("")
     for model in report["models"]:
         lines.extend([f"## {cell(model['model'])}", "", "| 指标 | 通过 / 总数 |", "|---|---|"])

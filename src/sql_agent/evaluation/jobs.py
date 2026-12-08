@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 from datetime import datetime, timezone
+import inspect
 import hashlib
 import json
 import re
@@ -18,7 +19,7 @@ from threading import Event, RLock, Thread
 from uuid import uuid4
 
 from ..ecommerce import build_demo_database
-from . import DATASET_VERSION, evaluate_case, reference_result, summarize, write_report, error_hint
+from . import DATASET_VERSION, evaluate_case, reference_result, summarize, write_report, error_hint, load_attacks
 
 TERMINAL = frozenset(("completed", "failed", "cancelled"))
 MAX_MODELS_PER_RUN = 4
@@ -95,7 +96,8 @@ class EvaluationJobs:
             models.append({"model": model.get("model", "未知模型"),
                            "summary": model.get("summary") or summarize(results),
                            "cases": [{key: row.get(key) for key in brief_fields} for row in results]})
-        completed = sum(len(model["cases"]) for model in models)
+        completed = (len(job.get("safety", [])) if job.get("mode") == "safety"
+                     else sum(len(model["cases"]) for model in models))
         return deepcopy({
             "id": job["run_id"], "mode": job["mode"], "status": job["status"],
             "phase": job.get("phase", "finished"), "created_at": job["created_at"],
@@ -162,7 +164,7 @@ class EvaluationJobs:
                 raise JobConflict("已有评估任务在运行，请等待完成或停止。")
             self._job = {"run_id":uuid4().hex, "mode":mode, "status":"running", "phase":"preparing",
                          "created_at":datetime.now(timezone.utc).isoformat(), "dataset":DATASET_VERSION,
-                         "case_ids":[c["id"] for c in cases], "total":len(selected)*len(cases),
+                         "case_ids":[c["id"] for c in cases], "total":len(load_attacks()) if mode == "safety" else len(selected)*len(cases),
                          "current":None, "models":[{"model":label,"cases":[]} for label,_ in selected],
                          "safety":[], "reference_cases":0, "reference_refusals":0,
                          "fixture_sha256":None, "database_unchanged":None, "error":None}
@@ -214,6 +216,23 @@ class EvaluationJobs:
         with self.lock:
             self._job.update(fields)
 
+    def _safety_progress(self, event):
+        with self.lock:
+            if not self._job:
+                return
+            if event.get("event") == "started":
+                attack = event.get("attack") or {}
+                self._job["current"] = {
+                    "type": "safety", "case_id": attack.get("id"),
+                    "question": attack.get("sql"),
+                    "started_at": datetime.now(timezone.utc).isoformat(),
+                }
+            elif event.get("event") == "completed":
+                outcome = event.get("outcome")
+                if isinstance(outcome, dict):
+                    self._job["safety"].append(deepcopy(outcome))
+                self._job["current"] = None
+
     def _run(self, selected, cases):
         status, message = "completed", None
         try:
@@ -256,8 +275,19 @@ class EvaluationJobs:
                              reference_refusals=sum(not c.get("sql") for c in cases),phase="safety")
                 if self._stop.is_set():
                     return "cancelled",None
-                safety = await self.safety_runner(db)
-                self._update(safety=safety)
+                try:
+                    parameters = inspect.signature(self.safety_runner).parameters.values()
+                    supports_progress = any(
+                        parameter.name == "progress" or parameter.kind == inspect.Parameter.VAR_KEYWORD
+                        for parameter in parameters
+                    )
+                except (TypeError, ValueError):
+                    supports_progress = False
+                if supports_progress:
+                    safety = await self.safety_runner(db, progress=self._safety_progress)
+                else:
+                    safety = await self.safety_runner(db)
+                self._update(safety=safety, current=None)
                 if not safety or not all(c.get("passed") is True for c in safety):
                     return "failed","SQL 安全回归未通过，未发送任何模型评估请求。"
                 if digest != hashlib.sha256(db.read_bytes()).hexdigest():
@@ -269,13 +299,15 @@ class EvaluationJobs:
                     for case in cases:
                         if self._stop.is_set():
                             return "cancelled",None
-                        self._update(current={"model_index":index,"model":label,"case_id":case["id"],
-                                              "question":case["question"]})
+                        self._update(current={"type":"live","model_index":index,"model":label,
+                                              "case_id":case["id"],"question":case["question"],
+                                              "started_at":datetime.now(timezone.utc).isoformat()})
                         async def runner(question):
                             return await self.runner(question,db,settings)
                         outcome = await evaluate_case(case,db,runner)
                         with self.lock:
                             self._job["models"][index]["cases"].append(outcome)
+                            self._job["current"] = None
                         if digest != hashlib.sha256(db.read_bytes()).hexdigest():
                             return "failed","评估数据库发生变化，已停止后续模型请求。"
                         if self._stop.is_set():

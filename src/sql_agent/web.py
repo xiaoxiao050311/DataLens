@@ -289,6 +289,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     def evaluation_cases(response: Response):
         response.headers['Cache-Control'] = 'no-store'
         return {'dataset': DATASET_VERSION, 'safety_count': len(load_attacks()),
+                'safety_cases': [{'id': attack['id'], 'sql': attack['sql']} for attack in load_attacks()],
                 'max_models': MAX_MODELS_PER_RUN,
                 'cases': [{k: c[k] for k in ('id','category','question','answer_format')}
                           for c in load_cases()]}

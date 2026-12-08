@@ -33,7 +33,7 @@ def select_models(store, selections):
     return [(label, settings.validated())]
 
 
-async def run_safety(db_path):
+async def run_safety(db_path, progress=None):
     from fastmcp import Client
     from ..agent import _stdio_transport
     from ..sql_result import decode_sql_result
@@ -46,7 +46,7 @@ async def run_safety(db_path):
         probe = await runner("SELECT COUNT(*) FROM orders")
         if probe["status"] != "success" or probe["rows"] != [[1800]]:
             raise RuntimeError("SQL safety probe failed")
-        return await evaluate_attacks(db_path, runner)
+        return await evaluate_attacks(db_path, runner, progress=progress)
 
 
 async def run_live(db_path, selected, cases):
