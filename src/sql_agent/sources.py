@@ -341,26 +341,37 @@ class SourceStore:
                     if column is None:
                         raise SourceError('数据表或字段不存在，请刷新后重试。')
 
-                    role = update.get('role')
-                    if role not in {'time', 'dimension', 'measure', 'identifier', 'status', 'geo', 'text', 'boolean', 'unknown'}:
-                        raise SourceError('字段语义角色不受支持。')
                     semantic = column['semantic']
-                    semantic.update({
-                        'role': role,
-                        'status': 'confirmed',
-                        'source': 'user',
-                        'confirmed': True,
-                        'confirmed_at': datetime.now(timezone.utc).isoformat(),
-                    })
-                    if role == 'measure':
+                    has_role = 'role' in update
+                    has_aggregation = 'aggregation' in update
+                    has_unit = 'unit' in update
+                    if not (has_role or has_aggregation or has_unit):
+                        raise SourceError('请至少提供一个字段语义修改项。')
+
+                    role = update.get('role')
+                    if has_role:
+                        if role not in {'time', 'dimension', 'measure', 'identifier', 'status', 'geo', 'text', 'boolean', 'unknown'}:
+                            raise SourceError('字段语义角色不受支持。')
+                        semantic.update({
+                            'role': role,
+                            'status': 'confirmed',
+                            'source': 'user',
+                            'confirmed': True,
+                            'confirmed_at': datetime.now(timezone.utc).isoformat(),
+                        })
+
+                    effective_role = semantic.get('role')
+                    if has_aggregation:
                         aggregation = update.get('aggregation')
                         if aggregation not in (None, 'none', 'sum', 'avg', 'min', 'max', 'count', 'count_distinct'):
                             raise SourceError('指标聚合方式不受支持。')
-                        if 'aggregation' in update:
-                            semantic['aggregation'] = None if aggregation in (None, 'none') else aggregation
-                    else:
+                        if effective_role != 'measure':
+                            raise SourceError('请先将字段确认为数值指标，再设置聚合方式。')
+                        semantic['aggregation'] = None if aggregation in (None, 'none') else aggregation
+                    elif has_role and effective_role != 'measure':
                         semantic['aggregation'] = None
-                    if role == 'measure' and column.get('storage_type') in {'INTEGER', 'REAL', 'NUMERIC'} and column.get('non_null_count', 0):
+
+                    if effective_role == 'measure' and column.get('storage_type') in {'INTEGER', 'REAL', 'NUMERIC'} and column.get('non_null_count', 0):
                         quoted_table = quote(table_name)
                         quoted_column = quote(column_name)
                         column['minimum'], column['maximum'] = db.execute(
@@ -369,7 +380,8 @@ class SourceStore:
                     else:
                         column['minimum'] = None
                         column['maximum'] = None
-                    if 'unit' in update:
+
+                    if has_unit:
                         unit = update.get('unit')
                         semantic['unit'] = (unit.strip()[:32] or None) if isinstance(unit, str) else None
 
