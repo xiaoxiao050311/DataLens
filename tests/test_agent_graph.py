@@ -344,7 +344,6 @@ async def test_run_agent_appends_source_semantics_to_system_prompt(monkeypatch):
         "平均延迟是多少？",
         llm_client=client,
         verbose=False,
-        data_source_kind="imported",
         semantic_context=semantic_context,
     )
 
