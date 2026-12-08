@@ -230,6 +230,9 @@ function renderProfile(profile,tableName){
     const draft=profileDrafts.get(key);
     let roleConfirmed=draft?.role!==undefined&&draft?.role!==null
       || semantic.role!==undefined&&semantic.role!==null;
+    // Metadata edits must not implicitly turn an auto-applied role into a user-confirmed role.
+    let roleEdited=draft?.role!==undefined&&draft?.role!==null;
+    let aggregationEdited=draft?.aggregation!==undefined&&draft?.aggregation!==null;
     roleSelect.value=draft?.role||semantic.role||semantic.suggested_role||'unknown';
     role.append(roleSelect);
 
@@ -248,7 +251,7 @@ function renderProfile(profile,tableName){
       confirmButton.type='button';
       confirmButton.addEventListener('click',()=>{
         roleSelect.value=semantic.suggested_role||'unknown';
-        roleConfirmed=true;
+        roleConfirmed=true;roleEdited=true;
         aggregation.disabled=!roleConfirmed||roleSelect.value!=='measure';
         if(aggregation.disabled)aggregation.value='none';
         else if(semantic.recommended_aggregation)aggregation.value=semantic.recommended_aggregation;
@@ -278,10 +281,8 @@ function renderProfile(profile,tableName){
 
     const markDirty=()=>{
       const update={table:tableName,column:field.name,unit:unit.value};
-      if(roleConfirmed){
-        update.role=roleSelect.value;
-        if(roleSelect.value==='measure')update.aggregation=aggregation.value;
-      }
+      if(roleEdited)update.role=roleSelect.value;
+      if(roleSelect.value==='measure'&&aggregationEdited)update.aggregation=aggregation.value;
       profileDrafts.set(key,update);
       const counts=profilePendingCounts(fields,tableName);
       syncProfileDraftSummary(counts.pending,counts.unclassified);
@@ -291,12 +292,12 @@ function renderProfile(profile,tableName){
       if(confirmButton&&roleConfirmed){confirmButton.textContent='待保存';confirmButton.disabled=true;}
     };
     roleSelect.addEventListener('change',()=>{
-      roleConfirmed=true;
+      roleConfirmed=true;roleEdited=true;
       aggregation.disabled=roleSelect.value!=='measure';
       if(aggregation.disabled)aggregation.value='none';
       markDirty();
     });
-    aggregation.addEventListener('change',markDirty);
+    aggregation.addEventListener('change',()=>{aggregationEdited=true;markDirty();});
     unit.addEventListener('input',markDirty);
 
     row.append(
