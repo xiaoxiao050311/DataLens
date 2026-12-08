@@ -227,7 +227,7 @@ function renderProfile(profile,tableName){
     }
     aggregation.value=draft?.aggregation??semantic.aggregation??'none';
     aggregation.title=semantic.recommended_aggregation?'系统建议：'+(aggregations[semantic.recommended_aggregation]||semantic.recommended_aggregation):'';
-    aggregation.disabled=roleSelect.value!=='measure';
+    aggregation.disabled=!roleConfirmed||roleSelect.value!=='measure';
     aggregationCell.append(aggregation);
 
     const markDirty=()=>{
