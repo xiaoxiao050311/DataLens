@@ -142,7 +142,7 @@ class SourceTests(unittest.TestCase):
         self.assertNotEqual(semantic['suggested_role'], 'boolean')
 
     def test_ambiguous_state_field_requires_confirmation(self):
-        source = self.store.import_file('states.csv', b'state\nCA\nNY')
+        source = self.store.import_file('states.csv', '\n'.join(['state', 'CA', 'NY']).encode())
         profile = self.store.profile(source['id'])
         semantic = profile['tables'][0]['columns'][0]['semantic']
         self.assertIsNone(semantic['role'])
