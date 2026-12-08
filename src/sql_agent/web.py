@@ -91,7 +91,7 @@ class SourceUpdate(BaseModel):
 class SemanticFieldUpdate(BaseModel):
     table: str = Field(min_length=1, max_length=100)
     column: str = Field(min_length=1, max_length=64)
-    role: Literal['time', 'dimension', 'measure', 'identifier', 'status', 'geo', 'text', 'boolean', 'unknown']
+    role: Literal['time', 'dimension', 'measure', 'identifier', 'status', 'geo', 'text', 'boolean', 'unknown'] | None = None
     aggregation: Literal['sum', 'avg', 'min', 'max', 'count', 'count_distinct', 'none'] | None = None
     unit: str | None = Field(default=None, max_length=32)
 
