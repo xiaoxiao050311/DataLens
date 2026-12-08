@@ -143,7 +143,10 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(fields['dteday']['semantic']['suggested_role'], 'time')
         self.assertEqual(fields['dteday']['semantic']['status'], 'needs_confirmation')
         self.assertEqual(fields['workingday']['semantic']['role'], 'boolean')
-        self.assertEqual(fields['holiday']['semantic']['role'], 'boolean')
+        # The sampled rows contain only holiday=0, so a binary role cannot be inferred safely.
+        self.assertIsNone(fields['holiday']['semantic']['role'])
+        self.assertIsNone(fields['holiday']['semantic']['suggested_role'])
+        self.assertEqual(fields['holiday']['semantic']['status'], 'unclassified')
         self.assertEqual(fields['season']['semantic']['suggested_role'], 'dimension')
         self.assertEqual(fields['cnt']['semantic']['suggested_role'], 'measure')
         # A unique numeric row index is not silently accepted as a business measure.
