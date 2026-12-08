@@ -137,7 +137,7 @@ function renderSourceControls() {
     available.push({id:chatState.sourceId,name:chatState.active.source_name || '原数据源',archived:true});
   }
   const options = available.map(s => {
-    const option = node('option','',s.name + (s.archived ? '（不可用于新分析）' : ''));
+    const option = node('option','',s.name + (s.archived ? '（已归档）' : ''));
     option.value = s.id;
     return option;
   });
