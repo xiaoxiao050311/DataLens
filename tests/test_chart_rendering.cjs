@@ -74,6 +74,34 @@ test('native SVG line skips null points, exposes exact values and keyboard reado
   assert.match(target.textContent,/无数据.*不按 0 处理/);
 }));
 
+test('chart grid exposes count-aware layouts and keeps generic field labels neutral', () => withDOM(() => {
+  const target = new Element('div');
+  const makeQuery = (metricCount, offset = 0) => query(
+    ['group_key', ...Array.from({length:metricCount}, (_,i) => 'metric_' + (offset+i+1))],
+    [['north', ...Array.from({length:metricCount}, (_,i) => i+1)],
+     ['south', ...Array.from({length:metricCount}, (_,i) => (i+1)*2)]]
+  );
+  const cases = [
+    {count:1, queries:[makeQuery(1)]},
+    {count:2, queries:[makeQuery(2)]},
+    {count:3, queries:[makeQuery(3)]},
+    {count:4, queries:[makeQuery(2),makeQuery(2,2)]},
+    {count:5, queries:[makeQuery(3),makeQuery(2,3)]},
+    {count:6, queries:[makeQuery(3),makeQuery(3,3)]}
+  ];
+  for (const item of cases) {
+    assert.equal(charts.renderCharts(target,item.queries,true),item.count);
+    const grid = byClass(target,'query-chart-grid')[0];
+    assert.ok(grid.className.split(/\\s+/).includes('charts-count-' + item.count),grid.className);
+    assert.equal(byClass(target,'query-chart-card').length,item.count);
+  }
+  charts.renderCharts(target,[makeQuery(1)],true);
+  assert.equal(byClass(target,'chart-source')[0].textContent,
+    '查询 1 · 分组字段：group_key · 2 个类别');
+  assert.match(byClass(target,'query-chart-title')[0].textContent,/metric_1/);
+  assert.doesNotMatch(target.textContent,/销售额|商品类别|订单量|城市/);
+}));
+
 test('category and composition charts render direct labels and never leak prior data', () => withDOM(() => {
   const target = new Element('div');
   charts.renderCharts(target,[query(['city','profit_cny'],[['A',-10],['B',30]])]);
