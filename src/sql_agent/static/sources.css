@@ -167,3 +167,5 @@
 
 #profile-fields .profile-subvalue,#profile-fields .profile-range{display:block;margin-top:3px;color:#8a98ac;font-size:9px;font-weight:400;white-space:nowrap;font-variant-numeric:tabular-nums}
 #profile-fields .profile-range{color:#52866b}
+
+#profile-fields .profile-subvalue,#profile-fields .profile-range{line-height:1.35;margin-top:4px}
