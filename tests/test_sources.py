@@ -151,8 +151,10 @@ class SourceTests(unittest.TestCase):
 
     def test_metadata_only_update_does_not_confirm_suggested_role(self):
         source = self.store.import_file('states.csv', b'state\\nCA\\nNY')
+        table_name = source['tables'][0]['name']
+        column_name = source['tables'][0]['columns'][0]['name']
         updated = self.store.update_semantics(source['id'], [{
-            'table': 'states', 'column': 'state', 'unit': 'state code'
+            'table': table_name, 'column': column_name, 'unit': 'state code'
         }])
         semantic = updated['tables'][0]['columns'][0]['semantic']
         self.assertIsNone(semantic['role'])
@@ -163,7 +165,7 @@ class SourceTests(unittest.TestCase):
 
         with self.assertRaises(SourceError):
             self.store.update_semantics(source['id'], [{
-                'table': 'states', 'column': 'state', 'aggregation': 'count'
+                'table': table_name, 'column': column_name, 'aggregation': 'count'
             }])
 
     def test_semantic_update_rejects_unknown_column(self):
