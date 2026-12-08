@@ -11,12 +11,6 @@ textarea:focus::placeholder{color:transparent}
 @media(max-width:680px){.history-head,.history-row{grid-template-columns:105px minmax(0,1fr) 82px}.history-actions{gap:3px}}
 
 @media(min-width:1001px){
-  #overview:not([hidden]){min-height:calc(100vh - 173px);display:flex;flex-direction:column}
-  #overview .insights{flex:1}
-  #overview .trend,#overview .categories{display:flex;flex-direction:column}
-  #overview .chart{flex:1;min-height:174px}
-  #overview .category-list{flex:1;display:flex;flex-direction:column;justify-content:space-evenly}
-  #overview .metric strong{font-size:clamp(18px,1.8vw,27px);white-space:nowrap}
 }
 .query-progress{margin-top:18px;padding:16px;border:1px solid #dfece4;background:#f7fbf8;border-radius:5px}
 .progress-heading{display:flex;justify-content:space-between;gap:12px;color:#315b40;font-size:12px;font-weight:600}
