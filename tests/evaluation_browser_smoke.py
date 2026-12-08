@@ -96,7 +96,16 @@ def run():
                 page.reload()
                 expect(page.locator('#eval-status')).to_have_text('已完成',timeout=15000)
                 expect(page.locator('#eval-progress-text')).to_contain_text('4 / 4')
-                expect(page.locator('#eval-comparison tbody tr')).to_have_count(2)
+                if errors:
+                    raise AssertionError('Evaluation page JavaScript errors: '+repr(errors))
+                try:
+                    expect(page.locator('#eval-comparison tbody tr')).to_have_count(2)
+                except AssertionError:
+                    snapshot=page.evaluate("fetch('/api/evaluation/run',{cache:'no-store'}).then(r=>r.json())")
+                    print('EVALUATION_DEBUG_STATUS:',page.locator('#eval-status').inner_text())
+                    print('EVALUATION_DEBUG_CONTEXT:',page.locator('#eval-result-context').inner_text())
+                    print('EVALUATION_DEBUG_RUN:',json.dumps(snapshot,ensure_ascii=False))
+                    raise
                 expect(page.locator('#eval-timeline .timeline-row')).to_have_count(4)
                 expect(page.locator('#eval-chart-sql .metric-chart-row')).to_have_count(2)
                 expect(page.locator('#eval-chart-answer .metric-chart-row')).to_have_count(2)
