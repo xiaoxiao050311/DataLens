@@ -7,22 +7,30 @@
     if (cls) el.className = cls;
     return el;
   };
-  const state = { catalog: null, selected: new Map(), cases: [], safetyCases: [], custom: new Set(),
-    scope: 'custom', run: null, activeRun: null, history: [], selectedHistoryId: null, mode: 'live', busy: false, historyBusy: false, pollBusy: false, generation: 0, safetyCount: 20, maxModels: 4,
-    comparisonSort: {key:'overall',direction:'desc'} };
+  const state = {
+    catalog:null, selected:new Map(), cases:[], safetyCases:[], custom:new Set(),
+    sources:[], datasets:[], dataset:null, preview:null, editingCaseId:null, editingDatasetId:null,
+    historySelection:new Set(), run:null, activeRun:null, history:[], selectedHistoryId:null,
+    mode:'live', busy:false, historyBusy:false, pollBusy:false, generation:0, safetyCount:20, maxModels:4,
+    comparisonSort:{key:'overall',direction:'desc'}
+  };
   const categories = {};
   const labels = {idle:'未开始',running:'运行中',cancelling:'停止中',completed:'已完成',failed:'失败',cancelled:'已停止'};
   const phases = {preparing:'正在准备自定义数据源快照…',safety:'正在运行 SQL 安全回归…',
     evaluating:'正在评估模型…',cleanup:'正在释放并清理临时数据库…',saving:'正在保存本地报告…',finished:'任务已结束。'};
   const active = () => state.activeRun && ['running','cancelling'].includes(state.activeRun.status);
   const key = (provider, model) => JSON.stringify([provider,model]);
-  const pickedCases = () => state.cases.filter(c => state.scope === 'full' ||
-    (state.scope === 'quick' ? ['Q01','Q10'].includes(c.id) : state.custom.has(c.id))).map(c => c.id);
+  const pickedCases = () => state.cases.filter(c => state.custom.has(c.id)
+    && !c.needs_confirmation && !(c.reference_sql && !c.expected_result)).map(c => c.id);
 
-  async function api(path, body) {
-    const response = await fetch(path, body === undefined ? {cache:'no-store'} : {
-      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), cache:'no-store'
-    });
+  async function api(path, body, method) {
+    const verb = method || (body === undefined ? 'GET' : 'POST');
+    const options = {method:verb, cache:'no-store'};
+    if (body !== undefined) {
+      options.headers = {'Content-Type':'application/json'};
+      options.body = JSON.stringify(body);
+    }
+    const response = await fetch(path, options);
     let data;
     try { data = await response.json(); } catch (_) { throw new Error('服务暂不可用，请检查本地工作台。'); }
     if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '请求失败，请检查输入。');
@@ -35,16 +43,32 @@
 
   function updateConfig() {
     const chosen = pickedCases();
+    const selected = state.cases.filter(c => state.custom.has(c.id));
+    const pending = selected.some(c => c.needs_confirmation || (c.reference_sql && !c.expected_result));
+    const stale = !state.dataset || state.dataset.stale || !state.dataset.source_available || state.dataset.source_archived;
+    const locked = Boolean(active() || state.busy);
     $('eval-model-count').textContent = state.selected.size + ' / ' + state.maxModels;
-    $('eval-case-count').textContent = chosen.length + ' 题';
+    $('eval-case-count').textContent = chosen.length + ' / ' + state.cases.length + ' 题';
     $('eval-estimate').textContent = '预计 ' + (state.selected.size * chosen.length) + ' 题次（' +
       state.selected.size + ' 模型 × ' + chosen.length + ' 题）';
-    const locked = Boolean(active() || state.busy);
-    $('eval-start').disabled = locked || !state.selected.size || !chosen.length;
+    $('eval-start').disabled = locked || stale || pending || !state.selected.size || !chosen.length;
     $('eval-safety-start').disabled = locked;
     $('eval-refresh-models').disabled = locked;
-    document.querySelectorAll('input[name=eval-scope], #eval-case-list input, #eval-select-visible, #eval-clear-cases')
-      .forEach(el => {el.disabled=locked;});
+    $('eval-dataset-select').disabled = locked || !state.datasets.length;
+    $('eval-dataset-create').disabled = locked;
+    $('eval-dataset-rename').disabled = locked || !state.dataset;
+    $('eval-dataset-duplicate').disabled = locked || !state.dataset;
+    $('eval-dataset-delete').disabled = locked || !state.dataset;
+    $('eval-case-add').disabled = locked || stale;
+    $('eval-case-select-all').disabled = locked || stale || !state.cases.length;
+    $('eval-case-delete-selected').disabled = locked || !selected.length;
+    $('eval-case-list').querySelectorAll('input[type=checkbox]').forEach(el => {
+      const item = state.cases.find(c => c.id === el.dataset.caseId);
+      el.disabled = locked || stale || Boolean(item?.needs_confirmation || (item?.reference_sql && !item?.expected_result));
+    });
+    $('eval-case-list').querySelectorAll('[data-case-edit],[data-case-delete]').forEach(el => {
+      el.disabled = locked || stale;
+    });
     $('eval-model-list').querySelectorAll('input').forEach(el => {
       el.disabled = locked || (!el.checked && state.selected.size >= state.maxModels);
     });
@@ -97,29 +121,351 @@
   }
 
   function visibleCases() {
-    const category=$('eval-category').value;
-    return state.cases.filter(c => category==='all' || c.category===category);
+    const category = $('eval-category').value;
+    return state.cases.filter(c => category === 'all' || c.category === category);
   }
+
+  function renderDatasetSelector() {
+    const select = $('eval-dataset-select');
+    const previous = state.dataset?.id || select.value;
+    select.replaceChildren(make('option','选择自定义测试集'));
+    select.options[0].value = '';
+    for (const item of state.datasets) {
+      const option = make('option', item.name + (item.stale ? ' · 已过期' : ''));
+      option.value = item.id;
+      select.append(option);
+    }
+    if (state.datasets.some(item => item.id === previous)) select.value = previous;
+  }
+
+  function renderDatasetMeta() {
+    const target = $('eval-dataset-meta');
+    target.replaceChildren();
+    const dataset = state.dataset;
+    if (!dataset) {
+      target.hidden = true;
+      $('eval-dataset-empty').hidden = false;
+      $('eval-dataset-empty').textContent = state.sources.length
+        ? '创建一个测试集，并绑定要评估的数据源。'
+        : '请先导入 CSV 或 XLSX 数据源。';
+      return;
+    }
+    target.hidden = false;
+    $('eval-dataset-empty').hidden = state.cases.length > 0;
+    $('eval-dataset-empty').textContent = state.cases.length
+      ? '' : '这个测试集还没有题目，点击“添加题目”开始创建。';
+    target.append(make('span', dataset.source_name || '数据源不可用', 'dataset-source-name'));
+    target.append(make('span', dataset.case_count + ' 道题', 'dataset-meta-item'));
+    if (dataset.stale) target.append(make('span','数据源已变化 · 请复制并重新确认','dataset-state warning'));
+    else if (dataset.source_archived || !dataset.source_available)
+      target.append(make('span','数据源不可用','dataset-state warning'));
+    else if (dataset.needs_confirmation_count)
+      target.append(make('span',dataset.needs_confirmation_count + ' 道题待确认','dataset-state warning'));
+    else target.append(make('span','基准已确认','dataset-state ready'));
+  }
+
   function renderCases() {
-    const list=$('eval-case-list');list.replaceChildren();
+    const list = $('eval-case-list');
+    list.replaceChildren();
+    const select = $('eval-category');
+    const previousCategory = select.value || 'all';
+    select.replaceChildren(make('option','全部分类'));
+    select.options[0].value = 'all';
+    for (const category of new Set(state.cases.map(c => c.category || '自定义'))) {
+      const option = make('option', categories[category] || category);
+      option.value = category;
+      select.append(option);
+    }
+    select.value = [...select.options].some(o => o.value === previousCategory) ? previousCategory : 'all';
+
     for (const item of visibleCases()) {
-      const label=make('label',null,'case-option'), checkbox=make('input');
-      checkbox.type='checkbox';checkbox.checked=state.custom.has(item.id);
-      checkbox.addEventListener('change',()=> {
-        if (checkbox.checked) state.custom.add(item.id);else state.custom.delete(item.id);
+      const row = make('div', null, 'case-option');
+      const checkbox = make('input');
+      checkbox.type = 'checkbox';
+      checkbox.dataset.caseId = item.id;
+      checkbox.checked = state.custom.has(item.id);
+      checkbox.setAttribute('aria-label','选择题目 ' + item.id);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) state.custom.add(item.id);
+        else state.custom.delete(item.id);
         updateConfig();
       });
-      label.append(checkbox,make('strong',item.id),make('span',item.question));list.append(label);
+      const main = make('div', null, 'case-option-main');
+      main.append(make('strong',item.id),make('span',item.question));
+      const meta = make('div',null,'case-option-meta');
+      meta.append(make('span',item.category || '自定义','case-category'));
+      if (item.needs_confirmation || (item.reference_sql && !item.expected_result))
+        meta.append(make('span','待确认','case-pending'));
+      else if (!item.reference_sql) meta.append(make('span','探索题','case-unscored'));
+      else meta.append(make('span',item.answer_format==='none'?'SQL 评分':item.answer_format==='scalar'?'单值':'表格','case-format'));
+      const actions = make('div',null,'case-option-actions');
+      const edit = make('button','编辑','text-button');
+      edit.type = 'button'; edit.dataset.caseEdit = item.id;
+      const remove = make('button','删除','text-button danger');
+      remove.type = 'button'; remove.dataset.caseDelete = item.id;
+      actions.append(edit,remove);
+      row.append(checkbox,main,meta,actions);
+      list.append(row);
     }
+    $('eval-case-select-all').textContent = visibleCases().length &&
+      visibleCases().every(item => state.custom.has(item.id)) ? '取消全选' : '全选';
+    renderDatasetMeta();
     updateConfig();
   }
 
-  async function loadCases() {
-    const data=await api('/api/evaluation/cases');
-    state.cases=data.cases;state.safetyCases=data.safety_cases||[];state.safetyCount=data.safety_count;state.maxModels=data.max_models;
-    const select=$('eval-category');
-    for (const cat of new Set(data.cases.map(c=>c.category))) {
-      const option=make('option',categories[cat] || cat);option.value=cat;select.append(option);
+  async function loadDataset(id) {
+    if (!id) {
+      state.dataset = null; state.cases = []; state.custom.clear();
+      renderDatasetSelector(); renderCases(); return;
+    }
+    const data = await api('/api/evaluation/datasets/' + encodeURIComponent(id));
+    state.dataset = data.dataset;
+    state.cases = data.dataset.cases || [];
+    state.custom.clear();
+    renderDatasetSelector();
+    renderCases();
+  }
+
+  async function loadDatasetCatalog(preferredId) {
+    const [sources, datasets] = await Promise.all([
+      api('/api/sources'), api('/api/evaluation/datasets')
+    ]);
+    state.sources = (sources || []).filter(source => !source.archived);
+    state.datasets = datasets.items || [];
+    renderDatasetSelector();
+    const wanted = preferredId || state.dataset?.id || $('eval-dataset-select').value ||
+      state.datasets[0]?.id || '';
+    if (wanted && state.datasets.some(item => item.id === wanted)) await loadDataset(wanted);
+    else await loadDataset('');
+    renderSources();
+  }
+
+  function renderSources() {
+    const select = $('eval-dataset-source');
+    const previous = select.value;
+    select.replaceChildren(make('option','选择数据源'));
+    select.options[0].value = '';
+    for (const source of state.sources) {
+      const option = make('option',source.name + ' · ' + (source.row_count || 0) + ' 行');
+      option.value = source.id;
+      select.append(option);
+    }
+    if (state.sources.some(source => source.id === previous)) select.value = previous;
+    $('eval-dataset-save').disabled = !state.sources.length && !state.editingDatasetId;
+  }
+
+  function openDatasetDialog(editing) {
+    state.editingDatasetId = editing && state.dataset ? state.dataset.id : null;
+    $('eval-dataset-dialog-title').textContent = state.editingDatasetId ? '编辑测试集' : '新建测试集';
+    $('eval-dataset-name').value = state.dataset?.name || '';
+    $('eval-dataset-description').value = state.dataset?.description || '';
+    renderSources();
+    $('eval-dataset-source').value = state.dataset?.source_id || '';
+    $('eval-dataset-source').disabled = Boolean(state.editingDatasetId);
+    $('eval-dataset-dialog').showModal();
+    $('eval-dataset-name').focus();
+  }
+
+  async function saveDataset() {
+    const name = $('eval-dataset-name').value.trim();
+    const description = $('eval-dataset-description').value.trim();
+    if (!name) return notice('请填写测试集名称。');
+    try {
+      let id;
+      if (state.editingDatasetId) {
+        id = state.editingDatasetId;
+        await api('/api/evaluation/datasets/' + encodeURIComponent(id),{name,description},'PUT');
+      } else {
+        const source_id = $('eval-dataset-source').value;
+        if (!source_id) return notice('请选择一个数据源。');
+        const data = await api('/api/evaluation/datasets',{source_id,name,description});
+        id = data.dataset.id;
+      }
+      $('eval-dataset-dialog').close();
+      state.editingDatasetId = null;
+      await loadDatasetCatalog(id);
+      notice('');
+    } catch (error) { notice(error.message); }
+  }
+
+  async function duplicateDataset() {
+    if (!state.dataset) return;
+    try {
+      const data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/duplicate',{});
+      await loadDatasetCatalog(data.dataset.id);
+      notice(data.dataset.needs_confirmation_count
+        ? '测试集已复制。数据源版本变化，原参考结果需要逐题重新确认。'
+        : '测试集已复制。');
+    } catch (error) { notice(error.message); }
+  }
+
+  async function deleteDataset() {
+    if (!state.dataset || !window.confirm('删除这个测试集？已生成的评估历史不会删除。')) return;
+    try {
+      const id = state.dataset.id;
+      await api('/api/evaluation/datasets/' + encodeURIComponent(id),undefined,'DELETE');
+      state.dataset = null;
+      await loadDatasetCatalog();
+      notice('');
+    } catch (error) { notice(error.message); }
+  }
+
+  function clearCasePreview() {
+    state.preview = null;
+    $('eval-case-preview-result').hidden = true;
+    $('eval-case-preview-result').replaceChildren();
+    $('eval-case-preview-state').textContent = '尚未预览';
+    $('eval-case-confirm').disabled = true;
+  }
+
+  function openCaseDialog(caseId) {
+    if (!state.dataset) return notice('请先选择自定义测试集。');
+    if (state.dataset.stale || !state.dataset.source_available || state.dataset.source_archived)
+      return notice('当前数据源版本不可用，请先复制测试集并重新确认。');
+    const item = state.cases.find(c => c.id === caseId);
+    state.editingCaseId = item?.id || null;
+    $('eval-case-dialog-title').textContent = item ? '编辑测试题' : '添加测试题';
+    $('eval-case-question').value = item?.question || '';
+    $('eval-case-category').value = item?.category || '自定义';
+    $('eval-case-format').value = item?.answer_format || 'none';
+    $('eval-case-sql').value = item?.reference_sql || '';
+    $('eval-case-tolerance').value = String(item?.tolerance ?? 0.000001);
+    $('eval-case-ordered').checked = Boolean(item?.ordered);
+    $('eval-case-save-unscored').hidden = Boolean(item?.reference_sql);
+    clearCasePreview();
+    $('eval-case-dialog').showModal();
+    $('eval-case-question').focus();
+  }
+
+  async function suggestSql() {
+    if (!state.dataset) return notice('请先选择自定义测试集。');
+    const question = $('eval-case-question').value.trim();
+    if (!question) return notice('请先填写用户问题。');
+    const selected = [...state.selected.values()][0];
+    const button = $('eval-case-suggest');
+    button.disabled = true;
+    try {
+      const body = {question};
+      if (selected) {
+        body.model_provider_id = selected.provider_id;
+        body.model_id = selected.model;
+      }
+      const data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases/suggest-sql',body);
+      $('eval-case-sql').value = data.sql;
+      clearCasePreview();
+      $('eval-case-preview-state').textContent = 'SQL 已生成，请预览并确认结果。';
+    } catch (error) { notice(error.message); }
+    finally { button.disabled = false; }
+  }
+
+  async function previewCase() {
+    if (!state.dataset) return;
+    const question = $('eval-case-question').value.trim();
+    const reference_sql = $('eval-case-sql').value.trim();
+    if (!question || !reference_sql) return notice('请填写问题和参考 SQL。');
+    $('eval-case-preview').disabled = true;
+    $('eval-case-preview-state').textContent = '正在执行只读预览…';
+    try {
+      const data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases/preview',
+        {question,reference_sql});
+      state.preview = data.preview;
+      const target = $('eval-case-preview-result');
+      target.replaceChildren(make('p',data.preview.expected_result.rows.length + ' 行 · ' +
+        data.preview.expected_result.columns.length + ' 列','hint'));
+      target.append(evidenceTable(data.preview.expected_result));
+      target.hidden = false;
+      $('eval-case-preview-state').textContent = '预览成功 · 等待确认';
+      $('eval-case-confirm').disabled = false;
+      notice('');
+    } catch (error) {
+      clearCasePreview();
+      $('eval-case-preview-state').textContent = '预览失败';
+      notice(error.message);
+    } finally { $('eval-case-preview').disabled = false; }
+  }
+
+  async function confirmCase() {
+    if (!state.preview || !state.dataset) return;
+    const body = {
+      preview_id:state.preview.preview_id, confirmed:true,
+      category:$('eval-case-category').value.trim() || '自定义',
+      answer_format:$('eval-case-format').value,
+      ordered:$('eval-case-ordered').checked,
+      tolerance:Number($('eval-case-tolerance').value)
+    };
+    if (state.editingCaseId) body.case_id = state.editingCaseId;
+    $('eval-case-confirm').disabled = true;
+    try {
+      const data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases/confirm',body);
+      const id = data.case.id;
+      $('eval-case-dialog').close();
+      await loadDatasetCatalog(state.dataset.id);
+      state.custom.add(id);
+      renderCases();
+      notice('');
+    } catch (error) {
+      $('eval-case-confirm').disabled = false;
+      notice(error.message);
+    }
+  }
+
+  async function saveUnscoredCase() {
+    if (!state.dataset) return;
+    const question = $('eval-case-question').value.trim();
+    const category = $('eval-case-category').value.trim() || '自定义';
+    if (!question) return notice('请填写用户问题。');
+    const existing = state.cases.find(c => c.id === state.editingCaseId);
+    if (existing?.reference_sql) return notice('已确认参考基准的题目不能直接改为探索题，请新建探索题。');
+    try {
+      let data;
+      if (state.editingCaseId) {
+        data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) +
+          '/cases/' + encodeURIComponent(state.editingCaseId),
+          {question,category,answer_format:'none'},'PUT');
+      } else {
+        data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases/unscored',
+          {question,category});
+      }
+      const id = data.case.id;
+      $('eval-case-dialog').close();
+      await loadDatasetCatalog(state.dataset.id);
+      state.custom.add(id);
+      renderCases();
+      notice('');
+    } catch (error) { notice(error.message); }
+  }
+
+  async function deleteCase(caseId) {
+    if (!state.dataset || !window.confirm('删除这道测试题？')) return;
+    try {
+      await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) +
+        '/cases/' + encodeURIComponent(caseId),undefined,'DELETE');
+      state.custom.delete(caseId);
+      await loadDatasetCatalog(state.dataset.id);
+      notice('');
+    } catch (error) { notice(error.message); }
+  }
+
+  async function deleteSelectedCases() {
+    const ids = [...state.custom];
+    if (!state.dataset || !ids.length || !window.confirm('删除所选的 ' + ids.length + ' 道测试题？')) return;
+    try {
+      for (const id of ids) {
+        await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) +
+          '/cases/' + encodeURIComponent(id),undefined,'DELETE');
+      }
+      state.custom.clear();
+      await loadDatasetCatalog(state.dataset.id);
+      notice('');
+    } catch (error) { notice(error.message); }
+  }
+
+  function selectAllVisibleCases() {
+    const visible = visibleCases();
+    const allSelected = visible.length && visible.every(item => state.custom.has(item.id));
+    for (const item of visible) {
+      if (allSelected) state.custom.delete(item.id);
+      else if (!item.needs_confirmation && !(item.reference_sql && !item.expected_result)) state.custom.add(item.id);
     }
     renderCases();
   }
@@ -524,14 +870,22 @@
   }
   async function start(mode) {
     if (state.busy || active()) return;
-    state.selectedHistoryId=null;applyMode(mode);
-    state.busy=true;state.generation++;updateConfig();notice('');
+    if (mode === 'live' && (!state.dataset || state.dataset.stale || !pickedCases().length)) {
+      notice('请选择可用的自定义测试集和已确认的测试题。');
+      return;
+    }
+    state.selectedHistoryId = null;
+    applyMode(mode);
+    state.busy = true; state.generation++; updateConfig(); notice('');
     try {
-      const body=mode==='safety'?{mode:'safety'}:{mode:'live',models:[...state.selected.values()],case_ids:pickedCases(),confirmed:true};
-      const data=await api('/api/evaluation/run',body);
+      const body = mode === 'safety' ? {mode:'safety'} : {
+        mode:'live', dataset_id:state.dataset.id, models:[...state.selected.values()],
+        case_ids:pickedCases(), confirmed:true
+      };
+      const data = await api('/api/evaluation/run',body);
       render(data.run);
-    } catch (error) {notice(error.message);}
-    finally {state.busy=false;updateConfig();refreshStatus();}
+    } catch (error) { notice(error.message); }
+    finally { state.busy = false; updateConfig(); refreshStatus(); }
   }
   async function cancel() {
     if (!active() || state.busy) return;
@@ -543,13 +897,32 @@
 
   $('eval-model-search').addEventListener('input',renderModels);
   $('eval-refresh-models').addEventListener('click',()=>loadModels().catch(error=>notice(error.message)));
-  document.querySelectorAll('input[name=eval-scope]').forEach(input=>input.addEventListener('change',()=>{
-    state.scope=input.value;$('eval-custom').hidden=state.scope!=='custom';renderCases();}));
+  $('eval-dataset-select').addEventListener('change',()=>loadDataset($('eval-dataset-select').value).catch(error=>notice(error.message)));
+  $('eval-dataset-create').addEventListener('click',()=>openDatasetDialog(false));
+  $('eval-dataset-rename').addEventListener('click',()=>openDatasetDialog(true));
+  $('eval-dataset-duplicate').addEventListener('click',duplicateDataset);
+  $('eval-dataset-delete').addEventListener('click',deleteDataset);
+  $('eval-dataset-save').addEventListener('click',saveDataset);
+  $('eval-case-add').addEventListener('click',()=>openCaseDialog(null));
+  $('eval-case-select-all').addEventListener('click',selectAllVisibleCases);
+  $('eval-case-delete-selected').addEventListener('click',deleteSelectedCases);
+  $('eval-case-list').addEventListener('click',event=>{
+    const edit=event.target.closest('[data-case-edit]');
+    const remove=event.target.closest('[data-case-delete]');
+    if(edit)openCaseDialog(edit.dataset.caseEdit);
+    else if(remove)deleteCase(remove.dataset.caseDelete);
+  });
   $('eval-category').addEventListener('change',renderCases);
-  $('eval-select-visible').addEventListener('click',()=>{visibleCases().forEach(c=>state.custom.add(c.id));renderCases();});
-  $('eval-clear-cases').addEventListener('click',()=>{state.custom.clear();renderCases();});
+  $('eval-case-suggest').addEventListener('click',suggestSql);
+  $('eval-case-preview').addEventListener('click',previewCase);
+  $('eval-case-confirm').addEventListener('click',confirmCase);
+  $('eval-case-save-unscored').addEventListener('click',saveUnscoredCase);
+  $('eval-case-question').addEventListener('input',clearCasePreview);
+  $('eval-case-sql').addEventListener('input',clearCasePreview);
   $('eval-start').addEventListener('click',()=>{
-    $('eval-confirm-description').textContent='将运行 '+state.selected.size+' 个模型，每个模型 '+pickedCases().length+' 道题，共 '+(state.selected.size*pickedCases().length)+' 题次。';
+    $('eval-confirm-description').textContent='将在“'+(state.dataset?.name||'自定义测试集')+'”上运行 '+
+      state.selected.size+' 个模型，每个模型 '+pickedCases().length+' 道题，共 '+
+      (state.selected.size*pickedCases().length)+' 题次。';
     $('eval-confirm').showModal();
   });
   $('eval-confirm-run').addEventListener('click',()=>{$('eval-confirm').close();start('live');});
@@ -558,6 +931,9 @@
   $('eval-tab-safety').addEventListener('click',()=>selectMode('safety'));
   $('eval-new').addEventListener('click',newEvaluation);
   $('eval-history-search').addEventListener('input',renderHistory);
+  $('eval-history-select-all').addEventListener('click',toggleHistorySelection);
+  $('eval-history-delete-selected').addEventListener('click',()=>deleteHistory(false));
+  $('eval-history-clear-all').addEventListener('click',()=>deleteHistory(true));
   $('eval-cancel').addEventListener('click',cancel);
   document.querySelectorAll('#eval-comparison [data-sort]').forEach(button=>button.addEventListener('click',()=>{
     const key=button.dataset.sort;
@@ -569,7 +945,7 @@
   document.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',()=>$(button.dataset.close).close()));
   for (const id of ['eval-case-model','eval-filter-status','eval-filter-query'])
     $(id).addEventListener(id==='eval-filter-query'?'input':'change',renderCaseTable);
-  Promise.allSettled([loadModels(),loadCases(),loadHistory(),refreshStatus()]).then(results=>{
+  Promise.allSettled([loadModels(),loadDatasetCatalog(),loadHistory(),refreshStatus()]).then(results=>{
     for (const result of results) if (result.status==='rejected') notice(result.reason.message);
     if(state.activeRun){applyMode(state.activeRun.mode);if(!state.selectedHistoryId)render(state.activeRun);}
     else if(state.history.length){applyMode(state.history[0].mode);selectHistory(state.history[0].id);}
@@ -583,4 +959,5 @@
       if(Number.isFinite(started))node.textContent=elapsedText(Date.now()-started);
     });
   },1000);
+})();
 })();
