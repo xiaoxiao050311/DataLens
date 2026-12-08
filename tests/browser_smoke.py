@@ -400,9 +400,15 @@ def run():
                 print('V1.8 export QA: all six real downloads succeeded without model calls')
                 # Narrow view stacks both metrics, and restores two columns on desktop.
                 page.set_viewport_size({'width':390,'height':844})
+                page.locator('#chat-scroll').evaluate('(el) => el.scrollTop=0')
                 first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
                 assert abs(first['x'] - second['x']) < 2 and second['y'] > first['y']
                 assert page.evaluate('document.documentElement.scrollWidth') <= 390
+                mobile_screenshot = page.screenshot(type='jpeg',quality=48)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(mobile_screenshot).decode()
+                    for i in range(0, len(encoded), 6000):
+                        print('MOBILE_CHART_SCREENSHOT:' + encoded[i:i+6000])
                 page.set_viewport_size({'width':1705,'height':901})
                 page.locator('.raw-result-details summary').first.click()
                 expect(page.locator('.raw-result-details').first).to_have_attribute('open','')
