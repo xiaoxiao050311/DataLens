@@ -15,11 +15,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, SecretStr
 import httpx
 
 from .execution import ExecutionTrace, GenerationStopped, check_stop
 from .agent import extract_final_text, run_agent, test_model_connection
+from .semantic_context import build_semantic_context
 from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .ecommerce import DEMO_DB, ROOT, build_demo_database, get_dashboard
@@ -581,7 +583,17 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         question, revision, context, source_id, query_path, source, settings = prepared
         try:
             check_stop(cancelled)
+            try:
+                profile = await run_in_threadpool(sources.profile, source_id)
+                semantic_context = build_semantic_context(profile)
+            except Exception:
+                # The live Schema remains usable if optional profile metadata is unavailable.
+                semantic_context = ""
+                if event_sink:
+                    event_sink({'type': 'semantic_context_warning'})
+
             options = {'data_source_kind': 'imported'} if source_id != DEMO_ID else {}
+            options['semantic_context'] = semantic_context
             if event_sink:
                 options.update(event_sink=event_sink, cancelled=cancelled)
             result = await runner(question, db_path=query_path, verbose=False, conversation_history=context,
