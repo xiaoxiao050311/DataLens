@@ -5,7 +5,7 @@ from sql_agent.web import create_app
 
 
 def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_path):
-    with TestClient(create_app(tmp_path/'sales.db', tmp_path/'history.db'),
+    with TestClient(create_app(tmp_path/'history.db'),
                     base_url='http://localhost') as client:
         response = client.get('/settings')
         assert response.status_code == 200
@@ -24,7 +24,7 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
 
 
 def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
-    with TestClient(create_app(tmp_path/'sales.db', tmp_path/'history.db'),
+    with TestClient(create_app(tmp_path/'history.db'),
                     base_url='http://localhost') as client:
         for path in ('/', '/sources', '/evaluation'):
             response = client.get(path)
