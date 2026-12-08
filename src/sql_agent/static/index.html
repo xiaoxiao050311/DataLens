@@ -19,8 +19,7 @@
   <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
     <symbol id="icon-source" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
     <symbol id="icon-evaluation" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12l2 2 4-4M8 17h8"/></symbol>
-    <symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
-    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/></symbol>
     <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="7.2"/><path d="m16 16 5 5"/></symbol>
     <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M3.5 21v-1.5A6.5 6.5 0 0 1 10 13h4a6.5 6.5 0 0 1 6.5 6.5V21Z"/></symbol>
@@ -48,7 +47,7 @@
         </a>
       </div>
     </aside>
-    <aside class="sidebar" id="sidebar" aria-label="页面导航">
+    <aside class="sidebar" id="sidebar" aria-label="会话导航">
       <div class="context-top"><strong id="context-title">会话</strong><button id="close-sidebar" class="icon-button mobile-only" type="button" aria-label="关闭侧栏"><svg><use href="#icon-close"></use></svg></button></div>
       <button type="button" id="new-session" class="new-analysis"><svg class="ui-icon"><use href="#icon-plus"></use></svg>新建分析</button>
       <div class="history-section" id="chat-context-panel">
@@ -111,7 +110,7 @@
               </div>
             </div>
           </form>
-          <div class="composer-hint"><span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span><span id="source-disclosure">分析基于当前数据源；可展开核对 SQL 与数据库实际结果。</span></div>
+          <div class="composer-hint"><span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span><span id="source-disclosure">问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。</span></div>
         </div>
       </section>
     </main>
