@@ -106,6 +106,8 @@ def run():
                 page = browser.new_page(viewport={'width':1536,'height':1024})
                 errors = []
                 page.on('pageerror',lambda error: errors.append(str(error)))
+                page.on('console',lambda message: print('BROWSER_CONSOLE:',message.text) if message.type == 'error' or 'AI_CLICK' in message.text else None)
+                page.on('framenavigated',lambda frame: print('MAIN_FRAME_NAV:',frame.url) if frame == page.main_frame else None)
                 page.goto(f'http://127.0.0.1:{port}/#analysis')
                 rail = page.locator('.app-rail').bounding_box()
                 assert abs(rail['width'] - 68) < 1, rail
@@ -443,6 +445,13 @@ def run():
                     dashboard_book=load_workbook(BytesIO(handle.read()),data_only=True)
                 assert dashboard_book.active.max_row>1
                 dashboard_book.close()
+                print('AI_HANDOFF_BEFORE_CLICK:',page.url)
+                page.evaluate("""() => {
+                    const button = document.querySelector('#overview-ai');
+                    console.log('AI_CLICK_BUTTON_INFO', JSON.stringify({disabled:button.disabled, html:button.outerHTML, parent:button.parentElement.outerHTML}));
+                    button.addEventListener('click', () => console.log('AI_CLICK_CAPTURE',location.href), true);
+                    button.addEventListener('click', () => console.log('AI_CLICK_BUBBLE',location.href));
+                }""")
                 with page.expect_navigation(wait_until='domcontentloaded'):
                     page.locator('#overview-ai').click()
                 expect(page.locator('#analysis')).to_be_visible()
