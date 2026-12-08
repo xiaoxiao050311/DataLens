@@ -160,7 +160,7 @@ python -m pip install -r requirements.txt
 python -m pip install -e .
 ~~~
 
-### 4. 启动 Sales Studio
+### 4. 启动 SQL Analyst Agent
 
 Windows 可以双击项目根目录的 启动看板.bat，也可以在 PowerShell 执行：
 
@@ -199,7 +199,7 @@ CLI 使用 data/sales.db。首次使用 CLI 时，根据需要执行：
 python scripts/build_db.py
 ~~~
 
-请注意：CLI 的 sales.db 与 Sales Studio Web 工作台的 ecommerce.db 是两套独立数据，不要把 CLI 数据库构建步骤误认为 Web 工作台启动的前置条件。
+请注意：CLI 的 sales.db 与 Web 工作台的 ecommerce.db 是两套独立数据，不要把 CLI 数据库构建步骤误认为 Web 工作台启动的前置条件。
 
 ## 测试
 
@@ -245,7 +245,7 @@ python tests/sources_browser_smoke.py
 
 | 路径 | 内容 | Git 跟踪 |
 |---|---|---|
-| data/ecommerce.db | Web 销售总览演示数据 | 忽略 |
+| data/ecommerce.db | Web 内置示例数据 | 忽略 |
 | data/sales.db | CLI 原始演示数据 | 忽略 |
 | data/query_history.db | 会话、问答、SQL 和查询结果 | 忽略 |
 | data/model_settings.json | 本机供应商和模型配置 | 忽略 |
