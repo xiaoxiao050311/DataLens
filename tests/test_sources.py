@@ -51,6 +51,18 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(source['table_count'],2)
         self.assertEqual(source['row_count'],2)
         self.assertEqual(self.store.preview(source['id'],'库存')['rows'],[['茶叶',3]])
+        profile = self.store.profile(source['id'])
+        inventory = next(table for table in profile['tables'] if table['name'] == '库存')
+        stock = next(column for column in inventory['columns'] if column['name'] == '库存')
+        self.assertEqual(inventory['row_count'], 1)
+        self.assertEqual(stock['semantic']['role'], 'measure')
+        updated = self.store.update_semantics(source['id'], [{
+            'table': '库存', 'column': '库存', 'role': 'measure', 'aggregation': 'sum'
+        }])
+        inventory = next(table for table in updated['tables'] if table['name'] == '库存')
+        stock = next(column for column in inventory['columns'] if column['name'] == '库存')
+        self.assertEqual(stock['semantic']['aggregation'], 'sum')
+        self.assertEqual(stock['semantic']['status'], 'confirmed')
 
     def test_reject_and_rollback(self):
         for filename, data in [('bad.csv', b'a,b\n1,2,3'), ('bad.xlsx',b'not a workbook'), ('bad.exe',b'1'), ('bad.csv',b'')]:
