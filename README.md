@@ -79,7 +79,7 @@ V1.9 不引入新的前端框架，不重写 Agent 或 SQL 安全层，也不扩
 | Web API | Python、FastAPI | 页面路由、查询 API、SSE、配置和数据源 API |
 | Agent | LangGraph | 模型调用、工具路由、重试预算和终止条件 |
 | 工具边界 | FastMCP、stdio | 将数据库工具放在独立进程中执行 |
-| 数据库 | SQLite | 内置示例数据、导入数据、会话和评估数据 |
+| 数据库 | SQLite | 用户导入数据源、会话历史和隔离的评估快照 |
 | 模型 | OpenAI 兼容接口、Anthropic Messages API | 自然语言理解和 SQL 分析 |
 | 测试 | pytest、Node.js test、Playwright | 后端、图表、浏览器和跨平台回归 |
 
