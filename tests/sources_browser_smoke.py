@@ -1,5 +1,6 @@
 """Local file upload and source-bound conversations in real Chromium."""
 import base64
+import json
 import os
 import shutil
 import socket
@@ -25,9 +26,24 @@ def run():
         async def runner(question, **kwargs):
             calls.append(kwargs)
             with sqlite3.connect(kwargs['db_path'].resolve().as_uri()+'?mode=ro',uri=True) as db:
-                count=db.execute('SELECT SUM(amount) FROM inventory').fetchone()[0]
-            sql='SELECT SUM(amount) FROM inventory'
-            return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=f'总量为 {count}')]}],
+                tables=[row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+                if 'inventory' in tables:
+                    table='inventory'
+                    count=db.execute('SELECT SUM(amount) FROM inventory').fetchone()[0]
+                    sql='SELECT SUM(amount) FROM inventory'
+                    answer=f'总量为 {count}'
+                else:
+                    table=tables[0]
+                    columns={row[1] for row in db.execute(f'PRAGMA table_info("{table}")')}
+                    if 'cnt' in columns:
+                        count=db.execute(f'SELECT SUM(cnt) FROM "{table}"').fetchone()[0]
+                        sql=f'SELECT SUM(cnt) FROM "{table}"'
+                        answer=f'总租赁量为 {count}'
+                    else:
+                        count=db.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]
+                        sql=f'SELECT COUNT(*) FROM "{table}"'
+                        answer=f'记录数为 {count}'
+            return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=answer)]}],
                     'executed_sql':[sql],'query_results':[{'status':'success','sql':sql,'columns':['total'],
                     'rows':[[count]],'truncated':False,'error':None,'duration_ms':1}]}
         app=create_app(root/'demo.db',root/'history.db',agent_runner=runner)
@@ -105,7 +121,6 @@ def run():
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source option:checked')).to_have_text('库存表')
                 expect(page.locator('#demo-suggestions')).to_be_visible()
-                expect(page.locator('#demo-suggestions')).to_be_visible()
                 expect(page.locator('#chat-source')).to_be_enabled()
                 page.locator('#question').fill('统计总量')
                 page.locator('#send').click()
@@ -155,9 +170,64 @@ def run():
                 expect(page.locator('#detail-state')).to_have_text('可使用')
                 expect(page.locator('#source-list .source-item[title="库存表"]')).to_be_visible()
                 expect(page.locator('#source-archived-list .source-item')).to_have_count(0)
+                # Import an attributed, non-e-commerce public dataset to validate generic schema handling.
+                bike_fixture = Path(__file__).parent / 'fixtures' / 'uci_bike_sharing_hour_sample.csv'
+                page.goto(url+'/sources')
+                page.locator('#source-file').set_input_files(str(bike_fixture))
+                expect(page.locator('#source-file-name')).to_have_text('uci_bike_sharing_hour_sample.csv')
+                page.locator('#source-name').fill('Capital Bikeshare')
+                page.locator('#source-upload-button').click()
+                expect(page.locator('#detail-title')).to_have_text('Capital Bikeshare')
+                expect(page.locator('#source-preview tbody tr')).to_have_count(20)
+                expect(page.locator('#profile-fields tbody tr')).to_have_count(17)
+
+                date_row = page.locator('#profile-fields tbody tr').filter(has_text='dteday')
+                count_row = page.locator('#profile-fields tbody tr').filter(has_text='cnt')
+                index_row = page.locator('#profile-fields tbody tr').filter(has_text='instant')
+                expect(date_row.locator('.profile-status')).to_have_text('待确认')
+                expect(count_row.locator('.profile-status')).to_have_text('待确认')
+                expect(index_row.locator('.profile-status')).to_have_text('待确认')
+                date_row.locator('.profile-confirm').click()
+                count_row.locator('.profile-unit').fill('rentals')
+                count_row.locator('.profile-confirm').click()
+                count_row.locator('.profile-aggregation').select_option('sum')
+                page.locator('#profile-save').click()
+                expect(date_row.locator('.profile-status')).to_have_text('已确认')
+                expect(date_row.locator('.profile-role')).to_have_value('time')
+                expect(count_row.locator('.profile-status')).to_have_text('已确认')
+                expect(count_row.locator('.profile-role')).to_have_value('measure')
+                expect(count_row.locator('.profile-unit')).to_have_value('rentals')
+                expect(count_row.locator('.profile-aggregation')).to_have_value('sum')
+                expect(index_row.locator('.profile-status')).to_have_text('待确认')
+                expect(index_row.locator('.profile-role')).to_have_value('')
+
+                page.locator('#source-analyze').click()
+                expect(page.locator('#chat-source option:checked')).to_have_text('Capital Bikeshare')
+                expect(page.locator('#demo-suggestions')).to_be_visible()
+                page.locator('#question').fill('统计总租赁量')
+                page.locator('#send').click()
+                expect(page.locator('.answer-content')).to_contain_text('总租赁量为')
+                expect(page.locator('#chat-source')).to_be_disabled()
+                assert calls[1]['data_source_kind'] == 'imported'
+                semantic_payload = json.loads(calls[1]['semantic_context'].split('\\n', 1)[1])
+                semantic_fields = {field['column']: field for field in semantic_payload['fields']}
+                assert semantic_fields['dteday']['status'] == 'user_confirmed'
+                assert semantic_fields['dteday']['role'] == 'time'
+                assert semantic_fields['cnt']['status'] == 'user_confirmed'
+                assert semantic_fields['cnt']['role'] == 'measure'
+                assert semantic_fields['cnt']['aggregation'] == 'sum'
+                assert semantic_fields['cnt']['unit'] == 'rentals'
+                assert semantic_fields['instant']['status'] == 'needs_confirmation'
+                assert '2011-01-01' not in calls[1]['semantic_context']
+                assert len(calls) == 2
+                bike_screenshot = page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(bike_screenshot).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('BIKE_DATASET_WORKBENCH_SCREENSHOT:'+encoded[i:i+6000])
                 assert not errors,errors
                 browser.close()
-                print('V1.5 browser smoke: import, preview, mobile layout, source binding, restore session, archive passed')
+                print('V1.9 browser smoke: CSV import, semantic confirmation, source binding, archive, UCI Bike Sharing schema passed')
         finally:
             server.should_exit=True
             thread.join(timeout=10)
