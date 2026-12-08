@@ -229,6 +229,53 @@ class SourceTests(unittest.TestCase):
                 'table': table_name, 'column': column_name, 'aggregation': 'count'
             }])
 
+    def test_metadata_only_updates_preserve_auto_applied_role(self):
+        source = self.store.import_file('amount.csv', b'amount\n12\n18\n25')
+        profile = self.store.profile(source['id'])
+        field = profile['tables'][0]['columns'][0]
+        self.assertEqual(field['semantic']['role'], 'measure')
+        self.assertEqual(field['semantic']['status'], 'auto')
+
+        updated = self.store.update_semantics(source['id'], [{
+            'table': 'amount', 'column': 'amount', 'unit': 'USD', 'aggregation': 'avg'
+        }])
+        field = updated['tables'][0]['columns'][0]
+        self.assertEqual(field['semantic']['role'], 'measure')
+        self.assertEqual(field['semantic']['status'], 'auto')
+        self.assertEqual(field['semantic']['source'], 'auto')
+        self.assertFalse(field['semantic']['confirmed'])
+        self.assertEqual(field['semantic']['unit'], 'USD')
+        self.assertEqual(field['semantic']['aggregation'], 'avg')
+
+    def test_mixed_type_and_partial_date_columns_are_profiled_conservatively(self):
+        data = (
+            'record_id,amount,event_at,empty_field\\n'
+            '001,12,2026-12-01T10:00:00Z,\\n'
+            '002,unknown,2026-12-02T10:00:00Z,\\n'
+            '003,15,not-a-date,\\n'
+            '004,,2026-12-04T10:00:00Z,\\n'
+        ).encode()
+        source = self.store.import_file('mixed.csv', data)
+        profile = self.store.profile(source['id'])
+        fields = {column['name']: column for column in profile['tables'][0]['columns']}
+
+        self.assertEqual(fields['record_id']['storage_type'], 'TEXT')
+        self.assertEqual(fields['record_id']['semantic']['role'], 'identifier')
+        self.assertEqual(fields['amount']['storage_type'], 'TEXT')
+        self.assertEqual(fields['amount']['non_null_count'], 3)
+        self.assertEqual(fields['amount']['null_count'], 1)
+        self.assertNotEqual(fields['amount']['semantic']['role'], 'measure')
+        self.assertEqual(fields['event_at']['date_parse_count'], 3)
+        self.assertEqual(fields['event_at']['date_parse_ratio'], 0.75)
+        self.assertNotEqual(fields['event_at']['semantic']['role'], 'time')
+        self.assertEqual(fields['empty_field']['non_null_count'], 0)
+        self.assertEqual(fields['empty_field']['null_count'], 4)
+        self.assertEqual(fields['empty_field']['semantic']['status'], 'unclassified')
+
+        rows = self.store.preview(source['id'], 'mixed')['rows']
+        self.assertEqual(rows[0], ['001', '12', '2026-12-01T10:00:00Z', None])
+        self.assertEqual(rows[1][1], 'unknown')
+
     def test_semantic_update_rejects_unknown_column(self):
         source = self.store.import_file('inventory.csv', b'item,quantity\nTea,4')
         with self.assertRaises(SourceError):
