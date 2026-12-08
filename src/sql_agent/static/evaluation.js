@@ -137,6 +137,17 @@
   }
   function statusBadge(status, text) {return make('span',text || ({passed:'通过',failed:'未通过',error:'异常'}[status] || 'N/A'),'mini-status '+status);}
   function boolBadge(value) {return value===true?statusBadge('passed','通过'):value===false?statusBadge('failed','未通过'):statusBadge('na','N/A');}
+  function rateCell(metric) {
+    const td=make('td',null,'rate-cell');
+    td.append(make('div',percent(metric),'rate-info'));
+    if (metric?.total && Number.isFinite(metric.rate)) {
+      const track=make('div',null,'rate-track'), fill=make('div',null,'rate-fill');
+      fill.style.width=String(Math.max(0,Math.min(100,metric.rate*100)))+'%';
+      track.append(fill);td.append(track);
+      td.title=metric.passed+' / '+metric.total;
+    }
+    return td;
+  }
   function comparisonValue(model,key) {
     if(key==='model')return model.model||'';
     if(key==='mean_duration_ms'||key==='errors') {
