@@ -65,6 +65,9 @@ body {font-size:15px;background:var(--canvas);overflow:hidden}
 .suggestion-grid button:hover {border-color:#83b293;background:#edf7ef}
 .suggestion-grid strong {font-weight:650;font-size:14px}
 .suggestion-grid span {color:#678070;font-size:12px;line-height:1.5}
+.chat-empty-cta {display:inline-flex;align-items:center;justify-content:center;margin-top:4px;padding:10px 16px;border:1px solid #b8cbe0;border-radius:8px;background:#f5f8ff;color:#315fbd;font-size:13px;font-weight:650;text-decoration:none}
+.chat-empty-cta:hover {border-color:#8ba9df;background:#edf3ff}
+.chat-empty-cta[hidden] {display:none}
 .load-earlier-wrap {text-align:center;margin:0 0 18px}
 #load-earlier {border:1px solid var(--line);color:var(--green);background:white;padding:8px 15px;border-radius:6px;font-size:13px}
 .chat-turn {display:flex;flex-direction:column;gap:13px;min-width:0}
