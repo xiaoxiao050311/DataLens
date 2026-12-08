@@ -134,12 +134,22 @@ def run():
                 desktop_rail = page.locator('.app-rail')
                 desktop_sidebar = page.locator('#sidebar')
                 chat_scroll = page.locator('#chat-scroll')
-                chat_scroll.evaluate('(el) => {el.scrollTop=el.scrollHeight;}')
+                chat_scroll.evaluate("""el => {
+                    const filler = document.createElement('div');
+                    filler.dataset.testScrollFiller = 'true';
+                    filler.style.cssText = 'height:1200px;min-height:1200px;flex:none;pointer-events:none';
+                    el.append(filler);
+                    el.scrollTop = el.scrollHeight;
+                }""")
                 page.wait_for_timeout(40)
+                assert chat_scroll.evaluate('(el) => el.scrollHeight > el.clientHeight')
                 assert chat_scroll.evaluate('(el) => el.scrollTop > 0')
                 assert abs(desktop_rail.bounding_box()['y']) < 1
                 assert abs(desktop_sidebar.bounding_box()['y']) < 1
-                chat_scroll.evaluate('(el) => {el.scrollTop=0;}')
+                chat_scroll.evaluate("""el => {
+                    el.querySelector('[data-test-scroll-filler]')?.remove();
+                    el.scrollTop = 0;
+                }""")
                 page.get_by_role('button',name='选择模型',exact=True).click()
                 expect(page.locator('#model-menu')).to_be_visible()
                 page.get_by_role('link',name='配置自定义模型',exact=True).click()
