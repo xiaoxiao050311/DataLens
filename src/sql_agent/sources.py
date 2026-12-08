@@ -272,8 +272,16 @@ class SourceStore:
             for column in table.get('columns', []):
                 old_column = old_columns.get(column.get('name'))
                 old_semantic = old_column.get('semantic') if old_column else None
-                if old_semantic and old_semantic.get('source') == 'user' and old_semantic.get('confirmed'):
+                if not old_semantic:
+                    continue
+                if old_semantic.get('source') == 'user' and old_semantic.get('confirmed'):
                     column['semantic'] = old_semantic
+                    continue
+                # Explicit metadata edits remain valid even when the inferred role is not confirmed.
+                for key in ('unit', 'aggregation'):
+                    value = old_semantic.get(key)
+                    if value is not None:
+                        column['semantic'][key] = value
         return profile
 
     @staticmethod
