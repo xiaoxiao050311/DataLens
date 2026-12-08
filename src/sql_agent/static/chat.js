@@ -47,7 +47,6 @@ function setDrawer(open) {
   byId('sidebar').classList.toggle('drawer-open', open);
   byId('sidebar-overlay').hidden = !open;
   byId('open-sidebar').setAttribute('aria-expanded', String(open));
-  byId('overview-menu').setAttribute('aria-expanded', String(open));
 }
 function openAnalysis() {
   if (window.location.hash !== '#analysis') window.location.hash = '#analysis';
@@ -104,17 +103,15 @@ function renderSourceControls() {
   select.value = chatState.sourceId;
   select.disabled = chatState.busy || Boolean(chatState.active);
   select.title = chatState.active ? '此会话已绑定数据源，切换请新建分析' : '选择新会话使用的数据源';
-  const imported = chatState.sourceId !== 'demo';
-  byId('demo-suggestions').hidden = imported;
-  byId('import-suggestions').hidden = !imported;
-  byId('chat-empty-description').textContent = imported ? '用自然语言探索当前导入的数据；AI 会根据实际表结构查询。' : '用自然语言探索销售数据，继续追问也能获得基于数据库的分析。';
-  byId('question').placeholder = imported ? '向当前数据源提问…' : '继续追问销售数据…';
-  byId('source-disclosure').textContent = imported ? '发送问题后，表结构和查询结果可能发往当前模型服务；请勿分析敏感数据。' : '结果来自模拟销售数据，请核对原始查询。';
+  byId('demo-suggestions').hidden = false;
+  byId('chat-empty-description').textContent = '直接提出问题，Agent 会依据当前数据源的真实结构执行 SQL，并返回可核查的分析结果。';
+  byId('question').placeholder = '向当前数据源提问…';
+  byId('source-disclosure').textContent = '分析基于当前数据源；可展开核对 SQL 与数据库实际结果。';
 }
 function renderHeader() {
   renderSourceControls();
   byId('chat-title').textContent = chatState.active?.title || '新建分析';
-  byId('chat-context').textContent = (chatState.sourceId === 'demo' ? '销售分析' : '导入数据分析') + ' · 最近 4 轮上下文' + (chatState.active ? ' · ' + chatState.total + ' 轮已保存' : '');
+  byId('chat-context').textContent = '数据分析 · 最近 4 轮上下文' + (chatState.active ? ' · ' + chatState.total + ' 轮已保存' : '');
   byId('chat-actions').hidden = !chatState.active;
   byId('chat-actions').open = false;
   byId('earlier-wrap').hidden = chatState.nextBefore === null;
@@ -207,7 +204,7 @@ function renderTurn(turn) {
   const assistant = node('div', 'assistant-message');
   const body = node('div', 'assistant-body');
   const heading = node('div', 'assistant-heading');
-  heading.append(node('strong', '', 'Sales Studio'), node('time', 'turn-time', formatTime(turn.created_at)));
+  heading.append(node('strong', '', 'SQL Analyst Agent'), node('time', 'turn-time', formatTime(turn.created_at)));
   const answer = node('div', 'answer-content');
   const charts = node('div', 'query-charts');
   const generic = chatState.sourceId !== "demo";
@@ -399,7 +396,7 @@ function pendingTurn(question) {
   const group = node('article', 'chat-turn pending-turn');
   const assistant = node('div', 'assistant-message');
   const body = node('div', 'assistant-body');
-  body.append(node('strong', 'assistant-heading', 'Sales Studio'));
+  body.append(node('strong', 'assistant-heading', 'SQL Analyst Agent'));
   const elapsed = node('span', 'pending-time', '00:00');
   const details = node('details', 'execution-trace live-trace');
   const summary = node('summary');
@@ -586,10 +583,9 @@ function bindChat() {
   byId('load-earlier').addEventListener('click', loadEarlier);
   byId('delete-session').addEventListener('click', deleteSession);
   byId('open-sidebar').addEventListener('click', () => setDrawer(true));
-  byId('overview-menu').addEventListener('click', () => setDrawer(true));
   byId('sidebar-overlay').addEventListener('click', () => setDrawer(false));
   byId('close-sidebar').addEventListener('click', () => setDrawer(false));
-  byId('overview-link').addEventListener('click', () => setDrawer(false));
+  byId('analysis-link').addEventListener('click', () => setDrawer(false));
   document.addEventListener('keydown', event => {if (event.key === 'Escape') setDrawer(false);});
   byId('query-form').addEventListener('submit', submitQuestion);
   byId('stop-answer').addEventListener('click', stopGeneration);
