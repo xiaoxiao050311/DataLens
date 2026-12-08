@@ -127,7 +127,7 @@ def run():
                 expect(page.locator('#eval-history-list .eval-history-item')).to_have_count(2,timeout=10000)
                 assert calls==['model-a','model-a','model-b','model-b']
                 assert not errors, errors
-                page.get_by_role('link',name='AI 对话分析',exact=True).click()
+                page.get_by_role('link',name='AI 数据分析',exact=True).click()
                 expect(page.locator('#analysis')).to_be_visible()
                 browser.close()
             print('Evaluation browser smoke passed: multi-model comparison, refresh, detail, download, safety-only, mobile, navigation')
