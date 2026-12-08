@@ -130,6 +130,16 @@ def run():
                 page.set_viewport_size({'width':1536,'height':1024})
                 page.goto(base_url+'/#analysis')
                 expect(page.locator('.session-link')).to_have_count(4)
+                # The primary rail and conversation sidebar stay pinned while chat content scrolls.
+                desktop_rail = page.locator('.app-rail')
+                desktop_sidebar = page.locator('#sidebar')
+                chat_scroll = page.locator('#chat-scroll')
+                chat_scroll.evaluate('(el) => {el.scrollTop=el.scrollHeight;}')
+                page.wait_for_timeout(40)
+                assert chat_scroll.evaluate('(el) => el.scrollTop > 0')
+                assert abs(desktop_rail.bounding_box()['y']) < 1
+                assert abs(desktop_sidebar.bounding_box()['y']) < 1
+                chat_scroll.evaluate('(el) => {el.scrollTop=0;}')
                 page.get_by_role('button',name='选择模型',exact=True).click()
                 expect(page.locator('#model-menu')).to_be_visible()
                 page.get_by_role('link',name='配置自定义模型',exact=True).click()
@@ -366,6 +376,13 @@ def run():
                 expect(page.locator('.chat-turn')).to_have_count(2)
                 page.locator('#overview-link').click()
                 expect(page.locator('#overview')).to_be_visible()
+                overview_scroll = page.locator('#overview')
+                overview_scroll.evaluate('(el) => {el.scrollTop=el.scrollHeight;}')
+                page.wait_for_timeout(40)
+                assert overview_scroll.evaluate('(el) => el.scrollTop > 0')
+                assert abs(desktop_rail.bounding_box()['y']) < 1
+                assert abs(desktop_sidebar.bounding_box()['y']) < 1
+                overview_scroll.evaluate('(el) => {el.scrollTop=0;}')
                 expect(page.locator('.metrics .metric')).to_have_count(4)
                 expect(page.locator('.dimension-tab')).to_have_count(4)
                 expect(page.locator('#overview-city option')).to_have_count(9)
@@ -458,6 +475,13 @@ def run():
                 page.locator('#analysis-link').click()
                 expect(page.locator('#analysis')).to_be_visible()
                 page.set_viewport_size({'width':390,'height':844})
+                mobile_rail = page.locator('.app-rail')
+                mobile_chat_scroll = page.locator('#chat-scroll')
+                mobile_chat_scroll.evaluate('(el) => {el.scrollTop=el.scrollHeight;}')
+                page.wait_for_timeout(40)
+                assert mobile_chat_scroll.evaluate('(el) => el.scrollTop > 0')
+                assert abs(mobile_rail.bounding_box()['y']) < 1
+                mobile_chat_scroll.evaluate('(el) => {el.scrollTop=0;}')
                 mobile_chat = page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(mobile_chat).decode()
