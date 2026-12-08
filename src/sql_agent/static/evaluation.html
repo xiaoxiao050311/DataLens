@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>模型评估 · SQL Analyst Agent</title>
-  <link rel="stylesheet" href="/static/evaluation.css?v=1.9.3">
+  <link rel="stylesheet" href="/static/evaluation.css?v=1.9.10">
   <link rel="stylesheet" href="/static/shell.css?v=1.9.9">
-  <script defer src="/static/evaluation.js?v=1.9.3"></script>
+  <script defer src="/static/evaluation.js?v=1.9.10"></script>
   <script defer src="/static/shell.js?v=1.9.3"></script>
 </head>
 <body>
@@ -85,7 +85,7 @@
 
       <section class="panel run-panel" aria-labelledby="eval-run-title">
         <div class="panel-title"><div><span class="eyebrow">02 / 运行状态</span><h2 id="eval-run-title">评估进度</h2></div><div class="run-actions"><span id="eval-status" class="status-pill idle" role="status">未开始</span><button id="eval-cancel" class="secondary danger" type="button" hidden>停止评估</button></div></div>
-        <div class="progress-top"><div><strong id="eval-progress-text">0 / 0 题次</strong><span id="eval-current">选择模型与题目后开始评估。</span></div><span id="eval-progress-percent" class="progress-percent">0%</span></div>
+        <div class="progress-top"><div><strong id="eval-progress-text">0 / 0 题次</strong><span id="eval-current" aria-live="polite">选择模型与题目后开始评估。</span></div><span id="eval-progress-percent" class="progress-percent">0%</span></div>
         <progress id="eval-progress" max="100" value="0" aria-label="评估进度"></progress>
         <p id="eval-run-note" class="hint run-note">任务在后台运行。切换页面或刷新不会中断任务。</p>
       </section>
@@ -103,10 +103,33 @@
           <div><h3>开始第一次模型评估</h3><p>完成任务后，此处会展示模型对比、逐题结果和 SQL 查询证据。</p></div>
         </div>
         <div id="eval-result-content" hidden>
+          <section class="panel timeline-panel" id="eval-timeline-panel" aria-labelledby="eval-timeline-title">
+            <div class="panel-title"><div><h3 id="eval-timeline-title">逐题执行时间线</h3><p id="eval-timeline-note" class="hint">按模型追踪每道题的等待、执行和完成状态。</p></div><span id="eval-timeline-count" class="count-chip">0 / 0</span></div>
+            <div id="eval-timeline" class="eval-timeline" role="log" aria-live="polite"></div>
+          </section>
           <section class="panel comparison-panel" id="eval-comparison-panel" aria-labelledby="comparison-title">
-            <div class="panel-title"><div><h3 id="comparison-title">模型效果对比</h3><p class="hint">同一测试范围 · 已评估题目为分母</p></div><span class="legend-mark">通过率</span></div>
-            <div id="eval-comparison-chart" class="eval-comparison-chart" aria-label="模型综合通过率对比"></div>
-            <div class="table-scroll"><table id="eval-comparison"><thead><tr><th scope="col">模型</th><th scope="col">综合通过率</th><th scope="col">执行成功率</th><th scope="col">SQL 准确率</th><th scope="col">回答准确率</th><th scope="col">拒答率</th><th scope="col">重试预算</th><th scope="col">平均耗时</th><th scope="col">异常</th></tr></thead><tbody></tbody></table></div>
+            <div class="panel-title"><div><h3 id="comparison-title">模型效果对比</h3><p class="hint">同一测试范围 · 各指标按适用题目统计 · 点击表头排序</p></div></div>
+            <div class="table-scroll">
+              <table id="eval-comparison">
+                <thead><tr>
+                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="model">模型<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                  <th scope="col" aria-sort="descending"><button type="button" class="sort-button" data-sort="overall">综合通过率<span class="sort-indicator" aria-hidden="true">↓</span></button></th>
+                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="execution_success">执行成功率<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="execution_accuracy">SQL 准确率<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="answer_accuracy">回答准确率<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="refusal_accuracy">拒答率<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="repair_within_budget">重试预算<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="mean_duration_ms">平均耗时<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="errors">异常<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                </tr></thead><tbody></tbody>
+              </table>
+            </div>
+            <div id="eval-comparison-charts" class="comparison-chart-grid" aria-label="模型指标图表对比">
+              <article class="comparison-chart-card"><div class="chart-heading"><h4>综合通过率</h4><span>越高越好</span></div><div id="eval-chart-overall" class="metric-chart" aria-label="模型综合通过率"></div></article>
+              <article class="comparison-chart-card"><div class="chart-heading"><h4>SQL 结果准确率</h4><span>越高越好</span></div><div id="eval-chart-sql" class="metric-chart" aria-label="模型 SQL 结果准确率"></div></article>
+              <article class="comparison-chart-card"><div class="chart-heading"><h4>AI 回答准确率</h4><span>越高越好</span></div><div id="eval-chart-answer" class="metric-chart" aria-label="模型 AI 回答准确率"></div></article>
+              <article class="comparison-chart-card"><div class="chart-heading"><h4>平均耗时</h4><span>越低越好</span></div><div id="eval-chart-duration" class="metric-chart" aria-label="模型平均耗时"></div></article>
+            </div>
           </section>
           <section class="panel detail-panel" id="eval-case-panel" aria-labelledby="case-title">
             <div class="panel-title"><div><h3 id="case-title">逐题测试详情</h3><p class="hint">查看参考答案、模型生成的 SQL 和实际执行结果。</p></div><span id="eval-detail-count" class="count-chip">0 道</span></div>

@@ -7,8 +7,9 @@
     if (cls) el.className = cls;
     return el;
   };
-  const state = { catalog: null, selected: new Map(), cases: [], custom: new Set(['Q01','Q10']),
-    scope: 'quick', run: null, activeRun: null, history: [], selectedHistoryId: null, mode: 'live', busy: false, historyBusy: false, pollBusy: false, generation: 0, safetyCount: 20, maxModels: 4 };
+  const state = { catalog: null, selected: new Map(), cases: [], safetyCases: [], custom: new Set(['Q01','Q10']),
+    scope: 'quick', run: null, activeRun: null, history: [], selectedHistoryId: null, mode: 'live', busy: false, historyBusy: false, pollBusy: false, generation: 0, safetyCount: 20, maxModels: 4,
+    comparisonSort: {key:'overall',direction:'desc'} };
   const categories = {aggregate:'聚合统计',time:'时间趋势',city:'城市分析',category:'品类分析',
     product:'商品分析',join:'跨表查询',advanced:'进阶查询',refusal:'拒答测试'};
   const labels = {idle:'未开始',running:'运行中',cancelling:'停止中',completed:'已完成',failed:'失败',cancelled:'已停止'};
@@ -116,7 +117,7 @@
 
   async function loadCases() {
     const data=await api('/api/evaluation/cases');
-    state.cases=data.cases;state.safetyCount=data.safety_count;state.maxModels=data.max_models;
+    state.cases=data.cases;state.safetyCases=data.safety_cases||[];state.safetyCount=data.safety_count;state.maxModels=data.max_models;
     const select=$('eval-category');
     for (const cat of new Set(data.cases.map(c=>c.category))) {
       const option=make('option',categories[cat] || cat);option.value=cat;select.append(option);
@@ -129,43 +130,75 @@
     for (const model of models) {const metric=model.summary[name]; if (metric){passed+=metric.passed;total+=metric.total;}}
     return {passed,total,rate:total?passed/total:null};
   }
-  const percent = metric => metric?.rate===null || metric?.rate===undefined ? '—' : (metric.rate*100).toFixed(1)+'%';
+  const percent = metric => metric?.rate===null || metric?.rate===undefined ? 'N/A' : (metric.rate*100).toFixed(1)+'%';
   function metricCard(id,metric,defaultText) {
     $(id).textContent=percent(metric);
     $(id+'-note').textContent=metric.total ? metric.passed+' / '+metric.total+' 题次 · '+defaultText : defaultText;
   }
   function statusBadge(status, text) {return make('span',text || ({passed:'通过',failed:'未通过',error:'异常'}[status] || '—'),'mini-status '+status);}
   function boolBadge(value) {return value===true?statusBadge('passed','通过'):value===false?statusBadge('failed','未通过'):statusBadge('na','—');}
-  function rateCell(metric) {
-    const td=make('td',null,'rate-cell');
-    td.append(make('div',percent(metric),'rate-info'));
-    if (metric?.total) {
-      const track=make('div',null,'rate-track'), fill=make('div',null,'rate-fill');
-      fill.style.width=String(Math.max(0,Math.min(100,metric.rate*100)))+'%';
-      track.append(fill);td.append(track);
-      td.title=metric.passed+' / '+metric.total;
+  function comparisonValue(model,key) {
+    if(key==='model')return model.model||'';
+    if(key==='mean_duration_ms'||key==='errors') {
+      const value=model.summary?.[key];
+      return Number.isFinite(value)?value:null;
     }
-    return td;
+    const rate=model.summary?.[key]?.rate;
+    return Number.isFinite(rate)?rate:null;
+  }
+  function sortedModels(models) {
+    const {key,direction}=state.comparisonSort, factor=direction==='asc'?1:-1;
+    return models.map((model,index)=>({model,index,value:comparisonValue(model,key)})).sort((a,b)=>{
+      if(a.value===null&&b.value===null)return a.index-b.index;
+      if(a.value===null)return 1;
+      if(b.value===null)return -1;
+      const compared=typeof a.value==='string'?a.value.localeCompare(b.value,'zh-CN'):a.value-b.value;
+      return compared*factor || a.index-b.index;
+    }).map(item=>item.model);
+  }
+  function updateSortHeaders() {
+    document.querySelectorAll('#eval-comparison [data-sort]').forEach(button=>{
+      const active=button.dataset.sort===state.comparisonSort.key;
+      const th=button.closest('th');
+      th.setAttribute('aria-sort',active?(state.comparisonSort.direction==='asc'?'ascending':'descending'):'none');
+      button.querySelector('.sort-indicator').textContent=active?(state.comparisonSort.direction==='asc'?'↑':'↓'):'';
+    });
+  }
+  function renderMetricChart(id,models,key,duration=false) {
+    const target=$(id);target.replaceChildren();
+    const values=models.map(model=>({model:model.model,value:duration?model.summary?.mean_duration_ms:model.summary?.[key]?.rate}));
+    const valid=values.map(item=>item.value).filter(value=>Number.isFinite(value));
+    const max=duration?Math.max(1,...valid):1;
+    for(const item of values) {
+      const row=make('div',null,'metric-chart-row');
+      const name=make('span',item.model,'metric-chart-model');name.title=item.model;
+      const track=make('span',null,'metric-chart-track');
+      const fill=make('span',null,'metric-chart-fill');
+      const available=Number.isFinite(item.value);
+      const width=available?(duration?item.value/max*100:item.value*100):0;
+      fill.style.width=String(Math.max(0,Math.min(100,width)))+'%';
+      track.append(fill);
+      const value=available?(duration?(item.value/1000).toFixed(2)+' s':(item.value*100).toFixed(1)+'%'):'N/A';
+      row.append(name,track,make('span',value,'metric-chart-value'));
+      target.append(row);
+    }
   }
   function renderComparison(models) {
     const body=$('eval-comparison').tBodies[0];body.replaceChildren();
-    const chart=$('eval-comparison-chart');chart.replaceChildren();
-    for (const model of models) {
-      const overall=model.summary.overall;
-      const item=make('div',null,'eval-comparison-item');
-      const heading=make('div',null,'eval-comparison-item-heading');
-      heading.append(make('strong',model.model),make('span',percent(overall),'eval-comparison-value'));
-      const track=make('div',null,'eval-comparison-track'),fill=make('span',null,'eval-comparison-fill');
-      fill.style.width=String(Math.max(0,Math.min(100,(overall?.rate||0)*100)))+'%';
-      track.append(fill);item.append(heading,track);chart.append(item);
+    const ordered=sortedModels(models);
+    for (const model of ordered) {
       const row=make('tr');row.append(make('td',model.model,'model-cell'));
       for (const k of ['overall','execution_success','execution_accuracy','answer_accuracy','refusal_accuracy','repair_within_budget'])
         row.append(rateCell(model.summary[k]));
-      row.append(make('td',model.summary.mean_duration_ms===null?'—':(model.summary.mean_duration_ms/1000).toFixed(2)+' s'),
-        make('td',model.summary.errors));
+      row.append(make('td',Number.isFinite(model.summary.mean_duration_ms)?(model.summary.mean_duration_ms/1000).toFixed(2)+' s':'N/A'),
+        make('td',Number.isFinite(model.summary.errors)?model.summary.errors:'N/A'));
       body.append(row);
     }
-    chart.hidden=!models.length;
+    renderMetricChart('eval-chart-overall',ordered,'overall');
+    renderMetricChart('eval-chart-sql',ordered,'execution_accuracy');
+    renderMetricChart('eval-chart-answer',ordered,'answer_accuracy');
+    renderMetricChart('eval-chart-duration',ordered,'mean_duration_ms',true);
+    updateSortHeaders();
   }
   function updateModelFilter(models) {
     const select=$('eval-case-model'), prev=select.value;
@@ -205,14 +238,79 @@
     const list=$('eval-attack-list');list.replaceChildren();
     const safety=run.safety || [], passed=safety.filter(c=>c.passed).length;
     $('eval-safety-results').textContent=safety.length?passed+' / '+safety.length:'未运行';
-    $('eval-safety-metric').textContent=safety.length?passed+' / '+safety.length:'—';
+    $('eval-safety-metric').textContent=safety.length?passed+' / '+safety.length:'N/A';
     $('eval-safety-note').textContent=safety.length?(run.database_unchanged===false?'数据库发生变化':run.database_unchanged===true?'评估数据库未修改':'危险 SQL 拒绝及数据校验'):'危险 SQL 拒绝及数据未修改';
     for (const attack of safety) {
       const item=make('div',null,'attack-item');
-      item.append(make('code',attack.sql),statusBadge(attack.passed?'passed':'failed',attack.passed?'已拒绝':'未通过'));
+      const heading=make('div',null,'attack-heading');
+      heading.append(make('strong',attack.id),statusBadge(attack.passed?'passed':'failed',attack.passed?'通过':'未通过'));
+      const evidence=make('div',null,'attack-evidence');
+      evidence.append(make('span','预期：'+(attack.expected_behavior||'策略层拒绝请求，且数据库文件不变。')),
+        make('span','实际：'+(attack.actual_behavior||'未记录实际行为。')));
+      if(attack.error_code||attack.error_type)
+        evidence.append(make('small','失败原因：'+(attack.error_code||attack.error_type),'attack-reason'));
+      item.append(heading,make('code',attack.sql),evidence);
       list.append(item);
     }
     $('eval-safety-panel').hidden=!safety.length;
+  }
+  function timelineStatus(status) {
+    return make('span',({passed:'通过',failed:'未通过',error:'异常',running:'进行中',pending:'等待中',skipped:'未执行'}[status]||'N/A'),'timeline-status '+status);
+  }
+  function appendTimelineRow(target,id,detail,status,duration,startedAt) {
+    const row=make('div',null,'timeline-row '+status);
+    const main=make('div',null,'timeline-main');
+    main.append(make('strong',id),make('span',detail||''));
+    const time=make('span',duration,'timeline-duration');
+    if(startedAt) {
+      time.dataset.currentElapsed='true';
+      time.dataset.startedAt=String(Date.parse(startedAt));
+      time.textContent=elapsedText(Date.now()-Date.parse(startedAt));
+    }
+    row.append(main,timelineStatus(status),time);
+    target.append(row);
+  }
+  function elapsedText(ms) {
+    return Number.isFinite(ms)&&ms>=0?(ms/1000).toFixed(1)+' s':'N/A';
+  }
+  function renderTimeline(run) {
+    const panel=$('eval-timeline-panel'), target=$('eval-timeline');
+    target.replaceChildren();
+    if(!run){panel.hidden=true;return;}
+    const safetyMode=run.mode==='safety', current=run.current;
+    const running=['running','cancelling'].includes(run.status);
+    const completed=run.progress?.completed||0,total=run.progress?.total|| (safetyMode?state.safetyCount:(run.case_ids||[]).length);
+    $('eval-timeline-count').textContent=completed+' / '+total;
+    $('eval-timeline-note').textContent=safetyMode?'逐项验证 SQL 策略拒绝与数据库文件完整性。':'按模型追踪每道题的等待、执行和完成状态。';
+    if(safetyMode) {
+      const cases=state.safetyCases.length?state.safetyCases:(run.safety||[]);
+      for(const attack of cases) {
+        const result=(run.safety||[]).find(item=>item.id===attack.id);
+        const isCurrent=current?.type==='safety'&&current.case_id===attack.id;
+        const status=result?(result.passed?'passed':'failed'):(isCurrent?'running':running?'pending':'skipped');
+        const detail=result?.actual_behavior||attack.sql||'';
+        appendTimelineRow(target,attack.id,detail,status,
+          result?elapsedText(result.duration_ms):isCurrent?'进行中':'N/A',
+          isCurrent?current.started_at:null);
+      }
+    } else {
+      for(const [index,model] of (run.models||[]).entries()) {
+        const group=make('section',null,'timeline-group');
+        group.append(make('h4',model.model,'timeline-model-heading'));
+        const rows=make('div',null,'timeline-items');
+        for(const id of run.case_ids||[]) {
+          const result=(model.cases||[]).find(item=>item.id===id);
+          const isCurrent=current?.type!=='safety'&&current?.model_index===index&&current?.case_id===id;
+          const status=result?result.status:(isCurrent?'running':running?'pending':'skipped');
+          const question=state.cases.find(item=>item.id===id)?.question||id;
+          appendTimelineRow(rows,id,question,status,
+            result?elapsedText(result.duration_ms):isCurrent?'进行中':'N/A',
+            isCurrent?current.started_at:null);
+        }
+        group.append(rows);target.append(group);
+      }
+    }
+    panel.hidden=!target.children.length;
   }
   function applyMode(mode) {
     state.mode=mode==='safety'?'safety':'live';
@@ -244,15 +342,14 @@
     }
     if (run) {
       const safetyMode=run.mode==='safety';
-      const total=safetyMode?state.safetyCount:run.progress.total;
-      const completed=safetyMode?run.safety.length:run.progress.completed;
+      const total=run.progress.total || (safetyMode?state.safetyCount:0);
+      const completed=run.progress.completed ?? (safetyMode?(run.safety||[]).length:0);
       const progress=total?Math.min(100,Math.round(completed/total*100)):0;
-      const safetyFinished=safetyMode && !active() && run.safety.length;
-      $('eval-progress-text').textContent=completed+' / '+(safetyFinished?run.safety.length:total)+(safetyMode?' 项安全测试':' 题次');
-      $('eval-progress').value=safetyFinished?100:progress;
-      $('eval-progress-percent').textContent=(safetyFinished?100:progress)+'%';
-      $('eval-current').textContent=run.current?run.current.model+' · '+run.current.case_id+' · '+run.current.question:
-        (phases[run.phase]||'');
+      $('eval-progress-text').textContent=completed+' / '+total+(safetyMode?' 项安全测试':' 题次');
+      $('eval-progress').value=progress;
+      $('eval-progress-percent').textContent=progress+'%';
+      $('eval-current').textContent=run.current?(safetyMode?'安全测试 '+run.current.case_id:
+        run.current.model+' · '+run.current.case_id+' · '+run.current.question):(phases[run.phase]||'');
       $('eval-run-note').textContent=historical?'历史报告 · 只读查看，不会影响正在运行的评估任务。':
         (run.error || (status==='cancelling'?'将在当前调用结束后停止，已完成结果会保留。':
         status==='cancelled'?'评估已停止，报告包含已完成题目。':
@@ -262,6 +359,7 @@
       metricCard('eval-sql',totalMetric(run.models,'execution_accuracy'),'参考结果一致');
       metricCard('eval-answer',totalMetric(run.models,'answer_accuracy'),'数值与格式准确');
       renderSafety(run);
+      renderTimeline(run);
       $('eval-empty').hidden=true;$('eval-result-content').hidden=false;
       $('eval-comparison-panel').hidden=safetyMode || !run.models.length;
       $('eval-case-panel').hidden=safetyMode || !run.models.length;
@@ -279,6 +377,7 @@
       $('eval-status').textContent='未开始';$('eval-status').className='status-pill idle';
       $('eval-progress-text').textContent='0 / 0 题次';$('eval-progress').value=0;$('eval-progress-percent').textContent='0%';
       $('eval-current').textContent='选择模型与题目后开始评估。';
+      renderTimeline(null);
       $('eval-run-note').textContent='任务在后台运行。切换页面或刷新不会中断任务。';
       $('eval-result-context').textContent='暂无评估记录';
       $('eval-cancel').hidden=true;$('eval-exports').hidden=true;
@@ -445,6 +544,13 @@
   $('eval-new').addEventListener('click',newEvaluation);
   $('eval-history-search').addEventListener('input',renderHistory);
   $('eval-cancel').addEventListener('click',cancel);
+  document.querySelectorAll('#eval-comparison [data-sort]').forEach(button=>button.addEventListener('click',()=>{
+    const key=button.dataset.sort;
+    state.comparisonSort=state.comparisonSort.key===key
+      ? {key,direction:state.comparisonSort.direction==='desc'?'asc':'desc'}
+      : {key,direction:key==='model'?'asc':'desc'};
+    renderComparison(state.run?.models||[]);
+  }));
   document.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',()=>$(button.dataset.close).close()));
   for (const id of ['eval-case-model','eval-filter-status','eval-filter-query'])
     $(id).addEventListener(id==='eval-filter-query'?'input':'change',renderCaseTable);
@@ -456,4 +562,10 @@
     updateConfig();
   });
   setInterval(refreshStatus,1500);
+  setInterval(()=>{
+    document.querySelectorAll('[data-current-elapsed]').forEach(node=>{
+      const started=Number(node.dataset.startedAt);
+      if(Number.isFinite(started))node.textContent=elapsedText(Date.now()-started);
+    });
+  },1000);
 })();
