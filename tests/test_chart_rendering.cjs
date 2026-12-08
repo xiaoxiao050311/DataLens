@@ -92,7 +92,7 @@ test('chart grid exposes count-aware layouts and keeps generic field labels neut
   for (const item of cases) {
     assert.equal(charts.renderCharts(target,item.queries,true),item.count);
     const grid = byClass(target,'query-chart-grid')[0];
-    assert.ok(grid.className.split(/\\s+/).includes('charts-count-' + item.count),grid.className);
+    assert.ok(grid.className.split(/\s+/).includes('charts-count-' + item.count),grid.className);
     assert.equal(byClass(target,'query-chart-card').length,item.count);
   }
   charts.renderCharts(target,[makeQuery(1)],true);
