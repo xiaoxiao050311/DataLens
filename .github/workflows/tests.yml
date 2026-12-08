@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/v1.9-agent-workbench]
   pull_request:
-    branches: [main, feature/v1.9-ui-shell]
+    branches: [main, feature/v1.9-ui-shell, feature/v1.9-agent-workbench]
 
 jobs:
   tests:
