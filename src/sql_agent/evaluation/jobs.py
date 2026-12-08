@@ -160,6 +160,9 @@ class EvaluationJobs:
                     folder.name for folder in self.directory.iterdir()
                     if folder.is_dir() and re.fullmatch(r"[a-f0-9]{32}", folder.name)
                 ] if self.directory.exists() else []
+                if self._job and self._job.get("status") in TERMINAL:
+                    ids.append(self._job["run_id"])
+                ids = list(dict.fromkeys(ids))
             else:
                 if not isinstance(run_ids, list) or len(run_ids) > 200:
                     raise ValueError("一次最多删除 200 条评估历史。")
@@ -179,7 +182,9 @@ class EvaluationJobs:
                     shutil.rmtree(folder)
                     deleted.append(run_id)
 
-            if self._job and self._job.get("run_id") in deleted:
+            if self._job and self._job.get("run_id") in ids and self._job.get("status") in TERMINAL:
+                if self._job["run_id"] not in deleted:
+                    deleted.append(self._job["run_id"])
                 self._job = None
                 self._saved = False
                 self._worker = None

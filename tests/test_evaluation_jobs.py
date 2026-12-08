@@ -190,6 +190,45 @@ class JobTests(unittest.TestCase):
         with self.assertRaises(JobNotFound):
             jobs.load_report(run_id)
 
+
+    def test_history_delete_single_bulk_clear_all_and_protect_active_jobs(self):
+        jobs = EvaluationJobs(self.root, None, safe)
+        first = jobs.start("safety", [], [])
+        self.wait(jobs)
+        second = jobs.start("safety", [], [])
+        self.wait(jobs)
+        third = jobs.start("safety", [], [])
+        self.wait(jobs)
+
+        one = jobs.delete_history([first["id"]])
+        self.assertEqual(one["deleted"], [first["id"]])
+        self.assertEqual({item["id"] for item in jobs.history()}, {second["id"], third["id"]})
+        two = jobs.delete_history([second["id"], third["id"]])
+        self.assertEqual(set(two["deleted"]), {second["id"], third["id"]})
+        self.assertEqual(two["remaining"], 0)
+        self.assertFalse((self.root / "latest.json").exists())
+
+        entered, release = Event(), Event()
+        async def slow(db, progress=None):
+            if progress:
+                progress({"event": "started", "attack": load_attacks()[0]})
+            entered.set()
+            release.wait(3)
+            return await safe(db)
+        active_jobs = EvaluationJobs(self.root, None, slow)
+        active = active_jobs.start("safety", [], [])
+        self.assertTrue(entered.wait(3))
+        with self.assertRaises(JobConflict):
+            active_jobs.delete_history([active["id"]])
+        with self.assertRaises(JobConflict):
+            active_jobs.delete_history()
+        release.set()
+        self.assertEqual(self.wait(active_jobs)["status"], "completed")
+        cleared = active_jobs.delete_history()
+        self.assertEqual(cleared["remaining"], 0)
+        self.assertIsNone(active_jobs.snapshot())
+        self.assertEqual(active_jobs.history(), [])
+
     def test_history_lists_and_loads_multiple_persisted_reports(self):
         async def agent(question, db_path, settings):
             sql = self.sqls[question]

@@ -109,6 +109,11 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         assert historical.status_code == 200 and historical.json()["run"]["id"] == run_id
         assert client.get("/api/history").json() == []
         assert settings_path.read_bytes() == original
+        deleted = client.post("/api/evaluation/history/delete", json={"run_ids": [run_id]})
+        assert deleted.status_code == 200, deleted.text
+        assert deleted.json()["deleted"] == [run_id]
+        assert client.get("/api/evaluation/history").json()["items"] == []
+        assert client.get(f"/api/evaluation/datasets/{dataset_id}").status_code == 200
 
 
 def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(tmp_path):
