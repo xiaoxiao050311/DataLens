@@ -33,7 +33,7 @@ jobs:
       - name: Run tests
         run: pytest
 
-      - name: V1.4 offline evaluation and live MCP safety regression
+      - name: Custom dataset evaluation and live MCP safety regression
         run: |
           python -m sql_agent.evaluation --guardrails-only
 

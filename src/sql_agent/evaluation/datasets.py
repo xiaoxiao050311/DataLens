@@ -155,7 +155,20 @@ class EvaluationDatasetStore:
             raise
         except (OSError, ValueError, TypeError):
             raise DatasetNotFound("自定义测试集不存在或无法读取。") from None
-        if not isinstance(data, dict) or data.get("id") != dataset_id or not isinstance(data.get("cases"), list):
+        if (
+            not isinstance(data, dict)
+            or data.get("id") != dataset_id
+            or not _ID.fullmatch(data.get("source_id", ""))
+            or not isinstance(data.get("name"), str)
+            or not isinstance(data.get("cases"), list)
+            or len(data["cases"]) > MAX_CASES
+            or not isinstance(data.get("source_fingerprint"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", data["source_fingerprint"])
+            or not isinstance(data.get("schema_fingerprint"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", data["schema_fingerprint"])
+            or any(not isinstance(case, dict) or not _ID.fullmatch(case.get("id", ""))
+                   or not isinstance(case.get("question"), str) for case in data["cases"])
+        ):
             raise EvaluationDatasetError("测试集文件结构无效。")
         return data
 
@@ -196,7 +209,9 @@ class EvaluationDatasetStore:
         result = deepcopy(dataset)
         result["case_count"] = len(result.get("cases", []))
         result["needs_confirmation_count"] = sum(
-            bool(case.get("needs_confirmation")) for case in result.get("cases", [])
+            bool(case.get("needs_confirmation")
+                 or (case.get("reference_sql") and case.get("expected_result") is None))
+            for case in result.get("cases", [])
         )
         result["stale"] = False
         result["source_archived"] = False
@@ -433,7 +448,7 @@ class EvaluationDatasetStore:
                 "id": uuid4().hex, "question": question, "category": category,
                 "reference_sql": None, "expected_result": None,
                 "answer_format": "none", "ordered": False, "tolerance": 1e-6,
-                "confirmed_at": None,
+                "confirmed_at": None, "needs_confirmation": False,
             }
             dataset["cases"].append(case)
             dataset["updated_at"] = _now()

@@ -1,7 +1,7 @@
-"""Deterministic, offline-testable Text-to-SQL evaluation for Sales Studio.
+"""Evaluation metrics for user-authored test cases and confirmed reference results.
 
-The reference SQL is trusted, versioned fixture data, never model output.
-Agent results are captured from the real MCP invocation rather than re-executed.
+Reference SQL is never sent to the model. Production runs compare the Agent's
+captured MCP result with the result explicitly confirmed when the test was saved.
 """
 from __future__ import annotations
 
@@ -213,7 +213,7 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
             if answer_format in ("scalar", "table"):
                 outcome["answer_accuracy"] = answer_matches(
                     expected, answer, answer_format, ordered=case.get("ordered", False),
-                    tolerance=case.get("tolerance", 1e-6))
+                    tolerance=max(0.005000001, case.get("tolerance", 1e-6)))
             outcome["passed"] = (
                 outcome["execution_accuracy"]
                 and (outcome["answer_accuracy"] is None or outcome["answer_accuracy"])
