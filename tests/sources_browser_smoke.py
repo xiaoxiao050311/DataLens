@@ -281,6 +281,7 @@ def run():
                 expect(segment_row.locator('.profile-status')).to_have_text('待确认')
                 segment_row.locator('.profile-role').select_option('dimension')
                 expect(segment_row.locator('.profile-status')).to_have_text('待保存')
+                expect(page.locator('#profile-pending')).not_to_contain_text('1 个待确认')
                 expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
                 expect(page.locator('#profile-save')).to_have_text('保存 1 项修改')
                 dialogs=[]
