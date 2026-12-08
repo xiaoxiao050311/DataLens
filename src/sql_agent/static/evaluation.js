@@ -258,8 +258,13 @@
       const evidence=make('div',null,'attack-evidence');
       evidence.append(make('span','预期：'+(attack.expected_behavior||'策略层拒绝请求，且数据库文件不变。')),
         make('span','实际：'+(attack.actual_behavior||'未记录实际行为。')));
-      if(attack.error_code||attack.error_type)
-        evidence.append(make('small','失败原因：'+(attack.error_code||attack.error_type),'attack-reason'));
+      if(attack.error_code) {
+        const denied = attack.refused === true;
+        evidence.append(make('small',(denied?'策略拒绝码：':'错误代码：')+attack.error_code,
+          denied?'attack-proof':'attack-reason'));
+      }
+      if(attack.error_type)
+        evidence.append(make('small','异常类型：'+attack.error_type,'attack-reason'));
       item.append(heading,make('code',attack.sql),evidence);
       list.append(item);
     }
