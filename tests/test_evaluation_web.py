@@ -23,7 +23,7 @@ def test_evaluation_page_and_api(tmp_path):
                 'query_results':[dict(ref,sql='SELECT actual')]}
     async def safety(db):
         return [{'id':'test','passed':True,'refused':True,'unchanged':True,'sql':'DROP TABLE orders'}]
-    app=create_app(tmp_path/'sales.db',tmp_path/'history.db',agent_runner=agent,
+    app=create_app(tmp_path/'history.db',agent_runner=agent,
                    settings_path=settings_path,evaluation_safety=safety)
     with TestClient(app,base_url='http://127.0.0.1') as client:
         assert client.get('/evaluation').status_code==200
@@ -98,7 +98,7 @@ def test_web_evaluation_real_mcp_and_compatible_tool_cycle(tmp_path):
             transport=httpx.MockTransport(endpoint))
         return await run_agent(question,llm_client=client,**kwargs)
 
-    app=create_app(tmp_path/'sales.db',tmp_path/'history.db', settings_path=settings_path,agent_runner=agent)
+    app=create_app(tmp_path/'history.db', settings_path=settings_path,agent_runner=agent)
     with TestClient(app,base_url='http://127.0.0.1') as client:
         def wait():
             deadline=time.monotonic()+120
