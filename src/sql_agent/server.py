@@ -103,7 +103,7 @@ def get_schema() -> str:
         ).fetchall()
         schema = "\n\n".join(r[0] for r in rows if r[0])
         # Never hand the model an empty string -- it will invent column names.
-        return schema or "No tables found in database. The database may not have been built yet."
+        return schema or "No tables found in the selected database."
     except sqlite3.Error:
         return "Schema Error: Could not read database schema."
     finally:
