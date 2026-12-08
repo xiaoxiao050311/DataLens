@@ -217,7 +217,7 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
             if answer_format in ("scalar", "table"):
                 outcome["answer_accuracy"] = answer_matches(
                     expected, answer, answer_format, ordered=case.get("ordered", False),
-                    tolerance=max(0.005000001, case.get("tolerance", 1e-6)))
+                    tolerance=case.get("tolerance", 1e-6))
             outcome["passed"] = (
                 outcome["execution_accuracy"]
                 and (outcome["answer_accuracy"] is None or outcome["answer_accuracy"])

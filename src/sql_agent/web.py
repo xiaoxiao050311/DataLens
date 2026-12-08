@@ -79,7 +79,10 @@ class Selection(BaseModel):
 class EvaluationRequest(BaseModel):
     mode: Literal['live','safety'] = 'live'
     models: list[Selection] = Field(default_factory=list, max_length=MAX_MODELS_PER_RUN)
-    dataset_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}
+    dataset_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+    case_ids: list[str] = Field(default_factory=list, max_length=100)
+    confirmed: bool = False
+
 
 class EvaluationDatasetCreate(BaseModel):
     source_id: str = Field(pattern=r'^[a-f0-9]{32}$')

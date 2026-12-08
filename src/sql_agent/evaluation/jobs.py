@@ -295,8 +295,8 @@ class EvaluationJobs:
         with TemporaryDirectory(prefix="sql-analyst-evaluation-") as tmp:
             root = Path(tmp)
             safety_db = root / "safety.db"
-            with sqlite3.connect(safety_db):
-                pass
+            connection = sqlite3.connect(safety_db)
+            connection.close()
             safety_digest = hashlib.sha256(safety_db.read_bytes()).hexdigest()
             self._update(phase="safety")
             if self._stop.is_set():

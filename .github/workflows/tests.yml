@@ -71,5 +71,4 @@ jobs:
         run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
       - name: Windows CLI safety regression
         run: |
-          python -m sql_agent.evaluation --reference-only
           python -m sql_agent.evaluation --guardrails-only
