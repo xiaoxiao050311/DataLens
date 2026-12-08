@@ -181,19 +181,22 @@ function renderProfile(profile,tableName){
     for(const [value,label] of Object.entries(semanticRoles)){
       const option=el('option',label);option.value=value;roleSelect.append(option);
     }
-    roleSelect.value=semantic.role||semantic.suggested_role||'unknown';
+    const key=tableName+'::'+field.name;
+    const draft=profileDrafts.get(key);
+    roleSelect.value=draft?.role||semantic.role||semantic.suggested_role||'unknown';
     role.append(roleSelect);
 
     const confidence=el('td',undefined,'profile-confidence');
     const status=semantic.status||'unclassified';
-    const statusLabels={auto:'自动识别',needs_confirmation:'待确认',confirmed:'已确认',unclassified:'未识别'};
-    const statusNode=el('span',statusLabels[status]||'未识别','profile-status '+status);
-    statusNode.title=(semantic.evidence||[]).join('；')||'暂无可用识别依据';
+    const displayStatus=draft?'draft':status;
+    const statusLabels={auto:'自动识别',needs_confirmation:'待确认',confirmed:'已确认',unclassified:'未识别',draft:'待保存'};
+    const statusNode=el('span',statusLabels[displayStatus]||'未识别','profile-status '+displayStatus);
+    statusNode.title=draft?'当前字段修改尚未保存':((semantic.evidence||[]).join('；')||'暂无可用识别依据');
     const confidenceNode=el('small',Math.round((semantic.confidence||0)*100)+'%');
     confidenceNode.title='规则识别评分，不代表业务语义的统计概率';
     confidence.append(statusNode,confidenceNode);
     let confirmButton=null;
-    if(status==='needs_confirmation'&&semantic.suggested_role){
+    if(status==='needs_confirmation'&&semantic.suggested_role&&!draft){
       confirmButton=el('button','采用建议','profile-confirm');
       confirmButton.type='button';
       confirmButton.addEventListener('click',()=>{
@@ -210,7 +213,7 @@ function renderProfile(profile,tableName){
 
     const unitCell=el('td');
     const unit=el('input',undefined,'field profile-unit');
-    unit.type='text';unit.maxLength=32;unit.value=semantic.unit||'';
+    unit.type='text';unit.maxLength=32;unit.value=draft?.unit??semantic.unit??'';
     unit.placeholder=semantic.inferred_unit?'建议 '+semantic.inferred_unit:'—';
     unitCell.append(unit);
 
@@ -219,12 +222,11 @@ function renderProfile(profile,tableName){
     for(const [value,label] of Object.entries(aggregations)){
       const option=el('option',label);option.value=value;aggregation.append(option);
     }
-    aggregation.value=semantic.aggregation||'none';
+    aggregation.value=draft?.aggregation??semantic.aggregation??'none';
     aggregation.title=semantic.recommended_aggregation?'系统建议：'+(aggregations[semantic.recommended_aggregation]||semantic.recommended_aggregation):'';
     aggregation.disabled=roleSelect.value!=='measure';
     aggregationCell.append(aggregation);
 
-    const key=tableName+'::'+field.name;
     const markDirty=()=>{
       profileDrafts.set(key,{
         table:tableName,column:field.name,role:roleSelect.value,
@@ -232,6 +234,10 @@ function renderProfile(profile,tableName){
         unit:unit.value
       });
       $('profile-save').disabled=busy||profileDrafts.size===0;
+      statusNode.textContent='待保存';
+      statusNode.className='profile-status draft';
+      statusNode.title='当前字段修改尚未保存';
+      if(confirmButton){confirmButton.textContent='待保存';confirmButton.disabled=true;}
     };
     roleSelect.addEventListener('change',()=>{
       aggregation.disabled=roleSelect.value!=='measure';
