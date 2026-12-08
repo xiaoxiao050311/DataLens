@@ -113,6 +113,11 @@ test('downloaded SVG has no active content and uses the same values in all chart
   assert.match(donut, /深圳：60%/);
   for (const text of [line,bar,donut]) {
     assert.match(text, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    assert.match(text, /SQL Analyst Agent/);
+    assert.doesNotMatch(text, /Sales Studio/);
     assert.doesNotMatch(text, /<script|<foreignObject|<image|\b(?:href|onload)=|NaN|Infinity/);
   }
+  const genericSvg = exportSVG(charts[0], true);
+  assert.match(genericSvg, /<title>revenue_cny<\/title>/);
+  assert.doesNotMatch(genericSvg, /销售额/);
 });
