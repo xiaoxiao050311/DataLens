@@ -128,10 +128,7 @@ async function selectSource(id){
     $('detail-tables').textContent=fmt(data.table_count);$('detail-rows').textContent=fmt(data.row_count);$('detail-state').textContent=data.archived?'已归档':'可使用';
     const metadata=[
       ['类型',types[data.kind]||String(data.kind||'').toUpperCase()],
-      ['文件',data.filename||'内置演示数据'],
-      ['导入时间',data.created_at?new Date(data.created_at).toLocaleString('zh-CN'):'—'],
-      ['工作表',fmt(data.table_count)],
-      ['记录数',fmt(data.row_count)]
+      ['导入时间',data.created_at?new Date(data.created_at).toLocaleString('zh-CN'):'—']
     ];
     $('source-meta').replaceChildren(...metadata.map(([label,value])=>{
       const item=el('div',undefined,'source-meta-item');item.append(el('span',label),el('strong',value));return item;
