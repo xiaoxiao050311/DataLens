@@ -2,6 +2,7 @@ import io
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -15,7 +16,7 @@ class SourceTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
         self.demo = self.root / 'demo.db'
-        with sqlite3.connect(self.demo) as db:
+        with closing(sqlite3.connect(self.demo)) as db, db:
             db.execute('CREATE TABLE demo (id INTEGER)')
         self.store = SourceStore(self.root / 'sources', self.demo)
 
@@ -65,7 +66,7 @@ class SourceTests(unittest.TestCase):
 
     def test_history_binding_and_migration(self):
         history = HistoryStore(self.root / 'history.db')
-        with sqlite3.connect(history.path) as db:
+        with closing(sqlite3.connect(history.path)) as db, db:
             db.execute("CREATE TABLE conversations (id TEXT PRIMARY KEY, title TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), revision INTEGER NOT NULL DEFAULT 0)")
         history.initialize()
         original = history.append(None,None,'old','answer',[],[])
