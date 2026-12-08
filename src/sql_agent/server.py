@@ -16,9 +16,8 @@ safety layers are enforced here, in this order:
   Layer 3 (handle)  the connection is opened with the URI `?mode=ro`, so the
                     file handle itself cannot write.
 
-The server never creates or modifies the database. The dashboard initializes
-the separate ecommerce demo database on first startup. The original sales.db
-and its CSV builder remain available independently.
+The server never creates or modifies a database. A database path must be
+provided explicitly through SQL_AGENT_DB or by the calling agent process.
 """
 
 from __future__ import annotations
@@ -37,8 +36,7 @@ from .sql_result import encode_sql_result, encoded_row_bytes
 # directory, so the server behaves identically however it is launched.
 # SQL_AGENT_DB overrides the location, which the test suite uses to point the
 # real server at a throwaway copy of the database.
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DB_PATH = Path(os.environ.get("SQL_AGENT_DB") or PROJECT_ROOT / "data" / "ecommerce.db")
+DB_PATH = Path(os.environ["SQL_AGENT_DB"]).expanduser() if os.environ.get("SQL_AGENT_DB") else None
 
 MAX_ROWS = 100
 MAX_RESULT_BYTES = 256 * 1024
@@ -51,8 +49,8 @@ mcp = FastMCP("SQL-Agent")
 
 def _connect(*, allow_schema=False, deadline=None) -> sqlite3.Connection:
     """Read-only connection with bounded execution and defence in depth."""
-    if not DB_PATH.is_file():
-        raise FileNotFoundError("Selected database is unavailable.")
+    if DB_PATH is None or not DB_PATH.is_file():
+        raise FileNotFoundError("Selected database is unavailable. Set SQL_AGENT_DB to an existing SQLite file.")
     conn = sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True,
                            timeout=BUSY_TIMEOUT_SECONDS)
     try:
