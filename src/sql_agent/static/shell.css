@@ -184,15 +184,12 @@ button,a,input,select,textarea{accent-color:var(--green)}
   .source-context .source-list{display:flex;overflow-x:auto;max-height:none;padding-bottom:3px;scrollbar-width:thin}
   .source-context .source-item{flex:0 0 190px;width:190px}
 }
-@media(max-width:680px){
-}
+
 @media(prefers-reduced-motion:reduce){
   .app-rail-link,.app-rail-button,.sidebar{transition:none}
 }
-@media(max-width:1100px){
-}
-@media(max-width:680px){
-}
+
+
 
 
 /* V1.9 stage 3 — source feedback stays out of the document flow. */
@@ -228,8 +225,7 @@ body{height:100dvh;overflow:hidden}
 .composer{display:flex;flex-direction:column;align-items:stretch}
 .composer-form,.composer-hint{width:100%;max-width:var(--conversation-width)}
 .composer-form{box-sizing:border-box}
-@media(max-width:1250px){
-}
+
 @media(max-width:900px){
   .eval-shell{flex-direction:column}
   .app-rail{position:relative;align-self:stretch;width:100%;height:60px;min-height:60px;max-height:60px;flex:0 0 60px}
@@ -240,17 +236,14 @@ body{height:100dvh;overflow:hidden}
   .sidebar{position:fixed}
   .assistant-body .query-chart-grid{grid-template-columns:minmax(0,1fr)}
 }
-@media(max-width:680px){
-}
+
 
 
 /* Shared accessible labels and compact KPI typography. */
 .visually-hidden{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
-@media(max-width:680px){
-}
 
-@media(max-width:680px){
-}
+
+
 
 
 /* V1.9 stage 3 — center the conversation column and align its header/composer. */
