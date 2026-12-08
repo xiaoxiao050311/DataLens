@@ -89,6 +89,8 @@ class SourceTests(unittest.TestCase):
         self.assertIsNone(fields['amount']['semantic']['inferred_unit'])
         self.assertEqual(fields['status_code']['semantic']['role'], 'status')
         self.assertEqual(fields['created_at']['semantic']['role'], 'time')
+        self.assertEqual(fields['created_at']['date_parse_count'], 3)
+        self.assertEqual(fields['created_at']['date_parse_ratio'], 1.0)
         self.assertEqual(fields['region']['semantic']['role'], 'geo')
         self.assertEqual(fields['is_active']['semantic']['role'], 'boolean')
 
