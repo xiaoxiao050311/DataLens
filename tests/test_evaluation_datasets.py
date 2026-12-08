@@ -105,6 +105,37 @@ def test_scalar_reference_requires_one_cell(self, tmp_path):
         )
 
 
+
+def test_stale_dataset_can_be_duplicated_and_reconfirmed_before_running(tmp_path):
+    sources, source, store = make_store(tmp_path)
+    original = store.create(source["id"], "Original")
+    preview = store.preview(original["id"], "按类别统计", "SELECT category, SUM(amount) FROM metrics GROUP BY category")
+    old_case = store.confirm_case(original["id"], preview["preview_id"], confirmed=True, answer_format="table")
+    db_path, _ = sources.resolve(source["id"])
+    import sqlite3
+    with sqlite3.connect(db_path) as db:
+        db.execute("UPDATE metrics SET amount=amount+1 WHERE category='A'")
+
+    assert store.get(original["id"])["stale"] is True
+    copied = store.duplicate(original["id"])
+    assert copied["stale"] is False
+    assert copied["needs_confirmation_count"] == 1
+    copied_case = copied["cases"][0]
+    assert copied_case["question"] == old_case["question"]
+    assert copied_case["expected_result"] is None
+    with pytest.raises(EvaluationDatasetError, match="尚未重新确认"):
+        store.prepare_run(copied["id"], [copied_case["id"]])
+
+    new_preview = store.preview(copied["id"], copied_case["question"], copied_case["reference_sql"])
+    confirmed = store.confirm_case(
+        copied["id"], new_preview["preview_id"], confirmed=True,
+        answer_format="table", case_id=copied_case["id"],
+    )
+    assert confirmed["expected_result"]["rows"] != old_case["expected_result"]["rows"]
+    assert confirmed["needs_confirmation"] is False
+    _, _, cases = store.prepare_run(copied["id"], [copied_case["id"]])
+    assert cases[0]["expected_result"] == confirmed["expected_result"]
+
 def test_archived_source_cannot_be_used_for_new_reference_results(tmp_path):
     sources, source, store = make_store(tmp_path)
     dataset = store.create(source["id"], "归档检查")

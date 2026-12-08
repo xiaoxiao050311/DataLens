@@ -195,6 +195,9 @@ class EvaluationDatasetStore:
     def _decorate(self, dataset: dict) -> dict:
         result = deepcopy(dataset)
         result["case_count"] = len(result.get("cases", []))
+        result["needs_confirmation_count"] = sum(
+            bool(case.get("needs_confirmation")) for case in result.get("cases", [])
+        )
         result["stale"] = False
         result["source_archived"] = False
         result["source_available"] = True
@@ -267,6 +270,48 @@ class EvaluationDatasetStore:
             self._write(dataset)
             return self._decorate(dataset)
 
+
+    def duplicate(self, dataset_id: str, name: str | None = None) -> dict:
+        """Copy a set onto the current source version; stale baselines require re-confirmation."""
+        with self.lock:
+            original = self._read(dataset_id)
+            if len(self.list()) >= MAX_DATASETS:
+                raise EvaluationDatasetError("最多保存 100 个自定义测试集。")
+            try:
+                path, meta = self.sources.resolve(original["source_id"])
+            except (SourceError, SourceNotFound):
+                raise EvaluationDatasetError("原测试集绑定的数据源不可用或已归档。") from None
+            current_file = database_fingerprint(path)
+            current_schema = schema_fingerprint(path)
+            stale = (
+                current_file != original.get("source_fingerprint")
+                or current_schema != original.get("schema_fingerprint")
+            )
+            if name is None:
+                name = (original["name"][:75] + " 副本").strip()
+            name = self._clean_text(name, "测试集名称", MAX_NAME, required=True)
+            cloned = {
+                "id": uuid4().hex, "name": name,
+                "description": original.get("description", ""),
+                "source_id": original["source_id"],
+                "source_name": meta.get("name", original.get("source_name")),
+                "source_fingerprint": current_file,
+                "schema_fingerprint": current_schema,
+                "cases": [], "created_at": _now(), "updated_at": _now(),
+            }
+            for old_case in original.get("cases", []):
+                case = deepcopy(old_case)
+                case["id"] = uuid4().hex
+                if stale and case.get("reference_sql"):
+                    case["expected_result"] = None
+                    case["confirmed_at"] = None
+                    case["needs_confirmation"] = True
+                else:
+                    case["needs_confirmation"] = False
+                cloned["cases"].append(case)
+            self._write(cloned)
+            return self._decorate(cloned)
+
     def update(self, dataset_id: str, *, name=None, description=None) -> dict:
         with self.lock:
             dataset = self._read(dataset_id)
@@ -323,7 +368,8 @@ class EvaluationDatasetStore:
 
     def confirm_case(self, dataset_id: str, preview_id: str, *, confirmed: bool,
                      category: str = "自定义", answer_format: str = "none",
-                     ordered: bool = False, tolerance: float = 1e-6) -> dict:
+                     ordered: bool = False, tolerance: float = 1e-6,
+                     case_id: str | None = None) -> dict:
         if confirmed is not True:
             raise EvaluationDatasetError("请先核对参考 SQL 和实际查询结果，再明确确认。")
         category = self._clean_text(category, "题目分类", MAX_CATEGORY, required=True)
@@ -353,14 +399,25 @@ class EvaluationDatasetStore:
                 raise EvaluationDatasetError("标量回答评分要求参考结果恰好为 1 行、1 列。")
             if len(dataset["cases"]) >= MAX_CASES:
                 raise EvaluationDatasetError("每个测试集最多包含 100 道测试题。")
-            case = {
-                "id": uuid4().hex, "question": preview["question"], "category": category,
+            if case_id is None:
+                if len(dataset["cases"]) >= MAX_CASES:
+                    raise EvaluationDatasetError("每个测试集最多包含 100 道测试题。")
+                case = {"id": uuid4().hex}
+                dataset["cases"].append(case)
+            else:
+                if not _ID.fullmatch(case_id):
+                    raise DatasetNotFound("测试题不存在。")
+                case = next((item for item in dataset["cases"] if item["id"] == case_id), None)
+                if case is None:
+                    raise DatasetNotFound("测试题不存在。")
+            case.update({
+                "question": preview["question"], "category": category,
                 "reference_sql": preview["reference_sql"],
-                "expected_result": preview["expected_result"],
+                "expected_result": expected_result,
                 "answer_format": answer_format, "ordered": ordered,
                 "tolerance": float(tolerance), "confirmed_at": _now(),
-            }
-            dataset["cases"].append(case)
+                "needs_confirmation": False,
+            })
             dataset["updated_at"] = _now()
             self._write(dataset)
             self._previews.pop(preview_id, None)
@@ -437,6 +494,15 @@ class EvaluationDatasetStore:
             if any(case_id not in by_id for case_id in case_ids):
                 raise EvaluationDatasetError("测试题已变化，请刷新测试集后重试。")
             selected = [deepcopy(by_id[case_id]) for case_id in case_ids]
+            pending = [
+                case for case in selected
+                if case.get("needs_confirmation")
+                or (case.get("reference_sql") and case.get("expected_result") is None)
+            ]
+            if pending:
+                raise EvaluationDatasetError(
+                    "所选测试题包含尚未重新确认的参考结果，请先预览并确认参考 SQL。"
+                )
             snapshot = deepcopy(dataset)
             snapshot["source_name"] = meta.get("name", dataset.get("source_name"))
             snapshot["source_fingerprint"] = file_digest

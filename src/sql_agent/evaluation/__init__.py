@@ -182,11 +182,7 @@ def error_hint(exc: Exception) -> str:
 async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
     """Score a user-authored case; never disclose its reference SQL to the model."""
     expected = case.get("expected_result")
-    # Compatibility for isolated legacy unit fixtures only. Production datasets
-    # persist the confirmed result and never execute a reference query at run time.
-    if expected is None and case.get("sql"):
-        expected = reference_result(db_path, case["sql"])
-    reference_sql = case.get("reference_sql", case.get("sql"))
+    reference_sql = case.get("reference_sql")
     scored = expected is not None
     outcome = {
         "id": case["id"], "category": case.get("category", "自定义"),

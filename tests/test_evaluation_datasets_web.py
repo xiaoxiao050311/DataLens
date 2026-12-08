@@ -72,6 +72,48 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
         assert client.get(f"/api/evaluation/datasets/{dataset_id}").status_code == 404
 
 
+
+def test_duplicate_dataset_endpoint_resets_stale_reference_baselines(tmp_path):
+    sources = SourceStore(tmp_path / "sources")
+    source = sources.import_file("metrics.csv", b"category,amount\nA,10\nB,20\n", name="Metrics")
+    app = create_app(tmp_path / "history.db")
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        created = client.post("/api/evaluation/datasets", json={
+            "source_id": source["id"], "name": "Original"
+        }).json()["dataset"]
+        preview = client.post(f"/api/evaluation/datasets/{created['id']}/cases/preview", json={
+            "question": "总金额", "reference_sql": "SELECT SUM(amount) FROM metrics"
+        }).json()["preview"]
+        case = client.post(f"/api/evaluation/datasets/{created['id']}/cases/confirm", json={
+            "preview_id": preview["preview_id"], "confirmed": True, "answer_format": "scalar"
+        }).json()["case"]
+
+        db_path, _ = sources.resolve(source["id"])
+        import sqlite3
+        with sqlite3.connect(db_path) as db:
+            db.execute("UPDATE metrics SET amount=amount+1")
+        duplicated = client.post(f"/api/evaluation/datasets/{created['id']}/duplicate", json={})
+        assert duplicated.status_code == 201, duplicated.text
+        copy = duplicated.json()["dataset"]
+        assert copy["stale"] is False
+        assert copy["needs_confirmation_count"] == 1
+        copied_case = copy["cases"][0]
+        run = client.post("/api/evaluation/run", json={
+            "mode": "live", "dataset_id": copy["id"], "models": [{"provider_id": "p", "model": "m"}],
+            "case_ids": [copied_case["id"]], "confirmed": True
+        })
+        assert run.status_code == 400
+        next_preview = client.post(f"/api/evaluation/datasets/{copy['id']}/cases/preview", json={
+            "question": copied_case["question"], "reference_sql": copied_case["reference_sql"]
+        }).json()["preview"]
+        reconfirmed = client.post(f"/api/evaluation/datasets/{copy['id']}/cases/confirm", json={
+            "preview_id": next_preview["preview_id"], "case_id": copied_case["id"],
+            "confirmed": True, "answer_format": "scalar"
+        })
+        assert reconfirmed.status_code == 200
+        assert reconfirmed.json()["case"]["expected_result"]["rows"] == [[32]]
+
+
 def test_custom_evaluation_dataset_endpoints_reject_cross_origin_requests(tmp_path):
     app = create_app(tmp_path / "history.db")
     with TestClient(app, base_url="http://127.0.0.1") as client:
