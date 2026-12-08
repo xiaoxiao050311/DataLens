@@ -9,7 +9,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from ..ecommerce import ROOT, build_demo_database
+ROOT = Path(__file__).resolve().parents[3]
+
+from ..ecommerce import build_demo_database
 from . import (DATASET_VERSION, evaluate_attacks, evaluate_model, load_cases,
                reference_result, write_report, error_hint)
 
