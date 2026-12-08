@@ -21,8 +21,9 @@ function showPage() {
   byId('context-title').textContent = overview ? '总览' : '会话';
   document.title = overview ? '销售数据总览 · Sales Studio' : settings ? '模型设置 · Sales Studio' : 'SQL 分析 · Sales Studio';
 }
-window.addEventListener('hashchange', () => { const wasOverview = !byId('overview').hidden; showPage(); if (!wasOverview && !byId('overview').hidden) loadDashboard(); });
+window.addEventListener('hashchange', () => { const wasOverview = !byId('overview').hidden; console.log('APP_HASHCHANGE',location.href,wasOverview); showPage(); if (!wasOverview && !byId('overview').hidden) loadDashboard(); });
 showPage();
+console.log('APP_INIT', location.href, location.hash, byId('overview').hidden);
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -404,6 +405,7 @@ function asyncDateRange(preset) {
 }
 
 async function loadDashboard() {
+  console.log('DASHBOARD_LOAD',location.href,location.hash);
   restoreDashboardUrlState();
   const startDate = byId('overview-start-date').value;
   const endDate = byId('overview-end-date').value;
@@ -484,6 +486,7 @@ function bindDashboardControls() {
     const compareText=dashboardData?.comparison?.label?'；对比周期 '+dashboardData.comparison.label:'';
     const prompt='请基于电商演示数据库，对以下销售总览进行深入分析：统计周期 '+(filters.start_date||'2025-01-01')+' 至 '+(filters.end_date||'2025-12-31')+'；城市 '+(filters.city||'全部')+'；商品类目 '+(filters.category||'全部')+'；当前重点维度 '+dimension+compareText+'。请先给出关键结论，再结合 SQL 查询证据解释趋势、异常和可执行建议。不要编造数据库中不存在的指标。';
     const params=new URLSearchParams({source:'demo',prompt});
+    console.log('OVERVIEW_AI_NAV',location.href,'/?'+params.toString()+'#analysis');
     window.location.href='/?'+params.toString()+'#analysis';
   });
 }

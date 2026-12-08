@@ -106,8 +106,9 @@ def run():
                 page = browser.new_page(viewport={'width':1536,'height':1024})
                 errors = []
                 page.on('pageerror',lambda error: errors.append(str(error)))
-                page.on('console',lambda message: print('BROWSER_CONSOLE:',message.text) if message.type == 'error' or 'AI_CLICK' in message.text else None)
+                page.on('console',lambda message: print('BROWSER_CONSOLE:',message.text) if message.type == 'error' or any(tag in message.text for tag in ('AI_CLICK','APP_','DASHBOARD_','OVERVIEW_AI')) else None)
                 page.on('framenavigated',lambda frame: print('MAIN_FRAME_NAV:',frame.url) if frame == page.main_frame else None)
+                page.on('response',lambda response: print('NAV_RESPONSE:',response.status,response.url,response.headers.get('location','')) if response.request.is_navigation_request() else None)
                 page.goto(f'http://127.0.0.1:{port}/#analysis')
                 rail = page.locator('.app-rail').bounding_box()
                 assert abs(rail['width'] - 68) < 1, rail
