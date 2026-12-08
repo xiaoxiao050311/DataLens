@@ -1,4 +1,4 @@
-/* Sales Studio conversation workspace — green rail, white analysis canvas and native data evidence. */
+/* SQL Analyst Agent conversation workspace — green rail, white analysis canvas and native data evidence. */
 :root {
   --rail:#eaf3ee; --canvas:#fff; --ink:#18382b; --muted:#63776a;
   --green:#0e653a; --green-hover:#07532e; --line:#d5e3d9; --selected:#d5eedc;
@@ -39,8 +39,6 @@ body {font-size:15px;background:var(--canvas);overflow:hidden}
 .sidebar-footer {display:flex;align-items:center;gap:10px;border-top:1px solid #bdd0c1;padding:16px 8px 8px;font-size:14px;color:#345142;margin-top:auto;flex-shrink:0}
 .workspace {flex:1;min-width:0;max-width:none;width:auto;height:100%;position:relative;margin:0;padding:0;background:#fff;display:flex;flex-direction:column;overflow:hidden}
 .workspace-notice {flex-shrink:0;background:#fff7e8;color:#815d24;font-size:13px;padding:9px 18px;overflow-wrap:anywhere}
-#overview {height:100%;overflow:auto;padding:32px 38px;background:#f5f7f6}
-#overview .page-header {position:relative}
 .chat-view {flex:1;min-height:0;display:flex;flex-direction:column;background:#fff}
 .chat-header {display:flex;align-items:center;gap:12px;padding:15px var(--conversation-gutter) 12px;border-bottom:1px solid var(--line);margin:0;flex-shrink:0;min-width:0}
 .chat-heading {flex:1;min-width:0}
@@ -162,9 +160,6 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid #3
   .composer-icon{display:none}
   .send-button{min-width:60px;padding:7px 12px;font-size:14px}
   .keyboard-hint{display:none}
-  #overview{padding:18px 15px}
-  #overview .page-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  #overview .page-header .header-context{margin:0}
 }
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}.pending-dots{animation:none}}
 .composer-form {margin:0}
