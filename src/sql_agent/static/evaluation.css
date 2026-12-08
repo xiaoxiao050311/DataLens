@@ -147,7 +147,7 @@ dialog{border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 46px #1
 .attack-heading strong{font-size:11px;color:#536782}
 .attack-item>code{grid-column:1/-1;display:block;padding:6px 8px;border-radius:5px;background:#f5f7fb;color:#536782;overflow-wrap:anywhere;white-space:pre-wrap}
 .attack-evidence{grid-column:1/-1;display:grid;gap:4px;color:#64748b;font-size:10px;line-height:1.5}
-.attack-reason{color:#a34e45}
+.attack-reason{color:#a34e45}.attack-proof{color:#4f7a60}
 @media(max-width:760px){
   .comparison-chart-grid{grid-template-columns:1fr}
   .timeline-row{grid-template-columns:minmax(0,1fr) auto}
