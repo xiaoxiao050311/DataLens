@@ -318,14 +318,14 @@ function renderSql(target, queries, legacySql = []) {
   target.append(details);
 }
 
-function renderDataCharts(target, queries, generic = false, onDownload = null) {
+function renderDataCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}) {
   if (!target) return 0;
   if (!window.SalesCharts) {
     target.replaceChildren();
     target.hidden = true;
     return 0;
   }
-  try { return window.SalesCharts.renderCharts(target, queries, generic, onDownload); }
+  try { return window.SalesCharts.renderCharts(target, queries, generic, onDownload, fieldUnits); }
   catch (_) {
     target.replaceChildren();
     target.hidden = false;

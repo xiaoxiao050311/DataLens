@@ -42,8 +42,8 @@
   }
   const baseName = turn => 'sql-analyst-agent-analysis-'+turn.id;
   const turnPath = (session,turn) => '/api/conversations/'+encodeURIComponent(session)+'/turns/'+encodeURIComponent(turn.id);
-  async function chartExport(turn, spec, format, chartIndex, generic) {
-    const svg = root.SalesCharts.exportSVG(spec,generic);
+  async function chartExport(turn, spec, format, chartIndex, generic, fieldUnits = {}) {
+    const svg = root.SalesCharts.exportSVG(spec,generic,fieldUnits);
     const blob = format==='png' ? await png(svg) : new Blob([svg], {type:'image/svg+xml;charset=utf-8'});
     save(blob,baseName(turn)+'-query-'+(spec.queryIndex+1)+'-chart-'+(chartIndex+1)+'.'+format);
   }
@@ -57,7 +57,7 @@
     });
     save(await response.blob(),baseName(turn)+'-ai-table-'+(index+1)+'.xlsx');
   }
-  async function reportExport(session, turn, format, generic) {
+  async function reportExport(session, turn, format, generic, fieldUnits = {}) {
     const res = await fetchFile(turnPath(session,turn)+'/export/'+format);
     if (format !== 'html') {
       save(await res.blob(),baseName(turn)+'.'+format);
@@ -72,7 +72,7 @@
       heading.textContent='数据可视化（基于已保存的查询结果）';
       section.append(heading);
       for(const spec of charts) {
-        const svg=parser.parseFromString(root.SalesCharts.exportSVG(spec,generic),'image/svg+xml');
+        const svg=parser.parseFromString(root.SalesCharts.exportSVG(spec,generic,fieldUnits),'image/svg+xml');
         if(svg.documentElement.localName !== 'svg') throw new Error('图表 SVG 生成失败。');
         section.append(doc.importNode(svg.documentElement,true));
       }

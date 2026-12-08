@@ -166,15 +166,15 @@
     return svg('svg', {viewBox, role: 'group', 'aria-label': description, class: 'chart-svg'});
   }
 
-  function renderLine(figure, spec, labelName = readable) {
-    const width = 540, height = 194;
+  function renderLine(figure, spec, labelName = readable, metricName = labelName(spec.metric), unit = '') {
+    const width = 540, height = 184;
     const left = 65, top = 16, right = 20, bottom = 34;
     const points = spec.points;
     const [low, high] = valueDomain(points);
     const minX = points[0].x, maxX = points[points.length - 1].x;
     const x = value => left + (value - minX) / (maxX - minX) * (width - left - right);
     const y = value => top + (high - value) / (high - low) * (height - top - bottom);
-    const graph = makeSVG('0 0 ' + width + ' ' + height, labelName(spec.metric) + '随' + labelName(spec.dimension) + '变化');
+    const graph = makeSVG('0 0 ' + width + ' ' + height, metricName + '随' + labelName(spec.dimension) + '变化');
     graph.classList.add('line-chart');
     for (let i = 0; i <= 4; i++) {
       const value = i === 4 ? high : low + (high - low) * (i / 4);
@@ -201,11 +201,11 @@
       connected = true;
     }
     graph.append(svg('path', {d:path, class:'chart-line', fill:'none'}));
-    const readout = html('div', 'chart-readout', '点击、悬停或使用 Tab 选择数据点查看准确数值。');
+    const readout = html('div', 'chart-readout', '选择数据点查看数值');
     readout.setAttribute('aria-live','polite');
     for (const point of points) {
       if (point.value === null) continue;
-      const label = point.label + ' · ' + labelName(spec.metric) + '：' + formatValue(point.value);
+      const label = point.label + ' · ' + metricName + '：' + formatValue(point.value) + (unit ? ' ' + unit : '');
       const group = svg('g',{tabindex:0,role:'button','aria-label':label,class:'chart-point'});
       group.append(
         svg('circle',{cx:x(point.x),cy:y(point.value),r:12,fill:'transparent'}),
@@ -228,7 +228,7 @@
     if (missing) figure.append(html('p','chart-caveat',missing + ' 个时间点无数据，折线断开，不按 0 处理。'));
   }
 
-  function renderBars(figure, spec) {
+  function renderBars(figure, spec, unit = '') {
     const [low, high] = valueDomain(spec.points);
     const position = v => (v - low) / (high - low) * 100;
     const zero = position(0);
@@ -249,15 +249,15 @@
         bar.style.width = Math.abs(position(point.value) - zero) + '%';
         track.append(bar);
       }
-      row.append(label,track,html('strong','result-bar-value',formatValue(point.value)));
+      row.append(label,track,html('strong','result-bar-value',formatValue(point.value) + (point.value !== null && unit ? ' ' + unit : '')));
       list.append(row);
     }
     figure.append(list);
     if (low < 0) figure.append(html('p','chart-caveat','使用零基线，负数向左延伸。'));
   }
 
-  function renderDonut(figure, spec, labelName = readable) {
-    const graph = makeSVG('0 0 210 210',labelName(spec.metric) + '占比');
+  function renderDonut(figure, spec, labelName = readable, metricName = labelName(spec.metric)) {
+    const graph = makeSVG('0 0 210 210',metricName + '占比');
     graph.classList.add('donut-chart');
     const radius = 73, circumference = 2 * Math.PI * radius;
     const total = spec.points.reduce((sum,p) => sum + p.percent,0);
@@ -287,8 +287,10 @@
   }
 
   // Standalone, script-free SVG using exactly the same points as the chat chart.
-  function exportSVG(spec, generic = false) {
+  function exportSVG(spec, generic = false, fieldUnits = {}) {
     const name = generic ? value => value : readable;
+    const unit = typeof fieldUnits?.[spec.metric] === 'string' ? fieldUnits[spec.metric].trim() : '';
+    const metricName = unit ? name(spec.metric) + '（' + unit + '）' : name(spec.metric);
     const escape = value => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '�')
       .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
     const clip = (value, limit) => {
@@ -302,7 +304,7 @@
       '<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+color+'" text-anchor="'+anchor+'"><title>'+escape(value)+'</title>'+escape(clip(value,limit))+'</text>';
     const line = (x1,y1,x2,y2,color='#e2e8f3') => '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'"/>';
     const rect = (x,y,w,h,color) => '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+color+'" rx="3"/>';
-    out.push(rect(0,0,width,height,'#ffffff'), txt(30,37,name(spec.metric),24,blue,'start',35),
+    out.push(rect(0,0,width,height,'#ffffff'), txt(30,37,metricName,24,blue,'start',45),
       txt(30,65,'查询 '+(spec.queryIndex+1)+' · '+name(spec.dimension)+' · 字段：'+spec.metric,14,muted,'start',65));
     const [low,high] = valueDomain(points);
     if (spec.kind === 'line') {
@@ -325,7 +327,7 @@
         if(i===0||i===points.length-1||(px-lastTick>=120&&r-px>=120)){
           out.push(txt(px,b+25,p.label,14,muted,i===0?'start':i===points.length-1?'end':'middle',15));lastTick=px;
         }
-        if(p.value!==null)out.push('<circle cx="'+px+'" cy="'+y(p.value)+'" r="5" fill="'+blue+'" stroke="white"><title>'+escape(p.label+'：'+formatValue(p.value))+'</title></circle>');
+        if(p.value!==null)out.push('<circle cx="'+px+'" cy="'+y(p.value)+'" r="5" fill="'+blue+'" stroke="white"><title>'+escape(p.label+' · '+metricName+'：'+formatValue(p.value)+(unit?' '+unit:''))+'</title></circle>');
       });
       if(points.some(p=>p.value===null))out.push(txt(30,402,'空值处断开折线，不按 0 处理。',14,muted));
     } else if(spec.kind==='bar') {
@@ -335,7 +337,7 @@
         out.push(txt(30,y+16,p.label,15,'#203653','start',17),rect(l,y,r-l,19,'#f0f4fb'));
         if(p.value!==null)out.push(rect(Math.min(zero,x(p.value)),y,Math.abs(x(p.value)-zero),19,p.value<0?'#b15860':blue));
         if(low<0&&high>0)out.push(line(zero,y-2,zero,y+21,muted));
-        out.push(txt(930,y+16,formatValue(p.value),15,'#203d31','end',17));
+        out.push(txt(930,y+16,formatValue(p.value)+(unit?' '+unit:''),15,'#203d31','end',24));
       });
     } else {
       const radius=117,circ=2*Math.PI*radius,total=points.reduce((a,p)=>a+p.percent,0);
@@ -349,12 +351,14 @@
       out.push(txt(205,240,formatValue(total)+'%',23,blue,'middle'),txt(205,264,'返回比例合计',14,muted,'middle'));
     }
     out.push(txt(30,height-12,'SQL Analyst Agent · 图表基于已保存的数据库查询结果生成；原始字段和值可在查询结果中核对。',13,muted,'start',100));
-    return '<svg xmlns="'+SVG_NS+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>'+escape(name(spec.metric))+'</title>'+out.join('')+'</svg>';
+    return '<svg xmlns="'+SVG_NS+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>'+escape(metricName)+'</title>'+out.join('')+'</svg>';
   }
 
-  function renderCharts(target, queries, generic = false, onDownload = null) {
+  function renderCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}) {
     const result = buildChartSpecs(queries, generic);
     const labelName = name => generic ? name : readable(name);
+    const fieldUnit = name => typeof fieldUnits?.[name] === 'string' ? fieldUnits[name].trim() : '';
+    const metricName = name => labelName(name) + (fieldUnit(name) ? '（' + fieldUnit(name) + '）' : '');
     target.replaceChildren();
     const hasResults = Array.isArray(queries) && queries.some(q => q?.status === 'success');
     target.hidden = !hasResults;
@@ -367,21 +371,21 @@
     const grid = html('div','query-chart-grid charts-count-' + result.charts.length);
     for (const [chartIndex, spec] of result.charts.entries()) {
       const figure = html('figure','query-chart-card');
-      const title = html('figcaption','query-chart-title',labelName(spec.metric));
+      const title = html('figcaption','query-chart-title',metricName(spec.metric));
       const badge = html('span','chart-kind',spec.kind === 'line' ? '趋势' : spec.kind === 'bar' ? '对比' : '占比');
       title.append(badge);
       const dimensionLabel = spec.kind === 'line' ? '时间字段' : '分组字段';
       const pointLabel = spec.kind === 'line' ? '个时间点' : '个类别';
       figure.append(title,html('p','chart-source','查询 ' + (spec.queryIndex+1) + ' · ' + dimensionLabel + '：' + labelName(spec.dimension) + ' · ' + spec.points.length + ' ' + pointLabel));
-      if (spec.kind === 'line') renderLine(figure,spec,labelName);
-      else if (spec.kind === 'bar') renderBars(figure,spec);
-      else renderDonut(figure,spec,labelName);
+      if (spec.kind === 'line') renderLine(figure,spec,labelName,metricName(spec.metric),fieldUnit(spec.metric));
+      else if (spec.kind === 'bar') renderBars(figure,spec,fieldUnit(spec.metric));
+      else renderDonut(figure,spec,labelName,metricName(spec.metric));
       if (onDownload) {
         const actions = html('div','chart-export-actions');
         for (const format of ['png','svg']) {
           const button = html('button','export-small-button',format.toUpperCase());
           button.type = 'button';
-          button.setAttribute('aria-label','下载 '+labelName(spec.metric)+' '+format.toUpperCase());
+          button.setAttribute('aria-label','下载 '+metricName(spec.metric)+' '+format.toUpperCase());
           button.addEventListener('click', () => onDownload(spec, format, chartIndex));
           actions.append(button);
         }

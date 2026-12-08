@@ -86,8 +86,8 @@ body {font-size:15px;background:var(--canvas);overflow:hidden}
    on desktop and naturally wrap; narrow work areas remain single-column. */
 .assistant-body .query-chart-grid {
   grid-template-columns:minmax(0,1fr);
-  align-items:start;
-  gap:12px;
+  align-items:stretch;
+  gap:16px;
   max-width:1100px;
   margin:7px 0;
 }
@@ -104,16 +104,33 @@ body {font-size:15px;background:var(--canvas);overflow:hidden}
   box-sizing:border-box;
   width:100%;
   background:#f8fbf9;
-  border-color:#cdded1;
+  border-color:#d5e0ef;
   border-radius:8px;
-  padding:11px 13px;
+  padding:10px 13px;
+  display:flex;
+  flex-direction:column;
+  min-height:280px;
+  max-height:320px;
+  background:#f8faff;
 }
-.assistant-body .query-chart-card .chart-source {margin-bottom:8px}
-.assistant-body .query-chart-card .line-chart {min-width:430px;max-width:700px;margin:0 auto}
+.assistant-body .query-chart-card .chart-source {margin-bottom:6px;color:#647895}
+ .assistant-body .query-chart-card .line-chart {min-width:430px;max-width:700px;margin:0 auto}
+.assistant-body .query-chart-card .chart-readout {min-height:18px;margin-top:5px;padding:5px 8px;background:#eff4ff;color:#365b91}
+.assistant-body .query-chart-card .chart-line {stroke:#3569dc}
+.assistant-body .query-chart-card .chart-dot {fill:#3569dc}
+.assistant-body .query-chart-card .chart-point:hover .chart-dot,.assistant-body .query-chart-card .chart-point:focus .chart-dot {fill:#234d9a;stroke:#b8caf0}
+.assistant-body .query-chart-card .query-chart-title {color:#24466f}
+.assistant-body .query-chart-card .chart-kind {color:#3f6397;background:#eaf1ff}
+.assistant-body .query-chart-card .result-bar-fill {background:#4d78c9}
+.assistant-body .query-chart-card .result-bar-fill.negative {background:#8497b2}
+.assistant-body .query-chart-card .chart-export-actions {margin-top:auto}
+.assistant-body .query-charts-heading {color:#365d91}
+.assistant-body .raw-result-details>summary,.assistant-body .sql-details>summary {color:#355c91}
+.assistant-body .raw-result-details,.assistant-body .sql-details,.assistant-body .ai-table-details {border-color:#d5e0ef;background:#f9fbff}
 .assistant-body .query-chart-card .result-bars {
   gap:7px;
   margin:8px 0 2px;
-  max-height:320px;
+  max-height:180px;
   overflow-y:auto;
   overscroll-behavior:contain;
   scrollbar-width:thin;
@@ -180,7 +197,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid #3
   .assistant-body .answer-content{font-size:14px}
   .assistant-heading{font-size:15px;flex-wrap:wrap;gap:2px}
   .turn-time{font-size:10px}
-  .assistant-body .query-chart-card{padding:9px}
+  .assistant-body .query-chart-card{padding:9px;min-height:0;max-height:none}
   .composer{padding:8px var(--conversation-gutter) 7px}
   .composer-form{padding:6px 7px 6px 9px;gap:6px}
   .composer-icon{display:none}
