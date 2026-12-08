@@ -64,7 +64,7 @@ def run():
                     progress({'event':'completed','outcome':outcome})
                 await asyncio.sleep(.002)
             return outcomes
-        app=create_app(root/'sales.db',root/'history.db',agent_runner=agent,settings_path=config,evaluation_safety=safety)
+        app=create_app(root/'history.db',agent_runner=agent,settings_path=config,evaluation_safety=safety)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
         server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,log_level='warning'))
