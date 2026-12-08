@@ -23,9 +23,6 @@ MAX_COLUMNS = 100
 MAX_SHEETS = 12
 MAX_CELLS = 1_000_000
 MAX_CELL_LENGTH = 4096
-DEMO_ID = 'demo'
-DEMO_NAME = '电商演示数据'
-
 
 class SourceError(ValueError):
     pass
@@ -133,24 +130,12 @@ def collect(rows, totals):
 
 
 class SourceStore:
-    def __init__(self, root: Path, demo: Path):
-        self.root, self.demo = Path(root), Path(demo)
+    def __init__(self, root: Path):
+        self.root = Path(root)
         self.lock = RLock()
-
-    def _demo(self):
-        tables = []
-        with closing(sqlite3.connect(self.demo.resolve().as_uri() + '?mode=ro', uri=True)) as db:
-            for (name,) in db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"):
-                columns = [{'name':r[1], 'original_name':r[1], 'type':r[2]} for r in db.execute('PRAGMA table_info(' + quote(name) + ')')]
-                tables.append({'name':name,'original_name':name,'columns':columns,
-                               'row_count':db.execute('SELECT COUNT(*) FROM '+quote(name)).fetchone()[0]})
-        return {'id':DEMO_ID,'name':DEMO_NAME,'kind':'demo','archived':False,
-                'tables':tables,'table_count':len(tables),'row_count':sum(t['row_count'] for t in tables)}
 
     def resolve(self, source_id, allow_archived=False):
         with self.lock:
-            if source_id == DEMO_ID:
-                return self.demo, self._demo()
             if not re.fullmatch(r'[a-f0-9]{32}', source_id or ''):
                 raise SourceNotFound('数据源不存在。')
             directory = self.root / source_id
@@ -163,7 +148,7 @@ class SourceStore:
 
     def list(self):
         with self.lock:
-            result = [self._demo()]
+            result = []
             if self.root.exists():
                 imported = []
                 for directory in self.root.iterdir():
@@ -236,8 +221,6 @@ class SourceStore:
         return meta
 
     def _profile_path(self, source_id):
-        if source_id == DEMO_ID:
-            return self.root / '.demo-profile.json'
         return self.root / source_id / 'profile.json'
 
     @staticmethod
@@ -398,8 +381,6 @@ class SourceStore:
             return self._public_profile(profile, source_id)
 
     def update(self, source_id, name=None, archived=None):
-        if source_id == DEMO_ID:
-            raise SourceError('演示数据源不可修改或归档。')
         with self.lock:
             _, meta = self.resolve(source_id,True)
             if name is not None:
