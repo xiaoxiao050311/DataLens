@@ -66,6 +66,7 @@ def run():
                 item_row=page.locator('#profile-fields tbody tr').filter(has_text='item')
                 expect(item_row.locator('.profile-status')).to_have_text('待确认')
                 item_row.locator('.profile-unit').fill('category')
+                expect(item_row.locator('.profile-confirm')).to_be_enabled()
                 expect(page.locator('#profile-save')).to_be_enabled()
                 page.locator('#profile-save').click()
                 expect(item_row.locator('.profile-status')).to_have_text('待确认')
