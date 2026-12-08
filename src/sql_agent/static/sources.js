@@ -281,8 +281,12 @@ function renderProfile(profile,tableName){
 
     const markDirty=()=>{
       const update={table:tableName,column:field.name,unit:unit.value};
-      if(roleEdited)update.role=roleSelect.value;
-      if(roleSelect.value==='measure'&&aggregationEdited)update.aggregation=aggregation.value;
+      if(roleEdited){
+        update.role=roleSelect.value;
+        if(roleSelect.value==='measure')update.aggregation=aggregation.value;
+      }else if(roleSelect.value==='measure'&&aggregationEdited){
+        update.aggregation=aggregation.value;
+      }
       profileDrafts.set(key,update);
       const counts=profilePendingCounts(fields,tableName);
       syncProfileDraftSummary(counts.pending,counts.unclassified);
