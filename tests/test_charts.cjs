@@ -44,6 +44,18 @@ test('category comparisons sort numeric values and preserve negatives and zero',
   assert.deepEqual(valueDomain([{value: 0}, {value: 0}]), [0, 1]);
 });
 
+test('explicit chart requests are mapped to their matching SQL results and count data can become a donut', () => {
+  const orders = result(['status','order_count'], [['cancelled',87],['completed',1378],['paid',180],['shipped',155]]);
+  const products = result(['category','product_count'], [['家居生活',2],['数码电器',2],['服饰配件',2],['美妆个护',2],['食品饮品',2]]);
+  const question = '请分别统计：\n1. 统计 orders 表中不同 status 对应的订单数量，使用柱状图展示。\n2. 统计 products 表中不同 category 对应的商品数量，使用环形图展示。\n要求：图表必须使用真实数据。';
+  const {charts} = buildChartSpecs([orders, products], false, question);
+  assert.deepEqual(charts.map(chart => [chart.queryIndex, chart.kind]), [[0,'bar'],[1,'donut']]);
+  assert.equal(charts[1].valueMode, 'count');
+  assert.deepEqual(charts[1].points.map(point => [point.label, point.value, point.percent]),
+    [['家居生活',2,20],['数码电器',2,20],['服饰配件',2,20],['美妆个护',2,20],['食品饮品',2,20]]);
+  assert.equal(charts[1].points.reduce((sum, point) => sum + point.value, 0), 10);
+});
+
 test('only a complete explicitly named share metric becomes a donut', () => {
   const {charts} = buildChartSpecs([result(['category', 'share_pct', 'revenue_cny'],
     [['A', 60, 600], ['B', 40, 400]])]);

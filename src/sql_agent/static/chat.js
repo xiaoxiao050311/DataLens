@@ -246,7 +246,7 @@ function renderTurn(turn) {
     catch(error) { messageError('导出失败：'+error.message); }
   };
   const count = renderDataCharts(charts, turn.query_results, generic, exporter
-    ? (spec,format,index) => download(() => exporter.chartExport(turn,spec,format,index,generic,chatState.fieldUnits)) : null, chatState.fieldUnits);
+    ? (spec,format,index) => download(() => exporter.chartExport(turn,spec,format,index,generic,chatState.fieldUnits)) : null, chatState.fieldUnits, turn.question);
   renderAnswer(answer, turn.answer, count > 0, exporter && session
     ? (index,rows) => download(() => exporter.aiTableExport(session,turn,index,rows)) : null);
   const results = node('div', 'database-results');
@@ -256,7 +256,7 @@ function renderTurn(turn) {
   renderSql(sql, turn.query_results, turn.sql);
   const actions = node('div', 'turn-actions');
   const copy = actionButton('复制回答', 'copy', async () => {
-    try { await navigator.clipboard.writeText(turn.answer); }
+    try { await navigator.clipboard.writeText(stripModelGeneratedSvg(turn.answer)); }
     catch (_) { messageError('复制失败，请手动选择回答文本。'); }
   });
   const remove = actionButton('删除问答', 'trash', () => deleteTurn(turn.id));

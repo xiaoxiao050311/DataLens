@@ -11,7 +11,7 @@
 
   const readableNames = {
     month: '月份', year: '年份', day: '日期', date: '日期', city: '城市',
-    category: '商品类别', product_name: '商品名称',
+    category: '商品类别', product_name: '商品名称', product_count: '商品数量',
     order_count: '订单量（单）', orders_cnt: '订单量（单）',
     valid_orders: '有效订单量（单）', revenue_cny: '销售额（元）',
     revenue_cents: '销售额（分）', profit_cny: '利润（元）',
@@ -62,8 +62,46 @@
     return factor === null ? null : points.map(p => ({...p, percent: p.value * factor}));
   }
 
-  function buildChartSpecs(queries, generic = false) {
+  function chartKindFromText(text) {
+    if (/(?:环形图|甜甜圈图|donut(?:\s*chart)?|doughnut(?:\s*chart)?)/i.test(text)) return 'donut';
+    if (/(?:折线图|line\s*chart)/i.test(text)) return 'line';
+    if (/(?:柱状图|条形图|bar\s*chart)/i.test(text)) return 'bar';
+    return null;
+  }
+
+  function requestedChartKinds(question, queryCount) {
+    const preferences = Array(queryCount).fill(null);
+    if (typeof question !== 'string' || !question.trim() || !queryCount) return preferences;
+    const markers = [...question.matchAll(/(?:^|\n)\s*(?:(?:\d+|[一二三四五六七八九十]+)[.)、]|[-*+])\s*/g)];
+    const numbered = markers.filter(match => /^(?:\d+|[一二三四五六七八九十]+)/.test(match[0].trim()));
+    if (numbered.length > 1) {
+      numbered.slice(0, queryCount).forEach((match, index) => {
+        const next = markers.find(item => item.index > match.index);
+        const start = match.index + match[0].length;
+        const end = next ? next.index : question.length;
+        preferences[index] = chartKindFromText(question.slice(start, end));
+      });
+      return preferences;
+    }
+    const requested = [...question.matchAll(/环形图|甜甜圈图|donut(?:\s*chart)?|doughnut(?:\s*chart)?|折线图|line\s*chart|柱状图|条形图|bar\s*chart/gi)]
+      .map(match => chartKindFromText(match[0]));
+    if (queryCount === 1 && requested.length === 1) preferences[0] = requested[0];
+    else if (requested.length >= queryCount) {
+      requested.slice(0, queryCount).forEach((kind, index) => { preferences[index] = kind; });
+    }
+    return preferences;
+  }
+
+  function countCompositionPoints(points) {
+    if (points.length > 8 || points.some(point => !Number.isFinite(point.value) || point.value < 0)) return null;
+    const total = points.reduce((sum, point) => sum + point.value, 0);
+    if (!(total > 0)) return null;
+    return points.map(point => ({...point, percent: point.value / total * 100}));
+  }
+
+  function buildChartSpecs(queries, generic = false, question = '') {
     const charts = [];
+    const requestedKinds = requestedChartKinds(question, Array.isArray(queries) ? queries.length : 0);
     let skipped = 0, limited = false;
     for (const [queryIndex, query] of (Array.isArray(queries) ? queries : []).entries()) {
       if (query?.status !== 'success') continue;
@@ -120,16 +158,33 @@
           limited = true;
           continue;
         }
-        let kind = dimension.temporal ? 'line' : 'bar';
         if (dimension.temporal) points.sort((a,b) => a.x - b.x);
         else {
           // Stable descending order; keep absent observations distinct from 0.
           points.sort((a,b) => a.value === null ? (b.value === null ? 0 : 1)
             : b.value === null ? -1 : b.value - a.value);
-          const shares = generic ? null : sharePoints(metric, points);
-          if (shares) { kind = 'donut'; points = shares; }
         }
-        charts.push({queryIndex, kind, dimension: dimension.name, metric, points});
+        let kind = dimension.temporal ? 'line' : 'bar';
+        let valueMode = 'value';
+        let fallbackReason = null;
+        const requestedKind = requestedKinds[queryIndex];
+        if (requestedKind === 'donut') {
+          const shares = sharePoints(metric, points);
+          const composition = shares || countCompositionPoints(points);
+          if (composition) {
+            kind = 'donut';
+            points = composition;
+            valueMode = shares ? 'share' : 'count';
+          } else {
+            fallbackReason = '当前结果包含空值、负数或过多分类，无法可靠计算占比，已保留为基础图表。';
+          }
+        } else if (requestedKind) {
+          kind = requestedKind;
+        } else if (!dimension.temporal) {
+          const shares = generic ? null : sharePoints(metric, points);
+          if (shares) { kind = 'donut'; points = shares; valueMode = 'share'; }
+        }
+        charts.push({queryIndex, kind, dimension: dimension.name, metric, points, valueMode, fallbackReason});
         count++;
       }
       if (!hasMetric) skipped++;
@@ -257,10 +312,12 @@
   }
 
   function renderDonut(figure, spec, labelName = readable, metricName = labelName(spec.metric)) {
-    const graph = makeSVG('0 0 210 210',metricName + '占比');
+    const countMode = spec.valueMode === 'count';
+    const graph = makeSVG('0 0 210 210',metricName + (countMode ? '构成' : '占比'));
     graph.classList.add('donut-chart');
     const radius = 73, circumference = 2 * Math.PI * radius;
     const total = spec.points.reduce((sum,p) => sum + p.percent,0);
+    const totalValue = spec.points.reduce((sum,p) => sum + (Number.isFinite(p.value) ? p.value : 0),0);
     let offset = 0;
     const legend = html('ul','donut-legend');
     spec.points.forEach((point,index) => {
@@ -269,21 +326,29 @@
       const circle = svg('circle',{cx:105,cy:105,r:radius,fill:'none',stroke:color,'stroke-width':34,
         'stroke-dasharray':length + ' ' + (circumference - length),
         'stroke-dashoffset':-offset,transform:'rotate(-90 105 105)'});
-      circle.append(svg('title',{},point.label + '：' + formatValue(point.percent) + '%'));
+      circle.append(svg('title',{},countMode
+        ? point.label + '：' + formatValue(point.value) + '（' + formatValue(point.percent) + '%）'
+        : point.label + '：' + formatValue(point.percent) + '%'));
       graph.append(circle);
       offset += length;
       const row = html('li','donut-legend-row');
       const swatch = html('span','legend-swatch');
       swatch.style.backgroundColor = color;
       swatch.setAttribute('aria-hidden','true');
-      row.append(swatch,html('span','legend-label',point.label),html('strong','legend-value',formatValue(point.percent) + '%'));
+      const valueLabel = countMode
+        ? formatValue(point.value) + ' · ' + formatValue(point.percent) + '%'
+        : formatValue(point.percent) + '%';
+      row.append(swatch,html('span','legend-label',point.label),html('strong','legend-value',valueLabel));
       legend.append(row);
     });
-    graph.append(svg('text',{x:105,y:103,'text-anchor':'middle',class:'donut-total'},formatValue(total)+'%'),
-      svg('text',{x:105,y:122,'text-anchor':'middle',class:'chart-tick'},'返回比例合计'));
+    graph.append(svg('text',{x:105,y:103,'text-anchor':'middle',class:'donut-total'},
+      countMode ? formatValue(totalValue) : formatValue(total)+'%'),
+      svg('text',{x:105,y:122,'text-anchor':'middle',class:'chart-tick'},countMode ? '合计数量' : '返回比例合计'));
     const layout = html('div','donut-layout');
     layout.append(graph,legend);
-    figure.append(layout,html('p','chart-caveat','按查询返回的占比绘制；微小舍入差异按返回比例总和归一化。'));
+    figure.append(layout,html('p','chart-caveat',countMode
+      ? '按查询返回的实际数量计算占比；图例同时保留数量与比例。'
+      : '按查询返回的占比绘制；微小舍入差异按返回比例总和归一化。'));
   }
 
   // Standalone, script-free SVG using exactly the same points as the chat chart.
@@ -342,20 +407,24 @@
     } else {
       const radius=117,circ=2*Math.PI*radius,total=points.reduce((a,p)=>a+p.percent,0);
       let offset=0;
+      const countMode=spec.valueMode==='count';
+      const totalValue=points.reduce((sum,p)=>sum+(Number.isFinite(p.value)?p.value:0),0);
       points.forEach((p,i)=>{
         const length=p.percent/total*circ, color=palette[i], y=112+i*35;
-        out.push('<circle cx="205" cy="239" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="52" stroke-dasharray="'+length+' '+(circ-length)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 205 239)"><title>'+escape(p.label+'：'+formatValue(p.percent)+'%')+'</title></circle>');
+        const detail=countMode?formatValue(p.value)+'（'+formatValue(p.percent)+'%）':formatValue(p.percent)+'%';
+        out.push('<circle cx="205" cy="239" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="52" stroke-dasharray="'+length+' '+(circ-length)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 205 239)"><title>'+escape(p.label+'：'+detail)+'</title></circle>');
         offset+=length;
-        out.push(rect(410,y-13,18,18,color),txt(443,y+1,p.label,16,'#203653','start',24),txt(925,y+1,formatValue(p.percent)+'%',16,'#203653','end',18));
+        out.push(rect(410,y-13,18,18,color),txt(443,y+1,p.label,16,'#203653','start',24),txt(925,y+1,detail,16,'#203653','end',22));
       });
-      out.push(txt(205,240,formatValue(total)+'%',23,blue,'middle'),txt(205,264,'返回比例合计',14,muted,'middle'));
+      out.push(txt(205,240,countMode?formatValue(totalValue):formatValue(total)+'%',23,blue,'middle'),
+        txt(205,264,countMode?'合计数量':'返回比例合计',14,muted,'middle'));
     }
     out.push(txt(30,height-12,'SQL Analyst Agent · 图表基于已保存的数据库查询结果生成；原始字段和值可在查询结果中核对。',13,muted,'start',100));
     return '<svg xmlns="'+SVG_NS+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>'+escape(metricName)+'</title>'+out.join('')+'</svg>';
   }
 
-  function renderCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}) {
-    const result = buildChartSpecs(queries, generic);
+  function renderCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}, question = '') {
+    const result = buildChartSpecs(queries, generic, question);
     const labelName = name => generic ? name : readable(name);
     const fieldUnit = name => typeof fieldUnits?.[name] === 'string' ? fieldUnits[name].trim() : '';
     const metricName = name => labelName(name) + (fieldUnit(name) ? '（' + fieldUnit(name) + '）' : '');
@@ -371,7 +440,9 @@
     const grid = html('div','query-chart-grid charts-count-' + result.charts.length);
     for (const [chartIndex, spec] of result.charts.entries()) {
       const figure = html('figure','query-chart-card');
-      const title = html('figcaption','query-chart-title',metricName(spec.metric));
+      const titleText = !generic && spec.dimension.toLowerCase() === 'category' && spec.metric.toLowerCase() === 'product_count'
+        ? '商品分类数量' : metricName(spec.metric);
+      const title = html('figcaption','query-chart-title',titleText);
       const badge = html('span','chart-kind',spec.kind === 'line' ? '趋势' : spec.kind === 'bar' ? '对比' : '占比');
       title.append(badge);
       const dimensionLabel = spec.kind === 'line' ? '时间字段' : '分组字段';
@@ -380,6 +451,7 @@
       if (spec.kind === 'line') renderLine(figure,spec,labelName,metricName(spec.metric),fieldUnit(spec.metric));
       else if (spec.kind === 'bar') renderBars(figure,spec,fieldUnit(spec.metric));
       else renderDonut(figure,spec,labelName,metricName(spec.metric));
+      if (spec.fallbackReason) figure.append(html('p','chart-caveat',spec.fallbackReason));
       if (onDownload) {
         const actions = html('div','chart-export-actions');
         for (const format of ['png','svg']) {

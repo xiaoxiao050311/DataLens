@@ -238,6 +238,14 @@ test('model Markdown renders headings, lists and code as safe DOM without raw ##
   assert.equal(byClass(target,'ai-table-details').length,1);
 });
 
+test('raw model SVG is removed from the answer while surrounding analysis remains readable', () => {
+  const scope = frontendContext();
+  const target = new Element('div');
+  scope.renderAnswer(target, '环形图：\n<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>\n商品分类共 10 件。', false);
+  assert.doesNotMatch(target.textContent, /<svg|<path|<\/svg>/);
+  assert.match(target.textContent, /商品分类共 10 件/);
+});
+
 test('execution disclosure precedes the answer, starts collapsed, and restores real evidence', () => {
   const scope = frontendContext();
   const code = fs.readFileSync(path.join(__dirname,'../src/sql_agent/static/chat.js'),'utf8');

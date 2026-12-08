@@ -42,9 +42,16 @@ function addInlineText(element, text) {
   element.append(document.createTextNode(text.slice(position)));
 }
 
+function stripModelGeneratedSvg(answer) {
+  return String(answer ?? '')
+    .replace(/^\s*(?:图表|柱状图|条形图|折线图|环形图|饼图)\s*[:：]\s*$/gim, '')
+    .replace(/<svg\b[\s\S]*?(?:<\/svg\s*>|$)/gi, '')
+    .replace(/<\/?svg\b[^>]*>/gi, '');
+}
+
 function renderAnswer(target, answer, collapseTables = false, onTableDownload = null) {
   target.replaceChildren();
-  const lines = answer.replace(/\r\n/g, '\n').split('\n');
+  const lines = stripModelGeneratedSvg(answer).replace(/\r\n/g, '\n').split('\n');
   let tableIndex = 0;
   const listItem = /^\s*(?:(\d+)[.)]|([-+*]))\s+(.+)$/;
   for (let i = 0; i < lines.length; i++) {
@@ -318,14 +325,14 @@ function renderSql(target, queries, legacySql = []) {
   target.append(details);
 }
 
-function renderDataCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}) {
+function renderDataCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}, question = '') {
   if (!target) return 0;
   if (!window.SalesCharts) {
     target.replaceChildren();
     target.hidden = true;
     return 0;
   }
-  try { return window.SalesCharts.renderCharts(target, queries, generic, onDownload, fieldUnits); }
+  try { return window.SalesCharts.renderCharts(target, queries, generic, onDownload, fieldUnits, question); }
   catch (_) {
     target.replaceChildren();
     target.hidden = false;
