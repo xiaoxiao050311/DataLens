@@ -169,3 +169,15 @@
 #profile-fields .profile-range{color:#52866b}
 
 #profile-fields .profile-subvalue,#profile-fields .profile-range{line-height:1.35;margin-top:4px}
+
+/* V1.9 Phase D — complete field-quality visibility and semantic draft safety. */
+#profile-fields{min-width:860px}
+#profile-fields .profile-original-name{display:block;max-width:160px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8996aa;font-size:9px;font-weight:400}
+#profile-fields .profile-non-null,#profile-fields .profile-null-count{font-variant-numeric:tabular-nums}
+#profile-fields .profile-null-count .profile-subvalue{color:#9b7950}
+#profile-pending{font-variant-numeric:tabular-nums}
+.profile-heading .secondary{white-space:nowrap}
+@media(max-width:760px){
+  #profile-fields{min-width:860px}
+  #profile-fields .profile-original-name{max-width:120px}
+}
