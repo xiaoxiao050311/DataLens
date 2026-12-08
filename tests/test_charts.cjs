@@ -104,7 +104,7 @@ test('downloaded SVG has no active content and uses the same values in all chart
   assert.deepEqual(charts.map(c=>c.kind), ['line','bar','donut']);
   const [line,bar,donut] = charts.map(c=>exportSVG(c));
   assert.match(line, /<path d=" M [^"]+ M [^"]+"/);
-  assert.match(line, /2025-04：30/);
+  assert.match(line, /2025-04 · 销售额（元）：30/);
   assert.match(line, /空值处断开折线/);
   assert.match(bar, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(bar, /-5/);
