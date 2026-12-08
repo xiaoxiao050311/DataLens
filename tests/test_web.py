@@ -7,7 +7,7 @@ from sql_agent.ecommerce import build_demo_database
 from sql_agent.web import create_app
 
 
-def test_dashboard_and_history_persist_in_separate_database(tmp_path):
+def test_demo_data_and_history_persist_in_separate_database(tmp_path):
     data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
     build_demo_database(data)
 
@@ -21,7 +21,7 @@ def test_dashboard_and_history_persist_in_separate_database(tmp_path):
 
     app = create_app(data, history, agent_runner=agent)
     with TestClient(app, base_url='http://localhost') as client:
-        assert client.get('/api/dashboard').json()['orders'] > 0
+        assert client.get('/api/dashboard').status_code == 404
         result = client.post('/api/query', json={'question': '有多少订单？'})
         assert result.status_code == 200
         assert result.json()['sql'] == ['SELECT COUNT(*) FROM orders']
@@ -71,7 +71,7 @@ def test_delete_history_removes_only_selected_record_and_persists(tmp_path):
         assert client.delete(f'/api/history/{removed_id}').status_code == 200
         assert client.delete(f'/api/history/{removed_id}').status_code == 404
         assert [row['question'] for row in client.get('/api/history').json()] == ['第一条']
-        assert client.get('/api/dashboard').json()['orders'] > 0
+        assert client.get('/api/dashboard').status_code == 404
 
     with TestClient(create_app(data, history, agent_runner=agent), base_url='http://localhost') as client:
         assert [row['question'] for row in client.get('/api/history').json()] == ['第一条']
