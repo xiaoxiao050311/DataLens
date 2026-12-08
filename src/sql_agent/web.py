@@ -105,7 +105,9 @@ class EvaluationReferencePreview(BaseModel):
 
 
 class EvaluationReferenceConfirm(BaseModel):
-    preview_id: str = Field(pattern=r'^[a-f0-9]{32}
+    preview_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    case_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+    confirmed: bool
     category: str = Field(default='自定义', min_length=1, max_length=60)
     answer_format: Literal['none', 'scalar', 'table'] = 'none'
     ordered: bool = False

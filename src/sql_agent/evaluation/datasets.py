@@ -397,8 +397,6 @@ class EvaluationDatasetStore:
                 len(expected_result["columns"]) != 1 or len(expected_result["rows"]) != 1
             ):
                 raise EvaluationDatasetError("标量回答评分要求参考结果恰好为 1 行、1 列。")
-            if len(dataset["cases"]) >= MAX_CASES:
-                raise EvaluationDatasetError("每个测试集最多包含 100 道测试题。")
             if case_id is None:
                 if len(dataset["cases"]) >= MAX_CASES:
                     raise EvaluationDatasetError("每个测试集最多包含 100 道测试题。")

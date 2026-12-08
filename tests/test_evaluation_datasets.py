@@ -90,8 +90,6 @@ def test_source_change_invalidates_confirmed_reference_results(tmp_path):
         store.preview(dataset["id"], "按类别统计金额", "SELECT category, SUM(amount) FROM metrics GROUP BY category")
 
 
-
-
 def test_scalar_reference_requires_one_cell(self, tmp_path):
     _, source, store = make_store(tmp_path)
     dataset = store.create(source["id"], "Scalar validation")
@@ -103,8 +101,6 @@ def test_scalar_reference_requires_one_cell(self, tmp_path):
         store.confirm_case(
             dataset["id"], preview["preview_id"], confirmed=True, answer_format="scalar"
         )
-
-
 
 def test_stale_dataset_can_be_duplicated_and_reconfirmed_before_running(tmp_path):
     sources, source, store = make_store(tmp_path)
