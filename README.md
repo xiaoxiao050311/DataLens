@@ -93,6 +93,15 @@ V1.9 不引入新的前端框架，不重写 Agent 或 SQL 安全层，也不扩
 
 完整组件关系、数据流和安全边界见 [系统架构说明](docs/架构说明.md)。
 
+## 项目文档
+
+- [本地使用指南](docs/本地使用指南.md)：启动、模型配置、数据安全和 V1.9 页面操作。
+- [系统架构说明](docs/架构说明.md)：组件边界、查询时序、数据流和安全设计。
+- [V1.4 评估使用指南](docs/V1.4-评估使用指南.md)：评估数据集、评分口径和 Windows 验收。
+- [V1.5 数据源使用指南](docs/V1.5-数据源使用指南.md)：CSV/XLSX 导入、类型推断和数据源隔离。
+- [Failure Modes](docs/failure-modes.md)：早期实现审计发现及修复记录。
+- [Prompt Iteration](docs/prompt-iteration.md)：Agent 系统提示词的演进记录。
+
 ## SQL 安全与数据边界
 
 SQL 安全不依赖模型遵守提示词，而是在 MCP 工具服务端实施三层独立限制：
@@ -114,7 +123,7 @@ V1.7 进一步增加 SQL 长度、查询时间、结果行数、结果体积、�
 ## 环境要求
 
 - Python 3.11 或更高版本。
-- Windows、macOS 或 Linux。
+- Windows 或 Linux；当前 CI 覆盖 Ubuntu 和 Windows，macOS 未列入验证矩阵。
 - Node.js：仅在运行图表逻辑测试时需要。
 - Playwright Chromium：仅在运行浏览器 Smoke Test 时需要。
 - 模型 API：仅在执行真实模型分析或真实模型评估时需要；离线测试不需要 API Key。
