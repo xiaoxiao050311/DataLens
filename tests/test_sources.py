@@ -151,8 +151,10 @@ class SourceTests(unittest.TestCase):
 
     def test_metadata_only_update_does_not_confirm_suggested_role(self):
         source = self.store.import_file('states.csv', '\\n'.join(['state', 'CA', 'NY']).encode())
+        self.assertEqual(source['row_count'], 2, source)
         table_name = source['tables'][0]['name']
         column_name = source['tables'][0]['columns'][0]['name']
+        self.assertEqual(column_name, 'state', source)
         updated = self.store.update_semantics(source['id'], [{
             'table': table_name, 'column': column_name, 'unit': 'state code'
         }])
