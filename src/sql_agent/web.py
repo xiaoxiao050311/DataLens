@@ -127,6 +127,12 @@ class EvaluationCaseUpdate(BaseModel):
     tolerance: float | None = Field(default=None, ge=0, le=1)
 
 
+class EvaluationSqlSuggestion(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    model_provider_id: str | None = Field(default=None, max_length=80)
+    model_id: str | None = Field(default=None, max_length=256)
+
+
 class EvaluationHistoryDelete(BaseModel):
     run_ids: list[str] = Field(default_factory=list, max_length=200)
     clear_all: bool = False
@@ -395,6 +401,59 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         return evaluation_dataset_action(lambda: {
             'preview': evaluation_datasets.preview(dataset_id, body.question, body.reference_sql)
         })
+
+    @app.post('/api/evaluation/datasets/{dataset_id}/cases/suggest-sql',
+              dependencies=[Depends(local_settings_only)])
+    async def evaluation_case_suggest_sql(dataset_id: str, body: EvaluationSqlSuggestion, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            dataset = evaluation_datasets.get(dataset_id)
+            if dataset.get('stale'):
+                raise DatasetStale("数据源已变化，请先复制测试集并重新确认参考结果。")
+            if not dataset.get('source_available') or dataset.get('source_archived'):
+                raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。")
+            db_path, source = sources.resolve(dataset['source_id'])
+            if body.model_provider_id is not None or body.model_id is not None:
+                if not body.model_provider_id or not body.model_id:
+                    raise SettingsError("请选择完整的供应商和模型。")
+                settings = settings_store.for_selection(body.model_provider_id, body.model_id)
+            else:
+                settings, _ = settings_store.current()
+            try:
+                profile = await run_in_threadpool(sources.profile, dataset['source_id'])
+                semantic_context = build_semantic_context(profile)
+            except Exception:
+                semantic_context = ""
+            prompt = (
+                "请基于当前数据源的真实 Schema，为下面的问题生成并执行一条只读 SQLite 查询。"
+                "只允许使用 Schema 中存在的表和字段，不要臆造字段；如果问题无法由现有数据回答，请明确说明。"
+                "请优先给出可验证的 SQL 查询结果。\n用户问题：" + body.question
+            )
+            result = await runner(
+                prompt, db_path=db_path, verbose=False, conversation_history=[],
+                model_settings=settings, semantic_context=semantic_context,
+            )
+            statements = result.get('executed_sql', [])
+            sql = next((item.strip() for item in reversed(statements)
+                        if isinstance(item, str) and item.strip()), None)
+            if not sql:
+                raise HTTPException(422, "Agent 未生成可用 SQL，请手动填写参考 SQL。")
+            query_results = result.get('query_results', [])
+            return {
+                'sql': sql,
+                'query_result': query_results[-1] if query_results else None,
+                'source_name': source.get('name'),
+            }
+        except DatasetNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except DatasetStale as exc:
+            raise HTTPException(409, str(exc)) from None
+        except (EvaluationDatasetError, SettingsError) as exc:
+            raise HTTPException(400, str(exc)) from None
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(502, "Agent SQL 生成失败，请检查当前模型配置或手动填写参考 SQL。") from None
 
     @app.post('/api/evaluation/datasets/{dataset_id}/cases/confirm',
               dependencies=[Depends(local_settings_only)])

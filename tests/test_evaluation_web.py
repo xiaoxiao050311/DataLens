@@ -48,7 +48,8 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         ref = reference_result(kwargs["db_path"], "SELECT SUM(amount) FROM metrics")
         return {"messages": [{"role": "assistant", "content": [
             SimpleNamespace(type="text", text=str(ref["rows"][0][0]))
-        ]}], "query_results": [dict(ref, sql="SELECT SUM(amount) FROM metrics")]}
+        ]}], "executed_sql": ["SELECT SUM(amount) FROM metrics"],
+            "query_results": [dict(ref, sql="SELECT SUM(amount) FROM metrics")]}
 
     async def safety(db, progress=None):
         outcomes = []
@@ -67,6 +68,14 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         assert client.get("/api/evaluation/cases").json()["cases"] == []
         assert client.get("/api/evaluation/datasets").json() == {"items": []}
         dataset_id, case_id = add_dataset(client, source["id"])
+
+        suggested = client.post(
+            f"/api/evaluation/datasets/{dataset_id}/cases/suggest-sql",
+            json={"question": "总金额是多少？"},
+        )
+        assert suggested.status_code == 200, suggested.text
+        assert suggested.json()["sql"] == "SELECT SUM(amount) FROM metrics"
+        assert client.get(f"/api/evaluation/datasets/{dataset_id}").json()["dataset"]["case_count"] == 0
 
         body = {"mode": "live", "dataset_id": dataset_id,
                 "models": [{"provider_id": "p", "model": "b"}],
