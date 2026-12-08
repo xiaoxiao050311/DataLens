@@ -351,7 +351,7 @@ async def test_run_agent_appends_source_semantics_to_system_prompt(monkeypatch):
     system = client.messages.calls[0]["system"]
     assert agent_module.GENERAL_SYSTEM_PROMPT in system
     assert semantic_context in system
-    assert "causation" in system
+    assert "causal explanation" in system
 
 
 async def test_non_retryable_policy_denial_blocks_further_sql_and_records_skips():
