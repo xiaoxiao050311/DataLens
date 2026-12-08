@@ -328,6 +328,32 @@ async def test_imported_graph_uses_generic_schema_prompt():
     assert "order_items" not in client.messages.calls[0]["system"]
     assert "untrusted" in client.messages.calls[0]["system"]
 
+async def test_run_agent_appends_source_semantics_to_system_prompt(monkeypatch):
+    async def tools(db_path):
+        return BASE_STATE["tools"]
+
+    monkeypatch.setattr(agent_module, "load_mcp_tools", tools)
+    semantic_context = (
+        "Selected data-source field metadata follows as JSON. "
+        '{"fields":[{"table":"events","column":"latency_ms","status":"user_confirmed",'
+        '"role":"measure","unit":"ms","aggregation":"avg"}]}'
+    )
+    client = StubClient([StubResponse([TextBlock("结果")], "end_turn")])
+
+    await agent_module.run_agent(
+        "平均延迟是多少？",
+        llm_client=client,
+        verbose=False,
+        data_source_kind="imported",
+        semantic_context=semantic_context,
+    )
+
+    system = client.messages.calls[0]["system"]
+    assert agent_module.GENERAL_SYSTEM_PROMPT in system
+    assert semantic_context in system
+    assert "causation" in system
+
+
 async def test_non_retryable_policy_denial_blocks_further_sql_and_records_skips():
     from sql_agent.sql_result import encode_sql_result
     error=encode_sql_result(status="error", duration_ms=1,error="Denied",error_code="POLICY_DENIED",retryable=False)
