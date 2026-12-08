@@ -105,7 +105,7 @@ async function selectSource(id){
   try{
     const data=await api('/api/sources/'+encodeURIComponent(id));
     if(ticket!==serial)return;
-    detail=data;$('detail-title').textContent=data.name;$('detail-subtitle').textContent=data.filename||'内置电商演示数据库';
+    detail=data;$('detail-title').textContent=data.name;$('detail-subtitle').textContent=data.filename||'内置示例数据库（电商）';
     $('detail-tables').textContent=fmt(data.table_count);$('detail-rows').textContent=fmt(data.row_count);$('detail-state').textContent=data.archived?'已归档':'可使用';
     const metadata=[
       ['类型',types[data.kind]||String(data.kind||'').toUpperCase()],
