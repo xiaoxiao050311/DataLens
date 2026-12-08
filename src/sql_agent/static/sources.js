@@ -150,6 +150,17 @@ function profileMetric(label,value,detail){
   item.append(el('span',label),el('strong',value),el('small',detail||''));
   return item;
 }
+function profilePendingCounts(fields,tableName){
+  let pending=0,unclassified=0;
+  for(const field of fields){
+    const draft=profileDrafts.get(tableName+'::'+field.name);
+    const roleDraft=draft?.role!==undefined&&draft?.role!==null;
+    if(roleDraft)continue;
+    if(field.semantic?.status==='needs_confirmation')pending++;
+    if(field.semantic?.status==='unclassified')unclassified++;
+  }
+  return {pending,unclassified};
+}
 function renderProfile(profile,tableName){
   profileData=profile;
   $('profile-save').disabled=busy||profileDrafts.size===0;
@@ -165,8 +176,7 @@ function renderProfile(profile,tableName){
     return;
   }
   const fields=table.columns||[];
-  const pending=fields.filter(field=>field.semantic?.status==='needs_confirmation').length;
-  const unclassified=fields.filter(field=>field.semantic?.status==='unclassified').length;
+  const {pending,unclassified}=profilePendingCounts(fields,tableName);
   const confirmed=fields.filter(field=>field.semantic?.status==='confirmed').length;
   $('profile-summary').textContent=fmt(table.row_count)+' 行 · '+fields.length+' 个字段 · '+confirmed+' 个已确认';
   syncProfileDraftSummary(pending,unclassified);
@@ -276,7 +286,8 @@ function renderProfile(profile,tableName){
         if(roleSelect.value==='measure')update.aggregation=aggregation.value;
       }
       profileDrafts.set(key,update);
-      syncProfileDraftSummary(pending,unclassified);
+      const counts=profilePendingCounts(fields,tableName);
+      syncProfileDraftSummary(counts.pending,counts.unclassified);
       statusNode.textContent='待保存';
       statusNode.className='profile-status draft';
       statusNode.title='当前字段修改尚未保存';
