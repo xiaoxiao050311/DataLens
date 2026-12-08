@@ -50,6 +50,7 @@ def run():
                 page.goto(url+'/sources')
                 expect(page.locator('#detail-title')).to_have_text('电商演示数据')
                 page.locator('#source-file').set_input_files({'name':'inventory.csv','mimeType':'text/csv','buffer':b'item,amount\nTea,4\nCoffee,7'})
+                expect(page.locator('#source-file-name')).to_have_text('inventory.csv')
                 page.locator('#source-name').fill('库存表')
                 page.locator('#source-upload-button').click()
                 expect(page.locator('#detail-title')).to_have_text('库存表')
@@ -114,6 +115,19 @@ def run():
                 expect(page.locator('#chat-source option:checked')).to_contain_text('已归档')
                 assert calls[0]['data_source_kind']=='imported'
                 assert len(calls)==1
+                page.goto(url+'/sources')
+                page.locator('#source-archived-list .source-item').click()
+                expect(page.locator('#detail-state')).to_have_text('已归档')
+                page.locator('#edit-name').fill('库存表-更新')
+                page.locator('#source-edit button[type="submit"]').click()
+                expect(page.locator('#detail-title')).to_have_text('库存表-更新')
+                page.locator('#edit-name').fill('库存表')
+                page.locator('#source-edit button[type="submit"]').click()
+                expect(page.locator('#detail-title')).to_have_text('库存表')
+                page.locator('#source-archive').click()
+                expect(page.locator('#detail-state')).to_have_text('可使用')
+                expect(page.locator('#source-list .source-item[title="库存表"]')).to_be_visible()
+                expect(page.locator('#source-archived-list .source-item')).to_have_count(0)
                 assert not errors,errors
                 browser.close()
                 print('V1.5 browser smoke: import, preview, mobile layout, source binding, restore session, archive passed')

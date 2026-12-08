@@ -238,9 +238,16 @@ def run():
                 body = page.locator('.assistant-body').first.bounding_box()
                 composer = page.locator('#query-form').bounding_box()
                 assert sidebar['width'] <= 232.5, sidebar
-                shell_content_start = sidebar['x'] + sidebar['width']
-                assert 20 <= assistant['x'] - shell_content_start <= 46, (sidebar, assistant)
-                assert body['x'] - shell_content_start < 102, body
+                chat_view = page.locator('.chat-view').bounding_box()
+                chat_inner = page.locator('.chat-inner').bounding_box()
+                chat_header = page.locator('.chat-header').bounding_box()
+                composer_box = page.locator('.composer-form').bounding_box()
+                assert chat_inner['width'] <= 1100.5, chat_inner
+                assert abs((chat_inner['x'] + chat_inner['width']/2) - (chat_view['x'] + chat_view['width']/2)) < 2, (chat_inner, chat_view)
+                assert abs((chat_header['x'] + chat_header['width']/2) - (chat_view['x'] + chat_view['width']/2)) < 2, (chat_header, chat_view)
+                assert abs(assistant['x'] - chat_inner['x']) < 2, (assistant, chat_inner)
+                assert abs(composer_box['x'] - assistant['x']) < 2, (composer_box, assistant)
+                assert abs(composer_box['width'] - chat_inner['width']) < 2, (composer_box, chat_inner)
                 assert abs(assistant['x'] - composer['x']) < 2, (assistant, composer)
                 assert abs(assistant['x'] + assistant['width'] - composer['x'] - composer['width']) < 2
                 assert page.evaluate('document.documentElement.scrollWidth') <= 1705
@@ -258,7 +265,7 @@ def run():
                 single = page.locator('.chat-turn').first.locator('.query-chart-card').bounding_box()
                 paired = page.locator('.chat-turn').nth(1).locator('.query-chart-card')
                 first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
-                assert 390 < single['width'] <= 560, single
+                assert 390 < single['width'] <= 740, single
                 assert abs(first['y'] - second['y']) < 2 and second['x'] > first['x'] + first['width'], (first, second)
                 assert max(first['width'], second['width']) <= 560
                 assert paired.locator('.chart-scroll').evaluate_all('(els) => els.every(el => el.scrollWidth <= el.clientWidth + 2)')
@@ -409,8 +416,24 @@ def run():
                 page.locator('#overview-table-search').fill('上海')
                 expect(page.locator('#overview-table tbody tr')).to_have_count(1)
                 page.locator('#overview-table-search').fill('')
+                page.locator('#overview-city').select_option(label='上海')
+                page.locator('#overview-category').select_option(label='数码电器')
                 page.locator('#overview-compare').select_option('previous')
                 expect(page.locator('#revenue-note')).to_contain_text('上一周期')
+                page.reload()
+                expect(page.locator('#overview-city')).to_have_value('上海')
+                expect(page.locator('#overview-category')).to_have_value('数码电器')
+                expect(page.locator('#overview-compare')).to_have_value('previous')
+                expect(page.locator('.dimension-tab[data-dimension="city"]')).to_have_attribute('aria-selected','true')
+                expect(page.locator('#overview-chart-title')).to_have_text('城市销售收入排行')
+                page.evaluate("window.__originalRenderRankingList=renderRankingList;renderRankingList=()=>{throw new Error('simulated chart failure')}")
+                page.locator('.dimension-tab[data-dimension="city"]').click()
+                expect(page.locator('#chart .bar-wrap')).to_have_count(1)
+                expect(page.locator('#category-list .dashboard-error')).to_contain_text('辅助排行暂时无法展示')
+                expect(page.locator('#overview-table tbody tr')).to_have_count(1)
+                page.evaluate("renderRankingList=window.__originalRenderRankingList")
+                page.locator('#overview-reset').click()
+                page.locator('.dimension-tab[data-dimension="city"]').click()
                 page.locator('#overview-compare').select_option('none')
                 with page.expect_download() as dashboard_download:
                     page.locator('#overview-export').click()
