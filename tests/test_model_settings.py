@@ -10,6 +10,7 @@ from sql_agent import agent
 from sql_agent.model_settings import ModelSettings, ModelSettingsStore, SettingsError
 from sql_agent.openai_compat import OpenAICompatibleClient
 from sql_agent.web import create_app
+from sql_agent.sources import SourceStore
 
 
 @pytest.fixture
@@ -26,7 +27,8 @@ def config(**changes):
 
 
 def test_env_fallback_save_and_restart_without_exposing_key(tmp_path, env):
-    data, history = tmp_path/'sales.db', tmp_path/'history.db'
+    history = tmp_path/'history.db'
+    source = SourceStore(tmp_path/'sources').import_file('metrics.csv', b'value\n1\n')
     received = []
 
     async def runner(question, **kwargs):
@@ -34,7 +36,7 @@ def test_env_fallback_save_and_restart_without_exposing_key(tmp_path, env):
         return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='ok')]}]}
 
     def make_app():
-        return create_app(data, history, agent_runner=runner)
+        return create_app(history, agent_runner=runner)
 
     with TestClient(make_app(), base_url='http://localhost') as client:
         res = client.get('/api/model-settings')
@@ -42,13 +44,13 @@ def test_env_fallback_save_and_restart_without_exposing_key(tmp_path, env):
                               'model':'original-model','has_api_key':True,'configured':True,'source':'environment'}
         assert 'original-private-key' not in res.text
         assert res.headers['cache-control'] == 'no-store'
-        client.post('/api/query', json={'question':'first'})
+        client.post('/api/query', json={'question':'first','source_id':source['id']})
         assert received[-1].model == 'original-model'
         res = client.put('/api/model-settings', json=config())
         assert res.status_code == 200 and res.json()['source'] == 'local'
         assert res.json()['model'] == 'another-model'
         assert 'original-private-key' not in res.text
-        assert client.post('/api/query',json={'question':'second'}).status_code == 200
+        assert client.post('/api/query',json={'question':'second','source_id':source['id']}).status_code == 200
         assert received[-1].model == 'another-model' and received[-1].api_key == 'original-private-key'
         # Switching model endpoints must not silently forward the original secret.
         res = client.put('/api/model-settings',json=config(base_url='https://example.com/v1'))
@@ -60,7 +62,7 @@ def test_env_fallback_save_and_restart_without_exposing_key(tmp_path, env):
     with TestClient(make_app(), base_url='http://localhost') as client:
         res = client.get('/api/model-settings')
         assert res.json()['model'] == 'custom-model' and 'second-private-key' not in res.text
-        client.post('/api/query', json={'question':'third'})
+        client.post('/api/query', json={'question':'third','source_id':source['id']})
         assert received[-1].base_url == 'https://example.com/v1'
         assert received[-1].api_key == 'second-private-key'
         assert client.delete('/api/model-settings').json()['model'] == 'original-model'
@@ -78,7 +80,7 @@ def test_test_connection_never_persists_sends_history_or_leaks_errors(tmp_path, 
             raise httpx.HTTPStatusError('private-provider-error',request=response.request,response=response)
         return {'ok':True,'tool_call_supported':settings.model == 'tool-model'}
 
-    with TestClient(create_app(tmp_path/'sales.db',tmp_path/'history.db',model_tester=probe),
+    with TestClient(create_app(tmp_path/'history.db',model_tester=probe),
                     base_url='http://localhost') as client:
         good = client.post('/api/model-settings/test',json=config(model='tool-model'))
         assert good.json() == {'ok':True,'tool_call_supported':True}
@@ -104,7 +106,7 @@ def test_test_connection_never_persists_sends_history_or_leaks_errors(tmp_path, 
     {'api_key':'bad\nkey','keep_api_key':False},
 ])
 def test_invalid_configuration(tmp_path, env, changes):
-    with TestClient(create_app(tmp_path/'sales.db',tmp_path/'history.db'),
+    with TestClient(create_app(tmp_path/'history.db'),
                     base_url='http://127.0.0.1') as client:
         result = client.put('/api/model-settings',json=config(**changes))
         assert result.status_code == 400
@@ -113,7 +115,7 @@ def test_invalid_configuration(tmp_path, env, changes):
 
 
 def test_local_only_validation_and_blank_key(tmp_path, env):
-    with TestClient(create_app(tmp_path/'sales.db',tmp_path/'history.db'),
+    with TestClient(create_app(tmp_path/'history.db'),
                     base_url='http://localhost') as client:
         # No key in a validation error either.
         response = client.put('/api/model-settings',json=config(api_key={'secret':'do-not-echo'}))
@@ -128,7 +130,7 @@ def test_local_only_validation_and_blank_key(tmp_path, env):
 def test_corrupted_settings_recovery(tmp_path, env):
     path = tmp_path/'model_settings.json'
     path.write_text('invalid', encoding='utf-8')
-    with TestClient(create_app(tmp_path/'sales.db',tmp_path/'history.db'),base_url='http://localhost') as client:
+    with TestClient(create_app(tmp_path/'history.db'),base_url='http://localhost') as client:
         assert client.get('/api/model-settings').status_code == 500
         assert client.delete('/api/model-settings').json()['source'] == 'environment'
 
