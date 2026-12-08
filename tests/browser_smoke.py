@@ -426,8 +426,8 @@ def run():
                     assert download.suggested_filename.endswith(extension), download.suggested_filename
                     return Path(download.path()).read_bytes()
                 chart = first_turn.locator('.query-chart-card').first
-                assert download_file(chart.get_by_role('button', name='下载 销售额（元） PNG'),'.png').startswith(b'\x89PNG\r\n\x1a\n')
-                chart_svg = download_file(chart.get_by_role('button', name='下载 销售额（元） SVG'),'.svg')
+                assert download_file(chart.get_by_role('button', name='下载 revenue_cny PNG'),'.png').startswith(b'\x89PNG\r\n\x1a\n')
+                chart_svg = download_file(chart.get_by_role('button', name='下载 revenue_cny SVG'),'.svg')
                 assert b'<svg ' in chart_svg and b'SQL Analyst Agent' in chart_svg
                 assert b'Sales Studio' not in chart_svg
                 first_turn.locator('.raw-result-details summary').click()
