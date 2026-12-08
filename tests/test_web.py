@@ -287,3 +287,10 @@ def test_dashboard_export_returns_filtered_xlsx(tmp_path):
         assert rows[0]==('商品','商品类目','有效订单','售出件数','销售收入（元）')
         assert len(rows)>1
         workbook.close()
+
+
+def test_dashboard_api_rejects_non_local_host(tmp_path):
+    data, history = tmp_path / 'sales.db', tmp_path / 'history.db'
+    with TestClient(create_app(data, history), base_url='http://attacker.example') as client:
+        response = client.get('/api/dashboard')
+        assert response.status_code == 403
