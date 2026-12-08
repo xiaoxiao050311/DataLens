@@ -126,6 +126,48 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(amount['semantic']['aggregation'], 'avg')
         self.assertEqual(amount['semantic']['unit'], 'USD')
 
+    def test_uci_bike_sharing_schema_uses_confirmation_for_ambiguous_fields(self):
+        from sql_agent.semantic_context import build_semantic_context
+        import json
+
+        fixture = Path(__file__).parent / 'fixtures' / 'uci_bike_sharing_hour_sample.csv'
+        source = self.store.import_file('bike-sharing.csv', fixture.read_bytes())
+        table_name = source['tables'][0]['name']
+        profile = self.store.profile(source['id'])
+        table = profile['tables'][0]
+        fields = {column['name']: column for column in table['columns']}
+
+        self.assertEqual(table['row_count'], 80)
+        self.assertEqual(table['column_count'], 17)
+        self.assertIsNone(fields['dteday']['semantic']['role'])
+        self.assertEqual(fields['dteday']['semantic']['suggested_role'], 'time')
+        self.assertEqual(fields['dteday']['semantic']['status'], 'needs_confirmation')
+        self.assertEqual(fields['workingday']['semantic']['role'], 'boolean')
+        self.assertEqual(fields['holiday']['semantic']['role'], 'boolean')
+        self.assertEqual(fields['season']['semantic']['suggested_role'], 'dimension')
+        self.assertEqual(fields['cnt']['semantic']['suggested_role'], 'measure')
+        # A unique numeric row index is not silently accepted as a business measure.
+        self.assertIsNone(fields['instant']['semantic']['role'])
+        self.assertEqual(fields['instant']['semantic']['status'], 'needs_confirmation')
+
+        updated = self.store.update_semantics(source['id'], [
+            {'table': table_name, 'column': 'dteday', 'role': 'time'},
+            {'table': table_name, 'column': 'season', 'role': 'dimension'},
+            {'table': table_name, 'column': 'cnt', 'role': 'measure',
+             'aggregation': 'sum', 'unit': 'rentals'},
+        ])
+        context = build_semantic_context(updated)
+        payload = json.loads(context.split('\\n', 1)[1])
+        by_name = {field['column']: field for field in payload['fields']}
+
+        self.assertEqual(by_name['dteday']['status'], 'user_confirmed')
+        self.assertEqual(by_name['dteday']['role'], 'time')
+        self.assertEqual(by_name['season']['role'], 'dimension')
+        self.assertEqual(by_name['cnt']['role'], 'measure')
+        self.assertEqual(by_name['cnt']['aggregation'], 'sum')
+        self.assertEqual(by_name['cnt']['unit'], 'rentals')
+        self.assertNotIn('2011-01-01', context)
+
     def test_phone_number_is_identifier_not_measure(self):
         source = self.store.import_file(
             'contacts.csv',
