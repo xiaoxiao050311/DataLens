@@ -127,6 +127,11 @@ class EvaluationCaseUpdate(BaseModel):
     tolerance: float | None = Field(default=None, ge=0, le=1)
 
 
+class EvaluationHistoryDelete(BaseModel):
+    run_ids: list[str] = Field(default_factory=list, max_length=200)
+    clear_all: bool = False
+
+
 class AITableExport(BaseModel):
 class AITableExport(BaseModel):
     rows: list[list[str]] = Field(min_length=1, max_length=500)
@@ -439,6 +444,20 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     def evaluation_history(response: Response, limit: int = Query(default=100, ge=1, le=200)):
         response.headers['Cache-Control'] = 'no-store'
         return {'items': jobs.history(limit)}
+
+    @app.post('/api/evaluation/history/delete', dependencies=[Depends(local_settings_only)])
+    def evaluation_history_delete(body: EvaluationHistoryDelete, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        if body.clear_all and body.run_ids:
+            raise HTTPException(400, '清空历史时不能同时指定单条记录。')
+        try:
+            return jobs.delete_history(None if body.clear_all else body.run_ids)
+        except JobConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except OSError:
+            raise HTTPException(500, '无法删除评估历史，请检查本地报告目录权限。') from None
 
     @app.get('/api/evaluation/history/{run_id}', dependencies=[Depends(local_settings_only)])
     def evaluation_history_detail(run_id: str, response: Response):

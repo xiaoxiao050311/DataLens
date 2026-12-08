@@ -149,6 +149,58 @@ class EvaluationJobs:
         items.sort(key=lambda item: item.get("created_at", ""), reverse=True)
         return items[:max(1, min(int(limit), 200))]
 
+
+    def delete_history(self, run_ids=None):
+        """Delete saved reports only; active jobs and their temporary state are protected."""
+        with self.lock:
+            if run_ids is None:
+                if self._job and self._job.get("status") not in TERMINAL:
+                    raise JobConflict("评估任务运行期间不能清空历史记录。")
+                ids = [
+                    folder.name for folder in self.directory.iterdir()
+                    if folder.is_dir() and re.fullmatch(r"[a-f0-9]{32}", folder.name)
+                ] if self.directory.exists() else []
+            else:
+                if not isinstance(run_ids, list) or len(run_ids) > 200:
+                    raise ValueError("一次最多删除 200 条评估历史。")
+                if any(not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id)
+                       for run_id in run_ids):
+                    raise ValueError("评估历史 ID 无效。")
+                if len(set(run_ids)) != len(run_ids):
+                    raise ValueError("评估历史 ID 不能重复。")
+                ids = list(run_ids)
+                if self._job and self._job.get("status") not in TERMINAL and self._job["run_id"] in ids:
+                    raise JobConflict("正在运行的评估任务不能删除。")
+
+            deleted = []
+            for run_id in ids:
+                folder = self.directory / run_id
+                if folder.is_dir():
+                    shutil.rmtree(folder)
+                    deleted.append(run_id)
+
+            if self._job and self._job.get("run_id") in deleted:
+                self._job = None
+                self._saved = False
+                self._worker = None
+
+            remaining = self.history(limit=200)
+            visible_ids = {item["id"] for item in remaining}
+            pointer = self.directory / "latest.json"
+            pointer_id = None
+            try:
+                pointer_id = json.loads(pointer.read_text(encoding="utf-8")).get("run_id")
+            except (OSError, ValueError, TypeError, AttributeError):
+                pass
+            if pointer_id not in visible_ids:
+                if remaining:
+                    temp = self.directory / ".latest.tmp"
+                    temp.write_text(json.dumps({"run_id": remaining[0]["id"]}), encoding="utf-8")
+                    temp.replace(pointer)
+                else:
+                    pointer.unlink(missing_ok=True)
+            return {"deleted": deleted, "remaining": len(remaining)}
+
     def load_report(self, run_id):
         with self.lock:
             if self._job and self._job["run_id"] == run_id:
