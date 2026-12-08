@@ -47,6 +47,7 @@ def test_source_workflow(tmp_path):
         )
         assert state_response.status_code == 201, state_response.text
         state_source = state_response.json()
+        assert state_source['row_count'] == 2, state_source
         state_id = state_source['id']
         state_table = state_source['tables'][0]['name']
         state_column = state_source['tables'][0]['columns'][0]['name']
