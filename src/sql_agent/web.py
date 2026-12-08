@@ -24,16 +24,17 @@ from .agent import extract_final_text, run_agent, test_model_connection
 from .semantic_context import build_semantic_context
 from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
-from .ecommerce import DEMO_DB, ROOT, build_demo_database
-from .history import HistoryStore, SessionChanged, SessionNotFound
+from .history import (HistoryStore, SessionChanged, SessionNotFound,
+                      LEGACY_SOURCE_ID, LEGACY_SOURCE_NAME)
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
-from .sources import SourceStore, SourceError, SourceNotFound, DEMO_ID, MAX_BYTES
+from .sources import SourceStore, SourceError, SourceNotFound, MAX_BYTES
 from .evaluation import DATASET_VERSION, load_cases, load_attacks
 from .evaluation.__main__ import run_safety, select_models
 from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, MAX_MODELS_PER_RUN
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).parent / 'static'
-HISTORY_DB = ROOT / 'data' / 'query_history.db'
+HISTORY_DB = PROJECT_ROOT / 'data' / 'query_history.db'
 
 
 class Question(BaseModel):
@@ -118,13 +119,13 @@ def local_settings_only(request: Request):
         raise HTTPException(415, '请使用 JSON 请求。')
 
 
-def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent_runner=None,
+def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                settings_path: Path | None = None, model_tester=None, model_discoverer=None,
                evaluation_safety=None) -> FastAPI:
-    data_path, history_path = Path(data_path), Path(history_path)
+    history_path = Path(history_path)
     runner = agent_runner or run_agent
     store = HistoryStore(history_path)
-    sources = SourceStore(history_path.parent / "sources", data_path)
+    sources = SourceStore(history_path.parent / "sources")
     settings_store = ModelCatalogStore(settings_path or history_path.with_name('model_settings.json'))
     probe = model_tester or test_model_connection
     discover = model_discoverer or discover_models
@@ -139,8 +140,6 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
 
     @asynccontextmanager
     async def lifespan(app):
-        if not data_path.exists():
-            build_demo_database(data_path)
         store.initialize()
         try:
             yield
@@ -509,12 +508,17 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             raise HTTPException(400, '请输入数据分析问题。')
         try:
             revision, context = store.context(body.session_id)
-            source_id = body.source_id or DEMO_ID
             if body.session_id:
                 bound_source, _ = store.source(body.session_id)
+                if bound_source == LEGACY_SOURCE_ID:
+                    raise HTTPException(410, '此会话绑定的是旧版内置数据源，现已停用。历史内容仍可查看；请导入自己的数据并新建分析。')
                 if body.source_id is not None and body.source_id != bound_source:
                     raise HTTPException(409, '已有会话不能切换数据源，请新建分析。')
                 source_id = bound_source
+            else:
+                source_id = body.source_id
+                if not source_id:
+                    raise HTTPException(400, '请先导入并选择一个数据源，再开始分析。')
             query_path, source = sources.resolve(source_id, allow_archived=bool(body.session_id))
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
@@ -546,8 +550,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
                 if event_sink:
                     event_sink({'type': 'semantic_context_warning'})
 
-            options = {'data_source_kind': 'imported'} if source_id != DEMO_ID else {}
-            options['semantic_context'] = semantic_context
+            options = {'semantic_context': semantic_context}
             if event_sink:
                 options.update(event_sink=event_sink, cancelled=cancelled)
             result = await runner(question, db_path=query_path, verbose=False, conversation_history=context,
