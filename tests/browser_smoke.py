@@ -443,7 +443,8 @@ def run():
                     dashboard_book=load_workbook(BytesIO(handle.read()),data_only=True)
                 assert dashboard_book.active.max_row>1
                 dashboard_book.close()
-                page.locator('#overview-ai').click()
+                with page.expect_navigation(wait_until='domcontentloaded'):
+                    page.locator('#overview-ai').click()
                 expect(page.locator('#analysis')).to_be_visible()
                 page.wait_for_function("() => document.querySelector('#question').value.startsWith('请基于电商演示数据库')")
                 assert page.locator('#question').input_value().startswith('请基于电商演示数据库')
