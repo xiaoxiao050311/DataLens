@@ -79,12 +79,12 @@
               <span class="empty-mark brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
               <h2>今天想分析什么？</h2>
               <p id="chat-empty-description">直接提出问题，Agent 会依据当前数据源的真实结构执行 SQL，并返回可核查的分析结果。</p>
-              <div class="suggestion-grid" id="analysis-suggestions">
+              <div class="suggestion-grid" id="analysis-suggestions" hidden>
                 <button type="button" data-prompt="当前数据源有哪些表和字段？"><strong>了解数据结构</strong><span>查看可用表与字段</span></button>
                 <button type="button" data-prompt="统计每张表的记录数，并列出主要字段。"><strong>统计数据规模</strong><span>了解数据分布范围</span></button>
                 <button type="button" data-prompt="检查数据中的缺失值和可能的数据质量问题。"><strong>检查数据质量</strong><span>发现缺失值与异常</span></button>
               </div>
-              <a id="chat-import-cta" class="chat-empty-cta" href="/sources">前往数据源管理导入文件</a>
+              <a id="chat-import-cta" class="chat-empty-cta" href="/sources" hidden>前往数据源管理导入文件</a>
             </div>
             <div class="load-earlier-wrap" id="earlier-wrap" hidden><button id="load-earlier" type="button">加载更早的问答</button></div>
             <div id="messages" class="messages" aria-live="polite" aria-relevant="additions text"></div>
