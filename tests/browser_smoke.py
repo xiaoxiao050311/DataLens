@@ -106,9 +106,6 @@ def run():
                 page = browser.new_page(viewport={'width':1536,'height':1024})
                 errors = []
                 page.on('pageerror',lambda error: errors.append(str(error)))
-                page.on('console',lambda message: print('BROWSER_CONSOLE:',message.text) if message.type == 'error' or any(tag in message.text for tag in ('AI_CLICK','APP_','DASHBOARD_','OVERVIEW_AI')) else None)
-                page.on('framenavigated',lambda frame: print('MAIN_FRAME_NAV:',frame.url) if frame == page.main_frame else None)
-                page.on('response',lambda response: print('NAV_RESPONSE:',response.status,response.url,response.headers.get('location','')) if response.request.is_navigation_request() else None)
                 page.goto(f'http://127.0.0.1:{port}/#analysis')
                 rail = page.locator('.app-rail').bounding_box()
                 assert abs(rail['width'] - 68) < 1, rail
@@ -446,23 +443,12 @@ def run():
                     dashboard_book=load_workbook(BytesIO(handle.read()),data_only=True)
                 assert dashboard_book.active.max_row>1
                 dashboard_book.close()
-                print('AI_HANDOFF_BEFORE_CLICK:',page.url)
-                page.evaluate("""() => {
-                    const button = document.querySelector('#overview-ai');
-                    console.log('AI_CLICK_BUTTON_INFO', JSON.stringify({disabled:button.disabled, html:button.outerHTML, parent:button.parentElement.outerHTML}));
-                    button.addEventListener('click', () => console.log('AI_CLICK_CAPTURE',location.href), true);
-                    button.addEventListener('click', () => console.log('AI_CLICK_BUBBLE',location.href));
-                }""")
                 with page.expect_navigation(wait_until='domcontentloaded'):
                     page.locator('#overview-ai').click()
                 expect(page.locator('#analysis')).to_be_visible()
-                page.wait_for_timeout(800)
-                print('AI_HANDOFF_URL:',page.url)
-                print('AI_HANDOFF_QUERY:',page.evaluate('location.search'))
-                print('AI_HANDOFF_STATE:',page.evaluate("({question:document.querySelector('#question').value,source:document.querySelector('#chat-source')?.value,options:[...(document.querySelector('#chat-source')?.options||[])].map(o=>({value:o.value,text:o.textContent})),notice:document.querySelector('#notice')?.textContent,noticeHidden:document.querySelector('#notice')?.hidden})"))
-                print('AI_HANDOFF_ERRORS:',errors)
                 page.wait_for_function("() => document.querySelector('#question').value.startsWith('请基于电商演示数据库')")
                 assert page.locator('#question').input_value().startswith('请基于电商演示数据库')
+                expect(page.locator('#chat-source')).to_have_value('demo')
                 page.locator('#overview-link').click()
                 expect(page.locator('#overview')).to_be_visible()
                 overview_chart_link = page.locator('#overview-context a[href="#chart"]')
