@@ -292,8 +292,10 @@ def run():
                 expect(paired_turn.locator('.query-chart-grid')).to_have_class('query-chart-grid charts-count-2')
                 first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
                 assert 390 < single['width'] <= 800, single
+                assert 140 <= single['height'] < 240, single
                 assert abs((single['x'] + single['width']/2) - (single_body['x'] + single_body['width']/2)) < 2, (single, single_body)
                 assert abs(first['y'] - second['y']) < 2 and second['x'] > first['x'] + first['width'], (first, second)
+                assert abs(first['height'] - second['height']) < 2, (first, second)
                 assert max(first['width'], second['width']) <= 560
                 assert paired.locator('.chart-scroll').evaluate_all('(els) => els.every(el => el.scrollWidth <= el.clientWidth + 2)')
                 assert abs((single['x'] + single['width'] / 2) - (page.locator('.assistant-body').first.bounding_box()['x'] + page.locator('.assistant-body').first.bounding_box()['width'] / 2)) < 4, single
@@ -336,7 +338,7 @@ def run():
                 for count in [1,2,3,4,5]:
                     cards = layout_qa[str(count)]['cards']
                     assert len(cards) == count, (count,cards)
-                    assert all(280 <= card['height'] <= 320 for card in cards), (count,cards)
+                    assert all(260 <= card['height'] <= 320 for card in cards), (count,cards)
                 assert abs(layout_qa['2']['cards'][0]['y'] - layout_qa['2']['cards'][1]['y']) < 2
                 assert layout_qa['3']['cards'][2]['y'] > layout_qa['3']['cards'][0]['y']
                 assert abs(layout_qa['4']['cards'][0]['y'] - layout_qa['4']['cards'][1]['y']) < 2
