@@ -157,7 +157,7 @@ class SourceTests(unittest.TestCase):
              'aggregation': 'sum', 'unit': 'rentals'},
         ])
         context = build_semantic_context(updated)
-        payload = json.loads(context.split('\\n', 1)[1])
+        payload = json.loads(context.split('\n', 1)[1])
         by_name = {field['column']: field for field in payload['fields']}
 
         self.assertEqual(by_name['dteday']['status'], 'user_confirmed')
