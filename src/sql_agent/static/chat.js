@@ -395,7 +395,7 @@ async function loadEarlier() {
 }
 async function refreshAfterDeletion(sessionId) {
   const ok = await getSessions();
-  if (!ok) { applySession(null); return; }
+  if (!ok) { await applySession(null); return; }
   const exists = chatState.sessions.some(s => s.session_id === sessionId);
   await applySession(exists ? await request('/api/conversations/' + encodeURIComponent(sessionId)) : null);
 }
@@ -414,7 +414,7 @@ async function deleteSession() {
   setBusy(true);
   try {
     await request('/api/conversations/' + encodeURIComponent(chatState.active.session_id), {method:'DELETE'});
-    applySession(null);
+    await applySession(null);
     await getSessions();
   } catch (error) { messageError('删除会话失败：' + error.message); }
   finally { setBusy(false); }
@@ -581,7 +581,7 @@ async function submitQuestion(event) {
       if (current) {
         chatState.active.title = current.title;
         if (current.turn_count !== chatState.total) {
-          try { applySession(await request('/api/conversations/' + encodeURIComponent(result.session_id))); }
+          try { await applySession(await request('/api/conversations/' + encodeURIComponent(result.session_id))); }
           catch (error) { showNotice('回答已保存，但会话同步失败：' + error.message); }
         } else renderHeader();
       }
