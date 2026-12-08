@@ -162,3 +162,5 @@
 .profile-table-scroll.is-busy{pointer-events:none;opacity:.62}
 
 #profile-fields .profile-type .profile-date-rate{display:block;margin-top:3px;color:#52866b;font-size:9px;white-space:nowrap}
+
+.profile-status.draft{background:#f0edff;color:#6b58a6}
