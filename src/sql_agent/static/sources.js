@@ -183,6 +183,8 @@ function renderProfile(profile,tableName){
     }
     const key=tableName+'::'+field.name;
     const draft=profileDrafts.get(key);
+    let roleConfirmed=draft?.role!==undefined&&draft?.role!==null
+      || semantic.role!==undefined&&semantic.role!==null;
     roleSelect.value=draft?.role||semantic.role||semantic.suggested_role||'unknown';
     role.append(roleSelect);
 
@@ -201,7 +203,8 @@ function renderProfile(profile,tableName){
       confirmButton.type='button';
       confirmButton.addEventListener('click',()=>{
         roleSelect.value=semantic.suggested_role;
-        aggregation.disabled=roleSelect.value!=='measure';
+        roleConfirmed=true;
+        aggregation.disabled=!roleConfirmed||roleSelect.value!=='measure';
         if(aggregation.disabled)aggregation.value='none';
         else if(semantic.recommended_aggregation)aggregation.value=semantic.recommended_aggregation;
         markDirty();
@@ -228,11 +231,12 @@ function renderProfile(profile,tableName){
     aggregationCell.append(aggregation);
 
     const markDirty=()=>{
-      profileDrafts.set(key,{
-        table:tableName,column:field.name,role:roleSelect.value,
-        aggregation:roleSelect.value==='measure'?aggregation.value:'none',
-        unit:unit.value
-      });
+      const update={table:tableName,column:field.name,unit:unit.value};
+      if(roleConfirmed){
+        update.role=roleSelect.value;
+        if(roleSelect.value==='measure')update.aggregation=aggregation.value;
+      }
+      profileDrafts.set(key,update);
       $('profile-save').disabled=busy||profileDrafts.size===0;
       statusNode.textContent='待保存';
       statusNode.className='profile-status draft';
@@ -240,6 +244,7 @@ function renderProfile(profile,tableName){
       if(confirmButton){confirmButton.textContent='待保存';confirmButton.disabled=true;}
     };
     roleSelect.addEventListener('change',()=>{
+      roleConfirmed=true;
       aggregation.disabled=roleSelect.value!=='measure';
       if(aggregation.disabled)aggregation.value='none';
       markDirty();
