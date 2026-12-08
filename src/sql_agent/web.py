@@ -1,4 +1,4 @@
-"""Local sales dashboard and question history API."""
+"""Local AI data analysis workbench API."""
 
 from __future__ import annotations
 
@@ -24,9 +24,9 @@ from .agent import extract_final_text, run_agent, test_model_connection
 from .semantic_context import build_semantic_context
 from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
-from .ecommerce import DEMO_DB, ROOT, build_demo_database, get_dashboard
+from .ecommerce import DEMO_DB, ROOT, build_demo_database
 from .history import HistoryStore, SessionChanged, SessionNotFound
-from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html, export_dashboard_xlsx
+from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
 from .sources import SourceStore, SourceError, SourceNotFound, DEMO_ID, MAX_BYTES
 from .evaluation import DATASET_VERSION, load_cases, load_attacks
 from .evaluation.__main__ import run_safety, select_models
@@ -147,7 +147,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         finally:
             jobs.shutdown()
 
-    app = FastAPI(title='Sales Studio', lifespan=lifespan)
+    app = FastAPI(title='SQL Analyst Agent', lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
@@ -421,53 +421,6 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     @app.put('/api/sources/{source_id}', dependencies=[Depends(local_settings_only)])
     def source_update(source_id: str, body: SourceUpdate, response: Response):
         return source_action(response, lambda: sources.update(source_id,body.name,body.archived))
-
-    @app.get('/api/dashboard', dependencies=[Depends(local_only)])
-    def dashboard(start_date: str = Query(default='2025-01-01', max_length=10),
-                  end_date: str = Query(default='2025-12-31', max_length=10),
-                  city: str | None = Query(default=None, max_length=80),
-                  category: str | None = Query(default=None, max_length=80),
-                  compare: Literal['none','previous','year'] = 'none'):
-        try:
-            return get_dashboard(data_path, start_date=start_date, end_date=end_date,
-                                 city=city, category=category, compare=compare)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from None
-
-    @app.get('/api/dashboard/export', dependencies=[Depends(local_only)])
-    def dashboard_export(start_date: str = Query(default='2025-01-01', max_length=10),
-                         end_date: str = Query(default='2025-12-31', max_length=10),
-                         city: str | None = Query(default=None, max_length=80),
-                         category: str | None = Query(default=None, max_length=80),
-                         compare: Literal['none','previous','year'] = 'none',
-                         dimension: Literal['time','city','product','customer'] = 'time',
-                         grain: Literal['day','week','month'] = 'month'):
-        try:
-            data = get_dashboard(data_path, start_date=start_date, end_date=end_date,
-                                 city=city, category=category, compare=compare)
-            if dimension == 'city':
-                headers = ['城市','有效订单','售出件数','销售收入（元）']
-                source = data['cities']
-                rows = [[r['city'],r['orders'],r['units'],round(r['revenue_cents']/100,2)] for r in source]
-            elif dimension == 'product':
-                headers = ['商品','商品类目','有效订单','售出件数','销售收入（元）']
-                source = data['products']
-                rows = [[r['product'],r['category'],r['orders'],r['units'],round(r['revenue_cents']/100,2)] for r in source]
-            elif dimension == 'customer':
-                headers = ['客户','城市','有效订单','售出件数','销售收入（元）']
-                source = data['customers']
-                rows = [[r['customer'],r['city'],r['orders'],r['units'],round(r['revenue_cents']/100,2)] for r in source]
-            else:
-                key = {'day':'daily','week':'weekly','month':'monthly'}[grain]
-                headers = ['时间','有效订单','售出件数','销售收入（元）']
-                source = data[key]
-                rows = [[r['period'],r['orders'],r['units'],round(r['revenue_cents']/100,2)] for r in source]
-            content = export_dashboard_xlsx('Sales Studio 销售总览',headers,rows)
-            return Response(content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                            headers={'Content-Disposition':'attachment; filename="sales-studio-dashboard.xlsx"',
-                                     'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
-        except (ValueError, ExportError) as exc:
-            raise HTTPException(400, str(exc)) from None
 
     @app.get('/api/history', dependencies=[Depends(local_only)])
     def history(response: Response):
