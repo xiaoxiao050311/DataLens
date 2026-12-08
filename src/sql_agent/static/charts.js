@@ -7,7 +7,7 @@
   const MAX_TIME_POINTS = 36;
   const MAX_CATEGORY_POINTS = 24;
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const palette = ['#226a4a', '#3e897d', '#637ca4', '#b57a39', '#8a6aa6', '#637f47', '#b15860', '#55717b'];
+  const palette = ['#3569dc', '#5d83e2', '#8aa7ed', '#3f8fbd', '#b57a39', '#8a6aa6', '#637f47', '#b15860'];
 
   const readableNames = {
     month: '月份', year: '年份', day: '日期', date: '日期', city: '城市',
@@ -295,14 +295,14 @@
       const chars = Array.from(String(value));
       return chars.length > limit ? chars.slice(0,limit-1).join('')+'…' : chars.join('');
     };
-    const width = 960, points = spec.points, green = '#226a4a', muted = '#607568';
+    const width = 960, points = spec.points, blue = '#3569dc', muted = '#647895';
     const height = spec.kind === 'bar' ? Math.max(270, 135 + 32 * points.length) : 440;
     const out = [];
-    const txt = (x,y,value,size=16,color='#203d31',anchor='start',limit=100) =>
+    const txt = (x,y,value,size=16,color='#203653',anchor='start',limit=100) =>
       '<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+color+'" text-anchor="'+anchor+'"><title>'+escape(value)+'</title>'+escape(clip(value,limit))+'</text>';
-    const line = (x1,y1,x2,y2,color='#dbe8df') => '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'"/>';
+    const line = (x1,y1,x2,y2,color='#e2e8f3') => '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'"/>';
     const rect = (x,y,w,h,color) => '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+color+'" rx="3"/>';
-    out.push(rect(0,0,width,height,'#ffffff'), txt(30,37,name(spec.metric),24,green,'start',35),
+    out.push(rect(0,0,width,height,'#ffffff'), txt(30,37,name(spec.metric),24,blue,'start',35),
       txt(30,65,'查询 '+(spec.queryIndex+1)+' · '+name(spec.dimension)+' · 字段：'+spec.metric,14,muted,'start',65));
     const [low,high] = valueDomain(points);
     if (spec.kind === 'line') {
@@ -318,22 +318,22 @@
         if(p.value===null){connected=false;continue;}
         path+=(connected?' L ':' M ')+x(p.x)+' '+y(p.value);connected=true;
       }
-      out.push('<path d="'+path+'" fill="none" stroke="'+green+'" stroke-width="3"/>');
+      out.push('<path d="'+path+'" fill="none" stroke="'+blue+'" stroke-width="3"/>');
       let lastTick=-Infinity;
       points.forEach((p,i)=>{
         const px=x(p.x);
         if(i===0||i===points.length-1||(px-lastTick>=120&&r-px>=120)){
           out.push(txt(px,b+25,p.label,14,muted,i===0?'start':i===points.length-1?'end':'middle',15));lastTick=px;
         }
-        if(p.value!==null)out.push('<circle cx="'+px+'" cy="'+y(p.value)+'" r="5" fill="'+green+'" stroke="white"><title>'+escape(p.label+'：'+formatValue(p.value))+'</title></circle>');
+        if(p.value!==null)out.push('<circle cx="'+px+'" cy="'+y(p.value)+'" r="5" fill="'+blue+'" stroke="white"><title>'+escape(p.label+'：'+formatValue(p.value))+'</title></circle>');
       });
       if(points.some(p=>p.value===null))out.push(txt(30,402,'空值处断开折线，不按 0 处理。',14,muted));
     } else if(spec.kind==='bar') {
       const l=310,r=785,x=v=>l+(v-low)/(high-low)*(r-l),zero=x(0);
       points.forEach((p,i)=>{
         const y=92+i*32;
-        out.push(txt(30,y+16,p.label,15,'#203d31','start',17),rect(l,y,r-l,19,'#edf3ef'));
-        if(p.value!==null)out.push(rect(Math.min(zero,x(p.value)),y,Math.abs(x(p.value)-zero),19,p.value<0?'#b15860':green));
+        out.push(txt(30,y+16,p.label,15,'#203653','start',17),rect(l,y,r-l,19,'#f0f4fb'));
+        if(p.value!==null)out.push(rect(Math.min(zero,x(p.value)),y,Math.abs(x(p.value)-zero),19,p.value<0?'#b15860':blue));
         if(low<0&&high>0)out.push(line(zero,y-2,zero,y+21,muted));
         out.push(txt(930,y+16,formatValue(p.value),15,'#203d31','end',17));
       });
@@ -346,7 +346,7 @@
         offset+=length;
         out.push(rect(410,y-13,18,18,color),txt(443,y+1,p.label,16,'#203d31','start',24),txt(925,y+1,formatValue(p.percent)+'%',16,'#203d31','end',18));
       });
-      out.push(txt(205,240,formatValue(total)+'%',23,green,'middle'),txt(205,264,'返回比例合计',14,muted,'middle'));
+      out.push(txt(205,240,formatValue(total)+'%',23,blue,'middle'),txt(205,264,'返回比例合计',14,muted,'middle'));
     }
     out.push(txt(30,height-12,'Sales Studio · 已保存的数据库查询结果；完整字段与准确数值见原始结果。',13,muted));
     return '<svg xmlns="'+SVG_NS+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>'+escape(name(spec.metric))+'</title>'+out.join('')+'</svg>';
@@ -363,8 +363,7 @@
       target.append(html('p','chart-caveat','当前查询结果不适合自动生成图表，请查看数据库原始结果。'));
       return 0;
     }
-    target.append(html('h3','query-charts-heading','数据可视化'),
-      html('p','result-note','图表直接使用数据库查询结果；不同指标分别绘制，不混用单位。'));
+    target.append(html('h3','query-charts-heading','数据可视化'));
     const grid = html('div','query-chart-grid');
     for (const [chartIndex, spec] of result.charts.entries()) {
       const figure = html('figure','query-chart-card');

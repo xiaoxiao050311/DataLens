@@ -17,6 +17,12 @@ if(importDetails){
   window.addEventListener('resize',syncDisclosure);
 }
 let sources=[], selected=null, detail=null, serial=0, busy=false;
+const sourceFile=$('source-file');
+const sourceFileName=$('source-file-name');
+function syncSourceFileName() {
+  sourceFileName.textContent=sourceFile.files?.[0]?.name || '未选择文件';
+}
+sourceFile.addEventListener('change',syncSourceFileName);
 async function api(path,options={}) {
   const response=await fetch(path,{cache:'no-store',...options});
   const data=await response.json();
@@ -125,13 +131,13 @@ async function preview(){
   }catch(error){if(ticket===serial){$('table-row-count').textContent='读取失败';$('preview-empty').hidden=false;$('preview-empty').textContent=error.message;}}
 }
 $('source-upload').addEventListener('submit',async event=>{
-  event.preventDefault();if(busy)return;const file=$('source-file').files[0];if(!file)return;
+  event.preventDefault();if(busy)return;const file=sourceFile.files[0];if(!file){message('请选择要导入的数据文件。');return;}
   if(file.size===0||file.size>10*1024*1024){message('请选择不超过 10 MiB 的非空文件。');return;}
   setBusy(true);message('正在导入并识别字段类型…');
   try{
     const q=new URLSearchParams({filename:file.name});if($('source-name').value.trim())q.set('name',$('source-name').value.trim());
     const result=await api('/api/sources/import?'+q,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
-    $('source-upload').reset();await refresh(result.id);message('导入成功：'+result.name+'，'+fmt(result.row_count)+' 行数据。');
+    $('source-upload').reset();syncSourceFileName();await refresh(result.id);message('导入成功：'+result.name+'，'+fmt(result.row_count)+' 行数据。');
   }catch(error){message('导入失败：'+error.message);}finally{setBusy(false);}
 });
 async function update(changes){

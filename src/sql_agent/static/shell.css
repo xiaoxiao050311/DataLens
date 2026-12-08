@@ -362,3 +362,103 @@ body{height:100dvh;overflow:hidden}
   #overview .page-header>div:first-of-type .path,
   #overview .page-header>div:first-of-type h1{text-align:left}
 }
+
+
+/* V1.9 stage 3 — center the conversation column and align its header/composer. */
+.chat-header{
+  width:calc(100% - 2 * var(--conversation-gutter));
+  max-width:var(--conversation-width);
+  margin:0 auto;
+  padding:15px 0 12px;
+  box-sizing:border-box;
+}
+.chat-inner{
+  width:calc(100% - 2 * var(--conversation-gutter));
+  max-width:var(--conversation-width);
+  margin:0 auto;
+  padding:20px 0 15px;
+  box-sizing:border-box;
+}
+.composer{padding:10px 0 9px}
+.composer-form,.composer-hint{
+  width:calc(100% - 2 * var(--conversation-gutter));
+  max-width:var(--conversation-width);
+  margin-left:auto;
+  margin-right:auto;
+  box-sizing:border-box;
+}
+
+/* Keep the conversation workspace in the same blue/white design system. */
+:root{
+  --green:#3569dc;
+  --green-hover:#2856bf;
+  --rail:#f5f7fc;
+  --ink:#1b2b45;
+  --muted:#72819a;
+  --line:#e1e8f2;
+  --selected:#e8efff;
+  --surface:#f5f7fc;
+}
+.shell{border-top:0!important}
+.sidebar .brand{color:#315fbd}
+.sidebar .brand-mark i{background:#3569dc}
+.sidebar .nav-link{color:#435571}
+.sidebar .nav-link:hover,.sidebar .nav-link.active{background:#edf2fc;color:#315fbd}
+.sidebar .new-analysis{background:#3569dc}
+.sidebar .new-analysis:hover{background:#2856bf}
+.history-section{border-color:#e1e8f2}
+.history-section h2{color:#536987}
+.session-search{border-color:#dce4f0;background:#fff;color:#71829c}
+.session-search:focus-within{outline-color:#dce7ff}
+.session-link{color:#435571}
+.session-link:hover{background:#edf2fc}
+.session-link.selected{background:#e8efff;color:#234d9b}
+.session-link.selected:before{background:#3569dc}
+.sidebar-footer{border-color:#e1e8f2;color:#72819a}
+.user-bubble{background:#edf3ff;color:#20395f}
+.user-avatar{background:#edf3ff;color:#3768d5}
+.assistant-avatar{background:#315fbd}
+.assistant-heading{color:#1c2d49}
+.assistant-body .answer-content{color:#2c3d58}
+.assistant-body .query-charts-heading{color:#47648f}
+.assistant-body .query-chart-card{border-color:#dce5f2;background:#fbfcff}
+.assistant-body .raw-result-details,.assistant-body .sql-details,.assistant-body .ai-table-details{
+  border-color:#dce5f2;background:#fbfcff;
+}
+.assistant-body details>summary{color:#385579}
+.turn-action{color:#71829c}
+.turn-action:hover{color:#315fbd}
+.pending-status{color:#47648f}
+.pending-dots{background:#4778e8}
+.composer{border-color:#e7edf6}
+.composer-form{border-color:#c4d2e9}
+.composer-form:focus-within{border-color:#6f91e3;box-shadow:0 0 0 3px #e7eeff}
+.composer-icon{color:#4778e8}
+.send-button{background:#3569dc}
+.send-button:hover{background:#2856bf}
+.stop-answer{border-color:#cbd8ef;background:#f2f6ff;color:#315fbd}
+.stop-answer:hover:not(:disabled){background:#e7eeff}
+.execution-trace>summary:hover{color:#315fbd;background:#f2f6ff}
+.execution-panel{border-left-color:#dce5f2;color:#405879}
+.execution-note{background:#f5f8ff}
+.execution-sql{background:#f2f5fb;border-color:#e2e9f4;color:#263b5b}
+.export-small-button{border-color:#d5e0f2;color:#315fbd}
+.export-small-button:hover,.export-small-button:focus-visible{background:#edf3ff;border-color:#9db6ef}
+.turn-export-options{border-color:#dce5f2}
+.turn-export-option{color:#29466e}
+.turn-export-option:hover,.turn-export-option:focus-visible{background:#edf3ff}
+.assistant-body .answer-content h2,.assistant-body .answer-content h3,
+.assistant-body .answer-content h4,.assistant-body .answer-content h5,
+.assistant-body .answer-content h6{color:#1d3557}
+.assistant-body .answer-content code{background:#edf2fb;color:#31527e}
+.assistant-body .answer-content pre{background:#f2f5fb;border-color:#e2e9f4;color:#263b5b}
+#load-earlier{border-color:#dce5f2;color:#315fbd}
+.chart-caveat{color:#61738e}
+#overview .dashboard-error{color:#9a5b24}
+@media(max-width:900px){.source-context{max-height:190px}}
+@media(max-width:680px){
+  .chat-header{width:calc(100% - 2 * var(--conversation-gutter));padding:10px 0}
+  .chat-inner{width:calc(100% - 2 * var(--conversation-gutter));padding:15px 0}
+  .composer{padding:8px 0 7px}
+  .composer-form,.composer-hint{width:calc(100% - 2 * var(--conversation-gutter))}
+}

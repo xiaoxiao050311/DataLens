@@ -45,10 +45,63 @@ let dashboardDimension = 'time';
 let dashboardAbort = null;
 let dashboardPage = 1;
 let dashboardRows = [];
+let dashboardUrlInitialized = false;
+let dashboardUrlFilters = null;
 const dashboardPageSize = 10;
 const dashboardFormatDate = value => value || '';
 const dashboardDate = value => new Date(value + 'T00:00:00Z');
 const dashboardISO = value => value.toISOString().slice(0,10);
+
+function validDashboardDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+  const parsed = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0,10) === value;
+}
+
+function restoreDashboardUrlState() {
+  if (dashboardUrlInitialized) return;
+  dashboardUrlInitialized = true;
+  const params = new URLSearchParams(window.location.search);
+  const keys = ['start_date','end_date','city','category','compare','dimension','grain','range'];
+  if (!keys.some(key => params.has(key))) return;
+
+  const start = params.get('start_date'), end = params.get('end_date');
+  if (validDashboardDate(start) && validDashboardDate(end) && start <= end) {
+    byId('overview-start-date').value = start;
+    byId('overview-end-date').value = end;
+  }
+  const compare = params.get('compare');
+  if (['none','previous','year'].includes(compare)) byId('overview-compare').value = compare;
+  const dimension = params.get('dimension');
+  if (['time','city','product','customer'].includes(dimension)) dashboardDimension = dimension;
+  const grain = params.get('grain');
+  if (['day','week','month'].includes(grain)) byId('overview-time-grain').value = grain;
+  const range = params.get('range');
+  if (['all','last7','last30','month','quarter','year','custom'].includes(range)) {
+    byId('overview-range').value = range;
+  } else if (params.has('start_date') || params.has('end_date')) {
+    byId('overview-range').value = 'custom';
+  }
+  dashboardUrlFilters = {
+    city: params.get('city') || '',
+    category: params.get('category') || ''
+  };
+}
+
+function persistDashboardUrl(startDate, endDate, city, category, compare) {
+  const params = new URLSearchParams({
+    start_date: startDate,
+    end_date: endDate,
+    compare,
+    dimension: dashboardDimension,
+    grain: byId('overview-time-grain').value,
+    range: byId('overview-range').value
+  });
+  if (city) params.set('city', city);
+  if (category) params.set('category', category);
+  const nextUrl = window.location.pathname + '?' + params.toString() + window.location.hash;
+  window.history.replaceState(window.history.state, '', nextUrl);
+}
 
 function setDashboardOptions(select, values, selected, placeholder) {
   const current = selected ?? select.value;
@@ -165,6 +218,31 @@ function dimensionRows() {
   }));
 }
 
+function renderDashboardBlock(target, render, fallback) {
+  try {
+    render();
+    target.removeAttribute('data-render-error');
+  } catch (error) {
+    console.error('Dashboard component render failed:', fallback, error);
+    target.replaceChildren();
+    if (target.tagName === 'TBODY') {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = Math.max(1, target.closest('table')?.querySelectorAll('thead th').length || 1);
+      td.className = 'dashboard-empty-cell dashboard-error-cell';
+      td.textContent = fallback;
+      tr.append(td);
+      target.append(tr);
+    } else {
+      const message = document.createElement('p');
+      message.className = 'dashboard-empty dashboard-error';
+      message.textContent = fallback;
+      target.append(message);
+    }
+    target.dataset.renderError = 'true';
+  }
+}
+
 function renderDashboardDimension() {
   if (!dashboardData) return;
   const data = dashboardData;
@@ -194,37 +272,39 @@ function renderDashboardDimension() {
   title.textContent = config.title;
   subtitle.textContent = config.subtitle;
   legend.textContent = '销售收入';
-  chart.setAttribute('aria-label', config.aria);
-  chart.replaceChildren();
-  const allRows = config.rows || [];
-  const rows = dashboardDimension==='time'
-    ? (grain==='day'&&allRows.length>31?allRows.slice(-31):allRows)
-    : allRows.slice(0,10);
-  chart.classList.toggle('dense-chart',dashboardDimension==='time'&&grain!=='month');
-  if(dashboardDimension==='time'&&grain==='day'&&allRows.length>31)
-    subtitle.textContent='按日汇总 · 最近 31 个有数据日期 · 单位：元';
-  const maximum = Math.max(1, ...rows.map(row => row.revenue_cents));
-  rows.forEach((row,index) => {
-    const item = document.createElement('div');
-    item.className = 'bar-wrap';
-    const bar = document.createElement('div');
-    bar.className = 'bar';
-    bar.style.height = Math.max(2, row.revenue_cents / maximum * 100) + '%';
-    bar.title = row[config.key] + '：' + formatMoney(row.revenue_cents);
-    const label = document.createElement('small');
-    const showLabel=dashboardDimension!=='time'||grain==='month'||
-      (grain==='day'&&index%3===0)||(grain==='week'&&index%4===0)||index===rows.length-1;
-    label.textContent = showLabel ? config.label(row[config.key]) : '';
-    label.title = row[config.key];
-    item.append(bar, label);
-    chart.append(item);
-  });
-  if (!rows.length) {
-    const empty = document.createElement('p');
-    empty.className = 'dashboard-empty';
-    empty.textContent = '当前筛选条件下暂无数据。';
-    chart.append(empty);
-  }
+  renderDashboardBlock(chart, () => {
+    chart.setAttribute('aria-label', config.aria);
+    chart.replaceChildren();
+    const allRows = config.rows || [];
+    const rows = dashboardDimension==='time'
+      ? (grain==='day'&&allRows.length>31?allRows.slice(-31):allRows)
+      : allRows.slice(0,10);
+    chart.classList.toggle('dense-chart',dashboardDimension==='time'&&grain!=='month');
+    if(dashboardDimension==='time'&&grain==='day'&&allRows.length>31)
+      subtitle.textContent='按日汇总 · 最近 31 个有数据日期 · 单位：元';
+    const maximum = Math.max(1, ...rows.map(row => row.revenue_cents));
+    rows.forEach((row,index) => {
+      const item = document.createElement('div');
+      item.className = 'bar-wrap';
+      const bar = document.createElement('div');
+      bar.className = 'bar';
+      bar.style.height = Math.max(2, row.revenue_cents / maximum * 100) + '%';
+      bar.title = row[config.key] + '：' + formatMoney(row.revenue_cents);
+      const label = document.createElement('small');
+      const showLabel=dashboardDimension!=='time'||grain==='month'||
+        (grain==='day'&&index%3===0)||(grain==='week'&&index%4===0)||index===rows.length-1;
+      label.textContent = showLabel ? config.label(row[config.key]) : '';
+      label.title = row[config.key];
+      item.append(bar, label);
+      chart.append(item);
+    });
+    if (!rows.length) {
+      const empty = document.createElement('p');
+      empty.className = 'dashboard-empty';
+      empty.textContent = '当前筛选条件下暂无数据。';
+      chart.append(empty);
+    }
+  }, '趋势图暂时无法展示。');
 
   let secondary, secondaryKey, secondaryTitle, secondaryLabel;
   if (dashboardDimension === 'city') {
@@ -240,8 +320,10 @@ function renderDashboardDimension() {
   byId('secondary-ranking-subtitle').textContent = '按销售收入排序';
   byId('secondary-ranking-label').textContent = secondaryLabel;
   byId('secondary-ranking-unit').textContent = '收入 / 占比';
-  renderRankingList(byId('category-list'), secondary || [], secondaryKey, data.revenue_cents);
-  renderDashboardTable();
+  renderDashboardBlock(byId('category-list'), () => {
+    renderRankingList(byId('category-list'), secondary || [], secondaryKey, data.revenue_cents);
+  }, '辅助排行暂时无法展示。');
+  renderDashboardBlock(byId('overview-table-body'), renderDashboardTable, '明细表暂时无法展示。');
 }
 
 function updateDashboardExport() {
@@ -320,6 +402,7 @@ function asyncDateRange(preset) {
 }
 
 async function loadDashboard() {
+  restoreDashboardUrlState();
   const startDate = byId('overview-start-date').value;
   const endDate = byId('overview-end-date').value;
   const status = byId('overview-filter-status');
@@ -332,10 +415,13 @@ async function loadDashboard() {
   if (dashboardAbort) dashboardAbort.abort();
   dashboardAbort = new AbortController();
   const params = new URLSearchParams({start_date:startDate,end_date:endDate,compare:byId('overview-compare').value});
-  const city = byId('overview-city').value;
-  const category = byId('overview-category').value;
+  const restored = dashboardUrlFilters;
+  const city = restored ? restored.city : byId('overview-city').value;
+  const category = restored ? restored.category : byId('overview-category').value;
+  dashboardUrlFilters = null;
   if (city) params.set('city',city);
   if (category) params.set('category',category);
+  persistDashboardUrl(startDate,endDate,city,category,byId('overview-compare').value);
   status.textContent = '正在更新统计…';
   try {
     const data = await request('/api/dashboard?' + params.toString(), {cache:'no-store',signal:dashboardAbort.signal});
@@ -373,9 +459,16 @@ function bindDashboardControls() {
     dashboardDimension=tab.dataset.dimension;
     dashboardPage=1;
     renderDashboardDimension();
+    persistDashboardUrl(byId('overview-start-date').value,byId('overview-end-date').value,
+      byId('overview-city').value,byId('overview-category').value,byId('overview-compare').value);
     updateDashboardExport();
   }));
-  byId('overview-time-grain').addEventListener('change',()=>{dashboardPage=1;renderDashboardDimension();updateDashboardExport();});
+  byId('overview-time-grain').addEventListener('change',()=>{
+    dashboardPage=1;renderDashboardDimension();
+    persistDashboardUrl(byId('overview-start-date').value,byId('overview-end-date').value,
+      byId('overview-city').value,byId('overview-category').value,byId('overview-compare').value);
+    updateDashboardExport();
+  });
   byId('overview-table-search').addEventListener('input',()=>{dashboardPage=1;renderDashboardTable();});
   byId('overview-table-sort').addEventListener('change',()=>{dashboardPage=1;renderDashboardTable();});
   byId('overview-prev').addEventListener('click',()=>{dashboardPage=Math.max(1,dashboardPage-1);renderDashboardTable();});

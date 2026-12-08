@@ -4,9 +4,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sales Studio · 数据源管理</title>
 <link rel="stylesheet" href="/static/evaluation.css?v=1.4.1">
-<link rel="stylesheet" href="/static/sources.css?v=1.9.2">
-<link rel="stylesheet" href="/static/shell.css?v=1.9.6">
-<script defer src="/static/sources.js?v=1.9.2"></script>
+<link rel="stylesheet" href="/static/sources.css?v=1.9.3">
+<link rel="stylesheet" href="/static/shell.css?v=1.9.7">
+<script defer src="/static/sources.js?v=1.9.3"></script>
 <script defer src="/static/shell.js?v=1.9.2"></script>
 </head>
 <body>
@@ -34,7 +34,8 @@
 <details id="source-import-details" class="source-import-sidebar" aria-labelledby="source-import-title" open>
 <summary class="source-sidebar-heading"><h2 id="source-import-title">导入数据</h2><svg class="source-import-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
 <form id="source-upload" class="source-upload-form">
-<label class="file-field"><svg><use href="#s-file"/></svg><span><strong>选择数据文件</strong><small>CSV / XLSX · 最大 10 MiB</small><input id="source-file" type="file" accept=".csv,.xlsx" required></span></label>
+<div class="file-field"><svg><use href="#s-file"/></svg><span><strong>选择数据文件</strong><small>CSV / XLSX · 最大 10 MiB</small><span class="source-file-picker"><label class="source-file-trigger" for="source-file">浏览文件</label><span id="source-file-name" class="source-file-name" aria-live="polite">未选择文件</span></span></span></div>
+<input id="source-file" class="source-file-input" type="file" accept=".csv,.xlsx">
 <label class="name-field"><strong>数据源名称 <span class="hint">（可选）</span></strong><input class="field" id="source-name" maxlength="80" placeholder="默认使用文件名"></label>
 <button class="primary" type="submit" id="source-upload-button">导入数据</button>
 </form>
