@@ -348,7 +348,7 @@
       });
       out.push(txt(205,240,formatValue(total)+'%',23,blue,'middle'),txt(205,264,'返回比例合计',14,muted,'middle'));
     }
-    out.push(txt(30,height-12,'Sales Studio · 已保存的数据库查询结果；完整字段与准确数值见原始结果。',13,muted));
+    out.push(txt(30,height-12,'SQL Analyst Agent · 图表基于已保存的数据库查询结果生成；原始字段和值可在查询结果中核对。',13,muted,'start',100));
     return '<svg xmlns="'+SVG_NS+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>'+escape(name(spec.metric))+'</title>'+out.join('')+'</svg>';
   }
 
@@ -364,13 +364,15 @@
       return 0;
     }
     target.append(html('h3','query-charts-heading','数据可视化'));
-    const grid = html('div','query-chart-grid');
+    const grid = html('div','query-chart-grid charts-count-' + result.charts.length);
     for (const [chartIndex, spec] of result.charts.entries()) {
       const figure = html('figure','query-chart-card');
       const title = html('figcaption','query-chart-title',labelName(spec.metric));
       const badge = html('span','chart-kind',spec.kind === 'line' ? '趋势' : spec.kind === 'bar' ? '对比' : '占比');
       title.append(badge);
-      figure.append(title,html('p','chart-source','查询 ' + (spec.queryIndex+1) + ' · ' + labelName(spec.dimension) + ' · 字段：' + spec.metric));
+      const dimensionLabel = spec.kind === 'line' ? '时间字段' : '分组字段';
+      const pointLabel = spec.kind === 'line' ? '个时间点' : '个类别';
+      figure.append(title,html('p','chart-source','查询 ' + (spec.queryIndex+1) + ' · ' + dimensionLabel + '：' + labelName(spec.dimension) + ' · ' + spec.points.length + ' ' + pointLabel));
       if (spec.kind === 'line') renderLine(figure,spec,labelName);
       else if (spec.kind === 'bar') renderBars(figure,spec);
       else renderDonut(figure,spec,labelName);
