@@ -186,19 +186,13 @@ CLI 使用 .env 配置。可复制 .env.example 为 .env，再按供应商类型
 
 ## CLI 与数据库说明
 
-项目保留原始命令行 Agent：
+CLI 与 MCP 只分析明确指定的 SQLite 数据库，不会自动创建、寻找或选择业务数据库：
 
 ~~~bash
-python -m sql_agent "Which city generated the most revenue?"
+python -m sql_agent --database .\path\to\your-data.sqlite "Summarize the available data"
 ~~~
 
-CLI 使用 data/sales.db。首次使用 CLI 时，根据需要执行：
-
-~~~bash
-python scripts/build_db.py
-~~~
-
-请注意：CLI 的 sales.db 与 Web 工作台的 ecommerce.db 是两套独立数据，不要把 CLI 数据库构建步骤误认为 Web 工作台启动的前置条件。
+Web 工作台的数据源通过「数据源管理」导入 CSV 或 XLSX 文件。没有导入数据时，AI 数据分析工作台保持空状态；新会话必须明确选择一个可用数据源。MCP Server 通过 `SQL_AGENT_DB` 接收数据库路径，未配置或文件不存在时会报告数据库不可用。
 
 ## 测试
 
@@ -244,8 +238,7 @@ python tests/sources_browser_smoke.py
 
 | 路径 | 内容 | Git 跟踪 |
 |---|---|---|
-| data/ecommerce.db | Web 内置示例数据 | 忽略 |
-| data/sales.db | CLI 原始演示数据 | 忽略 |
+| data/sources/ | 用户导入的数据源及元数据 | 忽略 |
 | data/query_history.db | 会话、问答、SQL 和查询结果 | 忽略 |
 | data/model_settings.json | 本机供应商和模型配置 | 忽略 |
 | data/sources/ | 导入的数据源及元数据 | 忽略 |
