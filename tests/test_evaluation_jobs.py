@@ -172,6 +172,24 @@ class JobTests(unittest.TestCase):
         self.assertEqual(detail["error"], "RuntimeError")
         self.assertNotIn("secret-token", jobs.report(done["id"], "json").read_text(encoding="utf-8"))
 
+
+    def test_legacy_builtin_demo_reports_are_not_restored_or_listed(self):
+        run_id = "e" * 32
+        folder = self.root / run_id
+        folder.mkdir(parents=True)
+        legacy = {
+            "run_id": run_id, "mode": "live", "status": "completed",
+            "dataset": "ecommerce-v1.4", "created_at": "2026-01-01T00:00:00Z",
+            "models": [], "case_ids": [], "total": 0, "safety": [],
+        }
+        (folder / "latest.json").write_text(json.dumps(legacy), encoding="utf-8")
+        (self.root / "latest.json").write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
+        jobs = EvaluationJobs(self.root, None, safe)
+        self.assertIsNone(jobs.snapshot())
+        self.assertEqual(jobs.history(), [])
+        with self.assertRaises(JobNotFound):
+            jobs.load_report(run_id)
+
     def test_history_lists_and_loads_multiple_persisted_reports(self):
         async def agent(question, db_path, settings):
             sql = self.sqls[question]

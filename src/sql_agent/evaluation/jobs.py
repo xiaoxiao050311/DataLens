@@ -25,6 +25,7 @@ from . import summarize, write_report, error_hint, load_attacks, evaluate_case
 
 TERMINAL = frozenset(("completed", "failed", "cancelled"))
 MAX_MODELS_PER_RUN = 4
+LEGACY_DEMO_DATASETS = frozenset({"ecommerce-v1.4"})
 
 
 class JobConflict(RuntimeError):
@@ -54,15 +55,12 @@ class EvaluationJobs:
             run_id = json.loads((self.directory / "latest.json").read_text(encoding="utf-8"))["run_id"]
             if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
                 return
-            path = self.directory / run_id / "latest.json"
-            if path.stat().st_size > 50_000_000:
-                return
-            report = json.loads(path.read_text(encoding="utf-8"))
-            if report["run_id"] == run_id and report["status"] in TERMINAL:
+            report = self._read_saved_report(run_id)
+            if report["status"] in TERMINAL:
                 self._job = report
                 self._saved = True
                 self.snapshot()
-        except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        except (JobNotFound, OSError, KeyError, TypeError, ValueError, AttributeError):
             self._job, self._saved = None, False
 
     def _read_saved_report(self, run_id):
@@ -79,6 +77,8 @@ class EvaluationJobs:
             raise JobNotFound("评估报告不存在或无法读取。") from None
         if report.get("run_id") != run_id or report.get("status") not in TERMINAL:
             raise JobNotFound("评估报告不存在或尚未完成。")
+        if report.get("dataset") in LEGACY_DEMO_DATASETS:
+            raise JobNotFound("旧版内置样例评估报告已停用，不再显示在评估历史中。")
         return report
 
     def _find(self, run_id):
