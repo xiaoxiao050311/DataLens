@@ -198,11 +198,11 @@ function renderProfile(profile,tableName){
     confidenceNode.title='规则识别评分，不代表业务语义的统计概率';
     confidence.append(statusNode,confidenceNode);
     let confirmButton=null;
-    if(status==='needs_confirmation'&&semantic.suggested_role&&!draft){
-      confirmButton=el('button','采用建议','profile-confirm');
+    if(!roleConfirmed&&(status==='needs_confirmation'&&semantic.suggested_role||status==='unclassified')){
+      confirmButton=el('button',status==='unclassified'?'确认未分类':'采用建议','profile-confirm');
       confirmButton.type='button';
       confirmButton.addEventListener('click',()=>{
-        roleSelect.value=semantic.suggested_role;
+        roleSelect.value=semantic.suggested_role||'unknown';
         roleConfirmed=true;
         aggregation.disabled=!roleConfirmed||roleSelect.value!=='measure';
         if(aggregation.disabled)aggregation.value='none';
@@ -241,7 +241,7 @@ function renderProfile(profile,tableName){
       statusNode.textContent='待保存';
       statusNode.className='profile-status draft';
       statusNode.title='当前字段修改尚未保存';
-      if(confirmButton){confirmButton.textContent='待保存';confirmButton.disabled=true;}
+      if(confirmButton&&roleConfirmed){confirmButton.textContent='待保存';confirmButton.disabled=true;}
     };
     roleSelect.addEventListener('change',()=>{
       roleConfirmed=true;
