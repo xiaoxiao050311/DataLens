@@ -264,7 +264,7 @@ function renderTurn(turn) {
   heading.append(node('strong', '', 'SQL Analyst Agent'), node('time', 'turn-time', formatTime(turn.created_at)));
   const answer = node('div', 'answer-content');
   const charts = node('div', 'query-charts');
-  const generic = chatState.sourceId !== "demo";
+  const generic = true;
   const session = turn.session_id || chatState.active?.session_id;
   const exporter = window.SalesExports;
   const download = async task => {
