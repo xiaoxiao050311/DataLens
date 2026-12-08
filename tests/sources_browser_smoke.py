@@ -199,7 +199,8 @@ def run():
                 expect(count_row.locator('.profile-unit')).to_have_value('rentals')
                 expect(count_row.locator('.profile-aggregation')).to_have_value('sum')
                 expect(index_row.locator('.profile-status')).to_have_text('待确认')
-                expect(index_row.locator('.profile-role')).to_have_value('')
+                expect(index_row.locator('.profile-role')).to_have_value('measure')
+                expect(index_row.locator('.profile-confirm')).to_be_enabled()
 
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source option:checked')).to_have_text('Capital Bikeshare')
