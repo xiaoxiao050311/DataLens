@@ -189,7 +189,7 @@ function renderProfile(profile,tableName){
     const distinctCell=el('td',undefined,'profile-number');
     distinctCell.append(el('span',distinct));
     if(field.distinct_ratio!==null&&field.distinct_ratio!==undefined){
-      distinctCell.append(el('small',(field.distinct_ratio*100).toFixed(1)+'%','profile-subvalue'));
+      distinctCell.append(el('small','唯一率 '+(field.distinct_ratio*100).toFixed(1)+'%','profile-subvalue'));
     }
     const role=el('td');
     const roleSelect=el('select',undefined,'field profile-role');
