@@ -281,15 +281,22 @@ def run():
                 expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
                 page.locator('#close-sidebar').click()
                 page.set_viewport_size({'width':1705,'height':901})
-                # The first turn has one bar chart and the next has two line charts.
-                single = page.locator('.chat-turn').first.locator('.query-chart-card').bounding_box()
-                paired = page.locator('.chat-turn').nth(1).locator('.query-chart-card')
+                # One chart is centered and capped at 800px; two charts share a desktop row.
+                first_turn = page.locator('.chat-turn').first
+                single = first_turn.locator('.query-chart-card').bounding_box()
+                single_body = first_turn.locator('.assistant-body').bounding_box()
+                single_grid = first_turn.locator('.query-chart-grid')
+                expect(single_grid).to_have_class('query-chart-grid charts-count-1')
+                paired_turn = page.locator('.chat-turn').nth(1)
+                paired = paired_turn.locator('.query-chart-card')
+                expect(paired_turn.locator('.query-chart-grid')).to_have_class('query-chart-grid charts-count-2')
                 first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
-                assert 390 < single['width'] <= 740, single
+                assert 390 < single['width'] <= 800, single
+                assert abs((single['x'] + single['width']/2) - (single_body['x'] + single_body['width']/2)) < 2, (single, single_body)
                 assert abs(first['y'] - second['y']) < 2 and second['x'] > first['x'] + first['width'], (first, second)
                 assert max(first['width'], second['width']) <= 560
                 assert paired.locator('.chart-scroll').evaluate_all('(els) => els.every(el => el.scrollWidth <= el.clientWidth + 2)')
-                print(f"Chart layout QA: single {single['width']:.1f}px, paired {first['width']:.1f}px and {second['width']:.1f}px, same row")
+                print(f"Chart layout QA: centered single {single['width']:.1f}px, paired {first['width']:.1f}px and {second['width']:.1f}px, same row")
                 screenshot = page.screenshot(type='jpeg',quality=48)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()
@@ -301,11 +308,14 @@ def run():
                     with page.expect_download() as event:
                         locator.click()
                     download = event.value
+                    assert download.suggested_filename.startswith('sql-analyst-agent-analysis-'), download.suggested_filename
                     assert download.suggested_filename.endswith(extension), download.suggested_filename
                     return Path(download.path()).read_bytes()
                 chart = first_turn.locator('.query-chart-card').first
                 assert download_file(chart.get_by_role('button', name='下载 销售额（元） PNG'),'.png').startswith(b'\x89PNG\r\n\x1a\n')
-                assert b'<svg ' in download_file(chart.get_by_role('button', name='下载 销售额（元） SVG'),'.svg')
+                chart_svg = download_file(chart.get_by_role('button', name='下载 销售额（元） SVG'),'.svg')
+                assert b'<svg ' in chart_svg and b'SQL Analyst Agent' in chart_svg
+                assert b'Sales Studio' not in chart_svg
                 first_turn.locator('.raw-result-details summary').click()
                 assert '广州' in download_file(first_turn.get_by_role('button', name='下载 CSV'),'.csv').decode('utf-8-sig')
                 first_turn.locator('.raw-result-details summary').click()
