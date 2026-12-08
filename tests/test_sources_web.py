@@ -42,7 +42,7 @@ def test_source_workflow(tmp_path):
         assert semantic_response.json()['tables'][0]['columns'][0]['semantic']['status'] == 'confirmed'
         state_response = c.post(
             '/api/sources/import?filename=states.csv',
-            content=b'state\\nCA\\nNY',
+            content='\n'.join(['state', 'CA', 'NY']).encode(),
             headers=headers
         )
         assert state_response.status_code == 201, state_response.text
