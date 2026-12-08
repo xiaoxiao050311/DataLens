@@ -88,6 +88,18 @@ class SourceUpdate(BaseModel):
     archived: bool | None = None
 
 
+class SemanticFieldUpdate(BaseModel):
+    table: str = Field(min_length=1, max_length=100)
+    column: str = Field(min_length=1, max_length=64)
+    role: Literal['time', 'dimension', 'measure', 'identifier', 'status', 'geo', 'text', 'boolean', 'unknown']
+    aggregation: Literal['sum', 'avg', 'min', 'max', 'count', 'count_distinct', 'none'] | None = None
+    unit: str | None = Field(default=None, max_length=32)
+
+
+class SemanticUpdate(BaseModel):
+    updates: list[SemanticFieldUpdate] = Field(min_length=1, max_length=1200)
+
+
 def local_only(request: Request):
     # The workbench has no authentication and is intentionally local-only.
     # Reject cross-origin requests and DNS rebinding on credential endpoints.
@@ -390,6 +402,15 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     @app.get('/api/sources/{source_id}', dependencies=[Depends(local_only)])
     def source_detail(source_id: str, response: Response):
         return source_action(response, lambda: sources.resolve(source_id,True)[1])
+
+    @app.get('/api/sources/{source_id}/profile', dependencies=[Depends(local_only)])
+    def source_profile(source_id: str, response: Response):
+        return source_action(response, lambda: sources.profile(source_id))
+
+    @app.put('/api/sources/{source_id}/semantics', dependencies=[Depends(local_settings_only)])
+    def source_semantics(source_id: str, body: SemanticUpdate, response: Response):
+        updates = [item.model_dump(exclude_unset=True) for item in body.updates]
+        return source_action(response, lambda: sources.update_semantics(source_id, updates))
 
     @app.get('/api/sources/{source_id}/preview', dependencies=[Depends(local_only)])
     def source_preview(source_id: str, response: Response, table: str = Query(min_length=1,max_length=100)):

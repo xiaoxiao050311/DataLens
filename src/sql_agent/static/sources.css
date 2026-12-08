@@ -114,3 +114,51 @@
 @media(max-width:900px){.source-file-picker{gap:6px}.source-file-trigger{padding:4px 7px}}
 
 .source-upload-form .file-field .source-file-picker{display:flex}
+
+
+/* V1.9 Phase A — local data profile and editable semantic roles. */
+.profile-panel{margin:17px 0 18px;padding:14px;border:1px solid #e1e8f3;border-radius:10px;background:#fff;min-width:0}
+.profile-heading,.profile-fields-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.profile-heading h3,.profile-fields-heading h4{font-size:13px;color:#30445f}
+.profile-heading .hint{margin-top:3px;font-size:11px}
+.profile-heading .secondary{flex:none;min-height:32px;padding:0 11px;font-size:11px}
+.profile-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:13px 0 16px}
+.profile-metric{min-width:0;padding:10px 11px;border:1px solid #e5ebf4;border-radius:8px;background:#f8faff}
+.profile-metric span,.profile-metric strong,.profile-metric small{display:block}
+.profile-metric span{font-size:10px;color:#8492a8}
+.profile-metric strong{margin-top:3px;color:#355477;font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.profile-metric small{margin-top:2px;color:#8492a8;font-size:10px}
+.profile-fields-heading{margin:0 0 8px}
+.profile-fields-heading .hint{font-size:10px}
+.profile-table-scroll{max-width:100%;border:1px solid #e7edf5;border-radius:8px}
+#profile-fields{width:100%;min-width:780px;border-collapse:separate;border-spacing:0;font-size:11px}
+#profile-fields th{padding:9px 8px;background:#f7f9fd;color:#71839d;text-align:left;font-size:10px;font-weight:650;white-space:nowrap}
+#profile-fields td{padding:8px;border-top:1px solid #edf1f6;vertical-align:middle}
+#profile-fields .profile-field-name{min-width:110px;color:#344f72}
+#profile-fields .profile-field-name strong{display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#profile-fields .profile-type,.profile-number{color:#71839d;font-variant-numeric:tabular-nums;white-space:nowrap}
+#profile-fields .profile-role{min-width:120px;height:31px;padding:0 7px;font-size:11px}
+#profile-fields .profile-confidence{min-width:92px}
+.profile-confidence .profile-status{display:block;width:max-content;max-width:100%;padding:3px 6px;border-radius:5px;font-size:9px;white-space:nowrap}
+.profile-confidence small{display:block;margin-top:3px;color:#8a98ac;font-size:9px;font-variant-numeric:tabular-nums}
+.profile-status.auto{background:#eaf5ef;color:#32815a}
+.profile-status.needs_confirmation{background:#fff5e5;color:#a56b18}
+.profile-status.confirmed{background:#eaf0ff;color:#4168bf}
+.profile-status.unclassified{background:#f0f2f6;color:#77849a}
+#profile-fields .profile-unit{width:76px;min-width:66px;height:31px;padding:0 6px;font-size:10px}
+#profile-fields .profile-aggregation{width:98px;min-width:90px;height:31px;padding:0 6px;font-size:10px}
+#profile-fields select:disabled{background:#f5f7fa;color:#a0aabd}
+@media(max-width:760px){
+  .profile-panel{padding:11px;margin:13px 0}
+  .profile-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .profile-heading{align-items:flex-start}
+  .profile-heading .secondary{font-size:10px;padding:0 8px}
+}
+
+.profile-confirm{display:block;margin-top:4px;padding:2px 5px;border:1px solid #d6e2fa;border-radius:5px;background:#f4f7ff;color:#4168bf;font-size:9px;white-space:nowrap;cursor:pointer}
+.profile-confirm:hover{background:#eaf0ff;border-color:#b8c9ef}
+.profile-confirm:disabled{color:#8493aa;background:#f5f7fa;border-color:#e5eaf1;cursor:default}
+
+.profile-table-scroll.is-busy{pointer-events:none;opacity:.62}
+
+#profile-fields .profile-type .profile-date-rate{display:block;margin-top:3px;color:#52866b;font-size:9px;white-space:nowrap}

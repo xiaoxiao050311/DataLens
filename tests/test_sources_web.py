@@ -29,6 +29,17 @@ def test_source_workflow(tmp_path):
         r=c.post(url,content=b'amount\n4\n7',headers=headers)
         assert r.status_code == 201,r.text
         imported=r.json();sid=imported['id']
+        profile_response = c.get(f'/api/sources/{sid}/profile')
+        assert profile_response.status_code == 200, profile_response.text
+        amount = profile_response.json()['tables'][0]['columns'][0]
+        assert amount['name'] == 'amount'
+        assert amount['semantic']['suggested_role'] == 'measure'
+        semantic_response = c.put(f'/api/sources/{sid}/semantics', json={'updates': [{
+            'table': 'inventory', 'column': 'amount', 'role': 'measure',
+            'aggregation': 'sum', 'unit': 'items'
+        }]})
+        assert semantic_response.status_code == 200, semantic_response.text
+        assert semantic_response.json()['tables'][0]['columns'][0]['semantic']['status'] == 'confirmed'
         assert c.get(f'/api/sources/{sid}/preview?table=inventory').json()['rows'] == [[4],[7]]
         assert not calls
         demo=c.post('/api/query',json={'question':'demo'})
@@ -52,6 +63,10 @@ def test_source_workflow(tmp_path):
         assert c.put('/api/sources/'+sid,json={'archived':False}).status_code==200
     with TestClient(create_app(data,history,agent_runner=runner),base_url='http://127.0.0.1') as c:
         assert c.get('/api/sources/'+sid).json()['name']=='Archived inventory'
+        persisted = c.get(f'/api/sources/{sid}/profile').json()
+        amount = persisted['tables'][0]['columns'][0]['semantic']
+        assert amount['role'] == 'measure' and amount['status'] == 'confirmed'
+        assert amount['aggregation'] == 'sum' and amount['unit'] == 'items'
         assert c.get('/api/conversations/'+session).json()['turn_count']==3
         assert c.post('/api/query',json={'question':'again','session_id':session}).json()['answer']=='11'
 

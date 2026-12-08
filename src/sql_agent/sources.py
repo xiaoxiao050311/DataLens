@@ -15,6 +15,8 @@ from pathlib import Path
 from threading import RLock
 from uuid import uuid4
 
+from .profiling import PROFILE_VERSION, profile_database
+
 MAX_BYTES = 10 * 1024 * 1024
 MAX_ROWS = 50_000
 MAX_COLUMNS = 100
@@ -218,6 +220,7 @@ class SourceStore:
                                 write_table(db,table,sheet.title,sheet.iter_rows(values_only=True))
                         finally:
                             book.close()
+                    profiling = profile_database(db, tables)
             except SourceError:
                 raise
             except Exception:
@@ -226,9 +229,153 @@ class SourceStore:
                     'created_at':datetime.now(timezone.utc).isoformat(),'archived':False,
                     'tables':tables,'table_count':len(tables),'row_count':sum(t['row_count'] for t in tables)}
             (directory/'meta.json').write_text(json.dumps(meta,ensure_ascii=False),encoding='utf-8')
+            profiling['signature'] = self._signature(directory / 'data.db')
+            self._write_profile(directory / 'profile.json', profiling)
             with self.lock:
                 directory.rename(self.root/source_id)
         return meta
+
+    def _profile_path(self, source_id):
+        if source_id == DEMO_ID:
+            return self.root / '.demo-profile.json'
+        return self.root / source_id / 'profile.json'
+
+    @staticmethod
+    def _signature(path):
+        stat = Path(path).stat()
+        return {'size': stat.st_size, 'mtime_ns': stat.st_mtime_ns}
+
+    @staticmethod
+    def _write_profile(path, profile):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(path.suffix + '.tmp')
+        temp.write_text(json.dumps(profile, ensure_ascii=False), encoding='utf-8')
+        temp.replace(path)
+
+    @staticmethod
+    def _public_profile(profile, source_id):
+        public = {key: value for key, value in profile.items() if key != 'signature'}
+        public['source_id'] = source_id
+        return public
+
+    @staticmethod
+    def _preserve_confirmed_semantics(profile, previous):
+        if not previous:
+            return profile
+        old_tables = {table.get('name'): table for table in previous.get('tables', [])}
+        for table in profile.get('tables', []):
+            old_table = old_tables.get(table.get('name'))
+            if not old_table:
+                continue
+            old_columns = {column.get('name'): column for column in old_table.get('columns', [])}
+            for column in table.get('columns', []):
+                old_column = old_columns.get(column.get('name'))
+                old_semantic = old_column.get('semantic') if old_column else None
+                if old_semantic and old_semantic.get('source') == 'user' and old_semantic.get('confirmed'):
+                    column['semantic'] = old_semantic
+        return profile
+
+    @staticmethod
+    def _populate_measure_ranges(db, profile):
+        for table in profile.get('tables', []):
+            quoted_table = quote(table['name'])
+            for column in table.get('columns', []):
+                semantic = column.get('semantic', {})
+                if (semantic.get('role') == 'measure'
+                        and column.get('storage_type') in {'INTEGER', 'REAL', 'NUMERIC'}
+                        and column.get('non_null_count', 0)):
+                    quoted_column = quote(column['name'])
+                    column['minimum'], column['maximum'] = db.execute(
+                        f'SELECT MIN({quoted_column}), MAX({quoted_column}) FROM {quoted_table}'
+                    ).fetchone()
+                else:
+                    column['minimum'] = None
+                    column['maximum'] = None
+        return profile
+
+    def profile(self, source_id):
+        with self.lock:
+            path, meta = self.resolve(source_id, True)
+            profile_path = self._profile_path(source_id)
+            signature = self._signature(path)
+            previous = None
+            try:
+                previous = json.loads(profile_path.read_text(encoding='utf-8'))
+                if not isinstance(previous, dict):
+                    previous = None
+            except (OSError, ValueError, TypeError):
+                previous = None
+
+            table_names = {table.get('name') for table in meta.get('tables', [])}
+            cached_names = {table.get('name') for table in previous.get('tables', [])} if previous else set()
+            if (previous and previous.get('version') == PROFILE_VERSION
+                    and previous.get('signature') == signature and cached_names == table_names):
+                return self._public_profile(previous, source_id)
+
+            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+                profile = profile_database(db, meta.get('tables', []))
+                profile = self._preserve_confirmed_semantics(profile, previous)
+                profile = self._populate_measure_ranges(db, profile)
+            profile['signature'] = signature
+            self._write_profile(profile_path, profile)
+            return self._public_profile(profile, source_id)
+
+    def update_semantics(self, source_id, updates):
+        with self.lock:
+            profile = self.profile(source_id)
+            path, _ = self.resolve(source_id, True)
+            tables = {table['name']: table for table in profile.get('tables', [])}
+            seen = set()
+            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+                for update in updates:
+                    table_name = update.get('table')
+                    column_name = update.get('column')
+                    key = (table_name, column_name)
+                    if key in seen:
+                        raise SourceError('同一次请求不能重复提交同一个字段。')
+                    seen.add(key)
+                    table = tables.get(table_name)
+                    column = next((item for item in table.get('columns', [])
+                                   if item.get('name') == column_name), None) if table else None
+                    if column is None:
+                        raise SourceError('数据表或字段不存在，请刷新后重试。')
+
+                    role = update.get('role')
+                    if role not in {'time', 'dimension', 'measure', 'identifier', 'status', 'geo', 'text', 'boolean', 'unknown'}:
+                        raise SourceError('字段语义角色不受支持。')
+                    semantic = column['semantic']
+                    semantic.update({
+                        'role': role,
+                        'status': 'confirmed',
+                        'source': 'user',
+                        'confirmed': True,
+                        'confirmed_at': datetime.now(timezone.utc).isoformat(),
+                    })
+                    if role == 'measure':
+                        aggregation = update.get('aggregation')
+                        if aggregation not in (None, 'none', 'sum', 'avg', 'min', 'max', 'count', 'count_distinct'):
+                            raise SourceError('指标聚合方式不受支持。')
+                        if 'aggregation' in update:
+                            semantic['aggregation'] = None if aggregation in (None, 'none') else aggregation
+                    else:
+                        semantic['aggregation'] = None
+                    if role == 'measure' and column.get('storage_type') in {'INTEGER', 'REAL', 'NUMERIC'} and column.get('non_null_count', 0):
+                        quoted_table = quote(table_name)
+                        quoted_column = quote(column_name)
+                        column['minimum'], column['maximum'] = db.execute(
+                            f'SELECT MIN({quoted_column}), MAX({quoted_column}) FROM {quoted_table}'
+                        ).fetchone()
+                    else:
+                        column['minimum'] = None
+                        column['maximum'] = None
+                    if 'unit' in update:
+                        unit = update.get('unit')
+                        semantic['unit'] = (unit.strip()[:32] or None) if isinstance(unit, str) else None
+
+            profile['signature'] = self._signature(path)
+            self._write_profile(self._profile_path(source_id), profile)
+            return self._public_profile(profile, source_id)
 
     def update(self, source_id, name=None, archived=None):
         if source_id == DEMO_ID:

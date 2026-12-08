@@ -64,6 +64,111 @@ class SourceTests(unittest.TestCase):
         with self.assertRaises(SourceError):
             self.store.update('demo',archived=True)
 
+    def test_profile_and_semantic_confirmation_persist(self):
+        data = (
+            'request_id,endpoint,latency_ms,status_code,created_at,amount,region,is_active\n'
+            'req-001,/v1/chat,120,200,2026-12-01T10:00:00Z,19.9,US,1\n'
+            'req-002,/v1/chat,80,500,2026-12-02T10:00:00Z,25.0,CA,0\n'
+            'req-003,/v1/embed,95,200,2026-12-03T10:00:00Z,,US,1\n'
+        ).encode()
+        source = self.store.import_file('events.csv', data)
+        profile = self.store.profile(source['id'])
+        table = profile['tables'][0]
+        fields = {column['name']: column for column in table['columns']}
+
+        self.assertEqual(table['row_count'], 3)
+        self.assertEqual(table['column_count'], 8)
+        self.assertEqual(fields['amount']['null_count'], 1)
+        self.assertEqual(fields['amount']['minimum'], 19.9)
+        self.assertEqual(fields['amount']['maximum'], 25.0)
+        self.assertEqual(fields['amount']['semantic']['suggested_role'], 'measure')
+        self.assertEqual(fields['request_id']['semantic']['role'], 'identifier')
+        self.assertEqual(fields['endpoint']['semantic']['suggested_role'], 'dimension')
+        self.assertEqual(fields['latency_ms']['semantic']['role'], 'measure')
+        self.assertEqual(fields['latency_ms']['semantic']['inferred_unit'], 'ms')
+        self.assertIsNone(fields['amount']['semantic']['inferred_unit'])
+        self.assertEqual(fields['status_code']['semantic']['role'], 'status')
+        self.assertEqual(fields['created_at']['semantic']['role'], 'time')
+        self.assertEqual(fields['region']['semantic']['role'], 'geo')
+        self.assertEqual(fields['is_active']['semantic']['role'], 'boolean')
+
+        updated = self.store.update_semantics(source['id'], [{
+            'table': 'events',
+            'column': 'amount',
+            'role': 'measure',
+            'aggregation': 'avg',
+            'unit': 'USD',
+        }])
+        amount = next(c for c in updated['tables'][0]['columns'] if c['name'] == 'amount')
+        self.assertEqual(amount['semantic']['status'], 'confirmed')
+        self.assertEqual(amount['semantic']['source'], 'user')
+        self.assertEqual(amount['semantic']['aggregation'], 'avg')
+        self.assertEqual(amount['semantic']['unit'], 'USD')
+
+        reopened = SourceStore(self.root / 'sources', self.demo)
+        persisted = reopened.profile(source['id'])
+        amount = next(c for c in persisted['tables'][0]['columns'] if c['name'] == 'amount')
+        self.assertEqual(amount['semantic']['role'], 'measure')
+        self.assertEqual(amount['semantic']['aggregation'], 'avg')
+        self.assertEqual(amount['semantic']['unit'], 'USD')
+
+    def test_phone_number_is_identifier_not_measure(self):
+        source = self.store.import_file(
+            'contacts.csv',
+            b'phone_number,number\n13800138000,1\n13900139000,2\n13700137000,3'
+        )
+        profile = self.store.profile(source['id'])
+        fields = {column['name']: column for column in profile['tables'][0]['columns']}
+        self.assertEqual(fields['phone_number']['semantic']['role'], 'identifier')
+        self.assertIsNone(fields['phone_number']['minimum'])
+        self.assertIsNone(fields['phone_number']['maximum'])
+        self.assertIsNone(fields['number']['semantic']['role'])
+        self.assertEqual(fields['number']['semantic']['suggested_role'], 'dimension')
+        self.assertIsNone(fields['number']['minimum'])
+        self.assertIsNone(fields['number']['maximum'])
+
+        updated = self.store.update_semantics(source['id'], [{
+            'table': 'contacts', 'column': 'number', 'role': 'measure', 'aggregation': 'avg'
+        }])
+        number = next(c for c in updated['tables'][0]['columns'] if c['name'] == 'number')
+        self.assertEqual(number['minimum'], 1)
+        self.assertEqual(number['maximum'], 3)
+
+    def test_single_binary_value_does_not_imply_boolean(self):
+        source = self.store.import_file('constant.csv', b'quantity\n0\n0')
+        profile = self.store.profile(source['id'])
+        semantic = profile['tables'][0]['columns'][0]['semantic']
+        self.assertEqual(semantic['role'], 'measure')
+        self.assertNotEqual(semantic['suggested_role'], 'boolean')
+
+    def test_ambiguous_state_field_requires_confirmation(self):
+        source = self.store.import_file('states.csv', b'state\nCA\nNY')
+        profile = self.store.profile(source['id'])
+        semantic = profile['tables'][0]['columns'][0]['semantic']
+        self.assertIsNone(semantic['role'])
+        self.assertEqual(semantic['suggested_role'], 'geo')
+        self.assertEqual(semantic['status'], 'needs_confirmation')
+
+    def test_semantic_update_rejects_unknown_column(self):
+        source = self.store.import_file('inventory.csv', b'item,quantity\nTea,4')
+        with self.assertRaises(SourceError):
+            self.store.update_semantics(source['id'], [{
+                'table': 'inventory', 'column': 'missing', 'role': 'measure'
+            }])
+
+    def test_demo_semantic_confirmation_uses_sidecar(self):
+        profile = self.store.profile('demo')
+        column = profile['tables'][0]['columns'][0]
+        updated = self.store.update_semantics('demo', [{
+            'table': 'demo', 'column': column['name'], 'role': 'identifier'
+        }])
+        self.assertEqual(updated['tables'][0]['columns'][0]['semantic']['source'], 'user')
+        reopened = SourceStore(self.root / 'sources', self.demo)
+        self.assertEqual(
+            reopened.profile('demo')['tables'][0]['columns'][0]['semantic']['status'],
+            'confirmed',
+        )
+
     def test_history_binding_and_migration(self):
         history = HistoryStore(self.root / 'history.db')
         with closing(sqlite3.connect(history.path)) as db, db:

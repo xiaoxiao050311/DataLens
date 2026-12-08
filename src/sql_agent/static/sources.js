@@ -17,6 +17,16 @@ if(importDetails){
   window.addEventListener('resize',syncDisclosure);
 }
 let sources=[], selected=null, detail=null, serial=0, busy=false;
+let profileData=null;
+const profileDrafts=new Map();
+const semanticRoles={
+  time:'时间维度',dimension:'分类维度',measure:'数值指标',identifier:'标识符',
+  status:'状态字段',geo:'地理维度',text:'文本字段',boolean:'布尔字段',unknown:'未分类'
+};
+const aggregations={
+  none:'不设置',sum:'求和',avg:'平均值',min:'最小值',max:'最大值',
+  count:'计数',count_distinct:'去重计数'
+};
 const sourceFile=$('source-file');
 const sourceFileName=$('source-file-name');
 function syncSourceFileName() {
@@ -42,7 +52,7 @@ function message(text){
     if(node.textContent===text){node.hidden=true;node.textContent='';node.classList.remove('success');}
   },3200);
 }
-function setBusy(value){busy=value;$('source-upload-button').disabled=value;$('source-refresh').disabled=value;for(const button of $('source-edit').querySelectorAll('button'))button.disabled=value;}
+function setBusy(value){busy=value;$('source-upload-button').disabled=value;$('source-refresh').disabled=value;$('source-table').disabled=value;$('profile-save').disabled=value||profileDrafts.size===0;$('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy',value);for(const button of $('source-edit').querySelectorAll('button'))button.disabled=value;}
 function sourceMatches(source, query) {
   return !query || [source.name,source.filename,source.kind].filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
 }
@@ -84,6 +94,11 @@ async function refresh(id=selected){
   if(source)await selectSource(source.id);
 }
 async function selectSource(id){
+  if(selected!==id&&profileDrafts.size>0){
+    const proceed=window.confirm('当前数据源有未保存的字段语义修改，切换后将丢弃这些修改。仍要切换吗？');
+    if(!proceed)return;
+  }
+  if(selected!==id){profileDrafts.clear();profileData=null;}
   selected=id;detail=null;const ticket=++serial;renderList();
   $('detail-body').hidden=true;$('detail-empty').hidden=false;$('source-analyze').hidden=true;
   $('detail-empty').textContent='正在读取数据源…';
@@ -111,6 +126,169 @@ async function selectSource(id){
     await preview();
   }catch(error){if(ticket===serial){$('detail-empty').textContent='读取失败：'+error.message;$('detail-body').hidden=true;$('detail-empty').hidden=false;}}
 }
+function profileMetric(label,value,detail){
+  const item=el('div',undefined,'profile-metric');
+  item.append(el('span',label),el('strong',value),el('small',detail||''));
+  return item;
+}
+function renderProfile(profile,tableName){
+  profileData=profile;
+  $('profile-save').disabled=busy||profileDrafts.size===0;
+  const table=(profile.tables||[]).find(item=>item.name===tableName);
+  const body=$('profile-fields').querySelector('tbody');
+  body.replaceChildren();
+  if(!table){
+    $('profile-summary').textContent='当前数据表暂无可用画像。';
+    $('profile-metrics').replaceChildren();
+    $('profile-pending').textContent='';
+    $('profile-empty').hidden=false;
+    $('profile-empty').textContent='当前数据表没有可分析字段。';
+    return;
+  }
+  const fields=table.columns||[];
+  const pending=fields.filter(field=>field.semantic?.status==='needs_confirmation').length;
+  const unclassified=fields.filter(field=>field.semantic?.status==='unclassified').length;
+  const confirmed=fields.filter(field=>field.semantic?.status==='confirmed').length;
+  $('profile-summary').textContent=fmt(table.row_count)+' 行 · '+fields.length+' 个字段 · '+confirmed+' 个已确认';
+  $('profile-pending').textContent=pending?pending+' 个待确认'+(unclassified?' · '+unclassified+' 个未识别':''):'';
+  const nullPercent=table.null_ratio===null||table.null_ratio===undefined?'—':(table.null_ratio*100).toFixed(1)+'%';
+  const completePercent=table.null_ratio===null||table.null_ratio===undefined?'—':((1-table.null_ratio)*100).toFixed(1)+'%';
+  $('profile-metrics').replaceChildren(
+    profileMetric('记录数',fmt(table.row_count),'当前数据表'),
+    profileMetric('字段数',fmt(table.column_count),'Schema 字段'),
+    profileMetric('空值单元格',fmt(table.null_cells),'缺失比例 '+nullPercent),
+    profileMetric('完整率',completePercent,'按字段单元格计算')
+  );
+  $('profile-empty').hidden=fields.length>0;
+  if(!fields.length)return;
+
+  for(const field of fields){
+    const semantic=field.semantic||{};
+    const row=el('tr');
+    const name=el('td',undefined,'profile-field-name');
+    const nameText=el('strong',field.name);
+    nameText.title=field.original_name||field.name;
+    name.append(nameText);
+    const type=el('td',undefined,'profile-type');
+    type.append(el('span',field.storage_type||'—'));
+    if(field.date_parse_ratio!==null&&field.date_parse_ratio!==undefined&&field.date_parse_ratio>0){
+      type.append(el('small','日期解析 '+(field.date_parse_ratio*100).toFixed(0)+'%','profile-date-rate'));
+    }
+    const missing=field.null_ratio===null||field.null_ratio===undefined?'—':(field.null_ratio*100).toFixed(1)+'%';
+    const distinct=field.distinct_count===undefined?'—':fmt(field.distinct_count);
+    const role=el('td');
+    const roleSelect=el('select',undefined,'field profile-role');
+    for(const [value,label] of Object.entries(semanticRoles)){
+      const option=el('option',label);option.value=value;roleSelect.append(option);
+    }
+    roleSelect.value=semantic.role||semantic.suggested_role||'unknown';
+    role.append(roleSelect);
+
+    const confidence=el('td',undefined,'profile-confidence');
+    const status=semantic.status||'unclassified';
+    const statusLabels={auto:'自动识别',needs_confirmation:'待确认',confirmed:'已确认',unclassified:'未识别'};
+    const statusNode=el('span',statusLabels[status]||'未识别','profile-status '+status);
+    statusNode.title=(semantic.evidence||[]).join('；')||'暂无可用识别依据';
+    const confidenceNode=el('small',Math.round((semantic.confidence||0)*100)+'%');
+    confidenceNode.title='规则识别评分，不代表业务语义的统计概率';
+    confidence.append(statusNode,confidenceNode);
+    let confirmButton=null;
+    if(status==='needs_confirmation'&&semantic.suggested_role){
+      confirmButton=el('button','采用建议','profile-confirm');
+      confirmButton.type='button';
+      confirmButton.addEventListener('click',()=>{
+        roleSelect.value=semantic.suggested_role;
+        aggregation.disabled=roleSelect.value!=='measure';
+        if(aggregation.disabled)aggregation.value='none';
+        else if(semantic.recommended_aggregation)aggregation.value=semantic.recommended_aggregation;
+        markDirty();
+        confirmButton.textContent='待保存';
+        confirmButton.disabled=true;
+      });
+      confidence.append(confirmButton);
+    }
+
+    const unitCell=el('td');
+    const unit=el('input',undefined,'field profile-unit');
+    unit.type='text';unit.maxLength=32;unit.value=semantic.unit||'';
+    unit.placeholder=semantic.inferred_unit?'建议 '+semantic.inferred_unit:'—';
+    unitCell.append(unit);
+
+    const aggregationCell=el('td');
+    const aggregation=el('select',undefined,'field profile-aggregation');
+    for(const [value,label] of Object.entries(aggregations)){
+      const option=el('option',label);option.value=value;aggregation.append(option);
+    }
+    aggregation.value=semantic.aggregation||'none';
+    aggregation.title=semantic.recommended_aggregation?'系统建议：'+(aggregations[semantic.recommended_aggregation]||semantic.recommended_aggregation):'';
+    aggregation.disabled=roleSelect.value!=='measure';
+    aggregationCell.append(aggregation);
+
+    const key=tableName+'::'+field.name;
+    const markDirty=()=>{
+      profileDrafts.set(key,{
+        table:tableName,column:field.name,role:roleSelect.value,
+        aggregation:roleSelect.value==='measure'?aggregation.value:'none',
+        unit:unit.value
+      });
+      $('profile-save').disabled=busy||profileDrafts.size===0;
+    };
+    roleSelect.addEventListener('change',()=>{
+      aggregation.disabled=roleSelect.value!=='measure';
+      if(aggregation.disabled)aggregation.value='none';
+      markDirty();
+    });
+    aggregation.addEventListener('change',markDirty);
+    unit.addEventListener('input',markDirty);
+
+    row.append(
+      name,type,
+      el('td',missing,'profile-number'),
+      el('td',distinct,'profile-number'),
+      role,
+      confidence,
+      unitCell,
+      aggregationCell
+    );
+    body.append(row);
+  }
+}
+async function loadProfile(id,tableName,ticket){
+  try{
+    const profile=await api('/api/sources/'+encodeURIComponent(id)+'/profile');
+    if(ticket!==serial)return;
+    renderProfile(profile,tableName);
+  }catch(error){
+    if(ticket!==serial)return;
+    $('profile-summary').textContent='数据画像读取失败';
+    $('profile-metrics').replaceChildren();
+    $('profile-fields').querySelector('tbody').replaceChildren();
+    $('profile-pending').textContent='';
+    $('profile-empty').hidden=false;
+    $('profile-empty').textContent=error.message;
+  }
+}
+async function saveProfileSemantics(){
+  if(busy||!selected||profileDrafts.size===0)return;
+  const sourceId=selected;
+  const updates=[...profileDrafts.values()];
+  setBusy(true);message('正在保存字段语义…');
+  try{
+    const profile=await api('/api/sources/'+encodeURIComponent(sourceId)+'/semantics',{
+      method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({updates})
+    });
+    if(selected===sourceId){
+      profileDrafts.clear();
+      renderProfile(profile,$('source-table').value);
+      message('字段语义已保存。');
+    }
+  }catch(error){
+    message('字段语义保存失败：'+error.message);
+  }finally{
+    setBusy(false);
+  }
+}
 async function preview(){
   const id=selected, table=$('source-table').value, ticket=++serial;
   $('source-preview').querySelector('thead').replaceChildren();$('source-preview').querySelector('tbody').replaceChildren();$('source-schema').replaceChildren();
@@ -129,6 +307,7 @@ async function preview(){
     }));
     $('preview-empty').hidden=p.rows.length>0;$('preview-empty').textContent='此表没有记录。';
   }catch(error){if(ticket===serial){$('table-row-count').textContent='读取失败';$('preview-empty').hidden=false;$('preview-empty').textContent=error.message;}}
+  await loadProfile(id,table,ticket);
 }
 $('source-upload').addEventListener('submit',async event=>{
   event.preventDefault();if(busy)return;const file=sourceFile.files[0];if(!file){message('请选择要导入的数据文件。');return;}
@@ -148,6 +327,7 @@ async function update(changes){
 $('source-edit').addEventListener('submit',e=>{e.preventDefault();update({name:$('edit-name').value.trim()});});
 $('source-archive').addEventListener('click',()=>{if(detail)update({archived:!detail.archived});});
 $('source-table').addEventListener('change',preview);
+$('profile-save').addEventListener('click',saveProfileSemantics);
 $('source-refresh').addEventListener('click',()=>refresh().catch(e=>message('刷新失败：'+e.message)));
 $('source-search').addEventListener('input',renderList);
 refresh().catch(e=>message('加载失败：'+e.message));
