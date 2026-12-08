@@ -10,8 +10,7 @@ textarea:focus::placeholder{color:transparent}
 .history-row button:disabled{opacity:.5;cursor:wait}
 @media(max-width:680px){.history-head,.history-row{grid-template-columns:105px minmax(0,1fr) 82px}.history-actions{gap:3px}}
 
-@media(min-width:1001px){
-}
+
 .query-progress{margin-top:18px;padding:16px;border:1px solid #dfece4;background:#f7fbf8;border-radius:5px}
 .progress-heading{display:flex;justify-content:space-between;gap:12px;color:#315b40;font-size:12px;font-weight:600}
 .progress-heading #elapsed-time{color:#7d9585;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
