@@ -249,11 +249,11 @@ class SourceTests(unittest.TestCase):
 
     def test_mixed_type_and_partial_date_columns_are_profiled_conservatively(self):
         data = (
-            'record_id,amount,event_at,empty_field\\n'
-            '001,12,2026-12-01T10:00:00Z,\\n'
-            '002,unknown,2026-12-02T10:00:00Z,\\n'
-            '003,15,not-a-date,\\n'
-            '004,,2026-12-04T10:00:00Z,\\n'
+            'record_id,amount,event_at,empty_field\n'
+            '001,12,2026-12-01T10:00:00Z,\n'
+            '002,unknown,2026-12-02T10:00:00Z,\n'
+            '003,15,not-a-date,\n'
+            '004,,2026-12-04T10:00:00Z,\n'
         ).encode()
         source = self.store.import_file('mixed.csv', data)
         profile = self.store.profile(source['id'])
