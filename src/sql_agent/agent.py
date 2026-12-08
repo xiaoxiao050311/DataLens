@@ -141,6 +141,8 @@ def _stdio_transport(db_path: Path | None = None):
     env = dict(os.environ)
     if db_path is not None:
         env["SQL_AGENT_DB"] = str(Path(db_path).expanduser().resolve())
+    elif env.get("SQL_AGENT_DB"):
+        env["SQL_AGENT_DB"] = str(Path(env["SQL_AGENT_DB"]).expanduser().resolve())
     existing = env.get("PYTHONPATH")
     env["PYTHONPATH"] = f"{SRC_DIR}{os.pathsep}{existing}" if existing else str(SRC_DIR)
     return StdioTransport(
