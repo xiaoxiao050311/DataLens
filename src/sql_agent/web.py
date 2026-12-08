@@ -24,8 +24,7 @@ from .agent import extract_final_text, run_agent, test_model_connection
 from .semantic_context import build_semantic_context
 from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
-from .history import (HistoryStore, SessionChanged, SessionNotFound,
-                      LEGACY_SOURCE_ID, LEGACY_SOURCE_NAME)
+from .history import HistoryStore, SessionChanged, SessionNotFound, LEGACY_SOURCE_ID
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
 from .sources import SourceStore, SourceError, SourceNotFound, MAX_BYTES
 from .evaluation import DATASET_VERSION, load_cases, load_attacks
