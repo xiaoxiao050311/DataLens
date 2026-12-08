@@ -241,7 +241,6 @@ python tests/sources_browser_smoke.py
 | data/sources/ | 用户导入的数据源及元数据 | 忽略 |
 | data/query_history.db | 会话、问答、SQL 和查询结果 | 忽略 |
 | data/model_settings.json | 本机供应商和模型配置 | 忽略 |
-| data/sources/ | 导入的数据源及元数据 | 忽略 |
 | data/evaluation_reports/ | 本地评估报告 | 忽略 |
 | .env | CLI 模型配置和密钥 | 忽略 |
 
