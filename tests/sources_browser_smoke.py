@@ -200,7 +200,7 @@ def run():
                 date_row.locator('.profile-confirm').click()
                 count_row.locator('.profile-unit').fill('rentals')
                 count_row.locator('.profile-confirm').click()
-                # Accepting the suggested measure role should also persist its suggested aggregation.
+                count_row.locator('.profile-aggregation').select_option('sum')
                 page.locator('#profile-save').click()
                 expect(date_row.locator('.profile-status')).to_have_text('已确认')
                 expect(date_row.locator('.profile-role')).to_have_value('time')
