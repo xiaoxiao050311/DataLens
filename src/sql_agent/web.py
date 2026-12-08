@@ -27,7 +27,7 @@ from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .history import HistoryStore, SessionChanged, SessionNotFound, LEGACY_SOURCE_ID
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
 from .sources import SourceStore, SourceError, SourceNotFound, MAX_BYTES
-from .evaluation import load_attacks
+from .evaluation import DATASET_VERSION, load_cases, load_attacks
 from .evaluation.datasets import (DatasetNotFound, DatasetStale, EvaluationDatasetError,
                                   EvaluationDatasetStore)
 from .evaluation.__main__ import run_safety, select_models
@@ -83,7 +83,42 @@ class EvaluationRequest(BaseModel):
     confirmed: bool = False
 
 class EvaluationDatasetCreate(BaseModel):
-    source_id: str = Field(pattern=r'^[a-f0-9]{32}
+    source_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default='', max_length=500)
+
+
+class EvaluationDatasetUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class EvaluationReferencePreview(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    reference_sql: str = Field(min_length=1, max_length=16384)
+
+
+class EvaluationReferenceConfirm(BaseModel):
+    preview_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    confirmed: bool
+    category: str = Field(default='自定义', min_length=1, max_length=60)
+    answer_format: Literal['none', 'scalar', 'table'] = 'none'
+    ordered: bool = False
+    tolerance: float = Field(default=0.000001, ge=0, le=1)
+
+
+class EvaluationUnscoredCase(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    category: str = Field(default='自由探索', min_length=1, max_length=60)
+
+
+class EvaluationCaseUpdate(BaseModel):
+    question: str | None = Field(default=None, min_length=1, max_length=2000)
+    category: str | None = Field(default=None, min_length=1, max_length=60)
+    answer_format: Literal['none', 'scalar', 'table'] | None = None
+    ordered: bool | None = None
+    tolerance: float | None = Field(default=None, ge=0, le=1)
+
 
 class AITableExport(BaseModel):
     rows: list[list[str]] = Field(min_length=1, max_length=500)

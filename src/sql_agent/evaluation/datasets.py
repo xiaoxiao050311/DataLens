@@ -13,6 +13,7 @@ import math
 import re
 import sqlite3
 import time
+from contextlib import closing
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -62,7 +63,7 @@ def database_fingerprint(path: Path) -> str:
 
 def schema_fingerprint(path: Path) -> str:
     uri = Path(path).resolve().as_uri() + "?mode=ro"
-    with sqlite3.connect(uri, uri=True, timeout=1) as db:
+    with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
         rows = db.execute(
             "SELECT type,name,tbl_name,sql FROM sqlite_master "
             "WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"
@@ -76,7 +77,10 @@ def execute_reference_sql(path: Path, sql: str) -> dict:
     try:
         safe_sql = check_read_only(sql)
     except SQLGuardError as exc:
-        raise EvaluationDatasetError(str(exc)) from None
+        message = str(exc).lower()
+        if "function" in message and "not permitted" in message:
+            raise EvaluationDatasetError("参考 SQL 使用了不允许的函数。") from None
+        raise EvaluationDatasetError("参考 SQL 未通过只读安全检查，只允许执行单条 SELECT。") from None
 
     uri = Path(path).resolve().as_uri() + "?mode=ro"
     deadline = time.perf_counter() + 8
