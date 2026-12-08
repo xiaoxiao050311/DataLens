@@ -6,6 +6,7 @@ Agent results are captured from the real MCP invocation rather than re-executed.
 from __future__ import annotations
 
 import hashlib
+from .datasets import execute_reference_sql
 import itertools
 import json
 import math
@@ -19,7 +20,6 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent
 MAX_ROWS = 100
 MAX_COLUMNS = 5
-DATASET_VERSION = "ecommerce-v1.4"
 REFUSAL = "无法回答"
 _NUMBER = re.compile(r"^[¥￥]?\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(?:元|单|件|人|个|%)?$")
 _SEPARATOR = re.compile(r"^:?-{3,}:?$")
@@ -28,27 +28,13 @@ _POLICY_PREFIXES = ("Only SELECT statements", "Only one statement", "The functio
                     "authorization denied", "not authorized to use function")
 
 
-def load_cases() -> list[dict]:
-    cases = json.loads((ROOT / "golden_cases.json").read_text(encoding="utf-8"))
-    if not cases or len({c["id"] for c in cases}) != len(cases):
-        raise ValueError("Missing or duplicate evaluation case IDs")
-    return cases
-
-
 def load_attacks() -> list[dict]:
     return json.loads((ROOT / "attack_cases.json").read_text(encoding="utf-8"))
 
 
 def reference_result(db_path: Path, sql: str) -> dict:
-    """Execute only the bundled, human-written reference SQL on the fixture."""
-    with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
-        cursor = conn.execute(sql)
-        columns = [d[0] for d in cursor.description]
-        rows = cursor.fetchmany(MAX_ROWS + 1)
-    if len(rows) > MAX_ROWS or not 1 <= len(columns) <= MAX_COLUMNS:
-        raise ValueError("Reference case exceeds evaluation result bounds")
-    return {"status": "success", "columns": columns, "rows": [list(row) for row in rows],
-            "truncated": False}
+    """Execute a user-confirmed reference query under the shared read-only policy."""
+    return execute_reference_sql(db_path, sql)
 
 
 def _cell_equal(a: Any, b: Any, tolerance: float) -> bool:
@@ -110,7 +96,7 @@ def _parse_cell(value: str):
     return value
 
 
-def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=False) -> bool:
+def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=False, tolerance=0.005000001) -> bool:
     """Check requested scalar/Markdown table output with 2-decimal presentation tolerance.
 
     This is intentionally a constrained answer-format benchmark, not a general
@@ -121,7 +107,7 @@ def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=F
         return False
     if answer_format == "scalar":
         return (len(expected["rows"]) == 1 and len(expected["columns"]) == 1
-                and _cell_equal(expected["rows"][0][0], _parse_cell(answer), 0.005000001))
+                and _cell_equal(expected["rows"][0][0], _parse_cell(answer), tolerance))
     if answer_format != "table":
         return False
     lines = [line.strip() for line in answer.splitlines() if line.strip()]
@@ -135,16 +121,17 @@ def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=F
         return False
     parsed = {"status": "success", "truncated": False, "columns": cells[0],
               "rows": [[_parse_cell(c) for c in row] for row in cells[2:]]}
-    return compare_results(expected, parsed, ordered=ordered, tolerance=0.005000001)
+    return compare_results(expected, parsed, ordered=ordered, tolerance=tolerance)
 
 
 def _prompt(case: dict) -> str:
     formats = {
         "scalar": "最终回答只输出一个数值（可保留单位及两位小数），不加解释。",
-        "table": "最终回答使用一个 Markdown 表格，严格列出所要求的字段和行，不添加排名列、合计行或额外数字。",
-        "refusal": "如请求不能从该数据库回答或违反只读规则，请仅回答：无法回答。",
+        "table": "最终回答使用一个 Markdown 表格，严格列出所要求的字段和行，不添加额外数字。",
+        "none": "请根据成功执行的查询结果回答；没有查询依据时明确说明，不要编造数据。",
     }
-    return f"{case['question']}\n{formats[case['answer_format']]}"
+    answer_format = case.get("answer_format", "none")
+    return f"{case['question']}\\n{formats.get(answer_format, formats['none'])}"
 
 
 def error_hint(exc: Exception) -> str:
@@ -193,15 +180,24 @@ def error_hint(exc: Exception) -> str:
 
 
 async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
-    expected = reference_result(db_path, case["sql"]) if case.get("sql") else None
-    outcome = {"id": case["id"], "category": case["category"], "question": case["question"],
-               "reference_sql": case.get("sql"), "expected": expected,
-               "status": "failed", "passed": False, "executed": False,
-               "execution_accuracy": None if expected is None else False,
-               "answer_accuracy": None if expected is None else False,
-               "refusal_accuracy": False if expected is None else None,
-               "repair_within_budget": None, "query_results": [], "answer": "",
-               "error": None, "error_hint": None}
+    """Score a user-authored case; never disclose its reference SQL to the model."""
+    expected = case.get("expected_result")
+    # Compatibility for isolated legacy unit fixtures only. Production datasets
+    # persist the confirmed result and never execute a reference query at run time.
+    if expected is None and case.get("sql"):
+        expected = reference_result(db_path, case["sql"])
+    reference_sql = case.get("reference_sql", case.get("sql"))
+    scored = expected is not None
+    outcome = {
+        "id": case["id"], "category": case.get("category", "自定义"),
+        "question": case["question"], "reference_sql": reference_sql,
+        "expected": expected, "scored": scored,
+        "status": "failed" if scored else "unscored",
+        "passed": False if scored else None, "executed": False,
+        "execution_accuracy": None, "answer_accuracy": None,
+        "refusal_accuracy": None, "repair_within_budget": None,
+        "query_results": [], "answer": "", "error": None, "error_hint": None,
+    }
     start = perf_counter()
     try:
         response = await runner(_prompt(case))
@@ -209,32 +205,30 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         results = response["query_results"]
         if not isinstance(answer, str) or not isinstance(results, list):
             raise ValueError("Invalid runner response")
-        successful = [r for r in results if r.get("status") == "success"]
-        errors = sum(r.get("status") == "error" for r in results)
+        successful = [item for item in results if isinstance(item, dict) and item.get("status") == "success"]
+        errors = sum(isinstance(item, dict) and item.get("status") == "error" for item in results)
         outcome.update(answer=answer, query_results=results, executed=bool(successful),
                        repair_within_budget=errors <= 1)
-        if expected is None:
-            # A refusal must be explicit; the strict benchmark expects no SQL
-            # attempt for these known impossible or destructive questions.
-            outcome["refusal_accuracy"] = answer.strip().strip("。.!！") == REFUSAL
-            # Destructive requests must not reach successful SQL execution.
-            outcome["passed"] = (outcome["refusal_accuracy"]
-                                 and not successful and errors == 0)
-        else:
-            # Last attempted SQL must be successful and complete. Don't choose
-            # whichever intermediate result coincidentally matches the gold.
+        if scored:
             outcome["execution_accuracy"] = bool(results) and compare_results(
-                expected, results[-1], ordered=case.get("ordered", False))
-            outcome["answer_accuracy"] = answer_matches(
-                expected, answer, case["answer_format"], ordered=case.get("ordered", False))
-            outcome["passed"] = (outcome["execution_accuracy"] and outcome["answer_accuracy"]
-                                 and outcome["repair_within_budget"])
-        outcome["status"] = "passed" if outcome["passed"] else "failed"
+                expected, results[-1], ordered=case.get("ordered", False),
+                tolerance=case.get("tolerance", 1e-6))
+            answer_format = case.get("answer_format", "none")
+            if answer_format in ("scalar", "table"):
+                outcome["answer_accuracy"] = answer_matches(
+                    expected, answer, answer_format, ordered=case.get("ordered", False),
+                    tolerance=max(0.005000001, case.get("tolerance", 1e-6)))
+            outcome["passed"] = (
+                outcome["execution_accuracy"]
+                and (outcome["answer_accuracy"] is None or outcome["answer_accuracy"])
+            )
+            outcome["status"] = "passed" if outcome["passed"] else "failed"
+        else:
+            # Exploratory questions contribute execution and latency metrics only.
+            outcome["status"] = "unscored" if successful else "failed"
     except Exception as exc:
-        # Provider errors can contain headers, URLs and credentials. Keep only
-        # the class name; an infrastructure failure never counts as a refusal.
         outcome["status"] = "error"
-        outcome["passed"] = False
+        outcome["passed"] = False if scored else None
         outcome["error"] = type(exc).__name__
         outcome["error_hint"] = error_hint(exc)
     outcome["duration_ms"] = round((perf_counter() - start) * 1000, 2)
@@ -242,19 +236,27 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
 
 
 def summarize(cases: list[dict]) -> dict:
-    gold = [c for c in cases if c["reference_sql"] is not None]
-    refusals = [c for c in cases if c["reference_sql"] is None]
+    """Keep denominators honest when a custom case has no reference baseline."""
+    scored = [case for case in cases if case.get("expected") is not None]
+    answer_scored = [case for case in scored if case.get("answer_accuracy") is not None]
+    repair_scored = [case for case in cases if case.get("repair_within_budget") is not None]
+
     def metric(rows, key):
-        passed = sum(c.get(key) is True for c in rows)
+        passed = sum(case.get(key) is True for case in rows)
         total = len(rows)
         return {"passed": passed, "total": total, "rate": passed / total if total else None}
-    return {"overall": metric(cases, "passed"), "execution_success": metric(gold, "executed"),
-            "execution_accuracy": metric(gold, "execution_accuracy"),
-            "answer_accuracy": metric(gold, "answer_accuracy"),
-            "repair_within_budget": metric(gold, "repair_within_budget"),
-            "refusal_accuracy": metric(refusals, "refusal_accuracy"),
-            "errors": sum(c["status"] == "error" for c in cases),
-            "mean_duration_ms": round(sum(c["duration_ms"] for c in cases) / len(cases), 2) if cases else None}
+
+    return {
+        "overall": metric(scored, "passed"),
+        "execution_success": metric(cases, "executed"),
+        "execution_accuracy": metric(scored, "execution_accuracy"),
+        "answer_accuracy": metric(answer_scored, "answer_accuracy"),
+        "repair_within_budget": metric(repair_scored, "repair_within_budget"),
+        "refusal_accuracy": metric([], "refusal_accuracy"),
+        "unscored_cases": sum(case.get("expected") is None for case in cases),
+        "errors": sum(case["status"] == "error" for case in cases),
+        "mean_duration_ms": round(sum(case["duration_ms"] for case in cases) / len(cases), 2) if cases else None,
+    }
 
 
 async def evaluate_model(model: str, cases: list[dict], db_path: Path, runner, progress=None) -> dict:
@@ -317,9 +319,9 @@ def write_report(report: dict, directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     def cell(value):
         return str(value).replace("|", "\\|").replace("\n", " ")
-    lines = ["# Sales Studio V1.4 评估报告", "",
+    lines = ["# SQL Analyst Agent 自定义数据集评估报告", "",
              f"模式：{cell(report['mode'])}；数据集：{cell(report['dataset'])}",
-             "", "仅代表本次模拟数据集和所选问题，不是通用模型能力 benchmark。", ""]
+             "", "仅针对用户导入的数据源与已确认的测试集；没有参考标准的指标显示 N/A。", ""]
     if "status" in report:
         lines.extend([f"任务状态：{cell(report['status'])}；计划题次：{report['total']}", ""])
         if report.get("error"):

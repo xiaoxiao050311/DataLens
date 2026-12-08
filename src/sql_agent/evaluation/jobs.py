@@ -1,25 +1,27 @@
-"""Single-worker local web evaluation, independent from chat history and models.
+"""Single-worker evaluation against an explicitly selected user data source.
 
-Only the worker owns the temporary database. Cancellation is cooperative:
-the current model call completes before the next case is skipped.
+The worker copies the immutable imported SQLite source into a private temporary
+snapshot. SQL safety regression runs separately against an empty temporary DB.
+All models in one run share the same snapshot; no demo fixture is created.
 """
 from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
 from datetime import datetime, timezone
-import inspect
 import hashlib
+import inspect
 import json
 import re
+import shutil
+import sqlite3
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, RLock, Thread
 from uuid import uuid4
 
-from ..ecommerce import build_demo_database
-from . import DATASET_VERSION, evaluate_case, reference_result, summarize, write_report, error_hint, load_attacks
+from . import summarize, write_report, error_hint, load_attacks, evaluate_case
 
 TERMINAL = frozenset(("completed", "failed", "cancelled"))
 MAX_MODELS_PER_RUN = 4
@@ -48,10 +50,9 @@ class EvaluationJobs:
         self._restore()
 
     def _restore(self):
-        # A missing/corrupt local report should not prevent the main app starting.
         try:
             run_id = json.loads((self.directory / "latest.json").read_text(encoding="utf-8"))["run_id"]
-            if not isinstance(run_id, str) or len(run_id) != 32 or any(c not in "0123456789abcdef" for c in run_id):
+            if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
                 return
             path = self.directory / run_id / "latest.json"
             if path.stat().st_size > 50_000_000:
@@ -60,7 +61,7 @@ class EvaluationJobs:
             if report["run_id"] == run_id and report["status"] in TERMINAL:
                 self._job = report
                 self._saved = True
-                self.snapshot()  # validate the public projection
+                self.snapshot()
         except (OSError, KeyError, TypeError, ValueError, AttributeError):
             self._job, self._saved = None, False
 
@@ -88,24 +89,28 @@ class EvaluationJobs:
     @staticmethod
     def _snapshot_from_job(job, saved):
         models = []
-        brief_fields = ("id", "category", "question", "status", "passed",
+        brief_fields = ("id", "category", "question", "status", "passed", "scored",
                         "executed", "execution_accuracy", "answer_accuracy",
                         "refusal_accuracy", "repair_within_budget", "duration_ms", "error", "error_hint")
         for model in job.get("models", []):
             results = model.get("cases", [])
-            models.append({"model": model.get("model", "未知模型"),
-                           "summary": model.get("summary") or summarize(results),
-                           "cases": [{key: row.get(key) for key in brief_fields} for row in results]})
+            models.append({
+                "model": model.get("model", "未知模型"),
+                "summary": model.get("summary") or summarize(results),
+                "cases": [{key: row.get(key) for key in brief_fields} for row in results],
+            })
         completed = (len(job.get("safety", [])) if job.get("mode") == "safety"
                      else sum(len(model["cases"]) for model in models))
         return deepcopy({
             "id": job["run_id"], "mode": job["mode"], "status": job["status"],
             "phase": job.get("phase", "finished"), "created_at": job["created_at"],
-            "dataset": job["dataset"], "case_ids": job.get("case_ids", []),
+            "dataset": job.get("dataset"), "dataset_id": job.get("dataset_id"),
+            "source_id": job.get("source_id"), "source_name": job.get("source_name"),
+            "case_ids": job.get("case_ids", []),
             "progress": {"completed": completed, "total": job.get("total", completed)},
             "current": job.get("current"), "models": models, "safety": job.get("safety", []),
             "reference_cases": job.get("reference_cases", 0),
-            "reference_refusals": job.get("reference_refusals", 0),
+            "reference_refusals": 0,
             "database_unchanged": job.get("database_unchanged"),
             "error": job.get("error"), "report_available": saved,
         })
@@ -117,7 +122,6 @@ class EvaluationJobs:
             return self._snapshot_from_job(self._job, self._saved)
 
     def history(self, limit=100):
-        """Return bounded summaries of persisted reports, newest first."""
         if not self.directory.exists():
             return []
         items = []
@@ -130,6 +134,7 @@ class EvaluationJobs:
                 items.append({
                     "id": report["run_id"], "mode": report["mode"], "status": report["status"],
                     "created_at": report["created_at"], "dataset": report.get("dataset"),
+                    "dataset_id": report.get("dataset_id"), "source_name": report.get("source_name"),
                     "models": [{"model": model.get("model", "未知模型"),
                                 "summary": model.get("summary") or summarize(model.get("cases", []))}
                                for model in models],
@@ -145,33 +150,49 @@ class EvaluationJobs:
         return items[:max(1, min(int(limit), 200))]
 
     def load_report(self, run_id):
-        """Load one historical report without replacing the active in-memory job."""
         with self.lock:
             if self._job and self._job["run_id"] == run_id:
                 return self._snapshot_from_job(self._job, self._saved)
-        report = self._read_saved_report(run_id)
-        return self._snapshot_from_job(report, True)
+        return self._snapshot_from_job(self._read_saved_report(run_id), True)
 
-    def start(self, mode, selected, cases):
-        if mode not in ("live","safety"):
+    def start(self, mode, selected, cases, *, dataset=None, source_path=None):
+        if mode not in ("live", "safety"):
             raise ValueError("未知评估模式。")
-        if mode == "live" and (not 1 <= len(selected) <= MAX_MODELS_PER_RUN or not cases):
-            raise ValueError("请选择 1–4 个模型和至少一道题。")
-        if mode == "safety" and (selected or cases):
-            raise ValueError("安全回归不需要模型或测试题。")
+        if mode == "live":
+            if not 1 <= len(selected) <= MAX_MODELS_PER_RUN or not cases:
+                raise ValueError("请选择 1–4 个模型和至少一道测试题。")
+            if not isinstance(dataset, dict) or source_path is None:
+                raise ValueError("必须选择一个有效的自定义数据集。")
+        if mode == "safety" and (selected or cases or dataset or source_path):
+            raise ValueError("安全回归不需要模型、测试题或用户数据源。")
+        cases = deepcopy(cases)
+        dataset = deepcopy(dataset) if dataset else None
         with self.lock:
             if self._job and self._job["status"] not in TERMINAL:
                 raise JobConflict("已有评估任务在运行，请等待完成或停止。")
-            self._job = {"run_id":uuid4().hex, "mode":mode, "status":"running", "phase":"preparing",
-                         "created_at":datetime.now(timezone.utc).isoformat(), "dataset":DATASET_VERSION,
-                         "case_ids":[c["id"] for c in cases], "total":len(load_attacks()) if mode == "safety" else len(selected)*len(cases),
-                         "current":None, "models":[{"model":label,"cases":[]} for label,_ in selected],
-                         "safety":[], "reference_cases":0, "reference_refusals":0,
-                         "fixture_sha256":None, "database_unchanged":None, "error":None}
+            self._job = {
+                "run_id": uuid4().hex, "mode": mode, "status": "running", "phase": "preparing",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "dataset": dataset.get("name") if dataset else "SQL 安全回归",
+                "dataset_id": dataset.get("id") if dataset else None,
+                "source_id": dataset.get("source_id") if dataset else None,
+                "source_name": dataset.get("source_name") if dataset else None,
+                "source_fingerprint": dataset.get("source_fingerprint") if dataset else None,
+                "schema_fingerprint": dataset.get("schema_fingerprint") if dataset else None,
+                "case_ids": [case["id"] for case in cases],
+                "total": len(load_attacks()) if mode == "safety" else len(selected) * len(cases),
+                "current": None, "models": [{"model": label, "cases": []} for label, _ in selected],
+                "safety": [], "reference_cases": sum(case.get("expected_result") is not None for case in cases),
+                "reference_refusals": 0, "fixture_sha256": None,
+                "database_unchanged": None, "error": None,
+            }
             self._saved = False
             self._stop = Event()
-            self._worker = Thread(target=self._run, args=(selected, cases),
-                                  name="sales-studio-evaluation", daemon=True)
+            self._worker = Thread(
+                target=self._run,
+                args=(selected, cases, dataset, Path(source_path) if source_path is not None else None),
+                name="sql-analyst-evaluation", daemon=True,
+            )
             initial = self.snapshot()
             self._worker.start()
             return initial
@@ -190,15 +211,12 @@ class EvaluationJobs:
 
     def detail(self, run_id, model_index, case_id):
         with self.lock:
-            if self._job and self._job["run_id"] == run_id:
-                job = self._job
-            else:
-                job = self._read_saved_report(run_id)
+            job = self._job if self._job and self._job["run_id"] == run_id else self._read_saved_report(run_id)
             if 0 <= model_index < len(job.get("models", [])):
                 for case in job["models"][model_index].get("cases", []):
                     if case["id"] == case_id:
                         return deepcopy(case)
-            raise JobNotFound("该题尚未完成或不存在。")
+        raise JobNotFound("该题尚未完成或不存在。")
 
     def report(self, run_id, fmt):
         if fmt not in ("json", "md"):
@@ -233,16 +251,27 @@ class EvaluationJobs:
                     self._job["safety"].append(deepcopy(outcome))
                 self._job["current"] = None
 
-    def _run(self, selected, cases):
+    async def _run_safety(self, db_path):
+        try:
+            parameters = inspect.signature(self.safety_runner).parameters.values()
+            supports_progress = any(
+                parameter.name == "progress" or parameter.kind == inspect.Parameter.VAR_KEYWORD
+                for parameter in parameters
+            )
+        except (TypeError, ValueError):
+            supports_progress = False
+        if supports_progress:
+            return await self.safety_runner(db_path, progress=self._safety_progress)
+        return await self.safety_runner(db_path)
+
+    def _run(self, selected, cases, dataset, source_path):
         status, message = "completed", None
         try:
-            status, message = asyncio.run(self._evaluate(selected,cases))
+            status, message = asyncio.run(self._evaluate(selected, cases, dataset, source_path))
         except Exception as exc:
             phase = {"preparing": "准备评估数据", "safety": "SQL 安全回归",
                      "evaluating": "模型评估", "cleanup": "清理临时数据库"}.get(self._job["phase"], "评估")
             status, message = "failed", f"{phase}未能完成（{type(exc).__name__}）。{error_hint(exc)}"
-        # Persist evidence before advertising download readiness. Only this
-        # worker can replace the latest pointer; each run has its own files.
         with self.lock:
             self._job["phase"] = "saving"
             self._job["current"] = None
@@ -251,67 +280,67 @@ class EvaluationJobs:
         for model in report["models"]:
             model["summary"] = summarize(model["cases"])
         try:
-            write_report(report,self.directory / report["run_id"])
+            write_report(report, self.directory / report["run_id"])
             pointer = self.directory / ".latest.tmp"
-            pointer.write_text(json.dumps({"run_id":report["run_id"]}),encoding="utf-8")
+            pointer.write_text(json.dumps({"run_id": report["run_id"]}), encoding="utf-8")
             pointer.replace(self.directory / "latest.json")
             saved = True
         except (OSError, ValueError, TypeError):
             saved = False
-            report.update(status="failed",error="无法保存本地评估报告，请检查目录写入权限。")
+            report.update(status="failed", error="无法保存本地评估报告，请检查目录写入权限。")
         with self.lock:
             self._job, self._saved = report, saved
 
-    async def _evaluate(self, selected, cases):
-        with TemporaryDirectory(prefix="sales-studio-web-eval-") as tmp:
-            db = build_demo_database(Path(tmp) / "ecommerce.db")
+    async def _evaluate(self, selected, cases, dataset, source_path):
+        with TemporaryDirectory(prefix="sql-analyst-evaluation-") as tmp:
+            root = Path(tmp)
+            safety_db = root / "safety.db"
+            with sqlite3.connect(safety_db):
+                pass
+            safety_digest = hashlib.sha256(safety_db.read_bytes()).hexdigest()
+            self._update(phase="safety")
+            if self._stop.is_set():
+                return "cancelled", None
+            safety = await self._run_safety(safety_db)
+            self._update(safety=safety, current=None)
+            if not safety or not all(case.get("passed") is True for case in safety):
+                return "failed", "SQL 安全回归未通过，未发送任何模型评估请求。"
+            if safety_digest != hashlib.sha256(safety_db.read_bytes()).hexdigest():
+                return "failed", "安全回归数据库发生变化，已停止。"
+            if self._stop.is_set():
+                return "cancelled", None
+            if self._job["mode"] == "safety":
+                self._update(database_unchanged=True)
+                return "completed", None
+
+            db = root / "evaluation.db"
+            shutil.copyfile(source_path, db)
             digest = hashlib.sha256(db.read_bytes()).hexdigest()
-            self._update(fixture_sha256=digest)
+            if digest != dataset.get("source_fingerprint"):
+                return "failed", "准备评估期间数据源发生变化，请重新检查测试集。"
+            self._update(fixture_sha256=digest, phase="evaluating")
             try:
-                for case in cases:
-                    if case.get("sql"):
-                        reference_result(db,case["sql"])
-                self._update(reference_cases=sum(bool(c.get("sql")) for c in cases),
-                             reference_refusals=sum(not c.get("sql") for c in cases),phase="safety")
-                if self._stop.is_set():
-                    return "cancelled",None
-                try:
-                    parameters = inspect.signature(self.safety_runner).parameters.values()
-                    supports_progress = any(
-                        parameter.name == "progress" or parameter.kind == inspect.Parameter.VAR_KEYWORD
-                        for parameter in parameters
-                    )
-                except (TypeError, ValueError):
-                    supports_progress = False
-                if supports_progress:
-                    safety = await self.safety_runner(db, progress=self._safety_progress)
-                else:
-                    safety = await self.safety_runner(db)
-                self._update(safety=safety, current=None)
-                if not safety or not all(c.get("passed") is True for c in safety):
-                    return "failed","SQL 安全回归未通过，未发送任何模型评估请求。"
-                if digest != hashlib.sha256(db.read_bytes()).hexdigest():
-                    return "failed","安全回归后评估数据库发生变化，已停止。"
-                if self._stop.is_set():
-                    return "cancelled",None
-                self._update(phase="evaluating")
                 for index, (label, settings) in enumerate(selected):
                     for case in cases:
                         if self._stop.is_set():
-                            return "cancelled",None
-                        self._update(current={"type":"live","model_index":index,"model":label,
-                                              "case_id":case["id"],"question":case["question"],
-                                              "started_at":datetime.now(timezone.utc).isoformat()})
+                            return "cancelled", None
+                        self._update(current={
+                            "type": "live", "model_index": index, "model": label,
+                            "case_id": case["id"], "question": case["question"],
+                            "started_at": datetime.now(timezone.utc).isoformat(),
+                        })
+
                         async def runner(question):
-                            return await self.runner(question,db,settings)
-                        outcome = await evaluate_case(case,db,runner)
+                            return await self.runner(question, db, settings)
+
+                        outcome = await evaluate_case(case, db, runner)
                         with self.lock:
                             self._job["models"][index]["cases"].append(outcome)
                             self._job["current"] = None
                         if digest != hashlib.sha256(db.read_bytes()).hexdigest():
-                            return "failed","评估数据库发生变化，已停止后续模型请求。"
+                            return "failed", "评估数据库发生变化，已停止后续模型请求。"
                         if self._stop.is_set():
-                            return "cancelled",None
+                            return "cancelled", None
                 results = [case for model in self._job["models"] for case in model["cases"]]
                 errors = [case for case in results if case["status"] == "error"]
                 if results and len(errors) == len(results):
@@ -319,8 +348,8 @@ class EvaluationJobs:
                     return "failed", f"所有模型评估题目均发生调用异常（{first['error']}）。{first.get('error_hint') or ''}请查看逐题详情。"
                 if errors:
                     return "completed", f"评估结束，其中 {len(errors)} 道题发生调用异常。请查看逐题详情。"
-                return "completed",None
+                return "completed", None
             finally:
-                self._update(database_unchanged=digest==hashlib.sha256(db.read_bytes()).hexdigest())
+                self._update(database_unchanged=digest == hashlib.sha256(db.read_bytes()).hexdigest())
                 if sys.exc_info()[0] is None:
                     self._update(phase="cleanup")

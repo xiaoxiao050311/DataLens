@@ -52,7 +52,7 @@
       </nav>
       <div id="eval-notice" role="alert" class="notice" hidden></div>
       <section id="eval-config-panel" class="config-panel panel" aria-labelledby="eval-config-title">
-        <div class="panel-title"><div><span class="eyebrow">01 / 评估配置</span><h2 id="eval-config-title">创建评估任务</h2></div><span class="dataset-tag"><span class="live-dot"></span>模拟电商数据 · 2025</span></div>
+        <div class="panel-title"><div><span class="eyebrow">01 / 评估配置</span><h2 id="eval-config-title">创建评估任务</h2></div><span class="dataset-tag"><span class="live-dot"></span>自定义数据集</span></div>
         <div class="config-grid">
           <div class="config-column">
             <div class="field-head"><h3>选择模型 <span id="eval-model-count" class="count-chip">0 / 4</span></h3><button type="button" id="eval-refresh-models" class="text-button"><svg><use href="#e-refresh"/></svg>刷新</button></div>
@@ -140,7 +140,7 @@
           <details id="eval-safety-panel" class="panel safety-panel"><summary><span>SQL 安全回归明细</span><span id="eval-safety-results" class="count-chip">未运行</span></summary><p class="hint">独立检查危险语句是否被 MCP 安全层拒绝，并验证数据库文件未修改。</p><div id="eval-attack-list" class="attack-list"></div></details>
         </div>
       </section>
-      <footer class="eval-foot">评估仅针对固定模拟数据集和指定输出格式，不代表模型的通用能力。评分过程不使用 LLM 裁判。</footer>
+      <footer class="eval-foot">评估仅使用你导入的数据源与确认的测试集；没有参考标准的指标显示 N/A。评分过程不使用 LLM 裁判。</footer>
     </main>
   </div>
   <dialog id="eval-confirm" class="confirm-dialog" aria-labelledby="eval-confirm-title"><div class="dialog-header"><h2 id="eval-confirm-title">确认开始模型评估</h2><button type="button" class="icon-btn" data-close="eval-confirm" aria-label="关闭确认"><svg><use href="#e-close"/></svg></button></div><p id="eval-confirm-description"></p><p class="warning">每道问题可能触发多次 API 调用。按实际模型服务收费，停止任务不会撤销已发生的调用。</p><div class="dialog-actions"><button class="secondary" type="button" data-close="eval-confirm">取消</button><button id="eval-confirm-run" class="primary" type="button">确认运行</button></div></dialog>

@@ -35,7 +35,6 @@ jobs:
 
       - name: V1.4 offline evaluation and live MCP safety regression
         run: |
-          python -m sql_agent.evaluation --reference-only
           python -m sql_agent.evaluation --guardrails-only
 
       - name: Test visualization data model
