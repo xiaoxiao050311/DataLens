@@ -420,7 +420,7 @@ def run():
                 page.locator('#overview-category').select_option(label='数码电器')
                 page.locator('#overview-compare').select_option('previous')
                 expect(page.locator('#revenue-note')).to_contain_text('上一周期')
-                expect(page).to_have_url(re.compile(r'city=%E4%B8%8A%E6%B5%B7'))
+                assert 'city=%E4%B8%8A%E6%B5%B7' in page.url, page.url
                 page.reload()
                 expect(page.locator('#overview-city')).to_have_value('上海')
                 expect(page.locator('#overview-category')).to_have_value('数码电器')
