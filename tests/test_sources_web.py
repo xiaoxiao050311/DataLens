@@ -129,7 +129,7 @@ def test_query_receives_only_the_bound_source_semantic_context(tmp_path):
         headers = {'Content-Type': 'application/octet-stream'}
 
         amount = client.post('/api/sources/import?filename=amount.csv',
-                             content=b'amount\\n12\\n18', headers=headers).json()
+                             content=b'amount\n12\n18', headers=headers).json()
         amount_id = amount['id']
         updated = client.put(f'/api/sources/{amount_id}/semantics', json={'updates': [{
             'table': 'amount', 'column': 'amount', 'role': 'measure',
@@ -138,13 +138,13 @@ def test_query_receives_only_the_bound_source_semantic_context(tmp_path):
         assert updated.status_code == 200, updated.text
 
         status = client.post('/api/sources/import?filename=status.csv',
-                             content=b'status\\npaid\\nfailed', headers=headers).json()
+                             content=b'status\npaid\nfailed', headers=headers).json()
         status_id = status['id']
 
         first = client.post('/api/query', json={'question': '统计金额', 'source_id': amount_id})
         assert first.status_code == 200, first.text
         amount_context = calls[-1]['semantic_context']
-        amount_payload = json.loads(amount_context.split('\\n', 1)[1])
+        amount_payload = json.loads(amount_context.split('\n', 1)[1])
         amount_field = amount_payload['fields'][0]
         assert amount_field['table'] == 'amount'
         assert amount_field['column'] == 'amount'
@@ -156,7 +156,7 @@ def test_query_receives_only_the_bound_source_semantic_context(tmp_path):
         second = client.post('/api/query', json={'question': '统计状态', 'source_id': status_id})
         assert second.status_code == 200, second.text
         status_context = calls[-1]['semantic_context']
-        status_payload = json.loads(status_context.split('\\n', 1)[1])
+        status_payload = json.loads(status_context.split('\n', 1)[1])
         status_field = status_payload['fields'][0]
         assert status_field['table'] == 'status'
         assert status_field['column'] == 'status'
