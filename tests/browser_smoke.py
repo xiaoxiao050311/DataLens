@@ -446,6 +446,11 @@ def run():
                 with page.expect_navigation(wait_until='domcontentloaded'):
                     page.locator('#overview-ai').click()
                 expect(page.locator('#analysis')).to_be_visible()
+                page.wait_for_timeout(800)
+                print('AI_HANDOFF_URL:',page.url)
+                print('AI_HANDOFF_QUERY:',page.evaluate('location.search'))
+                print('AI_HANDOFF_STATE:',page.evaluate("({question:document.querySelector('#question').value,source:document.querySelector('#chat-source')?.value,options:[...(document.querySelector('#chat-source')?.options||[])].map(o=>({value:o.value,text:o.textContent})),notice:document.querySelector('#notice')?.textContent,noticeHidden:document.querySelector('#notice')?.hidden})"))
+                print('AI_HANDOFF_ERRORS:',errors)
                 page.wait_for_function("() => document.querySelector('#question').value.startsWith('请基于电商演示数据库')")
                 assert page.locator('#question').input_value().startswith('请基于电商演示数据库')
                 page.locator('#overview-link').click()
