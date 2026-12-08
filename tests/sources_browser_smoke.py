@@ -65,6 +65,11 @@ def run():
                 page=browser.new_page(viewport={'width':1440,'height':900})
                 errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 url=f'http://127.0.0.1:{port}'
+                page.goto(url+'/#analysis')
+                expect(page.locator('#chat-import-cta')).to_be_visible()
+                expect(page.locator('#analysis-suggestions')).to_be_hidden()
+                expect(page.locator('#question')).to_be_disabled()
+                expect(page.locator('#send')).to_be_disabled()
                 page.goto(url+'/sources')
                 expect(page.locator('#detail-title')).to_have_text('数据详情')
                 expect(page.locator('#source-empty')).to_be_visible()
