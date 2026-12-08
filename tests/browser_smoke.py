@@ -487,11 +487,21 @@ def run():
                 page.set_viewport_size({'width':390,'height':844})
                 mobile_rail = page.locator('.app-rail')
                 mobile_chat_scroll = page.locator('#chat-scroll')
-                mobile_chat_scroll.evaluate('(el) => {el.scrollTop=el.scrollHeight;}')
+                mobile_chat_scroll.evaluate("""el => {
+                    const filler = document.createElement('div');
+                    filler.dataset.testScrollFiller = 'true';
+                    filler.style.cssText = 'height:1200px;min-height:1200px;flex:none;pointer-events:none';
+                    el.append(filler);
+                    el.scrollTop = el.scrollHeight;
+                }""")
                 page.wait_for_timeout(40)
+                assert mobile_chat_scroll.evaluate('(el) => el.scrollHeight > el.clientHeight')
                 assert mobile_chat_scroll.evaluate('(el) => el.scrollTop > 0')
                 assert abs(mobile_rail.bounding_box()['y']) < 1
-                mobile_chat_scroll.evaluate('(el) => {el.scrollTop=0;}')
+                mobile_chat_scroll.evaluate("""el => {
+                    el.querySelector('[data-test-scroll-filler]')?.remove();
+                    el.scrollTop = 0;
+                }""")
                 mobile_chat = page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(mobile_chat).decode()
