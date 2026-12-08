@@ -222,7 +222,7 @@ def run():
                     encoded = base64.b64encode(screenshot).decode()
                     for i in range(0, len(encoded), 6000):
                         print('SETTINGS_UI_DESKTOP_SCREENSHOT:' + encoded[i:i+6000])
-                page.get_by_role('link',name='AI 对话分析',exact=True).click()
+                page.get_by_role('link',name='AI 数据分析',exact=True).click()
                 expect(page.locator('#analysis')).to_be_visible()
                 page.get_by_role('button',name='选择模型',exact=True).click()
                 expect(page.locator('.model-menu-group')).to_have_count(2)
@@ -384,106 +384,23 @@ def run():
                 expect(page.locator('#send')).to_be_enabled()
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(2)
-                page.locator('#overview-link').click()
-                expect(page.locator('#overview')).to_be_visible()
-                overview_scroll = page.locator('#overview')
-                overview_scroll.evaluate('(el) => {el.scrollTop=el.scrollHeight;}')
-                page.wait_for_timeout(40)
-                assert overview_scroll.evaluate('(el) => el.scrollTop > 0')
-                assert abs(desktop_rail.bounding_box()['y']) < 1
-                assert abs(desktop_sidebar.bounding_box()['y']) < 1
-                overview_scroll.evaluate('(el) => {el.scrollTop=0;}')
-                expect(page.locator('.metrics .metric')).to_have_count(4)
-                expect(page.locator('.dimension-tab')).to_have_count(4)
-                expect(page.locator('#overview-city option')).to_have_count(9)
-                page.locator('#overview-city').select_option(label='上海')
-                expect(page.locator('#overview-filter-status')).to_contain_text('上海')
-                page.locator('#overview-category').select_option(label='数码电器')
-                expect(page.locator('#overview-filter-status')).to_contain_text('数码电器')
-                page.locator('.dimension-tab[data-dimension="city"]').click()
-                expect(page.locator('#overview-chart-title')).to_have_text('城市销售收入排行')
-                page.locator('.dimension-tab[data-dimension="product"]').click()
-                expect(page.locator('#overview-chart-title')).to_have_text('商品销售收入排行')
-                page.locator('.dimension-tab[data-dimension="customer"]').click()
-                expect(page.locator('#overview-chart-title')).to_have_text('客户销售贡献排行')
-                page.locator('.dimension-tab[data-dimension="time"]').click()
-                page.locator('#overview-time-grain').select_option('day')
-                expect(page.locator('#overview-chart-title')).to_have_text('每日销售收入')
-                assert page.locator('#chart .bar-wrap').count() <= 31
-                page.locator('#overview-reset').click()
-                expect(page.locator('#overview-city')).to_have_value('')
-                page.locator('#overview-time-grain').select_option('month')
-                expect(page.locator('#overview-filter-status')).to_contain_text('全部城市')
-                expect(page.locator('#overview-period')).to_contain_text('2025-12-28')
-                page.locator('#overview-time-grain').select_option('day')
-                assert page.locator('#chart .bar-wrap').count() <= 31
-                page.locator('#overview-time-grain').select_option('month')
-                overview_screenshot=page.screenshot(type='jpeg',quality=55)
-                if os.getenv('CI'):
-                    encoded=base64.b64encode(overview_screenshot).decode()
-                    for i in range(0,len(encoded),6000):
-                        print('OVERVIEW_UI_DESKTOP_SCREENSHOT:'+encoded[i:i+6000])
-                page.locator('#overview-details').scroll_into_view_if_needed()
-                overview_table_screenshot=page.screenshot(type='jpeg',quality=55)
-                if os.getenv('CI'):
-                    encoded=base64.b64encode(overview_table_screenshot).decode()
-                    for i in range(0,len(encoded),6000):
-                        print('OVERVIEW_TABLE_DESKTOP_SCREENSHOT:'+encoded[i:i+6000])
-                page.locator('#overview').evaluate('(el)=>el.scrollTop=0')
-                page.set_viewport_size({'width':390,'height':844})
-                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                overview_mobile=page.screenshot(type='jpeg',quality=55)
-                if os.getenv('CI'):
-                    encoded=base64.b64encode(overview_mobile).decode()
-                    for i in range(0,len(encoded),6000):
-                        print('OVERVIEW_UI_MOBILE_SCREENSHOT:'+encoded[i:i+6000])
-                page.set_viewport_size({'width':1536,'height':1024})
-                expect(page.locator('#overview-category')).to_have_value('')
-                page.locator('.dimension-tab[data-dimension="city"]').click()
-                page.locator('#overview-table-search').fill('上海')
-                expect(page.locator('#overview-table tbody tr')).to_have_count(1)
-                page.locator('#overview-table-search').fill('')
-                page.locator('#overview-city').select_option(label='上海')
-                page.locator('#overview-category').select_option(label='数码电器')
-                page.locator('#overview-compare').select_option('previous')
-                expect(page.locator('#revenue-note')).to_contain_text('上一周期')
-                assert 'city=%E4%B8%8A%E6%B5%B7' in page.url, page.url
-                page.reload()
-                expect(page.locator('#overview-city')).to_have_value('上海')
-                expect(page.locator('#overview-category')).to_have_value('数码电器')
-                expect(page.locator('#overview-compare')).to_have_value('previous')
-                expect(page.locator('.dimension-tab[data-dimension="city"]')).to_have_attribute('aria-selected','true')
-                expect(page.locator('#overview-chart-title')).to_have_text('城市销售收入排行')
-                page.evaluate("() => { window.__originalRenderRankingList = renderRankingList; renderRankingList = function () { throw new Error('simulated chart failure'); }; }")
-                page.locator('.dimension-tab[data-dimension="city"]').click()
-                expect(page.locator('#chart .bar-wrap')).to_have_count(1)
-                expect(page.locator('#category-list .dashboard-error')).to_contain_text('辅助排行暂时无法展示')
-                expect(page.locator('#overview-table tbody tr')).to_have_count(1)
-                page.evaluate("() => { renderRankingList = window.__originalRenderRankingList; delete window.__originalRenderRankingList; }")
-                page.locator('#overview-reset').click()
-                page.locator('.dimension-tab[data-dimension="city"]').click()
-                page.locator('#overview-compare').select_option('none')
-                with page.expect_download() as dashboard_download:
-                    page.locator('#overview-export').click()
-                dashboard_payload=dashboard_download.value.path()
-                with open(dashboard_payload,'rb') as handle:
-                    dashboard_book=load_workbook(BytesIO(handle.read()),data_only=True)
-                assert dashboard_book.active.max_row>1
-                dashboard_book.close()
-                with page.expect_navigation(wait_until='domcontentloaded'):
-                    page.locator('#overview-ai').click()
+                # V1.9 Agent-first workbench: no fixed overview or dashboard route remains.
+                assert page.locator('#overview').count() == 0
+                assert page.locator('#overview-link').count() == 0
+                assert page.locator('#overview-context').count() == 0
                 expect(page.locator('#analysis')).to_be_visible()
-                page.wait_for_function("() => document.querySelector('#question').value.startsWith('请基于电商演示数据库')")
-                assert page.locator('#question').input_value().startswith('请基于电商演示数据库')
-                expect(page.locator('#chat-source')).to_have_value('demo')
-                page.locator('#overview-link').click()
-                expect(page.locator('#overview')).to_be_visible()
-                overview_chart_link = page.locator('#overview-context a[href="#chart"]')
-                overview_chart_link.click()
-                expect(overview_chart_link).to_have_attribute('aria-current','location')
-                expect(page.locator('#overview')).to_be_visible()
-                page.locator('#analysis-link').click()
-                expect(page.locator('#analysis')).to_be_visible()
+                expect(page.locator('#chat-context')).to_contain_text('数据分析')
+                expect(page.locator('#chat-source')).to_be_disabled()
+                assert page.request.get(base_url + '/api/dashboard').status == 404
+                workspace_box = page.locator('.workspace').bounding_box()
+                chat_box = page.locator('.chat-inner').bounding_box()
+                assert abs((chat_box['x'] + chat_box['width'] / 2) -
+                           (workspace_box['x'] + workspace_box['width'] / 2)) < 3, (chat_box, workspace_box)
+                workbench_screenshot = page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(workbench_screenshot).decode()
+                    for i in range(0, len(encoded), 6000):
+                        print('AGENT_WORKBENCH_UI_DESKTOP_SCREENSHOT:' + encoded[i:i+6000])
                 page.set_viewport_size({'width':390,'height':844})
                 mobile_rail = page.locator('.app-rail')
                 mobile_chat_scroll = page.locator('#chat-scroll')
@@ -538,7 +455,7 @@ def run():
                     encoded = base64.b64encode(screenshot).decode()
                     for i in range(0, len(encoded), 6000):
                         print('SETTINGS_UI_MOBILE_SCREENSHOT:' + encoded[i:i+6000])
-                page.get_by_role('link',name='AI 对话分析',exact=True).click()
+                page.get_by_role('link',name='AI 数据分析',exact=True).click()
                 expect(page.locator('#analysis')).to_be_visible()
                 page.get_by_role('button',name='打开会话侧栏').click()
                 expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
