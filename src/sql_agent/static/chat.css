@@ -121,8 +121,8 @@ body {font-size:15px;background:var(--canvas);overflow:hidden}
 .assistant-body .query-chart-card .chart-point:hover .chart-dot,.assistant-body .query-chart-card .chart-point:focus .chart-dot {fill:#234d9a;stroke:#b8caf0}
 .assistant-body .query-chart-card .query-chart-title {color:#24466f}
 .assistant-body .query-chart-card .chart-kind {color:#3f6397;background:#eaf1ff}
-.assistant-body .query-chart-card .result-bar-fill {background:#4d78c9}
-.assistant-body .query-chart-card .result-bar-fill.negative {background:#8497b2}
+.assistant-body .query-chart-card .result-bar-fill {background:#4778e8}
+.assistant-body .query-chart-card .result-bar-fill.negative {background:#71829c}
 .assistant-body .query-chart-card .chart-export-actions {margin-top:auto}
 .assistant-body .query-charts-heading {color:#365d91}
 .assistant-body .raw-result-details>summary,.assistant-body .sql-details>summary {color:#355c91}
