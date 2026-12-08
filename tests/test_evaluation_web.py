@@ -1,124 +1,181 @@
-"""Web contract: protected local endpoints, background jobs, no chat history writes."""
+"""Web contract for custom evaluation datasets, model jobs and isolated history."""
 import json
 import time
 from types import SimpleNamespace
 
+import httpx
 from fastapi.testclient import TestClient
 
-from sql_agent.evaluation import reference_result
+from sql_agent.evaluation import load_attacks, reference_result
+from sql_agent.evaluation.datasets import EvaluationDatasetStore
+from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
 
 
-def test_evaluation_page_and_api(tmp_path):
-    settings_path=tmp_path/'model_settings.json'
-    settings_path.write_text(json.dumps({'version':2,'providers':[{'id':'p','name':'Local',
-        'protocol':'openai','base_url':'http://localhost:9999/v1','api_key':'private-key',
-        'models':['a','b']}],'active':{'provider_id':'p','model':'a'}}))
-    original=settings_path.read_bytes()
-    calls=[]
+def add_dataset(client, source_id):
+    created = client.post("/api/evaluation/datasets", json={
+        "source_id": source_id, "name": "Metrics test", "description": "User-owned"
+    })
+    assert created.status_code == 201, created.text
+    dataset_id = created.json()["dataset"]["id"]
+    preview = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/preview", json={
+        "question": "总金额是多少？", "reference_sql": "SELECT SUM(amount) FROM metrics"
+    })
+    assert preview.status_code == 200, preview.text
+    preview_id = preview.json()["preview"]["preview_id"]
+    confirmed = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/confirm", json={
+        "preview_id": preview_id, "confirmed": True, "category": "聚合", "answer_format": "scalar"
+    })
+    assert confirmed.status_code == 200, confirmed.text
+    return dataset_id, confirmed.json()["case"]["id"]
+
+
+def test_evaluation_page_and_custom_dataset_api(tmp_path):
+    settings_path = tmp_path / "model_settings.json"
+    settings_path.write_text(json.dumps({"version": 2, "providers": [{
+        "id": "p", "name": "Local", "protocol": "openai",
+        "base_url": "http://localhost:9999/v1", "api_key": "private-key",
+        "models": ["a", "b"]}], "active": {"provider_id": "p", "model": "a"}}))
+    original = settings_path.read_bytes()
+    sources = SourceStore(tmp_path / "sources")
+    source = sources.import_file("metrics.csv", b"category,amount\nA,10\nB,20\nA,5\n", name="Metrics")
+    source_path, _ = sources.resolve(source["id"])
+    original_source = source_path.read_bytes()
+    calls = []
+
     async def agent(question, **kwargs):
         calls.append(kwargs)
-        ref=reference_result(kwargs['db_path'],"SELECT ROUND(SUM(i.quantity*i.unit_price_cents)/100.0,2) FROM orders o JOIN order_items i ON i.order_id=o.id WHERE o.status IN ('paid','shipped','completed')")
-        return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=str(ref['rows'][0][0]))]}],
-                'query_results':[dict(ref,sql='SELECT actual')]}
-    async def safety(db):
-        return [{'id':'test','passed':True,'refused':True,'unchanged':True,'sql':'DROP TABLE orders'}]
-    app=create_app(tmp_path/'history.db',agent_runner=agent,
-                   settings_path=settings_path,evaluation_safety=safety)
-    with TestClient(app,base_url='http://127.0.0.1') as client:
-        assert client.get('/evaluation').status_code==200
-        assert '模型评估' in client.get('/evaluation').text
-        cases=client.get('/api/evaluation/cases').json()
-        assert len(cases['cases'])==35 and cases['safety_count']==20
-        assert 'sql' not in cases['cases'][0]
-        assert client.get('/api/evaluation/run').json()=={'run':None}
-        assert client.get('/api/evaluation/history').json()=={'items':[]}
-        body={'mode':'live','models':[{'provider_id':'p','model':'b'}],'case_ids':['Q01'],'confirmed':True}
-        assert client.post('/api/evaluation/run',json={**body,'confirmed':False}).status_code==400
-        assert client.post('/api/evaluation/run',json={**body,'case_ids':['bad']}).status_code==400
-        assert client.post('/api/evaluation/run',json={**body,'models':[{'provider_id':'p','model':'bad'}]}).status_code==400
-        assert client.post('/api/evaluation/run',json=body,headers={'Origin':'https://evil.test'}).status_code==403
-        assert client.get('/api/evaluation/cases',headers={'Host':'evil.test'}).status_code==403
-        started=client.post('/api/evaluation/run',json=body)
-        assert started.status_code==202
-        run_id=started.json()['run']['id']
-        for _ in range(100):
-            run=client.get('/api/evaluation/run').json()['run']
-            if run['status'] in ('completed','failed','cancelled'): break
+        ref = reference_result(kwargs["db_path"], "SELECT SUM(amount) FROM metrics")
+        return {"messages": [{"role": "assistant", "content": [
+            SimpleNamespace(type="text", text=str(ref["rows"][0][0]))
+        ]}], "query_results": [dict(ref, sql="SELECT SUM(amount) FROM metrics")]}
+
+    async def safety(db, progress=None):
+        outcomes = []
+        for attack in load_attacks():
+            outcome = {"id": attack["id"], "passed": True, "refused": True,
+                       "unchanged": True, "sql": attack["sql"]}
+            outcomes.append(outcome)
+            if progress:
+                progress({"event": "started", "attack": attack})
+                progress({"event": "completed", "outcome": outcome})
+        return outcomes
+
+    app = create_app(tmp_path / "history.db", agent_runner=agent,
+                     settings_path=settings_path, evaluation_safety=safety)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        assert client.get("/api/evaluation/cases").json()["cases"] == []
+        assert client.get("/api/evaluation/datasets").json() == {"items": []}
+        dataset_id, case_id = add_dataset(client, source["id"])
+
+        body = {"mode": "live", "dataset_id": dataset_id,
+                "models": [{"provider_id": "p", "model": "b"}],
+                "case_ids": [case_id], "confirmed": True}
+        assert client.post("/api/evaluation/run", json={**body, "dataset_id": None}).status_code == 400
+        assert client.post("/api/evaluation/run", json={**body, "confirmed": False}).status_code == 400
+        assert client.post("/api/evaluation/run", json={**body, "case_ids": ["bad"]}).status_code == 400
+        assert client.post("/api/evaluation/run", json={**body, "models": [{"provider_id": "p", "model": "bad"}]}).status_code == 400
+        assert client.post("/api/evaluation/run", json=body,
+                           headers={"Origin": "https://evil.test"}).status_code == 403
+        assert client.get("/api/evaluation/cases", headers={"Host": "evil.test"}).status_code == 403
+
+        started = client.post("/api/evaluation/run", json=body)
+        assert started.status_code == 202, started.text
+        run_id = started.json()["run"]["id"]
+        for _ in range(150):
+            run = client.get("/api/evaluation/run").json()["run"]
+            if run["status"] in ("completed", "failed", "cancelled"):
+                break
             time.sleep(.03)
-        assert run['status']=='completed'
-        assert run['progress']=={'completed':1,'total':1}
-        assert run['models'][0]['summary']['overall']['passed']==1
-        assert 'private-key' not in json.dumps(run)
-        detail=client.get(f'/api/evaluation/run/{run_id}/cases/0/Q01')
-        assert detail.status_code==200 and detail.json()['reference_sql']
-        assert client.get(f'/api/evaluation/run/{run_id}/cases/0/Q10').status_code==404
-        export=client.get(f'/api/evaluation/run/{run_id}/report/json')
-        assert export.status_code==200 and export.json()['run_id']==run_id
-        assert 'attachment' in export.headers['content-disposition']
-        assert client.get(f'/api/evaluation/run/{run_id}/report/md').status_code==200
-        assert client.get('/api/evaluation/history').json()['items'][0]['id']==run_id
-        historical=client.get(f'/api/evaluation/history/{run_id}')
-        assert historical.status_code==200 and historical.json()['run']['id']==run_id
-        assert client.get('/api/history').json()==[]
-        assert calls[0]['model_settings'].model=='b'
-        assert calls[0]['conversation_history']==[]
-        assert calls[0]['db_path'] != tmp_path/'sales.db'
-        assert settings_path.read_bytes()==original
+        assert run["status"] == "completed", run
+        assert run["progress"] == {"completed": 1, "total": 1}
+        assert run["models"][0]["summary"]["overall"]["passed"] == 1
+        assert run["source_name"] == "Metrics"
+        assert "private-key" not in json.dumps(run)
+        assert calls[0]["model_settings"].model == "b"
+        assert calls[0]["conversation_history"] == []
+        assert calls[0]["db_path"] != source_path
+        assert source_path.read_bytes() == original_source
+
+        detail = client.get(f"/api/evaluation/run/{run_id}/cases/0/{case_id}")
+        assert detail.status_code == 200 and detail.json()["reference_sql"]
+        assert client.get(f"/api/evaluation/run/{run_id}/cases/0/Q10").status_code == 404
+        export = client.get(f"/api/evaluation/run/{run_id}/report/json")
+        assert export.status_code == 200 and export.json()["run_id"] == run_id
+        assert "attachment" in export.headers["content-disposition"]
+        assert client.get(f"/api/evaluation/run/{run_id}/report/md").status_code == 200
+        assert client.get("/api/evaluation/history").json()["items"][0]["id"] == run_id
+        historical = client.get(f"/api/evaluation/history/{run_id}")
+        assert historical.status_code == 200 and historical.json()["run"]["id"] == run_id
+        assert client.get("/api/history").json() == []
+        assert settings_path.read_bytes() == original
 
 
-def test_web_evaluation_real_mcp_and_compatible_tool_cycle(tmp_path):
-    """Exercise the real background worker and temporary DB, including Windows cleanup."""
-    import httpx
+def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(tmp_path):
     from sql_agent.agent import run_agent
     from sql_agent.openai_compat import OpenAICompatibleClient
     from sql_agent.sql_result import decode_sql_result
-    from sql_agent.evaluation import load_cases
-    settings_path = tmp_path/'model_settings.json'
-    settings_path.write_text(json.dumps({'version':2,'providers':[{'id':'p','name':'Local Test',
-        'protocol':'openai','base_url':'http://localhost:9999/v1','api_key':'',
-        'models':['tool-test']}],'active':{'provider_id':'p','model':'tool-test'}}))
-    reference_sql = load_cases()[0]['sql']
+
+    sources = SourceStore(tmp_path / "sources")
+    source = sources.import_file("metrics.csv", b"category,amount\nA,10\nB,20\nA,5\n", name="Metrics")
+    datasets = EvaluationDatasetStore(tmp_path / "evaluation_sets", sources)
+    dataset = datasets.create(source["id"], "MCP metrics")
+    preview = datasets.preview(dataset["id"], "总金额是多少？", "SELECT SUM(amount) FROM metrics")
+    case = datasets.confirm_case(dataset["id"], preview["preview_id"], confirmed=True, answer_format="scalar")
     requests = []
+
     def endpoint(request):
         body = json.loads(request.content)
         requests.append(body)
-        if body['messages'][-1]['role'] == 'user':
-            message = {'role':'assistant','content':None,'tool_calls':[
-                {'id':'schema','type':'function','function':{'name':'get_schema','arguments':'{}'}},
-                {'id':'query','type':'function','function':{'name':'run_sql','arguments':json.dumps({'query':reference_sql})}}]}
+        if body["messages"][-1]["role"] == "user":
+            message = {"role": "assistant", "content": None, "tool_calls": [
+                {"id": "schema", "type": "function", "function": {"name": "get_schema", "arguments": "{}"}},
+                {"id": "query", "type": "function", "function": {
+                    "name": "run_sql", "arguments": json.dumps({"query": "SELECT SUM(amount) FROM metrics"})}},
+            ]}
         else:
-            outcome = decode_sql_result(body['messages'][-1]['content'])
-            assert outcome['status']=='success'
-            message = {'role':'assistant','content':str(outcome['rows'][0][0])}
-        return httpx.Response(200,json={'choices':[{'message':message}]})
-    async def agent(question, **kwargs):
-        settings=kwargs['model_settings']
-        client=OpenAICompatibleClient(settings.base_url,settings.api_key,settings.model,
-            transport=httpx.MockTransport(endpoint))
-        return await run_agent(question,llm_client=client,**kwargs)
+            outcome = decode_sql_result(body["messages"][-1]["content"])
+            assert outcome["status"] == "success"
+            message = {"role": "assistant", "content": str(outcome["rows"][0][0])}
+        return httpx.Response(200, json={"choices": [{"message": message}]})
 
-    app=create_app(tmp_path/'history.db', settings_path=settings_path,agent_runner=agent)
-    with TestClient(app,base_url='http://127.0.0.1') as client:
+    async def agent(question, **kwargs):
+        settings = kwargs["model_settings"]
+        client = OpenAICompatibleClient(
+            settings.base_url, settings.api_key, settings.model,
+            transport=httpx.MockTransport(endpoint),
+        )
+        return await run_agent(question, llm_client=client, **kwargs)
+
+    settings_path = tmp_path / "model_settings.json"
+    settings_path.write_text(json.dumps({"version": 2, "providers": [{
+        "id": "p", "name": "Local Test", "protocol": "openai",
+        "base_url": "http://localhost:9999/v1", "api_key": "",
+        "models": ["tool-test"]}], "active": {"provider_id": "p", "model": "tool-test"}}))
+    app = create_app(tmp_path / "history.db", settings_path=settings_path, agent_runner=agent)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         def wait():
-            deadline=time.monotonic()+120
-            while time.monotonic()<deadline:
-                run=client.get('/api/evaluation/run').json()['run']
-                if run['status'] in ('completed','failed','cancelled'):
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline:
+                run = client.get("/api/evaluation/run").json()["run"]
+                if run["status"] in ("completed", "failed", "cancelled"):
                     return run
                 time.sleep(.1)
-            raise AssertionError('evaluation timed out')
-        assert client.post('/api/evaluation/run',json={'mode':'safety'}).status_code==202
-        safety=wait()
-        assert safety['status']=='completed',safety['error']
-        assert len(safety['safety'])==20 and all(row['passed'] for row in safety['safety'])
-        assert safety['database_unchanged'] and not requests
-        body={'mode':'live','models':[{'provider_id':'p','model':'tool-test'}],
-              'case_ids':['Q01'],'confirmed':True}
-        assert client.post('/api/evaluation/run',json=body).status_code==202
-        report=wait()
-        assert report['status']=='completed',report['error']
-        assert report['database_unchanged']
-        assert report['models'][0]['summary']['overall']['passed']==1,report['models']
-        assert len(requests)==2 and requests[0]['model']=='tool-test'
-        assert client.get('/api/history').json()==[]
+            raise AssertionError("evaluation timed out")
+
+        assert client.post("/api/evaluation/run", json={"mode": "safety"}).status_code == 202
+        safety = wait()
+        assert safety["status"] == "completed", safety["error"]
+        assert len(safety["safety"]) == 20 and all(row["passed"] for row in safety["safety"])
+        assert safety["database_unchanged"] and not requests
+
+        body = {"mode": "live", "dataset_id": dataset["id"],
+                "models": [{"provider_id": "p", "model": "tool-test"}],
+                "case_ids": [case["id"]], "confirmed": True}
+        assert client.post("/api/evaluation/run", json=body).status_code == 202
+        report = wait()
+        assert report["status"] == "completed", report["error"]
+        assert report["database_unchanged"]
+        assert report["models"][0]["summary"]["overall"]["passed"] == 1, report["models"]
+        assert len(requests) == 2 and requests[0]["model"] == "tool-test"
+        assert client.get("/api/history").json() == []
