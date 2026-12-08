@@ -164,3 +164,6 @@
 #profile-fields .profile-type .profile-date-rate{display:block;margin-top:3px;color:#52866b;font-size:9px;white-space:nowrap}
 
 .profile-status.draft{background:#f0edff;color:#6b58a6}
+
+#profile-fields .profile-subvalue,#profile-fields .profile-range{display:block;margin-top:3px;color:#8a98ac;font-size:9px;font-weight:400;white-space:nowrap;font-variant-numeric:tabular-nums}
+#profile-fields .profile-range{color:#52866b}
