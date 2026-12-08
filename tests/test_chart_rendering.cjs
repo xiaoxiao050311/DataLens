@@ -238,7 +238,7 @@ test('model Markdown renders headings, lists and code as safe DOM without raw ##
   assert.equal(byClass(target,'ai-table-details').length,1);
 });
 
-test('explicit chart preferences flow from the user question into the multi-chart renderer', () => {
+test('explicit chart preferences flow from the user question into the multi-chart renderer', () => withDOM(() => {
   const scope = frontendContext();
   const target = new Element('div');
   const orders = query(['status','order_count'], [['cancelled',87],['completed',1378],['paid',180],['shipped',155]]);
@@ -250,7 +250,7 @@ test('explicit chart preferences flow from the user question into the multi-char
   assert.match(byClass(target,'query-chart-title')[1].textContent,/商品分类数量/);
   assert.match(byClass(target,'donut-legend')[0].textContent,/家居生活2.*20%/);
   assert.match(byClass(target,'donut-total')[0].textContent,/10/);
-});
+}));
 
 test('raw model SVG is removed from the answer while surrounding analysis remains readable', () => {
   const scope = frontendContext();
