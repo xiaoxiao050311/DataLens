@@ -136,6 +136,7 @@ function stepLabel(event) {
   const tool = toolLabel(event.tool);
   const duration = Number.isFinite(event.duration_ms) ? ' · ' + durationLabel(event.duration_ms) : '';
   switch (event.type) {
+    case 'semantic_context_warning': return '字段语义暂不可用，改用真实 Schema 分析';
     case 'schema_start': return '连接数据库工具';
     case 'schema_end': return '数据库工具已就绪' + duration;
     case 'model_start': return '模型开始处理本轮输入';
