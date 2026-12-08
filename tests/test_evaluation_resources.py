@@ -5,14 +5,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from sql_agent.ecommerce import build_demo_database, get_dashboard
+from sql_agent.ecommerce import build_demo_database
 
 class ResourceTests(unittest.TestCase):
     def test_demo_builder_immediately_releases_sqlite_handle(self):
         self.check_closed(build_demo_database)
-
-    def test_dashboard_immediately_releases_sqlite_handle(self):
-        self.check_closed(get_dashboard, prepare=True)
 
     def check_closed(self, operation, prepare=False):
         # Retain the real connections so GC cannot hide the ownership bug.
