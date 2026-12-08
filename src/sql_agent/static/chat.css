@@ -81,23 +81,49 @@ body {font-size:15px;background:var(--canvas);overflow:hidden}
 .turn-time {color:#788e7f;white-space:nowrap;font-size:11px;font-weight:400}
 .assistant-body .answer-content {font-size:15px;max-width:100%;line-height:1.75;color:#263d2e;margin:3px 0 9px;overflow-wrap:anywhere}
 .assistant-body .query-charts {margin:9px 0 0;padding:0;border:0}
-/* Compact query charts: one card never spans the entire conversation.
-   Two metric cards share a row when the result area is wide enough. */
+/* Result charts follow the confirmed count-aware layout:
+   one chart is centered and capped at 800px; multiple charts use two columns
+   on desktop and naturally wrap; narrow work areas remain single-column. */
 .assistant-body .query-chart-grid {
-  grid-template-columns:minmax(0,550px);
-  align-items:start;gap:12px;max-width:1100px;margin:7px 0
+  grid-template-columns:minmax(0,1fr);
+  align-items:start;
+  gap:12px;
+  max-width:1100px;
+  margin:7px 0;
 }
-@container (min-width:960px) {
-  .assistant-body .query-chart-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.assistant-body .query-chart-grid.charts-count-1 {
+  grid-template-columns:minmax(0,800px);
+  justify-content:center;
 }
-.assistant-body .query-chart-card {background:#f8fbf9;border-color:#cdded1;border-radius:8px;padding:11px 13px}
+@container (min-width:820px) {
+  .assistant-body .query-chart-grid:not(.charts-count-1) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
+.assistant-body .query-chart-card {
+  box-sizing:border-box;
+  width:100%;
+  background:#f8fbf9;
+  border-color:#cdded1;
+  border-radius:8px;
+  padding:11px 13px;
+}
 .assistant-body .query-chart-card .chart-source {margin-bottom:8px}
-.assistant-body .query-chart-card .line-chart {min-width:430px;max-width:540px;margin:0 auto}
-.assistant-body .query-chart-card .result-bars {gap:7px;margin:8px 0 2px}
+.assistant-body .query-chart-card .line-chart {min-width:430px;max-width:700px;margin:0 auto}
+.assistant-body .query-chart-card .result-bars {
+  gap:7px;
+  margin:8px 0 2px;
+  max-height:320px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+}
 .assistant-body .query-chart-card .result-bar-row {grid-template-columns:minmax(60px,1fr) minmax(48px,3fr) minmax(60px,auto);gap:7px}
 .assistant-body .query-chart-card .result-bar-track {height:10px}
 .assistant-body .query-chart-card .donut-layout {grid-template-columns:minmax(100px,160px) minmax(100px,1fr)}
 .assistant-body .query-chart-card .donut-chart {max-width:160px}
+.assistant-body .query-chart-grid.charts-count-1 .donut-layout {grid-template-columns:minmax(120px,210px) minmax(100px,1fr)}
+.assistant-body .query-chart-grid.charts-count-1 .donut-chart {max-width:210px}
 @container (max-width:400px) {
   .assistant-body .query-chart-card .result-bar-row {grid-template-columns:minmax(45px,1fr) minmax(36px,2fr) minmax(52px,auto);gap:5px}
   .assistant-body .query-chart-card .donut-layout {grid-template-columns:1fr}
