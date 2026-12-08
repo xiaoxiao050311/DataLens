@@ -1,4 +1,4 @@
-"""Command-line entry point: `python -m sql_agent "your question"`."""
+"""Command-line entry point requiring an explicit SQLite database path."""
 
 from __future__ import annotations
 
