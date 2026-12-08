@@ -336,6 +336,26 @@ body{height:100dvh;overflow:hidden}
 .assistant-body .answer-content pre{background:#f2f5fb;border-color:#e2e9f4;color:#263b5b}
 #load-earlier{border-color:#dce5f2;color:#315fbd}
 .chart-caveat{color:#61738e}
+
+/* V1.9 chart palette follows the blue/white application shell. */
+.assistant-body .query-chart-title{color:#29466e}
+.assistant-body .chart-kind{color:#315fbd;background:#edf3ff}
+.assistant-body .chart-source{color:#71829c}
+.assistant-body .chart-grid{stroke:#e2e9f4}
+.assistant-body .chart-zero{stroke:#a8b6ce}
+.assistant-body .chart-line{stroke:#3569dc}
+.assistant-body .chart-tick{fill:#71829c}
+.assistant-body .chart-dot{fill:#3569dc}
+.assistant-body .chart-point:hover .chart-dot,
+.assistant-body .chart-point:focus .chart-dot{fill:#244ea8;stroke:#a9c1ff}
+.assistant-body .chart-readout{background:#f2f5fb;color:#405879}
+.assistant-body .result-bar-track{background:#edf2fb}
+.assistant-body .result-bar-fill{background:#4778e8}
+.assistant-body .result-bar-fill.negative{background:#71829c}
+.assistant-body .bar-baseline{background:#71829c}
+.assistant-body .result-bar-label,.assistant-body .result-bar-value{color:#405879}
+.assistant-body .donut-total{fill:#315fbd}
+.assistant-body .donut-legend-row{color:#405879}
 @media(max-width:900px){.source-context{max-height:190px}}
 @media(max-width:680px){
   .chat-header{width:calc(100% - 2 * var(--conversation-gutter));padding:10px 0}
