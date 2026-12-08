@@ -1,6 +1,6 @@
 /* Session navigation and chronological messages. Data and context live on the server. */
 const storageKey = 'sales-studio-active-session';
-const chatState = {sessions: [], active: null, turns: [], nextBefore: null, total: 0, busy: false, listReady: false, sourceId: "demo", fieldUnits: {}, sources: [{id:"demo",name:"电商演示数据",archived:false}]};
+const chatState = {sessions: [], active: null, turns: [], nextBefore: null, total: 0, busy: false, listReady: false, sourceId: "", fieldUnits: {}, sources: []};
 const node = (tag, className, text) => {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -60,8 +60,12 @@ function messageError(text) {
 function setBusy(busy) {
   chatState.busy = busy;
   if (typeof window.refreshModelControls === "function") window.refreshModelControls();
-  for (const id of ['new-session','session-search','retry-sessions','load-earlier','delete-session','question','send']) byId(id).disabled = busy;
-  byId('chat-source').disabled = busy || Boolean(chatState.active);
+  for (const id of ['new-session','session-search','retry-sessions','load-earlier','delete-session']) byId(id).disabled = busy;
+  const selected = chatState.sources.find(s => s.id === chatState.sourceId);
+  const sourceUsable = chatState.active ? Boolean(selected) : Boolean(selected && !selected.archived);
+  byId('question').disabled = busy || !sourceUsable;
+  byId('send').disabled = busy || !sourceUsable;
+  byId('chat-source').disabled = busy || Boolean(chatState.active) || !chatState.sources.some(s => !s.archived);
   document.querySelectorAll('.session-link, .turn-action, [data-prompt]').forEach(el => {el.disabled = busy;});
 }
 function formatTime(date) {
@@ -71,7 +75,7 @@ function formatTime(date) {
 }
 async function loadSourceUnits(sourceId = chatState.sourceId) {
   chatState.fieldUnits = {};
-  if (!sourceId || sourceId === 'demo') return;
+  if (!sourceId) return;
   try {
     const profile = await request('/api/sources/' + encodeURIComponent(sourceId) + '/profile');
     const fields = new Map();
@@ -110,7 +114,7 @@ function renderSidebar() {
     const button = node('button', 'session-link' + (current ? ' selected' : ''));
     button.type = 'button';
     button.disabled = chatState.busy;
-    button.title = session.title + ' · ' + (chatState.sources.find(s => s.id === session.source_id)?.name || session.source_name || '电商演示数据') + ' · ' + session.turn_count + ' 轮 · ' + formatTime(session.updated_at);
+    button.title = session.title + ' · ' + (chatState.sources.find(s => s.id === session.source_id)?.name || session.source_name || '数据源不可用') + ' · ' + session.turn_count + ' 轮 · ' + formatTime(session.updated_at);
     if (current) button.setAttribute('aria-current', 'true');
     button.append(icon('chat'), node('span', 'session-title', session.title));
     button.addEventListener('click', () => selectSession(session.session_id));
@@ -123,20 +127,42 @@ function renderSidebar() {
 }
 function renderSourceControls() {
   const select = byId('chat-source');
-  const current = chatState.sources.find(s => s.id === chatState.sourceId);
+  let current = chatState.sources.find(s => s.id === chatState.sourceId);
+  if (!chatState.active && (!current || current.archived)) {
+    current = chatState.sources.find(s => !s.archived) || null;
+    chatState.sourceId = current?.id || '';
+  }
   const available = chatState.sources.filter(s => !s.archived || s.id === chatState.sourceId);
-  if (!current && chatState.active) available.push({id:chatState.sourceId,name:chatState.active.source_name || '原数据源',archived:true});
-  select.replaceChildren(...available.map(s => {
-    const option = node('option','',s.name + (s.archived ? '（已归档）' : ''));
+  if (!current && chatState.active) {
+    available.push({id:chatState.sourceId,name:chatState.active.source_name || '原数据源',archived:true});
+  }
+  const options = available.map(s => {
+    const option = node('option','',s.name + (s.archived ? '（不可用于新分析）' : ''));
     option.value = s.id;
     return option;
-  }));
+  });
+  if (!options.length) {
+    const option = node('option','','请先导入数据');
+    option.value = '';
+    options.push(option);
+  }
+  select.replaceChildren(...options);
   select.value = chatState.sourceId;
-  select.disabled = chatState.busy || Boolean(chatState.active);
+  const sourceUsable = chatState.active ? Boolean(current) : Boolean(current && !current.archived);
+  select.disabled = chatState.busy || Boolean(chatState.active) || !chatState.sources.some(s => !s.archived);
   select.title = chatState.active ? '此会话已绑定数据源，切换请新建分析' : '选择新会话使用的数据源';
-  byId('demo-suggestions').hidden = false;
-  byId('chat-empty-description').textContent = '直接提出问题，Agent 会依据当前数据源的真实结构执行 SQL，并返回可核查的分析结果。';
-  byId('question').placeholder = '向当前数据源提问…';
+  byId('analysis-suggestions').hidden = !sourceUsable;
+  byId('chat-import-cta').hidden = sourceUsable;
+  if (sourceUsable) {
+    byId('chat-empty-description').textContent = '直接提出问题，Agent 会依据当前数据源的真实结构执行 SQL，并返回可核查的分析结果。';
+    byId('question').placeholder = '向当前数据源提问…';
+  } else if (chatState.active) {
+    byId('chat-empty-description').textContent = '此会话绑定的数据源当前不可用。历史内容仍可查看；导入自己的数据后，请新建分析继续工作。';
+    byId('question').placeholder = '当前会话的数据源不可用';
+  } else {
+    byId('chat-empty-description').textContent = '尚未导入数据。请先导入 CSV 或 XLSX 文件，之后即可开始分析。';
+    byId('question').placeholder = '请先导入并选择数据源';
+  }
   byId('source-disclosure').textContent = '问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。';
 }
 function renderHeader() {
@@ -295,15 +321,19 @@ function renderTranscript() {
 }
 async function applySession(session) {
   chatState.active = session;
-  if (session) chatState.sourceId = session.source_id || 'demo';
-  else if (!chatState.sources.some(s => s.id === chatState.sourceId && !s.archived)) chatState.sourceId = 'demo';
+  if (session) chatState.sourceId = session.source_id || '';
+  else if (!chatState.sources.some(s => s.id === chatState.sourceId && !s.archived)) {
+    chatState.sourceId = chatState.sources.find(s => !s.archived)?.id || '';
+  }
   await loadSourceUnits(chatState.sourceId);
   chatState.turns = session?.turns || [];
   chatState.total = session?.turn_count || 0;
   chatState.nextBefore = session?.next_before_id ?? null;
   byId('question').value = '';
   resizeComposer();
-  messageError('');
+  messageError(session && !chatState.sources.some(s => s.id === session.source_id)
+    ? '此会话绑定的数据源已停用或不可用。历史内容仍可查看；请导入自己的数据并新建分析。'
+    : '');
   remember();
   renderSidebar();
   renderTranscript();
@@ -540,6 +570,12 @@ async function submitQuestion(event) {
   const input = byId('question');
   const question = input.value.trim();
   if (!question) { input.focus(); return; }
+  const selectedSource = chatState.sources.find(s => s.id === chatState.sourceId);
+  const sourceUsable = chatState.active ? Boolean(selectedSource) : Boolean(selectedSource && !selectedSource.archived);
+  if (!sourceUsable) {
+    messageError('请先导入并选择一个可用的数据源，再开始分析。');
+    return;
+  }
   const sessionId = chatState.active?.session_id || null;
   messageError('');
   byId('chat-empty').hidden = true;
