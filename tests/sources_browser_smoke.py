@@ -414,6 +414,31 @@ def run():
                 page.goto(url+'/evaluation')
                 page.locator('#eval-source-switch').click()
                 expect(page.locator('#eval-source-menu')).to_contain_text('恢复质量数据')
+                # E9: archive preserves access to existing test sets without enabling a run.
+                recovered = next(item for item in page.request.get(url+'/api/sources').json()
+                                 if item['name']=='恢复质量数据')
+                recovered_id=recovered['id']
+                created=page.request.post(url+'/api/evaluation/datasets',data={
+                    'source_id':recovered_id,'name':'恢复数据测试'
+                })
+                assert created.ok,created.text()
+                assert page.request.put(url+'/api/sources/'+recovered_id,data={'archived':True}).ok
+                page.reload()
+                page.locator('#eval-source-switch').click()
+                page.locator('#eval-source-menu button').filter(has_text='恢复质量数据（已归档）').click()
+                expect(page.locator('#eval-dataset-meta')).to_contain_text('数据源已归档')
+                expect(page.locator('#eval-start')).to_be_disabled()
+                expect(page.locator('#eval-dataset-create')).to_be_disabled()
+                expect(page.locator('#eval-dataset-duplicate')).to_be_disabled()
+                expect(page.locator('#eval-case-add')).to_be_disabled()
+                expect(page.locator('#eval-dataset-delete')).to_be_enabled()
+                assert page.request.put(url+'/api/sources/'+recovered_id,data={'archived':False}).ok
+                page.reload()
+                page.locator('#eval-source-switch').click()
+                page.locator('#eval-source-menu button').filter(has_text='恢复质量数据').click()
+                expect(page.locator('#eval-dataset-meta')).to_contain_text('恢复质量数据')
+                expect(page.locator('#eval-dataset-create')).to_be_enabled()
+                expect(page.locator('#eval-case-add')).to_be_enabled()
                 assert not errors,errors
                 browser.close()
                 print('V1.9 browser smoke: CSV/XLSX import, multi-sheet preview, field quality, semantic drafts and source binding passed')

@@ -128,7 +128,7 @@
 
   const sourceName = id => {
     const source=state.sources.find(item=>item.id===id);
-    return source ? source.name+(source.deleted?'（已永久删除）':'') : '未选择';
+    return source ? source.name+(source.deleted?'（已永久删除）':source.unavailable?'（不可用）':source.archived?'（已归档）':'') : '未选择';
   };
   function closeSourceMenu() {
     $('eval-source-menu').hidden = true;
@@ -143,7 +143,7 @@
       const option=make('button', sourceName(source.id), 'source-switch-option');
       option.type='button';
       option.dataset.sourceId=source.id;
-      if(source.deleted)option.title='原数据源已永久删除，仅可查看和清理历史测试集';
+      if(source.deleted||source.unavailable||source.archived)option.title='仅可查看和清理已有测试集，当前无法新建或运行评估';
       option.setAttribute('aria-pressed',String(state.sourceId===source.id));
       if (source.id===state.sourceId) option.classList.add('selected');
       option.addEventListener('click',async()=>{
@@ -187,7 +187,8 @@
       target.hidden = true;
       $('eval-dataset-empty').hidden = false;
       const empty=$('eval-dataset-empty');
-      empty.textContent=state.sources.some(source=>!source.deleted)?'此数据源还没有测试集，点击“＋”创建。':'请先导入 CSV、XLSX 或 SQLite 数据源。';
+      const source=state.sources.find(item=>item.id===state.sourceId);
+      empty.textContent=source&&(source.archived||source.deleted||source.unavailable)?'此数据源当前不可用于新评估。':source?'此数据源还没有测试集，点击“＋”创建。':'请先导入数据源或恢复备份。';
       if(!state.sources.length){const link=make('a','前往数据源管理 ↗');link.href='/sources';empty.append(' ',link);}
       return;
     }
@@ -199,9 +200,9 @@
     target.append(make('span', dataset.case_count + ' 道题', 'dataset-meta-item'));
     if (dataset.source_deleted)
       target.append(make('span','原数据源已永久删除 · 测试集仅保留历史记录','dataset-state warning'));
+    else if (dataset.source_archived) target.append(make('span','数据源已归档 · 取消归档后可重新评估','dataset-state warning'));
+    else if (!dataset.source_available) target.append(make('span','数据源不可用 · 测试集保留历史记录','dataset-state warning'));
     else if (dataset.stale) target.append(make('span','数据源已变化 · 请复制并重新确认','dataset-state warning'));
-    else if (dataset.source_archived || !dataset.source_available)
-      target.append(make('span','数据源不可用','dataset-state warning'));
     else if (dataset.needs_confirmation_count)
       target.append(make('span',dataset.needs_confirmation_count + ' 道题待确认','dataset-state warning'));
     else target.append(make('span', state.cases.some(c=>c.reference_sql)?'基准已确认':'尚无评分基准','dataset-state ready'));
@@ -280,18 +281,22 @@
     const [sources, datasets] = await Promise.all([
       api('/api/sources'), api('/api/evaluation/datasets')
     ]);
-    state.sources = (sources || []).filter(source => !source.archived);
     state.datasets = datasets.items || [];
-    const deletedSources = new Map();
+    const registered = sources || [];
+    // Historical test sets remain accessible even if their source cannot run.
+    const usedIds = new Set(state.datasets.map(item=>item.source_id));
+    state.sources = registered.filter(source=>!source.archived);
+    state.sources.push(...registered.filter(source=>source.archived&&usedIds.has(source.id)));
+    const historical = new Map();
     for (const item of state.datasets) {
-      if (item.source_deleted && item.source_id && !state.sources.some(source=>source.id===item.source_id)) {
-        deletedSources.set(item.source_id, {
-          id:item.source_id, name:item.source_name || '已删除的数据源',
-          archived:true, deleted:true
+      if (!item.source_available && item.source_id && !state.sources.some(source=>source.id===item.source_id)) {
+        historical.set(item.source_id, {
+          id:item.source_id, name:item.source_name || '原数据源',
+          archived:true, deleted:Boolean(item.source_deleted), unavailable:true
         });
       }
     }
-    state.sources.push(...deletedSources.values());
+    state.sources.push(...historical.values());
     if (!state.sources.some(item=>item.id===state.sourceId)) {
       state.sourceId=state.sources.find(item=>item.id===state.dataset?.source_id)?.id||
         state.sources[0]?.id||null;
