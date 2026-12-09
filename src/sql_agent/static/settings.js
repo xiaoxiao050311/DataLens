@@ -479,10 +479,21 @@
   });
   byId('delete-provider').addEventListener('click',async()=>{
     const p=editingProvider();
-    if(working||!p||!window.confirm('确定删除供应商「'+p.name+'」及其 '+p.models.length+' 个模型？历史会话不会删除。'))return;
+    if(working||!p)return;
+    const targetId=p.id;
+    const ok = window.showConfirmDialog
+      ? await window.showConfirmDialog({
+          title:'删除供应商',
+          message:'确定删除供应商「'+p.name+'」及其 '+p.models.length+' 个模型？历史会话不会删除。',
+          confirmText:'确认删除',
+          trigger:byId('delete-provider')
+        })
+      : window.confirm('确定删除供应商「'+p.name+'」及其 '+p.models.length+' 个模型？历史会话不会删除。');
+    const current=editingProvider();
+    if(!ok||working||!current||current.id!==targetId)return;
     setWorking(true);
     try{
-      applyWriteCatalog(await request(path+'/provider/'+encodeURIComponent(p.id),{method:'DELETE'}));
+      applyWriteCatalog(await request(path+'/provider/'+encodeURIComponent(current.id),{method:'DELETE'}));
       edit(activeProvider()?.id||catalog.providers[0]?.id||null);
       message('已删除供应商。');
     }catch(error){message(error.message,'error');}

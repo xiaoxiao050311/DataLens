@@ -434,9 +434,9 @@ def run():
                 assert categories['cardHeight'] <= 320, categories
                 bar_color = first_turn.locator('.result-bar-fill').first.evaluate('(el) => getComputedStyle(el).backgroundColor')
                 line_color = paired_turn.locator('.chart-line').first.evaluate('(el) => getComputedStyle(el).stroke')
-                assert bar_color == 'rgb(71, 120, 232)', bar_color
-                assert line_color == 'rgb(53, 105, 220)', line_color
-                print(f"Chart layout QA: centered single {single['width']:.1f}px, paired {first['width']:.1f}px and {second['width']:.1f}px, blue theme verified")
+                assert bar_color == 'rgb(0, 117, 222)', bar_color
+                assert line_color == 'rgb(0, 117, 222)', line_color
+                print(f"Chart layout QA: centered single {single['width']:.1f}px, paired {first['width']:.1f}px and {second['width']:.1f}px, Notion blue theme verified")
                 screenshot = page.screenshot(type='jpeg',quality=48)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()

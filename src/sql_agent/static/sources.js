@@ -65,15 +65,16 @@ async function api(path,options={}) {
   return data;
 }
 let messageTimer = null;
-function message(text){
+const MESSAGE_STATES = new Set(['info', 'pending', 'success', 'warning', 'error']);
+function message(text, state = 'info'){
   const node=$('source-message');
   if(messageTimer)window.clearTimeout(messageTimer);
   node.textContent=text||'';node.hidden=!text;
-  node.classList.remove('success','error','pending');
+  node.classList.remove('info','pending','success','warning','error');
   if(!text)return;
-  const state=/成功|已更新|已永久删除/.test(text)?'success':/失败|不能|请选择|超过/.test(text)?'error':'pending';
-  node.classList.add(state);
-  if(state==='success')messageTimer=window.setTimeout(()=>{
+  const resolvedState = MESSAGE_STATES.has(state) ? state : 'info';
+  node.classList.add(resolvedState);
+  if(resolvedState==='success')messageTimer=window.setTimeout(()=>{
     if(node.textContent===text){node.hidden=true;node.textContent='';node.classList.remove('success');}
   },3200);
 }
@@ -350,7 +351,7 @@ async function saveProfileSemantics(){
   if(busy||!selected||profileDrafts.size===0)return;
   const sourceId=selected;
   const updates=[...profileDrafts.values()];
-  setBusy(true);message('正在保存字段语义…');
+  setBusy(true);message('正在保存字段语义…','pending');
   try{
     const profile=await api('/api/sources/'+encodeURIComponent(sourceId)+'/semantics',{
       method:'PUT',headers:{'Content-Type':'application/json'},
@@ -359,10 +360,10 @@ async function saveProfileSemantics(){
     if(selected===sourceId){
       profileDrafts.clear();
       renderProfile(profile,$('source-table').value);
-      message('字段语义已保存。');
+      message('字段语义已保存。','success');
     }
   }catch(error){
-    message('字段语义保存失败：'+error.message);
+    message('字段语义保存失败：'+error.message,'error');
   }finally{
     setBusy(false);
   }
@@ -388,24 +389,24 @@ async function preview(){
   await loadProfile(id,table,ticket);
 }
 $('source-upload').addEventListener('submit',async event=>{
-  event.preventDefault();if(busy)return;const file=sourceFile.files[0];if(!file){message('请选择要导入的数据文件。');return;}
+  event.preventDefault();if(busy)return;const file=sourceFile.files[0];if(!file){message('请选择要导入的数据文件。','warning');return;}
   const suffix=file.name.split('.').pop().toLowerCase();
-  if(!['csv','xlsx','db','sqlite','sqlite3','zip'].includes(suffix)){message('请选择 CSV、XLSX、SQLite 或数据源备份 ZIP 文件。');return;}
+  if(!['csv','xlsx','db','sqlite','sqlite3','zip'].includes(suffix)){message('请选择 CSV、XLSX、SQLite 或数据源备份 ZIP 文件。','warning');return;}
   const restoring=suffix==='zip';
   const maxMiB=restoring?72:['db','sqlite','sqlite3'].includes(suffix)?50:10;
-  if(file.size===0||file.size>maxMiB*1024*1024){message('请选择不超过 '+maxMiB+' MiB 的非空文件。');return;}
+  if(file.size===0||file.size>maxMiB*1024*1024){message('请选择不超过 '+maxMiB+' MiB 的非空文件。','warning');return;}
   if(profileDrafts.size&&!window.confirm('当前有未保存的字段设置，导入新数据源将丢弃这些修改。继续吗？'))return;
-  setBusy(true);message(restoring?'正在校验备份并恢复数据源…':'正在导入并识别字段类型…');
+  setBusy(true);message(restoring?'正在校验备份并恢复数据源…':'正在导入并识别字段类型…','pending');
   try{
     const q=new URLSearchParams({filename:file.name});if($('source-name').value.trim())q.set('name',$('source-name').value.trim());
     const result=await api('/api/sources/import?'+q,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
-    $('source-upload').reset();syncSourceFileName();profileDrafts.clear();await refresh(result.id);message((restoring?'恢复成功：':'导入成功：')+result.name+'，'+fmt(result.row_count)+' 行数据。');
-  }catch(error){message((restoring?'恢复失败：':'导入失败：')+error.message);}finally{setBusy(false);}
+    $('source-upload').reset();syncSourceFileName();profileDrafts.clear();await refresh(result.id);message((restoring?'恢复成功：':'导入成功：')+result.name+'，'+fmt(result.row_count)+' 行数据。','success');
+  }catch(error){message((restoring?'恢复失败：':'导入失败：')+error.message,'error');}finally{setBusy(false);}
 });
 async function update(changes){
   if(busy||!detail)return;const id=detail.id;setBusy(true);message('');
-  try{await api('/api/sources/'+encodeURIComponent(id),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(changes)});await refresh(id);message('数据源已更新。');}
-  catch(error){message('更新失败：'+error.message);}finally{setBusy(false);}
+  try{await api('/api/sources/'+encodeURIComponent(id),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(changes)});await refresh(id);message('数据源已更新。','success');}
+  catch(error){message('更新失败：'+error.message,'error');}finally{setBusy(false);}
 }
 $('source-edit').addEventListener('submit',e=>{e.preventDefault();update({name:$('edit-name').value.trim()});});
 $('source-archive').addEventListener('click',()=>{if(detail)update({archived:!detail.archived});});
@@ -419,7 +420,7 @@ function deleteStat(label,value,detailText=''){
 async function openDeleteDialog(){
   if(busy||!detail)return;
   const sourceId=detail.id;
-  setBusy(true);message('正在检查关联资源…');
+  setBusy(true);message('正在检查关联资源…','pending');
   deleteCanProceed=false;
   try{
     const data=await api('/api/sources/'+encodeURIComponent(sourceId)+'/dependencies');
@@ -448,7 +449,7 @@ async function openDeleteDialog(){
     $('source-delete-dialog').showModal();
     $('source-delete-cancel').focus();
   }catch(error){
-    message('无法检查数据源关联：'+error.message);
+    message('无法检查数据源关联：'+error.message,'error');
   }finally{
     setBusy(false);
   }
@@ -461,7 +462,7 @@ async function confirmDeleteSource(){
   controls.forEach(button=>button.disabled=true);
   $('source-delete-progress').textContent='正在删除数据源…';
   $('source-delete-progress').hidden=false;
-  message('正在永久删除数据源…');
+  message('正在永久删除数据源…','pending');
   try{
     await api('/api/sources/'+encodeURIComponent(sourceId),{
       method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})
@@ -471,14 +472,14 @@ async function confirmDeleteSource(){
     selected=null;detail=null;serial++;
     try{
       await refresh('');
-      message('已永久删除 '+sourceName+'。历史会话、测试集和评估报告已保留。');
+      message('已永久删除 '+sourceName+'。历史会话、测试集和评估报告已保留。','success');
     }catch(error){
       $('detail-body').hidden=true;$('source-edit').hidden=true;$('source-analyze').hidden=true;
       $('detail-empty').hidden=false;$('detail-empty').textContent='请刷新数据源列表。';
-      message('数据源已删除，但列表刷新失败，请手动刷新。');
+      message('数据源已删除，但列表刷新失败，请手动刷新。','warning');
     }
   }catch(error){
-    message('删除失败：'+error.message);
+    message('删除失败：'+error.message,'error');
     $('source-delete-active').hidden=false;
     $('source-delete-active').textContent=error.message;
     if(error.message.includes('运行中的任务'))deleteCanProceed=false;
@@ -517,7 +518,7 @@ async function downloadSource(fmt){
   buttons.forEach(button=>button.disabled=true);
   const progress=$('source-export-progress');
   progress.textContent=fmt==='zip'?'正在生成备份…':'正在导出数据库…';progress.hidden=false;
-  message(fmt==='zip'?'正在生成完整数据源备份…':'正在导出数据库…');
+  message(fmt==='zip'?'正在生成完整数据源备份…':'正在导出数据库…','pending');
   let objectUrl;
   try{
     const response=await fetch('/api/sources/'+encodeURIComponent(id)+'/export/'+fmt,{cache:'no-store'});
@@ -531,9 +532,9 @@ async function downloadSource(fmt){
     document.body.append(link);link.click();link.remove();
     // Give the browser time to start consuming the object URL.
     const url=objectUrl;window.setTimeout(()=>URL.revokeObjectURL(url),1000);objectUrl=null;
-    exportDialog.close();message(fmt==='zip'?'备份生成成功，已开始下载。':'数据库导出成功，已开始下载。');
+    exportDialog.close();message(fmt==='zip'?'备份生成成功，已开始下载。':'数据库导出成功，已开始下载。','success');
   }catch(error){
-    errorNode.textContent=error.message;errorNode.hidden=false;message('导出失败：'+error.message);
+    errorNode.textContent=error.message;errorNode.hidden=false;message('导出失败：'+error.message,'error');
   }finally{
     if(objectUrl)URL.revokeObjectURL(objectUrl);
     progress.hidden=true;buttons.forEach(button=>button.disabled=false);setBusy(false);
@@ -553,6 +554,6 @@ $('source-delete-dialog').addEventListener('cancel',event=>{if(busy)event.preven
 $('source-delete-dialog').addEventListener('close',()=>{deleteCanProceed=false;$('source-delete-confirm').disabled=true;if(!busy&&detail)$('source-delete').focus();});
 $('source-table').addEventListener('change',preview);
 $('profile-save').addEventListener('click',saveProfileSemantics);
-$('source-refresh').addEventListener('click',()=>refresh().catch(e=>message('刷新失败：'+e.message)));
+$('source-refresh').addEventListener('click',()=>refresh().catch(e=>message('刷新失败：'+e.message,'error')));
 $('source-search').addEventListener('input',renderList);
-refresh().catch(e=>message('加载失败：'+e.message));
+refresh().catch(e=>message('加载失败：'+e.message,'error'));

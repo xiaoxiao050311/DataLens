@@ -65,6 +65,26 @@
     }
     const parser = new DOMParser();
     const doc = parser.parseFromString(await res.text(),'text/html');
+    if (doc.head) {
+      const style = doc.createElement('style');
+      style.setAttribute('data-notion-report', 'true');
+      style.textContent = [
+        'body{background:#f6f5f4;color:#31302e;font-family:Inter,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;line-height:1.7;}',
+        'main,.report,.container,article{background:#ffffff;border:1px solid #e6e6e6;border-radius:12px;color:#31302e;}',
+        'h1,h2,h3,h4{color:#1f1e1c;}',
+        'h2{border-bottom-color:#e6e6e6;}',
+        '.meta{color:#615d59;}',
+        '.note{background:#fff6ed;border:1px solid #f5d9bf;color:#9a4700;}',
+        'a{color:#0075de;}',
+        'table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;}',
+        'th,td{border:1px solid #e6e6e6;padding:8px 10px;}',
+        'th{background:#f6f5f4;color:#615d59;}',
+        'pre,code{background:#f6f5f4;color:#1f1e1c;border-color:#e6e6e6;font-family:"JetBrains Mono","Cascadia Mono",ui-monospace,Consolas,monospace;}',
+        '#report-charts svg{display:block;max-width:100%;height:auto;margin:12px 0;border:1px solid #e6e6e6;border-radius:12px;background:#ffffff;}',
+        '@media print{body{background:#ffffff;}main,.report,.container,article{border:0;}}'
+      ].join('\n');
+      doc.head.append(style);
+    }
     const section = doc.getElementById('report-charts');
     const charts = root.SalesCharts.buildChartSpecs(turn.query_results,generic,turn.question).charts;
     if (section && charts.length) {

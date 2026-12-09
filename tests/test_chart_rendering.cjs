@@ -330,3 +330,56 @@ test('each AI table exports only its own rendered cells, including formatted tex
   assert.equal(byClass(target,'ai-table-download').length,2);
   assert.equal(byClass(target,'ai-table-details').length,0);
 }));
+
+test('Notion theme palette and copy feedback preserve mock DOM compatibility', async () => {
+  const spec = charts.buildChartSpecs([query(['month','revenue_cny'],[['2025-01',10],['2025-02',20]])]).charts[0];
+  const lineSvg = charts.exportSVG(spec);
+  assert.match(lineSvg, /stroke="#0075de"/);
+  const donutSpec = charts.buildChartSpecs([query(['category','share_pct'],[['电子',60],['日用',40]])]).charts[0];
+  const donutSvg = charts.exportSVG(donutSpec);
+  assert.match(donutSvg, /stroke="#0075de"/);
+  assert.match(donutSvg, /stroke="#2a9d99"/);
+
+  const scope = frontendContext();
+  const code = fs.readFileSync(path.join(__dirname,'../src/sql_agent/static/chat.js'),'utf8');
+  scope.window.SalesCharts = null;
+  vm.runInContext(code.slice(0,code.indexOf('function bindChat()')),scope);
+  const turn = scope.renderTurn({id:9,question:'测试复制',answer:'真实答案',query_results:[],sql:[]});
+  const copyBtn = byClass(turn,'turn-action').find(btn => btn.textContent.includes('复制回答'));
+  assert.ok(copyBtn);
+  await copyBtn.handlers.click();
+  assert.equal(copyBtn.textContent, '已复制');
+
+  const chatScroll = new Element('div');
+  chatScroll.clientHeight = 400;
+  chatScroll.scrollHeight = 1000;
+  chatScroll.scrollTop = 580; // within 48px threshold
+  scope.byId = id => (id === 'chat-scroll' ? chatScroll : new Element('div'));
+  assert.equal(scope.isNearBottom(chatScroll), true);
+  scope.scrollBottom(false);
+  assert.equal(chatScroll.scrollTop, 1000);
+
+  chatScroll.scrollTop = 200; // user scrolled up
+  assert.equal(scope.isNearBottom(chatScroll), false);
+  scope.scrollBottom(false);
+  assert.equal(chatScroll.scrollTop, 200);
+
+  // Verify applySession('if-near-bottom') samples scroll position AFTER async loadSourceUnits()
+  scope.request = async () => ({columns:[], rows:[], tables:[]});
+  const asyncChatScroll = new Element('div');
+  asyncChatScroll.clientHeight = 400;
+  asyncChatScroll.scrollHeight = 1000;
+  asyncChatScroll.scrollTop = 580; // initially near bottom
+  scope.byId = id => {
+    if (id === 'chat-scroll') return asyncChatScroll;
+    return new Element('div');
+  };
+  scope.document = {...document, querySelectorAll: () => []};
+  scope.localStorage = {setItem:()=>{}, removeItem:()=>{}};
+  scope.loadSourceUnits = async () => {
+    // User scrolls up while awaiting source units
+    asyncChatScroll.scrollTop = 120;
+  };
+  await scope.applySession({session_id:'s1',source_id:'src1',turn_count:1,turns:[{id:1,question:'q',answer:'a',query_results:[],sql:[]}]}, 'if-near-bottom');
+  assert.equal(asyncChatScroll.scrollTop, 120);
+});

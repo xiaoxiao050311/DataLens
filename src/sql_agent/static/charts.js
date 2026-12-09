@@ -7,7 +7,7 @@
   const MAX_TIME_POINTS = 36;
   const MAX_CATEGORY_POINTS = 24;
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const palette = ['#3569dc', '#5d83e2', '#8aa7ed', '#3f8fbd', '#b57a39', '#8a6aa6', '#637f47', '#b15860'];
+  const palette = ['#0075de', '#2a9d99', '#dd5b00', '#7e57c2', '#1aae39', '#62aef0', '#d9489b', '#8d6e63'];
 
   const readableNames = {
     month: '月份', year: '年份', day: '日期', date: '日期', city: '城市',
@@ -223,7 +223,7 @@
 
   function renderLine(figure, spec, labelName = readable, metricName = labelName(spec.metric), unit = '') {
     const width = 540, height = 184;
-    const left = 65, top = 16, right = 20, bottom = 34;
+    const left = 65, top = 16, right = 24, bottom = 34;
     const points = spec.points;
     const [low, high] = valueDomain(points);
     const minX = points[0].x, maxX = points[points.length - 1].x;
@@ -362,14 +362,14 @@
       const chars = Array.from(String(value));
       return chars.length > limit ? chars.slice(0,limit-1).join('')+'…' : chars.join('');
     };
-    const width = 960, points = spec.points, blue = '#3569dc', muted = '#647895';
+    const width = 960, points = spec.points, blue = '#0075de', ink = '#1f1e1c', muted = '#615d59', grid = '#e6e6e6', zeroColor = '#a39e98', track = '#f6f5f4', negative = '#78746e';
     const height = spec.kind === 'bar' ? Math.max(270, 135 + 32 * points.length) : 440;
     const out = [];
-    const txt = (x,y,value,size=16,color='#203653',anchor='start',limit=100) =>
+    const txt = (x,y,value,size=16,color=ink,anchor='start',limit=100) =>
       '<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+color+'" text-anchor="'+anchor+'"><title>'+escape(value)+'</title>'+escape(clip(value,limit))+'</text>';
-    const line = (x1,y1,x2,y2,color='#e2e8f3') => '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'"/>';
-    const rect = (x,y,w,h,color) => '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+color+'" rx="3"/>';
-    out.push(rect(0,0,width,height,'#ffffff'), txt(30,37,metricName,24,blue,'start',45),
+    const line = (x1,y1,x2,y2,color=grid) => '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'"/>';
+    const rect = (x,y,w,h,color) => '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+color+'" rx="4"/>';
+    out.push(rect(0,0,width,height,'#ffffff'), txt(30,37,metricName,24,ink,'start',45),
       txt(30,65,'查询 '+(spec.queryIndex+1)+' · '+name(spec.dimension)+' · 字段：'+spec.metric,14,muted,'start',65));
     const [low,high] = valueDomain(points);
     if (spec.kind === 'line') {
@@ -379,7 +379,7 @@
         const v=i===4?high:low+(high-low)*(i/4);
         out.push(line(l,y(v),r,y(v)),txt(l-10,y(v)+5,formatAxis(v),14,muted,'end'));
       }
-      if(low<0&&high>0) out.push(line(l,y(0),r,y(0),muted));
+      if(low<0&&high>0) out.push(line(l,y(0),r,y(0),zeroColor));
       let path='', connected=false;
       for(const p of points){
         if(p.value===null){connected=false;continue;}
@@ -399,10 +399,10 @@
       const l=310,r=785,x=v=>l+(v-low)/(high-low)*(r-l),zero=x(0);
       points.forEach((p,i)=>{
         const y=92+i*32;
-        out.push(txt(30,y+16,p.label,15,'#203653','start',17),rect(l,y,r-l,19,'#f0f4fb'));
-        if(p.value!==null)out.push(rect(Math.min(zero,x(p.value)),y,Math.abs(x(p.value)-zero),19,p.value<0?'#b15860':blue));
-        if(low<0&&high>0)out.push(line(zero,y-2,zero,y+21,muted));
-        out.push(txt(930,y+16,formatValue(p.value)+(unit?' '+unit:''),15,'#203653','end',24));
+        out.push(txt(30,y+16,p.label,15,ink,'start',17),rect(l,y,r-l,19,track));
+        if(p.value!==null)out.push(rect(Math.min(zero,x(p.value)),y,Math.abs(x(p.value)-zero),19,p.value<0?negative:blue));
+        if(low<0&&high>0)out.push(line(zero,y-2,zero,y+21,zeroColor));
+        out.push(txt(930,y+16,formatValue(p.value)+(unit?' '+unit:''),15,ink,'end',24));
       });
     } else {
       const radius=117,circ=2*Math.PI*radius,total=points.reduce((a,p)=>a+p.percent,0);
@@ -414,13 +414,13 @@
         const detail=countMode?formatValue(p.value)+'（'+formatValue(p.percent)+'%）':formatValue(p.percent)+'%';
         out.push('<circle cx="205" cy="239" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="52" stroke-dasharray="'+length+' '+(circ-length)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 205 239)"><title>'+escape(p.label+'：'+detail)+'</title></circle>');
         offset+=length;
-        out.push(rect(410,y-13,18,18,color),txt(443,y+1,p.label,16,'#203653','start',24),txt(925,y+1,detail,16,'#203653','end',22));
+        out.push(rect(410,y-13,18,18,color),txt(443,y+1,p.label,16,ink,'start',24),txt(925,y+1,detail,16,ink,'end',22));
       });
-      out.push(txt(205,240,countMode?formatValue(totalValue):formatValue(total)+'%',23,blue,'middle'),
+      out.push(txt(205,240,countMode?formatValue(totalValue):formatValue(total)+'%',23,ink,'middle'),
         txt(205,264,countMode?'合计数量':'返回比例合计',14,muted,'middle'));
     }
     out.push(txt(30,height-12,'SQL Analyst Agent · 图表基于已保存的数据库查询结果生成；原始字段和值可在查询结果中核对。',13,muted,'start',100));
-    return '<svg xmlns="'+SVG_NS+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>'+escape(metricName)+'</title>'+out.join('')+'</svg>';
+    return '<svg xmlns="'+SVG_NS+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" font-family="Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>'+escape(metricName)+'</title>'+out.join('')+'</svg>';
   }
 
   function renderCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}, question = '') {

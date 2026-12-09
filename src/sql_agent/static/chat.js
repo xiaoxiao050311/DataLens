@@ -25,9 +25,10 @@ function brandAvatar() {
   return avatar;
 }
 function actionButton(label, iconName, handler) {
-  const button = node('button', 'turn-action', label);
+  const button = node('button', 'turn-action');
   button.type = 'button';
-  button.prepend(icon(iconName));
+  const labelNode = node('span', 'turn-action-label', label);
+  button.append(icon(iconName), labelNode);
   button.addEventListener('click', handler);
   return button;
 }
@@ -37,11 +38,15 @@ function remember() {
     else localStorage.removeItem(storageKey);
   } catch (_) { /* sidebar remains usable without localStorage */ }
 }
-function scrollBottom() {
-  requestAnimationFrame(() => {
-    const panel = byId('chat-scroll');
-    panel.scrollTop = panel.scrollHeight;
-  });
+function isNearBottom(panel, threshold = 48) {
+  if (!panel || typeof panel.clientHeight !== 'number' || typeof panel.scrollHeight !== 'number') return true;
+  return panel.scrollHeight - panel.clientHeight - (panel.scrollTop || 0) <= threshold;
+}
+function scrollBottom(force = false) {
+  const panel = byId('chat-scroll');
+  if (!panel) return;
+  if (!force && !isNearBottom(panel)) return;
+  panel.scrollTop = panel.scrollHeight;
 }
 function setDrawer(open) {
   byId('sidebar').classList.toggle('drawer-open', open);
@@ -284,11 +289,25 @@ function renderTurn(turn) {
   const sql = node('div', 'turn-sql');
   renderSql(sql, turn.query_results, turn.sql);
   const actions = node('div', 'turn-actions');
+  let copyTimer = null;
   const copy = actionButton('复制回答', 'copy', async () => {
-    try { await navigator.clipboard.writeText(stripModelGeneratedSvg(turn.answer)); }
+    try {
+      await (typeof copyTextSafe === 'function'
+        ? copyTextSafe(stripModelGeneratedSvg(turn.answer))
+        : navigator.clipboard.writeText(stripModelGeneratedSvg(turn.answer)));
+      const labelNode = Array.from(copy.children || []).find(child => child && child.className === 'turn-action-label');
+      if (labelNode) labelNode.textContent = '已复制';
+      if (typeof copy.classList?.add === 'function') copy.classList.add('copied');
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        if (labelNode) labelNode.textContent = '复制回答';
+        if (typeof copy.classList?.remove === 'function') copy.classList.remove('copied');
+        copyTimer = null;
+      }, 1500);
+    }
     catch (_) { messageError('复制失败，请手动选择回答文本。'); }
   });
-  const remove = actionButton('删除问答', 'trash', () => deleteTurn(turn.id));
+  const remove = actionButton('删除问答', 'trash', () => deleteTurn(turn.id, remove));
   copy.disabled = remove.disabled = chatState.busy;
   actions.append(copy, remove);
   if (exporter && session) {
@@ -322,7 +341,7 @@ function renderTranscript() {
   byId('messages').replaceChildren(...chatState.turns.map(renderTurn));
   renderHeader();
 }
-async function applySession(session) {
+async function applySession(session, scrollBehavior = 'bottom') {
   chatState.active = session;
   if (session) chatState.sourceId = session.source_id || '';
   else if (!chatState.sources.some(s => s.id === chatState.sourceId && !s.archived)) {
@@ -341,8 +360,13 @@ async function applySession(session) {
       : '');
   remember();
   renderSidebar();
+  const pinnedBeforeRender = scrollBehavior === 'if-near-bottom'
+    ? isNearBottom(byId('chat-scroll'))
+    : false;
   renderTranscript();
-  scrollBottom();
+  if (scrollBehavior === 'bottom' || (scrollBehavior === 'if-near-bottom' && pinnedBeforeRender)) {
+    scrollBottom(true);
+  }
 }
 async function getSessions() {
   try {
@@ -434,10 +458,19 @@ async function refreshAfterDeletion(sessionId) {
   const exists = chatState.sessions.some(s => s.session_id === sessionId);
   await applySession(exists ? await request('/api/conversations/' + encodeURIComponent(sessionId)) : null);
 }
-async function deleteTurn(id) {
-  if (chatState.busy || !window.confirm('确定删除这轮问答？它也将从后续上下文中移除。')) return;
-  setBusy(true);
+async function deleteTurn(id, trigger = null) {
+  if (chatState.busy || !chatState.active) return;
   const sessionId = chatState.active.session_id;
+  const ok = window.showConfirmDialog
+    ? await window.showConfirmDialog({
+        title: '删除问答',
+        message: '确定删除这轮问答？它也将从后续上下文中移除。',
+        confirmText: '确认删除',
+        trigger
+      })
+    : window.confirm('确定删除这轮问答？它也将从后续上下文中移除。');
+  if (!ok || chatState.busy || chatState.active?.session_id !== sessionId) return;
+  setBusy(true);
   try {
     await request('/api/history/' + id, {method:'DELETE'});
     await refreshAfterDeletion(sessionId);
@@ -445,10 +478,23 @@ async function deleteTurn(id) {
   finally { setBusy(false); }
 }
 async function deleteSession() {
-  if (chatState.busy || !chatState.active || !window.confirm('确定删除整个会话及其中所有查询记录？删除后无法恢复。')) return;
+  if (chatState.busy || !chatState.active) return;
+  const sessionId = chatState.active.session_id;
+  const actionsMenu = byId('chat-actions');
+  if (actionsMenu) actionsMenu.open = false;
+  const trigger = actionsMenu?.querySelector?.('summary') || null;
+  const ok = window.showConfirmDialog
+    ? await window.showConfirmDialog({
+        title: '删除整个会话',
+        message: '确定删除整个会话及其中所有查询记录？删除后无法恢复。',
+        confirmText: '确认删除',
+        trigger
+      })
+    : window.confirm('确定删除整个会话及其中所有查询记录？删除后无法恢复。');
+  if (!ok || chatState.busy || chatState.active?.session_id !== sessionId) return;
   setBusy(true);
   try {
-    await request('/api/conversations/' + encodeURIComponent(chatState.active.session_id), {method:'DELETE'});
+    await request('/api/conversations/' + encodeURIComponent(sessionId), {method:'DELETE'});
     await applySession(null);
     await getSessions();
   } catch (error) { messageError('删除会话失败：' + error.message); }
@@ -538,18 +584,24 @@ async function streamQuestion(payload, pending, run) {
         } else if (event.type === 'error') {
           throw new Error(event.detail || '分析失败');
         } else if (event.type === 'delta') {
+          const panel = byId('chat-scroll');
+          const wasHidden = pending.preview.hidden;
+          const pinnedBeforeReveal = wasHidden ? isNearBottom(panel) : false;
           pending.preview.hidden = pending.caption.hidden = false;
+          if (wasHidden && pinnedBeforeReveal) scrollBottom(true);
           pending.label.textContent = '正在接收模型输出';
           pending.text += event.text;
           if (!pending.renderScheduled) {
             pending.renderScheduled = true;
             requestAnimationFrame(() => {
               pending.renderScheduled = false;
+              const pinned = isNearBottom(byId('chat-scroll'));
               if (!pending.preview.hidden) renderAnswer(pending.preview, pending.text);
-              scrollBottom();
+              if (pinned) scrollBottom(true);
             });
           }
         } else {
+          const pinned = isNearBottom(byId('chat-scroll'));
           const label = stepLabel(event);
           if (label) {
             appendTraceStep(pending.steps, event);
@@ -560,7 +612,7 @@ async function streamQuestion(payload, pending, run) {
             pending.preview.textContent = '';
             pending.preview.hidden = pending.caption.hidden = true;
           }
-          scrollBottom();
+          if (pinned) scrollBottom(true);
         }
       }
     }
@@ -595,7 +647,7 @@ async function submitQuestion(event) {
   activeRun = run;
   const pending = pendingTurn(question);
   byId('messages').append(pending.group);
-  scrollBottom();
+  scrollBottom(true);
   const start = performance.now();
   const duration = () => {
     const seconds = Math.floor((performance.now() - start) / 1000);
@@ -609,31 +661,37 @@ async function submitQuestion(event) {
     chatState.turns.push(result);
     chatState.total++;
     remember();
+    const pinnedOnFinish = isNearBottom(byId('chat-scroll'));
     const completed = renderTurn(result);
     const completedTrace = completed.querySelector('.execution-trace');
     if (completedTrace) completedTrace.open = pending.details.open;
     pending.group.replaceWith(completed);
     renderHeader();
     renderSidebar();
-    scrollBottom();
+    if (pinnedOnFinish) scrollBottom(true);
     // Reconcile server metadata; don't lose the answer if the list refresh fails.
     if (await getSessions()) {
       const current = chatState.sessions.find(s => s.session_id === result.session_id);
       if (current) {
         chatState.active.title = current.title;
         if (current.turn_count !== chatState.total) {
-          try { await applySession(await request('/api/conversations/' + encodeURIComponent(result.session_id))); }
+          try {
+            const refreshed = await request('/api/conversations/' + encodeURIComponent(result.session_id));
+            await applySession(refreshed, 'if-near-bottom');
+          }
           catch (error) { showNotice('回答已保存，但会话同步失败：' + error.message); }
         } else renderHeader();
       }
     }
   } catch (error) {
+    const pinnedOnError = isNearBottom(byId('chat-scroll'));
     pending.group.remove();
     byId('chat-empty').hidden = chatState.turns.length > 0;
     input.value = question;
     resizeComposer();
-    messageError((error.stopped ? '已停止生成，未保存不完整的问答' : '分析失败：' + error.message) + '。输入已保留，可重试。');
-    scrollBottom();
+    const detail = error.stopped ? '已停止生成，未保存不完整的问答' : '分析失败：' + String(error.message || '').replace(/[。.]\s*$/, '');
+    messageError(detail + '。输入已保留，可重试。');
+    if (pinnedOnError) scrollBottom(true);
   } finally {
     clearInterval(timer);
     setBusy(false);

@@ -11,7 +11,7 @@
     catalog:null, selected:new Map(), cases:[], safetyCases:[], custom:new Set(),
     sources:[], sourceId:null, datasets:[], dataset:null, caseSelections:new Map(), preview:null, editingCaseId:null, editingDatasetId:null,
     historySelection:new Set(), run:null, activeRun:null, history:[], selectedHistoryId:null,
-    mode:'live', busy:false, historyBusy:false, historyDeleting:false, followRun:true, datasetGeneration:0, dialogGeneration:0, pollBusy:false, generation:0, safetyCount:0, maxModels:4,
+    mode:'live', busy:false, historyBusy:false, historyDeleting:false, datasetDeleting:false, caseDeleting:false, followRun:true, datasetGeneration:0, dialogGeneration:0, pollBusy:false, generation:0, safetyCount:0, maxModels:4,
     comparisonSort:{key:'overall',direction:'desc'}
   };
   const categories = {};
@@ -60,7 +60,7 @@
     $('eval-dataset-create').disabled = locked || !currentSource || currentSource.deleted || currentSource.archived;
     $('eval-dataset-rename').disabled = locked || !state.dataset;
     $('eval-dataset-duplicate').disabled = locked || !state.dataset || !state.dataset.source_available || state.dataset.source_archived;
-    $('eval-dataset-delete').disabled = locked || !state.dataset;
+    $('eval-dataset-delete').disabled = locked || !state.dataset || state.datasetDeleting;
     $('eval-case-add').disabled = locked || stale;
     $('eval-case-select-all').disabled = locked || stale || !state.cases.length;
     $('eval-case-list').querySelectorAll('input[type=checkbox]').forEach(el => {
@@ -68,7 +68,7 @@
       el.disabled = locked || stale || Boolean(item?.needs_confirmation || (item?.reference_sql && !item?.expected_result));
     });
     $('eval-case-list').querySelectorAll('[data-case-edit],[data-case-delete]').forEach(el => {
-      el.disabled = locked || (stale && el.hasAttribute('data-case-edit'));
+      el.disabled = locked || (stale && el.hasAttribute('data-case-edit')) || (state.caseDeleting && el.hasAttribute('data-case-delete'));
     });
     $('eval-model-list').querySelectorAll('input').forEach(el => {
       el.disabled = locked || (!el.checked && state.selected.size >= state.maxModels);
@@ -360,15 +360,31 @@
   }
 
   async function deleteDataset() {
-    if (!state.dataset || !window.confirm('删除这个测试集？已生成的评估历史不会删除。')) return;
+    const target = state.dataset;
+    if (state.datasetDeleting || !target) return;
+    const ok = window.showConfirmDialog
+      ? await window.showConfirmDialog({
+          title: '删除自定义测试集',
+          message: '删除测试集「' + target.name + '」？已生成的评估历史报告不会删除。',
+          confirmText: '确认删除',
+          trigger: $('eval-dataset-delete')
+        })
+      : window.confirm('删除这个测试集？已生成的评估历史不会删除。');
+    if (!ok || state.datasetDeleting || !state.dataset || state.dataset.id !== target.id) return;
+    state.datasetDeleting = true;
+    updateConfig();
     try {
-      const id = state.dataset.id;
+      const id = target.id;
       await api('/api/evaluation/datasets/' + encodeURIComponent(id),undefined,'DELETE');
       state.caseSelections.delete(id);
       state.dataset = null;
       await loadDatasetCatalog();
       notice('');
     } catch (error) { notice(error.message); }
+    finally {
+      state.datasetDeleting = false;
+      updateConfig();
+    }
   }
 
   function clearCasePreview() {
@@ -506,15 +522,31 @@
     finally { $('eval-case-save-unscored').disabled=false; }
   }
 
-  async function deleteCase(caseId) {
-    if (!state.dataset || !window.confirm('删除这道测试题？')) return;
+  async function deleteCase(caseId, trigger = null) {
+    const datasetId = state.dataset?.id;
+    if (state.caseDeleting || !datasetId) return;
+    const ok = window.showConfirmDialog
+      ? await window.showConfirmDialog({
+          title: '删除测试题',
+          message: '确定删除这道测试题？此操作无法撤销。',
+          confirmText: '确认删除',
+          trigger
+        })
+      : window.confirm('删除这道测试题？');
+    if (!ok || state.caseDeleting || !state.dataset || state.dataset.id !== datasetId) return;
+    state.caseDeleting = true;
+    updateConfig();
     try {
-      await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) +
+      await api('/api/evaluation/datasets/' + encodeURIComponent(datasetId) +
         '/cases/' + encodeURIComponent(caseId),undefined,'DELETE');
       state.custom.delete(caseId);
-      await loadDatasetCatalog(state.dataset.id);
+      await loadDatasetCatalog(datasetId);
       notice('');
     } catch (error) { notice(error.message); }
+    finally {
+      state.caseDeleting = false;
+      updateConfig();
+    }
   }
 
   function selectAllVisibleCases() {
@@ -887,8 +919,15 @@
         make('span',new Date(item.created_at).toLocaleString('zh-CN')+' · '+(labels[item.status]||item.status),'eval-history-date'));
       button.addEventListener('click',()=>selectHistory(item.id));
       const remove=make('button','×','icon-btn danger eval-history-remove');remove.type='button';
+      remove.dataset.runId=item.id;
       remove.setAttribute('aria-label','删除历史 '+title);remove.title='删除此报告';remove.disabled=state.historyDeleting;
-      remove.addEventListener('click',()=>deleteHistory(false,[item.id]));
+      remove.addEventListener('click',()=>deleteHistory(
+        false,
+        [item.id],
+        () => (remove.isConnected
+          ? remove
+          : [...$('eval-history-list').querySelectorAll('.eval-history-remove')].find(btn => btn.dataset.runId === item.id) || $('eval-history-search'))
+      ));
       row.append(checkbox,button,remove);return row;
     }));
     $('eval-history-count').textContent=String(state.history.length);
@@ -909,12 +948,23 @@
     for(const item of items) {if(all)state.historySelection.delete(item.id);else state.historySelection.add(item.id);}
     renderHistory();
   }
-  async function deleteHistory(clear, ids=[...state.historySelection]) {
-    if(state.historyDeleting||(!clear&&!ids.length)|| (clear&&active()))return;
-    if(!window.confirm(clear?'清空评估中心的全部报告（包括未显示的记录）？此操作不可撤销，不会删除测试集或其他归档文件。':'删除 '+ids.length+' 份评估报告？此操作不可撤销，不会删除测试集。'))return;
+  async function deleteHistory(clear, ids=[...state.historySelection], trigger=null) {
+    const targetIds = [...ids];
+    if(state.historyDeleting||(!clear&&!targetIds.length)||(clear&&active()))return;
+    const ok = window.showConfirmDialog
+      ? await window.showConfirmDialog({
+          title: clear ? '清空全部评估报告' : '删除评估报告',
+          message: clear
+            ? '清空评估中心的全部报告（包括未显示的记录）？此操作不可撤销，不会删除测试集或其他归档文件。'
+            : '删除选中的 ' + targetIds.length + ' 份评估报告？此操作不可撤销，不会删除测试集。',
+          confirmText: clear ? '确认清空' : '确认删除',
+          trigger: trigger || (clear ? $('eval-history-clear-all') : $('eval-history-delete-selected'))
+        })
+      : window.confirm(clear?'清空评估中心的全部报告（包括未显示的记录）？此操作不可撤销，不会删除测试集或其他归档文件。':'删除 '+targetIds.length+' 份评估报告？此操作不可撤销，不会删除测试集。');
+    if(!ok||state.historyDeleting||(!clear&&!targetIds.length)||(clear&&active()))return;
     state.historyDeleting=true;state.generation++;renderHistory();
     try {
-      const data=await api('/api/evaluation/history/delete',clear?{clear_all:true}:{run_ids:ids});
+      const data=await api('/api/evaluation/history/delete',clear?{clear_all:true}:{run_ids:targetIds});
       const deleted=new Set(data.deleted);
       for(const id of deleted)state.historySelection.delete(id);
       if(deleted.has(state.activeRun?.id))state.activeRun=null;
@@ -1035,7 +1085,7 @@
     const edit=event.target.closest('[data-case-edit]');
     const remove=event.target.closest('[data-case-delete]');
     if(edit)openCaseDialog(edit.dataset.caseEdit);
-    else if(remove)deleteCase(remove.dataset.caseDelete);
+    else if(remove)deleteCase(remove.dataset.caseDelete, remove);
   });
   $('eval-category').addEventListener('change',renderCases);
   $('eval-case-suggest').addEventListener('click',suggestSql);
@@ -1059,8 +1109,8 @@
   for(const id of ['eval-history-mode','eval-history-status','eval-history-sort'])$(id).addEventListener('change',renderHistory);
   $('eval-case-dialog').addEventListener('close',clearCasePreview);
   $('eval-history-select-all').addEventListener('click',toggleHistorySelection);
-  $('eval-history-delete-selected').addEventListener('click',()=>deleteHistory(false));
-  $('eval-history-clear-all').addEventListener('click',()=>deleteHistory(true));
+  $('eval-history-delete-selected').addEventListener('click',()=>deleteHistory(false,undefined,$('eval-history-delete-selected')));
+  $('eval-history-clear-all').addEventListener('click',()=>deleteHistory(true,undefined,$('eval-history-clear-all')));
   $('eval-cancel').addEventListener('click',cancel);
   document.querySelectorAll('#eval-comparison [data-sort]').forEach(button=>button.addEventListener('click',()=>{
     const key=button.dataset.sort;

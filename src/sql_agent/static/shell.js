@@ -146,6 +146,135 @@
     }
   }
 
+  let activeConfirmPromise = null;
+
+  function ensureConfirmDialog() {
+    let dialog = document.getElementById('app-confirm-dialog');
+    if (dialog) return dialog;
+    dialog = document.createElement('dialog');
+    dialog.id = 'app-confirm-dialog';
+    dialog.className = 'app-confirm-dialog';
+    dialog.setAttribute('aria-labelledby', 'app-confirm-title');
+    dialog.setAttribute('aria-describedby', 'app-confirm-message');
+
+    const card = document.createElement('div');
+    card.className = 'app-confirm-card';
+
+    const header = document.createElement('div');
+    header.className = 'app-confirm-header';
+    const title = document.createElement('h2');
+    title.id = 'app-confirm-title';
+    title.className = 'app-confirm-title';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'icon-button app-confirm-close';
+    closeBtn.setAttribute('aria-label', '关闭');
+    closeBtn.textContent = '×';
+    header.append(title, closeBtn);
+
+    const message = document.createElement('p');
+    message.id = 'app-confirm-message';
+    message.className = 'app-confirm-message';
+
+    const actions = document.createElement('div');
+    actions.className = 'app-confirm-actions';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'secondary app-confirm-cancel';
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'button';
+    submitBtn.className = 'primary app-confirm-submit';
+    actions.append(cancelBtn, submitBtn);
+
+    card.append(header, message, actions);
+    dialog.append(card);
+    document.body.append(dialog);
+    return dialog;
+  }
+
+  window.showConfirmDialog = function showConfirmDialog(options = {}) {
+    const titleText = options.title || '确认操作';
+    const messageText = options.message || '';
+    const confirmText = options.confirmText || '确认';
+    const cancelText = options.cancelText || '取消';
+    const danger = options.danger !== false;
+    const triggerResolver = typeof options.trigger === 'function' ? options.trigger : null;
+    const triggerElement = !triggerResolver && options.trigger instanceof HTMLElement
+      ? options.trigger
+      : (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+
+    if (typeof document === 'undefined' || !document.body) {
+      return Promise.resolve(false);
+    }
+    const dialog = ensureConfirmDialog();
+    if (typeof dialog.showModal !== 'function') {
+      return Promise.resolve(window.confirm(messageText || titleText));
+    }
+    if (activeConfirmPromise || dialog.open) {
+      return Promise.resolve(false);
+    }
+
+    dialog.querySelector('#app-confirm-title').textContent = titleText;
+    dialog.querySelector('#app-confirm-message').textContent = messageText;
+    const cancelBtn = dialog.querySelector('.app-confirm-cancel');
+    const closeBtn = dialog.querySelector('.app-confirm-close');
+    const submitBtn = dialog.querySelector('.app-confirm-submit');
+    cancelBtn.textContent = cancelText;
+    submitBtn.textContent = confirmText;
+    submitBtn.classList.toggle('danger', danger);
+
+    activeConfirmPromise = new Promise(resolve => {
+      let settled = false;
+      function cleanup() {
+        cancelBtn.removeEventListener('click', onCancel);
+        closeBtn.removeEventListener('click', onCancel);
+        submitBtn.removeEventListener('click', onConfirm);
+        dialog.removeEventListener('cancel', onNativeCancel);
+        dialog.removeEventListener('click', onBackdropClick);
+        dialog.removeEventListener('close', onNativeClose);
+      }
+      function finish(accepted) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (dialog.open) dialog.close();
+        activeConfirmPromise = null;
+        const focusTarget = triggerResolver ? triggerResolver() : triggerElement;
+        if (focusTarget && focusTarget.isConnected && !focusTarget.disabled && focusTarget.getClientRects().length > 0) {
+          focusTarget.focus();
+        }
+        resolve(accepted);
+      }
+      function onCancel() { finish(false); }
+      function onConfirm() { finish(true); }
+      function onNativeCancel(event) {
+        event.preventDefault();
+        finish(false);
+      }
+      function onNativeClose() {
+        finish(false);
+      }
+      function onBackdropClick(event) {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+          finish(false);
+        }
+      }
+
+      cancelBtn.addEventListener('click', onCancel);
+      closeBtn.addEventListener('click', onCancel);
+      submitBtn.addEventListener('click', onConfirm);
+      dialog.addEventListener('cancel', onNativeCancel);
+      dialog.addEventListener('click', onBackdropClick);
+      dialog.addEventListener('close', onNativeClose);
+
+      dialog.showModal();
+      cancelBtn.focus();
+    });
+    return activeConfirmPromise;
+  };
+
   bindScrollSpy(
     document.querySelector('.eval-context .context-nav'),
     document.querySelector('.eval-main')

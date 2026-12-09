@@ -275,19 +275,50 @@ function renderQueryResults(target, queries, collapse = true, onDownload = null)
   target.append(details);
 }
 
+async function copyTextSafe(text) {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch (_) { /* fall back to execCommand when clipboard API is unavailable */ }
+  }
+  if (typeof document !== 'undefined' && document.body && typeof document.execCommand === 'function') {
+    const helper = document.createElement('textarea');
+    helper.value = text;
+    helper.setAttribute('readonly', '');
+    helper.style.position = 'fixed';
+    helper.style.opacity = '0';
+    helper.style.pointerEvents = 'none';
+    document.body.append(helper);
+    helper.select();
+    const ok = document.execCommand('copy');
+    helper.remove();
+    if (ok) return;
+  }
+  throw new Error('copy failed');
+}
+
 function sqlCopyButton(query) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'copy-sql';
   button.textContent = '复制 SQL';
+  let timer = null;
   button.addEventListener('click', async () => {
+    if (timer) clearTimeout(timer);
     try {
-      await navigator.clipboard.writeText(query);
+      await copyTextSafe(query);
       button.textContent = '已复制';
+      if (typeof button.classList?.add === 'function') button.classList.add('copied');
     } catch (_) {
       button.textContent = '复制失败，请手动选择';
+      if (typeof button.classList?.remove === 'function') button.classList.remove('copied');
     }
-    setTimeout(() => { button.textContent = '复制 SQL'; }, 1500);
+    timer = setTimeout(() => {
+      button.textContent = '复制 SQL';
+      if (typeof button.classList?.remove === 'function') button.classList.remove('copied');
+      timer = null;
+    }, 1500);
   });
   return button;
 }
