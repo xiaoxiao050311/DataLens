@@ -100,4 +100,4 @@ jobs:
         run: '& ".\.venv\Scripts\python.exe" -m sql_agent.evaluation --guardrails-only'
       - name: Cold-start the actual Windows launcher
         shell: pwsh
-        run: '& ".\.venv\Scripts\python.exe" -m pip show sql-analyst-agent; pwsh -NoProfile -File tests/windows_startup_smoke.ps1'
+        run: pwsh -NoProfile -File tests/windows_startup_smoke.ps1
