@@ -107,7 +107,13 @@ def test_query_size_parser_limits_and_function_names():
     from sql_agent.guardrails import MAX_SQL_CHARS
     assert check_read_only("SELECT 'load_extension' AS writefile")
     assert check_read_only("SELECT 1 AS readfile_count")
-    for query in ["SELECT \"load_extension\"('evil')", "SELECT readfile('secret')"]:
+    for query in [
+        "SELECT \"load_extension\"('evil')",
+        "SELECT readfile('secret')",
+        "SELECT writefile('secret', 'x')",
+        "SELECT edit('secret')",
+        "SELECT fts3_tokenizer('simple')",
+    ]:
         with pytest.raises(SQLGuardError) as exc:
             check_read_only(query)
         assert exc.value.code == "POLICY_DENIED"
