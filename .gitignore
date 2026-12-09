@@ -36,3 +36,6 @@ venv/
 # Private imported datasets and metadata
 /data/sources/
 /data/evaluation_sets/
+
+# Local AI agent session context (not tracked in Git)
+.agent-context/
