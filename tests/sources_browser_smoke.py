@@ -382,6 +382,38 @@ def run():
                 expect(page.locator('#eval-start')).to_be_disabled()
                 expect(page.locator('#eval-dataset-create')).to_be_disabled()
                 expect(page.locator('#eval-dataset-delete')).to_be_enabled()
+                # E8: download both portable formats and restore through the same import UI.
+                page.goto(url+'/sources')
+                page.locator('.source-item[title="质量数据"]').click()
+                expect(page.locator('#detail-title')).to_have_text('质量数据')
+                page.locator('#source-export').click()
+                expect(page.locator('#source-export-dialog')).to_be_visible()
+                with page.expect_download() as raw_info:
+                    page.locator('#source-export-db').click()
+                raw=raw_info.value
+                assert raw.suggested_filename.endswith('.db')
+                assert Path(raw.path()).read_bytes()[:16] == b'SQLite format 3\\x00'
+                expect(page.locator('#source-export-dialog')).to_be_hidden()
+                page.locator('#source-export').click()
+                with page.expect_download() as backup_info:
+                    page.locator('#source-export-zip').click()
+                backup=backup_info.value
+                assert backup.suggested_filename.endswith('.zip')
+                backup_path=root/'portable.zip'
+                backup.save_as(backup_path)
+                expect(page.locator('#source-export-dialog')).to_be_hidden()
+                page.locator('#source-file').set_input_files(str(backup_path))
+                expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
+                page.locator('#source-name').fill('恢复质量数据')
+                page.locator('#source-upload-button').click()
+                expect(page.locator('#detail-title')).to_have_text('恢复质量数据')
+                expect(page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.profile-status')).to_have_text('已确认')
+                expect(page.locator('.source-item[title="质量数据"]')).to_have_count(1)
+                page.locator('#source-analyze').click()
+                expect(page.locator('#chat-source option:checked')).to_have_text('恢复质量数据')
+                page.goto(url+'/evaluation')
+                page.locator('#eval-source-switch').click()
+                expect(page.locator('#eval-source-menu')).to_contain_text('恢复质量数据')
                 assert not errors,errors
                 browser.close()
                 print('V1.9 browser smoke: CSV/XLSX import, multi-sheet preview, field quality, semantic drafts and source binding passed')

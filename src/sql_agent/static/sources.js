@@ -50,6 +50,7 @@ const sourceFile=$('source-file');
 const sourceFileName=$('source-file-name');
 function syncSourceFileName() {
   sourceFileName.textContent=sourceFile.files?.[0]?.name || '未选择文件';
+  $('source-upload-button').textContent=sourceFile.files?.[0]?.name.toLowerCase().endsWith('.zip')?'恢复备份':'导入数据';
 }
 sourceFile.addEventListener('change',syncSourceFileName);
 async function api(path,options={}) {
@@ -384,15 +385,17 @@ async function preview(){
 $('source-upload').addEventListener('submit',async event=>{
   event.preventDefault();if(busy)return;const file=sourceFile.files[0];if(!file){message('请选择要导入的数据文件。');return;}
   const suffix=file.name.split('.').pop().toLowerCase();
-  if(!['csv','xlsx','db','sqlite','sqlite3'].includes(suffix)){message('请选择 CSV、XLSX 或 SQLite 数据库文件。');return;}
-  const maxMiB=['db','sqlite','sqlite3'].includes(suffix)?50:10;
+  if(!['csv','xlsx','db','sqlite','sqlite3','zip'].includes(suffix)){message('请选择 CSV、XLSX、SQLite 或数据源备份 ZIP 文件。');return;}
+  const restoring=suffix==='zip';
+  const maxMiB=restoring?72:['db','sqlite','sqlite3'].includes(suffix)?50:10;
   if(file.size===0||file.size>maxMiB*1024*1024){message('请选择不超过 '+maxMiB+' MiB 的非空文件。');return;}
-  setBusy(true);message('正在导入并识别字段类型…');
+  if(profileDrafts.size&&!window.confirm('当前有未保存的字段设置，导入新数据源将丢弃这些修改。继续吗？'))return;
+  setBusy(true);message(restoring?'正在校验备份并恢复数据源…':'正在导入并识别字段类型…');
   try{
     const q=new URLSearchParams({filename:file.name});if($('source-name').value.trim())q.set('name',$('source-name').value.trim());
     const result=await api('/api/sources/import?'+q,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
-    $('source-upload').reset();syncSourceFileName();await refresh(result.id);message('导入成功：'+result.name+'，'+fmt(result.row_count)+' 行数据。');
-  }catch(error){message('导入失败：'+error.message);}finally{setBusy(false);}
+    $('source-upload').reset();syncSourceFileName();profileDrafts.clear();await refresh(result.id);message((restoring?'恢复成功：':'导入成功：')+result.name+'，'+fmt(result.row_count)+' 行数据。');
+  }catch(error){message((restoring?'恢复失败：':'导入失败：')+error.message);}finally{setBusy(false);}
 });
 async function update(changes){
   if(busy||!detail)return;const id=detail.id;setBusy(true);message('');
@@ -467,6 +470,53 @@ async function confirmDeleteSource(){
     setBusy(false);
   }
 }
+const exportDialog=$('source-export-dialog');
+function closeExport(){if(!busy)exportDialog.close();}
+$('source-export').addEventListener('click',()=>{
+  if(busy||!detail)return;
+  $('source-export-name').textContent=detail.name;
+  $('source-export-error').hidden=true;
+  exportDialog.showModal();
+});
+$('source-export-close').addEventListener('click',closeExport);
+$('source-export-cancel').addEventListener('click',closeExport);
+exportDialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+exportDialog.addEventListener('click',event=>{if(event.target===exportDialog)closeExport();});
+async function downloadSource(fmt){
+  if(busy||!detail)return;
+  const errorNode=$('source-export-error');errorNode.hidden=true;
+  if(fmt==='zip'&&profileDrafts.size){
+    errorNode.textContent='请先保存字段语义修改，再创建完整备份。';errorNode.hidden=false;return;
+  }
+  const id=detail.id;
+  const name=detail.name.replace(/[\\/:*?"<>|]/g,'_').slice(0,80)||'source';
+  setBusy(true);
+  const buttons=[$('source-export-db'),$('source-export-zip'),$('source-export-close'),$('source-export-cancel')];
+  buttons.forEach(button=>button.disabled=true);
+  message(fmt==='zip'?'正在生成完整数据源备份…':'正在导出数据库…');
+  let objectUrl;
+  try{
+    const response=await fetch('/api/sources/'+encodeURIComponent(id)+'/export/'+fmt,{cache:'no-store'});
+    if(!response.ok){
+      const error=await response.json().catch(()=>({}));
+      throw new Error(error.detail||'导出请求失败');
+    }
+    const blob=await response.blob();
+    objectUrl=URL.createObjectURL(blob);
+    const link=el('a');link.href=objectUrl;link.download=name+(fmt==='zip'?'-backup.zip':'.db');
+    document.body.append(link);link.click();link.remove();
+    // Give the browser time to start consuming the object URL.
+    const url=objectUrl;window.setTimeout(()=>URL.revokeObjectURL(url),1000);objectUrl=null;
+    exportDialog.close();message(fmt==='zip'?'备份生成成功，已开始下载。':'数据库导出成功，已开始下载。');
+  }catch(error){
+    errorNode.textContent=error.message;errorNode.hidden=false;message('导出失败：'+error.message);
+  }finally{
+    if(objectUrl)URL.revokeObjectURL(objectUrl);
+    buttons.forEach(button=>button.disabled=false);setBusy(false);
+  }
+}
+$('source-export-db').addEventListener('click',()=>downloadSource('db'));
+$('source-export-zip').addEventListener('click',()=>downloadSource('zip'));
 $('source-delete').addEventListener('click',openDeleteDialog);
 $('source-delete-confirm').addEventListener('click',confirmDeleteSource);
 $('source-delete-cancel').addEventListener('click',()=>{if(!busy)$('source-delete-dialog').close();});

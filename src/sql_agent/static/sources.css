@@ -208,3 +208,18 @@
 .source-delete-confirm:hover:not(:disabled){background:#a83e49;border-color:#a83e49}
 .source-delete-confirm:disabled{border-color:#d8dce3;background:#e7e9ed;color:#9aa3b1;cursor:not-allowed}
 @media(max-width:520px){.source-delete-card{padding:17px}.source-delete-summary{gap:6px}.source-delete-stat{padding:9px}.source-delete-stat strong{font-size:15px}.source-delete-actions>*{flex:1}}
+
+/* E8 — compact source export choices. */
+.source-export-options{display:grid;gap:9px}
+.source-export-option{display:flex;align-items:center;gap:12px;text-align:left;width:100%;padding:14px 12px;border:1px solid var(--line,#e1e7f0);border-radius:9px;background:#fff;color:inherit;cursor:pointer}
+.source-export-option:hover:not(:disabled){background:#f5f8ff;border-color:#9cb3d3}
+.source-export-option:disabled{opacity:.55;cursor:wait}
+.source-export-option:focus-visible{outline:2px solid #7d9ac3;outline-offset:2px}
+.source-export-option svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.5;flex:none;color:#547aa6}
+.source-export-option strong,.source-export-option small{display:block}
+.source-export-option strong{font-size:13px}
+.source-export-option small{font-size:11px;color:var(--muted,#7e8da5);margin-top:4px;line-height:1.4}
+.source-export-ext{margin-left:auto;color:#70819a;font-size:12px;white-space:nowrap}
+.source-export-note{margin:14px 0;line-height:1.55}
+#source-export-error{color:#a83e49;margin:0 0 12px;overflow-wrap:anywhere}
+.source-edit{flex-wrap:wrap}

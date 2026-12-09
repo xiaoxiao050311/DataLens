@@ -29,6 +29,7 @@ from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .history import HistoryStore, SessionChanged, SessionNotFound, LEGACY_SOURCE_ID
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
 from .sources import SourceStore, SourceDeleted, SourceError, SourceInUse, SourceNotFound, import_byte_limit
+from .source_backup import BACKUP_MAX_BYTES, export_backup, export_database, restore_backup
 from .evaluation import load_attacks
 from .evaluation.datasets import (DatasetNotFound, DatasetStale, EvaluationDatasetError,
                                   EvaluationDatasetStore, database_fingerprint, schema_fingerprint)
@@ -664,8 +665,9 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                             filename: str = Query(min_length=1,max_length=255),
                             name: str | None = Query(default=None,max_length=80)):
         if request.headers.get('content-type', '').split(';')[0].strip() != 'application/octet-stream':
-            raise HTTPException(415, '请选择 CSV、XLSX 或 SQLite 数据库文件上传。')
-        limit = import_byte_limit(filename)
+            raise HTTPException(415, '请选择 CSV、XLSX、SQLite 或数据源备份文件上传。')
+        is_backup = Path(filename).suffix.lower() == '.zip'
+        limit = BACKUP_MAX_BYTES if is_backup else import_byte_limit(filename)
         data = bytearray()
         async for chunk in request.stream():
             if len(data) + len(chunk) > limit:
@@ -673,7 +675,17 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             data.extend(chunk)
         # Parsing and SQLite import are blocking work, not model calls.
         from starlette.concurrency import run_in_threadpool
-        return await run_in_threadpool(source_action,response,lambda: sources.import_file(filename,bytes(data),name))
+        action = (lambda: restore_backup(sources, bytes(data), name)) if is_backup else (
+            lambda: sources.import_file(filename, bytes(data), name))
+        return await run_in_threadpool(source_action, response, action)
+
+    @app.get('/api/sources/{source_id}/export/{fmt}', dependencies=[Depends(local_only)])
+    def source_export(source_id: str, fmt: Literal['db', 'zip'], response: Response):
+        def build():
+            data = export_database(sources, source_id) if fmt == 'db' else export_backup(sources, source_id)
+            return attachment(data, f'source-{source_id[:8]}.{fmt}',
+                              'application/vnd.sqlite3' if fmt == 'db' else 'application/zip')
+        return source_action(response, build)
 
     @app.get('/api/sources/{source_id}', dependencies=[Depends(local_only)])
     def source_detail(source_id: str, response: Response):
