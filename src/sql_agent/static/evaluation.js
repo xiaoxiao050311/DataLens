@@ -11,7 +11,7 @@
     catalog:null, selected:new Map(), cases:[], safetyCases:[], custom:new Set(),
     sources:[], sourceId:null, datasets:[], dataset:null, caseSelections:new Map(), preview:null, editingCaseId:null, editingDatasetId:null,
     historySelection:new Set(), run:null, activeRun:null, history:[], selectedHistoryId:null,
-    mode:'live', busy:false, historyBusy:false, historyDeleting:false, datasetDeleting:false, caseDeleting:false, followRun:true, datasetGeneration:0, dialogGeneration:0, pollBusy:false, generation:0, safetyCount:0, maxModels:4,
+    mode:'live', busy:false, historyBusy:false, historyDeleting:false, datasetDeleting:false, caseDeleting:false, followRun:true, datasetLoading:false, datasetGeneration:0, dialogGeneration:0, pollBusy:false, statusRefreshQueued:false, generation:0, safetyCount:0, maxModels:4,
     comparisonSort:{key:'overall',direction:'desc'}
   };
   const categories = {};
@@ -33,7 +33,11 @@
     const response = await fetch(path, options);
     let data;
     try { data = await response.json(); } catch (_) { throw new Error('服务暂不可用，请检查本地工作台。'); }
-    if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '请求失败，请检查输入。');
+    if (!response.ok) {
+      const error = new Error(typeof data.detail === 'string' ? data.detail : '请求失败，请检查输入。');
+      error.status = response.status;
+      throw error;
+    }
     return data;
   }
   function notice(message) {
@@ -260,21 +264,27 @@
   async function loadDataset(id) {
     const generation=++state.datasetGeneration;
     if (!id) {
+      state.datasetLoading = false;
       if (state.dataset) state.caseSelections.set(state.dataset.id,new Set(state.custom));
       state.dataset = null; state.cases = []; state.custom.clear();
       renderDatasetSelector(); renderCases(); return;
     }
-    const data = await api('/api/evaluation/datasets/' + encodeURIComponent(id));
-    if (generation!==state.datasetGeneration || data.dataset.source_id!==state.sourceId) return;
-    const previousId = state.dataset?.id;
-    if (previousId && previousId!==id) state.caseSelections.set(previousId,new Set(state.custom));
-    const choices=previousId===id?new Set(state.custom):new Set(state.caseSelections.get(id)||[]);
-    state.dataset = data.dataset;
-    state.cases = data.dataset.cases || [];
-    state.custom=new Set(state.cases.filter(c=>choices.has(c.id)&&!c.needs_confirmation&&
-      !(c.reference_sql&&!c.expected_result)).map(c=>c.id));
-    renderDatasetSelector();
-    renderCases();
+    state.datasetLoading = true;
+    try {
+      const data = await api('/api/evaluation/datasets/' + encodeURIComponent(id));
+      if (generation!==state.datasetGeneration || data.dataset.source_id!==state.sourceId) return;
+      const previousId = state.dataset?.id;
+      if (previousId && previousId!==id) state.caseSelections.set(previousId,new Set(state.custom));
+      const choices=previousId===id?new Set(state.custom):new Set(state.caseSelections.get(id)||[]);
+      state.dataset = data.dataset;
+      state.cases = data.dataset.cases || [];
+      state.custom=new Set(state.cases.filter(c=>choices.has(c.id)&&!c.needs_confirmation&&
+        !(c.reference_sql&&!c.expected_result)).map(c=>c.id));
+      renderDatasetSelector();
+      renderCases();
+    } finally {
+      if (generation === state.datasetGeneration) state.datasetLoading = false;
+    }
   }
 
   async function loadDatasetCatalog(preferredId) {
@@ -360,8 +370,24 @@
   }
 
   async function deleteDataset() {
+    if (state.datasetDeleting) return notice('删除请求正在处理，请稍候。');
+    if (active()) {
+      updateConfig();
+      return notice('评估任务正在运行或停止中，请等待任务结束后再删除。');
+    }
+    if (state.busy) {
+      updateConfig();
+      return notice('正在处理评估操作，请稍后重试。');
+    }
     const target = state.dataset;
-    if (state.datasetDeleting || !target) return;
+    const sourceId = state.sourceId;
+    const datasetGeneration = state.datasetGeneration;
+    const selectedId = $('eval-dataset-select')?.value || '';
+    if (!target && !state.datasetLoading) return;
+    if (state.datasetLoading || !target || target.source_id !== sourceId ||
+        (selectedId && selectedId !== target.id)) {
+      return notice('数据源或测试集正在切换，请等待加载完成后再删除。');
+    }
     const ok = window.showConfirmDialog
       ? await window.showConfirmDialog({
           title: '删除自定义测试集',
@@ -370,7 +396,22 @@
           trigger: $('eval-dataset-delete')
         })
       : window.confirm('删除这个测试集？已生成的评估历史不会删除。');
-    if (!ok || state.datasetDeleting || !state.dataset || state.dataset.id !== target.id) return;
+    if (!ok) return;
+    if (state.datasetDeleting) return notice('删除请求正在处理，请稍候。');
+    if (active()) {
+      updateConfig();
+      return notice('评估任务正在运行或停止中，请等待任务结束后再删除。');
+    }
+    if (state.busy) {
+      updateConfig();
+      return notice('正在处理评估操作，请稍后重试。');
+    }
+    const currentSelect = $('eval-dataset-select')?.value || '';
+    if (state.datasetLoading || state.datasetGeneration !== datasetGeneration || !state.dataset ||
+        state.dataset.id !== target.id || state.dataset.source_id !== state.sourceId ||
+        state.sourceId !== sourceId || (currentSelect && currentSelect !== target.id)) {
+      return notice('当前数据源或测试集已切换，已取消删除操作。');
+    }
     state.datasetDeleting = true;
     updateConfig();
     try {
@@ -380,7 +421,10 @@
       state.dataset = null;
       await loadDatasetCatalog();
       notice('');
-    } catch (error) { notice(error.message); }
+    } catch (error) {
+      notice(error.message);
+      if (error.status === 409) requestStatusRefresh();
+    }
     finally {
       state.datasetDeleting = false;
       updateConfig();
@@ -523,8 +567,25 @@
   }
 
   async function deleteCase(caseId, trigger = null) {
-    const datasetId = state.dataset?.id;
-    if (state.caseDeleting || !datasetId) return;
+    if (state.caseDeleting) return notice('删除请求正在处理，请稍候。');
+    if (active()) {
+      updateConfig();
+      return notice('评估任务正在运行或停止中，请等待任务结束后再删除。');
+    }
+    if (state.busy) {
+      updateConfig();
+      return notice('正在处理评估操作，请稍后重试。');
+    }
+    const target = state.dataset;
+    const datasetId = target?.id;
+    const sourceId = state.sourceId;
+    const datasetGeneration = state.datasetGeneration;
+    const selectedId = $('eval-dataset-select')?.value || '';
+    if (state.datasetLoading || (target && target.source_id !== sourceId) ||
+        (selectedId && datasetId && selectedId !== datasetId)) {
+      return notice('数据源或测试集正在切换，请等待加载完成后再删除。');
+    }
+    if (!datasetId || !state.cases.some(item => item.id === caseId)) return;
     const ok = window.showConfirmDialog
       ? await window.showConfirmDialog({
           title: '删除测试题',
@@ -533,7 +594,23 @@
           trigger
         })
       : window.confirm('删除这道测试题？');
-    if (!ok || state.caseDeleting || !state.dataset || state.dataset.id !== datasetId) return;
+    if (!ok) return;
+    if (state.caseDeleting) return notice('删除请求正在处理，请稍候。');
+    if (active()) {
+      updateConfig();
+      return notice('评估任务正在运行或停止中，请等待任务结束后再删除。');
+    }
+    if (state.busy) {
+      updateConfig();
+      return notice('正在处理评估操作，请稍后重试。');
+    }
+    const currentSelect = $('eval-dataset-select')?.value || '';
+    if (state.datasetLoading || state.datasetGeneration !== datasetGeneration || !state.dataset ||
+        state.dataset.id !== datasetId || state.dataset.source_id !== state.sourceId ||
+        state.sourceId !== sourceId || (currentSelect && currentSelect !== datasetId) ||
+        !state.cases.some(item => item.id === caseId)) {
+      return notice('当前数据源或测试集已切换，或这道测试题已不在当前测试集中。请重新选择后再删除。');
+    }
     state.caseDeleting = true;
     updateConfig();
     try {
@@ -542,7 +619,10 @@
       state.custom.delete(caseId);
       await loadDatasetCatalog(datasetId);
       notice('');
-    } catch (error) { notice(error.message); }
+    } catch (error) {
+      notice(error.message);
+      if (error.status === 409) requestStatusRefresh();
+    }
     finally {
       state.caseDeleting = false;
       updateConfig();
@@ -1016,8 +1096,17 @@
     else {applyMode('live');render(null);}
     renderHistory();
   }
-  async function refreshStatus() {
+  function requestStatusRefresh() {
+    if (state.pollBusy || state.busy || state.historyDeleting) {
+      state.statusRefreshQueued = true;
+      return;
+    }
+    void refreshStatus(true);
+  }
+  async function refreshStatus(preserveNotice = false) {
     if (state.pollBusy || state.busy || state.historyDeleting) return;
+    const keepNotice = preserveNotice || state.statusRefreshQueued;
+    state.statusRefreshQueued = false;
     state.pollBusy=true;const generation=state.generation;
     try {
       const data=await api('/api/evaluation/run');
@@ -1030,8 +1119,16 @@
         }
       }
       if(data.run?.report_available && !state.history.some(item=>item.id===data.run.id)) await loadHistory();
-    } catch (error) {notice('无法读取评估状态：'+error.message);}
-    finally {state.pollBusy=false;updateConfig();updateHistoryActions();}
+    } catch (error) {
+      if (!keepNotice && !state.statusRefreshQueued) notice('无法读取评估状态：'+error.message);
+    }
+    finally {
+      state.pollBusy=false;updateConfig();updateHistoryActions();
+      if (state.statusRefreshQueued && !state.busy && !state.historyDeleting) {
+        state.statusRefreshQueued = false;
+        void refreshStatus(true);
+      }
+    }
   }
   async function start(mode) {
     if (state.busy || active()) return;

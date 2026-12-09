@@ -203,6 +203,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
 
     jobs = EvaluationJobs(history_path.parent / 'evaluation_reports' / 'web',
                           evaluation_runner, evaluation_safety or run_safety)
+    # Acquire before any job, dataset, or source lock.
+    evaluation_mutation_lock = threading.Lock()
     active_streams = {}
 
     @asynccontextmanager
@@ -374,6 +376,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     def evaluation_dataset_action(action):
         try:
             return action()
+        except JobConflict as exc:
+            raise HTTPException(409, str(exc)) from None
         except DatasetNotFound as exc:
             raise HTTPException(404, str(exc)) from None
         except DatasetStale as exc:
@@ -419,9 +423,14 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     @app.delete('/api/evaluation/datasets/{dataset_id}', dependencies=[Depends(local_settings_only)])
     def evaluation_dataset_delete(dataset_id: str, response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return evaluation_dataset_action(lambda: {
-            'deleted': evaluation_datasets.delete(dataset_id)
-        })
+
+        def delete():
+            with evaluation_mutation_lock:
+                if jobs.is_active():
+                    raise JobConflict('评估任务正在运行或停止中，请等待任务结束后再删除测试集。')
+                return {'deleted': evaluation_datasets.delete(dataset_id)}
+
+        return evaluation_dataset_action(delete)
 
     @app.post('/api/evaluation/datasets/{dataset_id}/cases/preview',
               dependencies=[Depends(local_settings_only)])
@@ -531,9 +540,14 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 dependencies=[Depends(local_settings_only)])
     def evaluation_case_delete(dataset_id: str, case_id: str, response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return evaluation_dataset_action(lambda: {
-            'deleted': evaluation_datasets.delete_case(dataset_id, case_id)
-        })
+
+        def delete():
+            with evaluation_mutation_lock:
+                if jobs.is_active():
+                    raise JobConflict('评估任务正在运行或停止中，请等待任务结束后再删除测试题。')
+                return {'deleted': evaluation_datasets.delete_case(dataset_id, case_id)}
+
+        return evaluation_dataset_action(delete)
 
     @app.get('/api/evaluation/cases', dependencies=[Depends(local_settings_only)])
     def evaluation_cases(response: Response):
@@ -586,33 +600,37 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             if body.mode == 'safety':
                 if body.models or body.case_ids or body.dataset_id:
                     raise ValueError('安全回归不需要选择模型、测试题或数据源。')
-                return {'run': jobs.start('safety', [], [])}
+                with evaluation_mutation_lock:
+                    return {'run': jobs.start('safety', [], [])}
             if not body.confirmed:
                 raise ValueError('请确认评估可能消耗模型 API 额度。')
             if not body.dataset_id:
                 raise ValueError('请选择一个自定义测试集。')
-            dataset, source_path, cases = evaluation_datasets.prepare_run(body.dataset_id, body.case_ids)
-            pairs = [(m.provider_id, m.model) for m in body.models]
-            if not pairs or len(set(pairs)) != len(pairs):
-                raise ValueError('请选择不同的模型。')
-            with settings_store.lock:
-                selected = select_models(settings_store, pairs)
-            source_id = dataset['source_id']
-            source_path, _ = sources.acquire(source_id, purpose='evaluation')
-            released = threading.Event()
-            release_lock = threading.Lock()
-            def release_source():
-                with release_lock:
-                    if released.is_set():
-                        return
-                    released.set()
-                sources.release(source_id, purpose='evaluation')
-            try:
-                run = jobs.start('live', selected, cases, dataset=dataset,
-                                 source_path=source_path, source_release=release_source)
-            except Exception:
-                release_source()
-                raise
+            with evaluation_mutation_lock:
+                dataset, source_path, cases = evaluation_datasets.prepare_run(body.dataset_id, body.case_ids)
+                pairs = [(m.provider_id, m.model) for m in body.models]
+                if not pairs or len(set(pairs)) != len(pairs):
+                    raise ValueError('请选择不同的模型。')
+                with settings_store.lock:
+                    selected = select_models(settings_store, pairs)
+                source_id = dataset['source_id']
+                source_path, _ = sources.acquire(source_id, purpose='evaluation')
+                released = threading.Event()
+                release_lock = threading.Lock()
+
+                def release_source():
+                    with release_lock:
+                        if released.is_set():
+                            return
+                        released.set()
+                    sources.release(source_id, purpose='evaluation')
+
+                try:
+                    run = jobs.start('live', selected, cases, dataset=dataset,
+                                     source_path=source_path, source_release=release_source)
+                except Exception:
+                    release_source()
+                    raise
             return {'run': run}
         except SourceDeleted as exc:
             raise HTTPException(410, str(exc)) from None

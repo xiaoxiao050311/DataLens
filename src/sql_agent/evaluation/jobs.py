@@ -143,6 +143,10 @@ class EvaluationJobs:
                 return None
             return self._snapshot_from_job(self._job, self._saved)
 
+    def is_active(self) -> bool:
+        with self.lock:
+            return bool(self._job and self._job.get("status") not in TERMINAL)
+
     def source_dependencies(self, source_id):
         """Count durable reports whose immutable snapshot names this source."""
         run_ids = []
