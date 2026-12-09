@@ -62,7 +62,7 @@ try {
     }
 
     $sources = Invoke-RestMethod -Uri "$base/api/sources" -TimeoutSec 10
-    if (@($sources).Count -ne 0) {
+    if ($null -ne $sources -and @($sources).Count -ne 0) {
         throw "Fresh startup exposed a non-empty default data source list."
     }
 
@@ -72,7 +72,7 @@ try {
     }
 
     $catalog = Invoke-RestMethod -Uri "$base/api/model-catalog" -TimeoutSec 10
-    if (@($catalog.providers).Count -ne 0) {
+    if ($null -ne $catalog.providers -and @($catalog.providers).Count -ne 0) {
         throw "Fresh startup unexpectedly exposed configured model providers."
     }
 
@@ -94,7 +94,7 @@ try {
 
     Invoke-RestMethod -Uri "$base/api/sources/$sourceId" -Method Delete -TimeoutSec 10 | Out-Null
     $sourcesAfterDelete = Invoke-RestMethod -Uri "$base/api/sources" -TimeoutSec 10
-    if (@($sourcesAfterDelete).Count -ne 0) {
+    if ($null -ne $sourcesAfterDelete -and @($sourcesAfterDelete).Count -ne 0) {
         throw "Windows source deletion did not return the test workspace to an empty state."
     }
 
