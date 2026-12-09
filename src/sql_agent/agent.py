@@ -283,6 +283,9 @@ def make_execute_tools(tool_runner: ToolRunner, verbose: bool = True, event_sink
             elif tool_name == "run_sql" and sql_blocked:
                 skip_reason = "NON_RETRYABLE"
                 result = "Error: SQL execution stopped after a non-retryable failure. Explain the failure."
+            elif tool_name == "run_sql" and (schema_failed or not new_schema):
+                skip_reason = "SCHEMA_UNAVAILABLE" if schema_failed else "SCHEMA_REQUIRED"
+                result = "Error: A successful get_schema call is required before SQL execution. Resolve the schema error first."
             elif tool_name == "run_sql" and sql_retry_count > MAX_SQL_RETRIES:
                 skip_reason = "RETRY_BUDGET"
                 result = "Error: SQL retry limit exceeded. Please clarify your question."
