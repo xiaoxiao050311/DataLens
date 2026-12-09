@@ -7,7 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
-from .sources import DEMO_ID, DEMO_NAME
+LEGACY_SOURCE_ID = 'demo'
+LEGACY_SOURCE_NAME = '旧版内置数据（已停用）'
 
 CONTEXT_TURNS = 4
 
@@ -42,12 +43,15 @@ class HistoryStore:
                 id TEXT PRIMARY KEY, title TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-                revision INTEGER NOT NULL DEFAULT 0)""")
+                revision INTEGER NOT NULL DEFAULT 0,
+                source_id TEXT NOT NULL, source_name TEXT NOT NULL)""")
             conversation_columns = {row[1] for row in db.execute('PRAGMA table_info(conversations)')}
             if 'source_id' not in conversation_columns:
                 db.execute("ALTER TABLE conversations ADD COLUMN source_id TEXT NOT NULL DEFAULT 'demo'")
             if 'source_name' not in conversation_columns:
-                db.execute("ALTER TABLE conversations ADD COLUMN source_name TEXT NOT NULL DEFAULT '电商演示数据'")
+                db.execute("ALTER TABLE conversations ADD COLUMN source_name TEXT NOT NULL DEFAULT '旧版内置数据（已停用）'")
+            db.execute('UPDATE conversations SET source_name=? WHERE source_id=? AND source_name=?',
+                       (LEGACY_SOURCE_NAME, LEGACY_SOURCE_ID, '电商演示数据'))
             db.execute("""CREATE TABLE IF NOT EXISTS query_history (
                 id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL,
@@ -64,8 +68,9 @@ class HistoryStore:
             # task. Preserve it as its own session rather than guessing relationships.
             for row in db.execute('SELECT id, question, created_at FROM query_history WHERE conversation_id IS NULL').fetchall():
                 session_id = str(uuid4())
-                db.execute('INSERT INTO conversations(id,title,created_at,updated_at,revision) VALUES(?,?,?,?,1)',
-                           (session_id, self.title(row['question']), row['created_at'], row['created_at']))
+                db.execute('INSERT INTO conversations(id,title,created_at,updated_at,revision,source_id,source_name) VALUES(?,?,?,?,1,?,?)',
+                           (session_id, self.title(row['question']), row['created_at'], row['created_at'],
+                            LEGACY_SOURCE_ID, LEGACY_SOURCE_NAME))
                 db.execute('UPDATE query_history SET conversation_id=? WHERE id=?', (session_id, row['id']))
 
     @staticmethod
@@ -125,6 +130,18 @@ class HistoryStore:
                 raise SessionNotFound()
             return row['source_id'], row['source_name']
 
+    def source_dependencies(self, source_id):
+        """Count retained conversation and turn snapshots bound to one source."""
+        with self.connect() as db:
+            sessions = db.execute(
+                'SELECT COUNT(*) FROM conversations WHERE source_id=?', (source_id,)
+            ).fetchone()[0]
+            turns = db.execute(
+                'SELECT COUNT(*) FROM query_history h JOIN conversations c ON c.id=h.conversation_id '
+                'WHERE c.source_id=?', (source_id,)
+            ).fetchone()[0]
+            return {'conversations': sessions, 'turns': turns}
+
     def context(self, session_id):
         if session_id is None:
             return None, []
@@ -137,14 +154,16 @@ class HistoryStore:
                               (session_id, CONTEXT_TURNS)).fetchall()
             return session['revision'], context_messages([self.entry(r) for r in reversed(rows)])
 
-    def append(self, session_id, revision, question, answer, sql, results, *, source_id=None, source_name=DEMO_NAME, run_stats=None):
+    def append(self, session_id, revision, question, answer, sql, results, *, source_id=None, source_name=None, run_stats=None):
+        if session_id is None and (not source_id or source_id == LEGACY_SOURCE_ID or not source_name):
+            raise ValueError('新会话必须绑定有效的数据源。')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if session_id is None:
                 session_id = str(uuid4())
                 title = self.title(question)
                 db.execute('INSERT INTO conversations(id,title,source_id,source_name) VALUES(?,?,?,?)',
-                           (session_id, title, source_id or DEMO_ID, source_name))
+                           (session_id, title, source_id, source_name))
             else:
                 current = db.execute('SELECT revision,source_id FROM conversations WHERE id=?', (session_id,)).fetchone()
                 if current is None:

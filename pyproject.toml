@@ -1,14 +1,14 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "sql-analyst-agent"
-version = "1.0.0"
-description = "A LangGraph agent that answers business questions in plain English by writing and running read-only SQL against a sales database, with tools served over MCP."
+version = "1.9.0"
+description = "A LangGraph agent that answers natural-language questions by writing and running read-only SQL against an explicitly selected SQLite database, with tools served over MCP."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
 keywords = ["langgraph", "mcp", "sql", "agent", "data-analysis", "text-to-sql"]
 classifiers = [
     "Programming Language :: Python :: 3.11",

@@ -1,4 +1,7 @@
-"""Reproducible demonstration data and read-only sales statistics."""
+"""Synthetic e-commerce fixture generator for isolated automated tests only.
+
+This module lives under tests/fixtures and is never imported by product runtime code.
+"""
 
 from __future__ import annotations
 
@@ -6,9 +9,6 @@ import random
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2]
-DEMO_DB = ROOT / 'data' / 'ecommerce.db'
 
 PRODUCTS = [
     ('无线耳机', '数码电器', 19900), ('便携充电宝', '数码电器', 12900),
@@ -19,7 +19,7 @@ PRODUCTS = [
 ]
 
 
-def build_demo_database(path: Path = DEMO_DB) -> Path:
+def build_demo_database(path: Path) -> Path:
     """Build a separate demo once; refuse to modify any existing file."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -58,28 +58,3 @@ def build_demo_database(path: Path = DEMO_DB) -> Path:
         path.unlink(missing_ok=True)
         raise
     return path
-
-
-def get_dashboard(path: Path = DEMO_DB) -> dict:
-    """Aggregate paid, shipped and completed orders; cancelled orders are excluded."""
-    path = Path(path)
-    if not path.exists():
-        raise FileNotFoundError(f'未找到示例数据库：{path}')
-    with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as db:
-        db.row_factory = sqlite3.Row
-        condition = "o.status IN ('paid','shipped','completed')"
-        totals = db.execute(f'''SELECT COALESCE(SUM(i.quantity*i.unit_price_cents),0) revenue,
-            COUNT(DISTINCT o.id) orders, COALESCE(SUM(i.quantity),0) units
-            FROM orders o JOIN order_items i ON i.order_id=o.id WHERE {condition}''').fetchone()
-        monthly = db.execute(f'''SELECT substr(o.ordered_at,1,7) month,
-            SUM(i.quantity*i.unit_price_cents) revenue_cents
-            FROM orders o JOIN order_items i ON i.order_id=o.id WHERE {condition}
-            GROUP BY month ORDER BY month''').fetchall()
-        categories = db.execute(f'''SELECT p.category, SUM(i.quantity*i.unit_price_cents) revenue_cents
-            FROM orders o JOIN order_items i ON i.order_id=o.id
-            JOIN products p ON p.id=i.product_id WHERE {condition}
-            GROUP BY p.category ORDER BY revenue_cents DESC''').fetchall()
-    orders = totals['orders']
-    return {'revenue_cents': totals['revenue'], 'orders': orders, 'units': totals['units'],
-        'average_order_cents': round(totals['revenue'] / orders) if orders else 0,
-        'monthly': [dict(row) for row in monthly], 'categories': [dict(row) for row in categories]}

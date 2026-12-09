@@ -3,14 +3,12 @@ const formatNumber = (value) => new Intl.NumberFormat('zh-CN').format(value);
 const formatMoney = (cents) => '¥ ' + (cents / 100).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
 function showPage() {
-  const overview = window.location.hash === '#overview';
-  byId('overview').hidden = !overview;
-  byId('analysis').hidden = overview;
-  const link = byId('overview-link');
-  link.classList.toggle('active', overview);
-  if (overview) link.setAttribute('aria-current', 'page');
-  else link.removeAttribute('aria-current');
-  document.title = overview ? '销售数据总览 · Sales Studio' : 'SQL 分析 · Sales Studio';
+  const analysisLink = byId('analysis-link');
+  if (analysisLink) {
+    analysisLink.classList.add('active');
+    analysisLink.setAttribute('aria-current', 'page');
+  }
+  document.title = 'SQL Analyst Agent · AI 数据分析';
 }
 window.addEventListener('hashchange', showPage);
 showPage();
@@ -31,52 +29,6 @@ function showNotice(text) {
   notice.hidden = false;
 }
 
-function renderDashboard(data) {
-  byId('revenue').textContent = formatMoney(data.revenue_cents);
-  byId('orders').textContent = formatNumber(data.orders);
-  byId('units').textContent = formatNumber(data.units);
-  byId('average').textContent = formatMoney(data.average_order_cents);
-  const chart = byId('chart');
-  chart.replaceChildren();
-  const maximum = Math.max(1, ...data.monthly.map((row) => row.revenue_cents));
-  for (const row of data.monthly) {
-    const item = document.createElement('div');
-    item.className = 'bar-wrap';
-    const bar = document.createElement('div');
-    bar.className = 'bar';
-    bar.style.height = `${(row.revenue_cents / maximum) * 100}%`;
-    bar.title = `${row.month}：${formatMoney(row.revenue_cents)}`;
-    const label = document.createElement('small');
-    label.textContent = `${Number(row.month.slice(-2))}月`;
-    item.append(bar, label);
-    chart.append(item);
-  }
-  const categories = byId('categories');
-  categories.replaceChildren();
-  for (const row of data.categories) {
-    const percent = data.revenue_cents ? row.revenue_cents / data.revenue_cents * 100 : 0;
-    const item = document.createElement('div');
-    item.className = 'category-row';
-    const top = document.createElement('div');
-    top.className = 'category-top';
-    const name = document.createElement('span');
-    name.className = 'category-name';
-    name.textContent = row.category;
-    const value = document.createElement('span');
-    value.className = 'category-num';
-    value.textContent = `${formatMoney(row.revenue_cents)}  ·  ${percent.toFixed(1)}%`;
-    const track = document.createElement('div');
-    track.className = 'category-track';
-    const fill = document.createElement('div');
-    fill.className = 'category-fill';
-    fill.style.width = `${percent}%`;
-    track.append(fill);
-    top.append(name, value);
-    item.append(top, track);
-    categories.append(item);
-  }
-}
-
 function addInlineText(element, text) {
   let position = 0;
   // Only construct DOM nodes; model output is never inserted as HTML.
@@ -90,9 +42,16 @@ function addInlineText(element, text) {
   element.append(document.createTextNode(text.slice(position)));
 }
 
+function stripModelGeneratedSvg(answer) {
+  return String(answer ?? '')
+    .replace(/^\s*(?:图表|柱状图|条形图|折线图|环形图|饼图)\s*[:：]\s*$/gim, '')
+    .replace(/<svg\b[\s\S]*?(?:<\/svg\s*>|$)/gi, '')
+    .replace(/<\/?svg\b[^>]*>/gi, '');
+}
+
 function renderAnswer(target, answer, collapseTables = false, onTableDownload = null) {
   target.replaceChildren();
-  const lines = answer.replace(/\r\n/g, '\n').split('\n');
+  const lines = stripModelGeneratedSvg(answer).replace(/\r\n/g, '\n').split('\n');
   let tableIndex = 0;
   const listItem = /^\s*(?:(\d+)[.)]|([-+*]))\s+(.+)$/;
   for (let i = 0; i < lines.length; i++) {
@@ -199,7 +158,8 @@ const queryErrorLabels = {
   TIMEOUT:'执行超时', DB_UNAVAILABLE:'数据库不可用', DB_BUSY:'数据库繁忙',
   TOOL_UNAVAILABLE:'查询工具不可用', INVALID_TOOL_RESPONSE:'工具响应无效',
   NON_RETRYABLE:'不可重试，已跳过', RETRY_BUDGET:'重试次数已达上限',
-  TOOL_BUDGET:'工具调用次数已达上限', UNKNOWN_TOOL:'未知工具', INVALID_ARGUMENTS:'工具参数不正确'
+  TOOL_BUDGET:'工具调用次数已达上限', UNKNOWN_TOOL:'未知工具', INVALID_ARGUMENTS:'工具参数不正确',
+  SCHEMA_REQUIRED:'需先读取数据结构', SCHEMA_UNAVAILABLE:'数据结构不可用'
 };
 function queryErrorLabel(code) {
   return Object.hasOwn(queryErrorLabels,code) ? queryErrorLabels[code] : '查询失败';
@@ -366,14 +326,14 @@ function renderSql(target, queries, legacySql = []) {
   target.append(details);
 }
 
-function renderDataCharts(target, queries, generic = false, onDownload = null) {
+function renderDataCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}, question = '') {
   if (!target) return 0;
   if (!window.SalesCharts) {
     target.replaceChildren();
     target.hidden = true;
     return 0;
   }
-  try { return window.SalesCharts.renderCharts(target, queries, generic, onDownload); }
+  try { return window.SalesCharts.renderCharts(target, queries, generic, onDownload, fieldUnits, question); }
   catch (_) {
     target.replaceChildren();
     target.hidden = false;
@@ -384,4 +344,3 @@ function renderDataCharts(target, queries, generic = false, onDownload = null) {
 
 // The conversation controller lives in chat.js; the chart and result renderers
 // above are shared by every individual analysis turn.
-request('/api/dashboard').then(renderDashboard).catch(error => showNotice('销售数据加载失败：' + error.message));

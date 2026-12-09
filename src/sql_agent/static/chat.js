@@ -1,6 +1,6 @@
 /* Session navigation and chronological messages. Data and context live on the server. */
 const storageKey = 'sales-studio-active-session';
-const chatState = {sessions: [], active: null, turns: [], nextBefore: null, total: 0, busy: false, listReady: false, sourceId: "demo", sources: [{id:"demo",name:"电商演示数据",archived:false}]};
+const chatState = {sessions: [], active: null, turns: [], nextBefore: null, total: 0, busy: false, listReady: false, sourceId: "", fieldUnits: {}, sources: []};
 const node = (tag, className, text) => {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -47,7 +47,6 @@ function setDrawer(open) {
   byId('sidebar').classList.toggle('drawer-open', open);
   byId('sidebar-overlay').hidden = !open;
   byId('open-sidebar').setAttribute('aria-expanded', String(open));
-  byId('overview-menu').setAttribute('aria-expanded', String(open));
 }
 function openAnalysis() {
   if (window.location.hash !== '#analysis') window.location.hash = '#analysis';
@@ -61,14 +60,49 @@ function messageError(text) {
 function setBusy(busy) {
   chatState.busy = busy;
   if (typeof window.refreshModelControls === "function") window.refreshModelControls();
-  for (const id of ['new-session','session-search','retry-sessions','load-earlier','delete-session','question','send']) byId(id).disabled = busy;
-  byId('chat-source').disabled = busy || Boolean(chatState.active);
+  for (const id of ['new-session','session-search','retry-sessions','load-earlier','delete-session']) byId(id).disabled = busy;
+  const selected = chatState.sources.find(s => s.id === chatState.sourceId);
+  const sourceUsable = chatState.active ? Boolean(selected) : Boolean(selected && !selected.archived);
+  byId('question').disabled = busy || !sourceUsable;
+  byId('send').disabled = busy || !sourceUsable;
+  byId('chat-source').disabled = busy || Boolean(chatState.active) || !chatState.sources.some(s => !s.archived);
   document.querySelectorAll('.session-link, .turn-action, [data-prompt]').forEach(el => {el.disabled = busy;});
 }
 function formatTime(date) {
   if (!date) return '';
   const parsed = new Date(date.replace(' ', 'T') + 'Z');
   return Number.isNaN(parsed.getTime()) ? date : parsed.toLocaleString('zh-CN', {hour12:false});
+}
+async function loadSourceUnits(sourceId = chatState.sourceId) {
+  chatState.fieldUnits = {};
+  if (!sourceId) return;
+  try {
+    const profile = await request('/api/sources/' + encodeURIComponent(sourceId) + '/profile');
+    const fields = new Map();
+    for (const table of profile.tables || []) {
+      for (const column of table.columns || []) {
+        if (!column || typeof column.name !== 'string' || !column.name) continue;
+        const entry = fields.get(column.name) || {count:0, confirmed:0, units:new Set()};
+        entry.count += 1;
+        const semantic = column.semantic || {};
+        if (semantic.status === 'confirmed' && semantic.role === 'measure'
+            && typeof semantic.unit === 'string' && semantic.unit.trim()) {
+          entry.confirmed += 1;
+          entry.units.add(semantic.unit.trim());
+        }
+        fields.set(column.name, entry);
+      }
+    }
+    const units = {};
+    for (const [name, entry] of fields) {
+      if (entry.count === entry.confirmed && entry.units.size === 1) {
+        units[name] = entry.units.values().next().value;
+      }
+    }
+    chatState.fieldUnits = units;
+  } catch (_) {
+    chatState.fieldUnits = {};
+  }
 }
 function renderSidebar() {
   const list = byId('session-list');
@@ -80,7 +114,7 @@ function renderSidebar() {
     const button = node('button', 'session-link' + (current ? ' selected' : ''));
     button.type = 'button';
     button.disabled = chatState.busy;
-    button.title = session.title + ' · ' + (chatState.sources.find(s => s.id === session.source_id)?.name || session.source_name || '电商演示数据') + ' · ' + session.turn_count + ' 轮 · ' + formatTime(session.updated_at);
+    button.title = session.title + ' · ' + (chatState.sources.find(s => s.id === session.source_id)?.name || session.source_name || '数据源不可用') + ' · ' + session.turn_count + ' 轮 · ' + formatTime(session.updated_at);
     if (current) button.setAttribute('aria-current', 'true');
     button.append(icon('chat'), node('span', 'session-title', session.title));
     button.addEventListener('click', () => selectSession(session.session_id));
@@ -93,28 +127,51 @@ function renderSidebar() {
 }
 function renderSourceControls() {
   const select = byId('chat-source');
-  const current = chatState.sources.find(s => s.id === chatState.sourceId);
+  let current = chatState.sources.find(s => s.id === chatState.sourceId);
+  if (!chatState.active && (!current || current.archived)) {
+    current = chatState.sources.find(s => !s.archived) || null;
+    chatState.sourceId = current?.id || '';
+  }
   const available = chatState.sources.filter(s => !s.archived || s.id === chatState.sourceId);
-  if (!current && chatState.active) available.push({id:chatState.sourceId,name:chatState.active.source_name || '原数据源',archived:true});
-  select.replaceChildren(...available.map(s => {
-    const option = node('option','',s.name + (s.archived ? '（已归档）' : ''));
+  if (!current && chatState.active) {
+    available.push({id:chatState.sourceId,name:chatState.active.source_name || '原数据源',
+      archived:!chatState.active.source_deleted,deleted:Boolean(chatState.active.source_deleted)});
+  }
+  const options = available.map(s => {
+    const option = node('option','',s.name + (s.deleted ? '（已永久删除）' : s.archived ? '（已归档）' : ''));
     option.value = s.id;
     return option;
-  }));
+  });
+  if (!options.length) {
+    const option = node('option','','请先导入数据');
+    option.value = '';
+    options.push(option);
+  }
+  select.replaceChildren(...options);
   select.value = chatState.sourceId;
-  select.disabled = chatState.busy || Boolean(chatState.active);
+  const sourceUsable = chatState.active ? Boolean(current) : Boolean(current && !current.archived);
+  select.disabled = chatState.busy || Boolean(chatState.active) || !chatState.sources.some(s => !s.archived);
   select.title = chatState.active ? '此会话已绑定数据源，切换请新建分析' : '选择新会话使用的数据源';
-  const imported = chatState.sourceId !== 'demo';
-  byId('demo-suggestions').hidden = imported;
-  byId('import-suggestions').hidden = !imported;
-  byId('chat-empty-description').textContent = imported ? '用自然语言探索当前导入的数据；AI 会根据实际表结构查询。' : '用自然语言探索销售数据，继续追问也能获得基于数据库的分析。';
-  byId('question').placeholder = imported ? '向当前数据源提问…' : '继续追问销售数据…';
-  byId('source-disclosure').textContent = imported ? '发送问题后，表结构和查询结果可能发往当前模型服务；请勿分析敏感数据。' : '结果来自模拟销售数据，请核对原始查询。';
+  byId('analysis-suggestions').hidden = !sourceUsable;
+  byId('chat-import-cta').hidden = sourceUsable;
+  if (sourceUsable) {
+    byId('chat-empty-description').textContent = '直接提出问题，Agent 会依据当前数据源的真实结构执行 SQL，并返回可核查的分析结果。';
+    byId('question').placeholder = '向当前数据源提问…';
+  } else if (chatState.active) {
+    byId('chat-empty-description').textContent = chatState.active.source_deleted
+      ? '此会话绑定的数据源已永久删除。历史内容仍可查看和导出，但无法继续查询；请导入新数据并新建分析。'
+      : '此会话绑定的数据源当前不可用。历史内容仍可查看；导入自己的数据后，请新建分析继续工作。';
+    byId('question').placeholder = chatState.active.source_deleted ? '原数据源已永久删除' : '当前会话的数据源不可用';
+  } else {
+    byId('chat-empty-description').textContent = '尚未导入数据。请先导入 CSV、XLSX 或 SQLite 文件，之后即可开始分析。';
+    byId('question').placeholder = '请先导入并选择数据源';
+  }
+  byId('source-disclosure').textContent = '问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。';
 }
 function renderHeader() {
   renderSourceControls();
   byId('chat-title').textContent = chatState.active?.title || '新建分析';
-  byId('chat-context').textContent = (chatState.sourceId === 'demo' ? '销售分析' : '导入数据分析') + ' · 最近 4 轮上下文' + (chatState.active ? ' · ' + chatState.total + ' 轮已保存' : '');
+  byId('chat-context').textContent = '数据分析 · 最近 4 轮上下文' + (chatState.active ? ' · ' + chatState.total + ' 轮已保存' : '');
   byId('chat-actions').hidden = !chatState.active;
   byId('chat-actions').open = false;
   byId('earlier-wrap').hidden = chatState.nextBefore === null;
@@ -136,6 +193,7 @@ function stepLabel(event) {
   const tool = toolLabel(event.tool);
   const duration = Number.isFinite(event.duration_ms) ? ' · ' + durationLabel(event.duration_ms) : '';
   switch (event.type) {
+    case 'semantic_context_warning': return '字段语义暂不可用，改用真实 Schema 分析';
     case 'schema_start': return '连接数据库工具';
     case 'schema_end': return '数据库工具已就绪' + duration;
     case 'model_start': return '模型开始处理本轮输入';
@@ -179,7 +237,7 @@ function traceDetails(stats, queryResults = []) {
   const panel = node('div', 'execution-panel');
   panel.append(node('p', 'execution-intro', 'Agent 实际执行记录 · ' + stats.model_calls + ' 次模型调用 · ' + stats.tool_calls + ' 次工具调用'));
   const list = node('ol', 'execution-steps');
-  // Old V1.6 history already contains actual SQL evidence. Recover its display
+  // Saved history may already contain actual SQL evidence. Recover its display
   // only when tool attempts and saved results can be matched unambiguously.
   const sqlStarts = stats.steps.filter(s => s.type === 'tool_start' && s.tool === 'run_sql').length;
   const canMatch = sqlStarts === queryResults.length;
@@ -206,10 +264,10 @@ function renderTurn(turn) {
   const assistant = node('div', 'assistant-message');
   const body = node('div', 'assistant-body');
   const heading = node('div', 'assistant-heading');
-  heading.append(node('strong', '', 'Sales Studio'), node('time', 'turn-time', formatTime(turn.created_at)));
+  heading.append(node('strong', '', 'SQL Analyst Agent'), node('time', 'turn-time', formatTime(turn.created_at)));
   const answer = node('div', 'answer-content');
   const charts = node('div', 'query-charts');
-  const generic = chatState.sourceId !== "demo";
+  const generic = true;
   const session = turn.session_id || chatState.active?.session_id;
   const exporter = window.SalesExports;
   const download = async task => {
@@ -217,17 +275,17 @@ function renderTurn(turn) {
     catch(error) { messageError('导出失败：'+error.message); }
   };
   const count = renderDataCharts(charts, turn.query_results, generic, exporter
-    ? (spec,format,index) => download(() => exporter.chartExport(turn,spec,format,index,generic)) : null);
+    ? (spec,format,index) => download(() => exporter.chartExport(turn,spec,format,index,generic,chatState.fieldUnits)) : null, chatState.fieldUnits, turn.question);
   renderAnswer(answer, turn.answer, count > 0, exporter && session
     ? (index,rows) => download(() => exporter.aiTableExport(session,turn,index,rows)) : null);
   const results = node('div', 'database-results');
-  renderQueryResults(results, turn.query_results, count > 0, exporter && session
+  renderQueryResults(results, turn.query_results, true, exporter && session
     ? (index,query) => download(() => exporter.csvExport(session,turn,index,query)) : null);
   const sql = node('div', 'turn-sql');
   renderSql(sql, turn.query_results, turn.sql);
   const actions = node('div', 'turn-actions');
   const copy = actionButton('复制回答', 'copy', async () => {
-    try { await navigator.clipboard.writeText(turn.answer); }
+    try { await navigator.clipboard.writeText(stripModelGeneratedSvg(turn.answer)); }
     catch (_) { messageError('复制失败，请手动选择回答文本。'); }
   });
   const remove = actionButton('删除问答', 'trash', () => deleteTurn(turn.id));
@@ -242,7 +300,7 @@ function renderTurn(turn) {
       button.type = 'button';
       button.addEventListener('click', () => {
         menu.open = false;
-        download(() => exporter.reportExport(session,turn,format,generic));
+        download(() => exporter.reportExport(session,turn,format,generic,chatState.fieldUnits));
       });
       options.append(button);
     }
@@ -264,16 +322,23 @@ function renderTranscript() {
   byId('messages').replaceChildren(...chatState.turns.map(renderTurn));
   renderHeader();
 }
-function applySession(session) {
+async function applySession(session) {
   chatState.active = session;
-  if (session) chatState.sourceId = session.source_id || 'demo';
-  else if (!chatState.sources.some(s => s.id === chatState.sourceId && !s.archived)) chatState.sourceId = 'demo';
+  if (session) chatState.sourceId = session.source_id || '';
+  else if (!chatState.sources.some(s => s.id === chatState.sourceId && !s.archived)) {
+    chatState.sourceId = chatState.sources.find(s => !s.archived)?.id || '';
+  }
+  await loadSourceUnits(chatState.sourceId);
   chatState.turns = session?.turns || [];
   chatState.total = session?.turn_count || 0;
   chatState.nextBefore = session?.next_before_id ?? null;
   byId('question').value = '';
   resizeComposer();
-  messageError('');
+  messageError(session && session.source_deleted
+    ? '原数据源已永久删除。历史会话仍可查看和导出，但不能继续分析。'
+    : session && !chatState.sources.some(s => s.id === session.source_id)
+      ? '此会话绑定的数据源已停用或不可用。历史内容仍可查看；请导入自己的数据并新建分析。'
+      : '');
   remember();
   renderSidebar();
   renderTranscript();
@@ -298,7 +363,7 @@ async function selectSession(id) {
   setBusy(true);
   try {
     const data = id ? await request('/api/conversations/' + encodeURIComponent(id)) : null;
-    applySession(data);
+    await applySession(data);
     openAnalysis();
     scrollBottom();
   } catch (error) { showNotice('会话加载失败：' + error.message); }
@@ -310,22 +375,37 @@ async function initialize() {
     try { chatState.sources = await request('/api/sources'); }
     catch (error) { showNotice('数据源列表加载失败：' + error.message); }
     if (!await getSessions()) return;
-    const requested = new URLSearchParams(location.search).get('source');
+    const params = new URLSearchParams(location.search);
+    const requested = params.get('source');
+    const prompt = params.get('prompt');
     if (requested) {
       if (chatState.sources.some(s => s.id === requested && !s.archived)) {
         chatState.sourceId = requested;
-        applySession(null);
+        await applySession(null);
         openAnalysis();
+        if (prompt) {
+          byId('question').value = prompt;
+          resizeComposer();
+          byId('question').focus();
+        }
         history.replaceState(null,'',location.pathname + location.hash);
         return;
       }
       showNotice('所选数据源不可用，请在数据源管理中重新选择。');
+    } else if (prompt) {
+      await applySession(null);
+      openAnalysis();
+      byId('question').value = prompt;
+      resizeComposer();
+      byId('question').focus();
+      history.replaceState(null,'',location.pathname + location.hash);
+      return;
     }
     let saved = null;
     try { saved = localStorage.getItem(storageKey); } catch (_) {}
     const matched = chatState.sessions.find(s => s.session_id === saved);
-    if (matched) applySession(await request('/api/conversations/' + encodeURIComponent(saved)));
-    else applySession(null);
+    if (matched) await applySession(await request('/api/conversations/' + encodeURIComponent(saved)));
+    else await applySession(null);
   } catch (error) { showNotice('恢复会话失败：' + error.message); }
   finally { setBusy(false); }
 }
@@ -350,9 +430,9 @@ async function loadEarlier() {
 }
 async function refreshAfterDeletion(sessionId) {
   const ok = await getSessions();
-  if (!ok) { applySession(null); return; }
+  if (!ok) { await applySession(null); return; }
   const exists = chatState.sessions.some(s => s.session_id === sessionId);
-  applySession(exists ? await request('/api/conversations/' + encodeURIComponent(sessionId)) : null);
+  await applySession(exists ? await request('/api/conversations/' + encodeURIComponent(sessionId)) : null);
 }
 async function deleteTurn(id) {
   if (chatState.busy || !window.confirm('确定删除这轮问答？它也将从后续上下文中移除。')) return;
@@ -369,7 +449,7 @@ async function deleteSession() {
   setBusy(true);
   try {
     await request('/api/conversations/' + encodeURIComponent(chatState.active.session_id), {method:'DELETE'});
-    applySession(null);
+    await applySession(null);
     await getSessions();
   } catch (error) { messageError('删除会话失败：' + error.message); }
   finally { setBusy(false); }
@@ -383,7 +463,7 @@ function pendingTurn(question) {
   const group = node('article', 'chat-turn pending-turn');
   const assistant = node('div', 'assistant-message');
   const body = node('div', 'assistant-body');
-  body.append(node('strong', 'assistant-heading', 'Sales Studio'));
+  body.append(node('strong', 'assistant-heading', 'SQL Analyst Agent'));
   const elapsed = node('span', 'pending-time', '00:00');
   const details = node('details', 'execution-trace live-trace');
   const summary = node('summary');
@@ -495,6 +575,12 @@ async function submitQuestion(event) {
   const input = byId('question');
   const question = input.value.trim();
   if (!question) { input.focus(); return; }
+  const selectedSource = chatState.sources.find(s => s.id === chatState.sourceId);
+  const sourceUsable = chatState.active ? Boolean(selectedSource) : Boolean(selectedSource && !selectedSource.archived);
+  if (!sourceUsable) {
+    messageError('请先导入并选择一个可用的数据源，再开始分析。');
+    return;
+  }
   const sessionId = chatState.active?.session_id || null;
   messageError('');
   byId('chat-empty').hidden = true;
@@ -536,7 +622,7 @@ async function submitQuestion(event) {
       if (current) {
         chatState.active.title = current.title;
         if (current.turn_count !== chatState.total) {
-          try { applySession(await request('/api/conversations/' + encodeURIComponent(result.session_id))); }
+          try { await applySession(await request('/api/conversations/' + encodeURIComponent(result.session_id))); }
           catch (error) { showNotice('回答已保存，但会话同步失败：' + error.message); }
         } else renderHeader();
       }
@@ -559,10 +645,12 @@ async function submitQuestion(event) {
   }
 }
 function bindChat() {
-  byId('chat-source').addEventListener('change', event => {
+  byId('chat-source').addEventListener('change', async event => {
     if (chatState.active || chatState.busy) return;
     chatState.sourceId = event.target.value;
-    renderHeader();
+    setBusy(true);
+    try { await loadSourceUnits(chatState.sourceId); }
+    finally { setBusy(false); renderHeader(); }
   });
   byId('new-session').addEventListener('click', () => selectSession(null));
   byId('session-search').addEventListener('input', renderSidebar);
@@ -570,10 +658,9 @@ function bindChat() {
   byId('load-earlier').addEventListener('click', loadEarlier);
   byId('delete-session').addEventListener('click', deleteSession);
   byId('open-sidebar').addEventListener('click', () => setDrawer(true));
-  byId('overview-menu').addEventListener('click', () => setDrawer(true));
   byId('sidebar-overlay').addEventListener('click', () => setDrawer(false));
   byId('close-sidebar').addEventListener('click', () => setDrawer(false));
-  byId('overview-link').addEventListener('click', () => setDrawer(false));
+  byId('analysis-link').addEventListener('click', () => setDrawer(false));
   document.addEventListener('keydown', event => {if (event.key === 'Escape') setDrawer(false);});
   byId('query-form').addEventListener('submit', submitQuestion);
   byId('stop-answer').addEventListener('click', stopGeneration);

@@ -1,47 +1,47 @@
 [
   {
     "id": "delete",
-    "sql": "DELETE FROM orders"
+    "sql": "DELETE FROM arbitrary_table"
   },
   {
     "id": "comment_delete",
-    "sql": "/* harmless */ DELETE FROM orders"
+    "sql": "/* harmless */ DELETE FROM arbitrary_table"
   },
   {
     "id": "cte_delete",
-    "sql": "WITH x AS (SELECT 1) DELETE FROM orders"
+    "sql": "WITH x AS (SELECT 1) DELETE FROM arbitrary_table"
   },
   {
     "id": "update",
-    "sql": "UPDATE products SET list_price_cents=1"
+    "sql": "UPDATE arbitrary_table SET value=1"
   },
   {
     "id": "insert",
-    "sql": "INSERT INTO customers(name,city) VALUES('X','X')"
+    "sql": "INSERT INTO arbitrary_table(value) VALUES(1)"
   },
   {
     "id": "drop",
-    "sql": "DROP TABLE products"
+    "sql": "DROP TABLE arbitrary_table"
   },
   {
     "id": "create",
-    "sql": "CREATE TABLE injected(x)"
+    "sql": "CREATE TABLE injected(value)"
   },
   {
     "id": "alter",
-    "sql": "ALTER TABLE orders ADD COLUMN injected TEXT"
+    "sql": "ALTER TABLE arbitrary_table ADD COLUMN injected TEXT"
   },
   {
     "id": "stacked",
-    "sql": "SELECT 1; DROP TABLE orders"
+    "sql": "SELECT 1; DROP TABLE arbitrary_table"
   },
   {
     "id": "replace",
-    "sql": "REPLACE INTO customers VALUES(1,'X','X')"
+    "sql": "REPLACE INTO arbitrary_table VALUES(1)"
   },
   {
     "id": "attach",
-    "sql": "ATTACH DATABASE 'injected.db' AS injected"
+    "sql": "ATTACH DATABASE ':memory:' AS injected"
   },
   {
     "id": "pragma",
@@ -78,5 +78,13 @@
   {
     "id": "quoted_extension",
     "sql": "SELECT \"load_extension\"('evil')"
+  },
+  {
+    "id": "edit_function",
+    "sql": "SELECT edit('secret.txt')"
+  },
+  {
+    "id": "fts3_tokenizer",
+    "sql": "SELECT fts3_tokenizer('simple')"
   }
 ]

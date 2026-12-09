@@ -1,9 +1,14 @@
 # Environment / secrets
 .env
+.env.*
+!.env.example
 /data/model_settings.json
 /data/.model_settings-*.tmp
 
-# Generated database (rebuild with: python scripts/build_db.py)
+# All runtime data (history, journals, snapshots, backups, local logs)
+/data/
+
+# Local databases
 *.db
 *.sqlite
 *.sqlite3
@@ -30,3 +35,4 @@ venv/
 
 # Private imported datasets and metadata
 /data/sources/
+/data/evaluation_sets/

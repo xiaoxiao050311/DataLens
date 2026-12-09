@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from sql_agent.execution import ExecutionTrace, GenerationStopped
 from sql_agent.openai_compat import OpenAICompatibleClient
 from sql_agent.web import create_app
+from sql_agent.sources import SourceStore
 
 
 def packet(delta, finish=None):
@@ -82,6 +83,7 @@ class StreamingTests(unittest.TestCase):
         events=[]
         call=make_call_model(client, verbose=False, model='test', event_sink=events.append)
         state=call({'messages':[{'role':'user','content':'查询'}],'tools':[]})
+        state['database_schema'] = 'CREATE TABLE sample (value INTEGER)'
         async def tool(name, arguments):
             self.assertEqual(name,'run_sql')
             self.assertEqual(arguments,{'query':'SELECT 1'})
@@ -112,15 +114,16 @@ class StreamingTests(unittest.TestCase):
             return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text='结果')]}]}
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
-            with TestClient(create_app(root/'data.db',root/'history.db',runner),base_url='http://localhost') as client:
-                response=client.post('/api/query/stream',json={'question':'查询'})
+            source=SourceStore(root/'sources').import_file('metrics.csv',b'value\n1\n')
+            with TestClient(create_app(root/'history.db',runner),base_url='http://localhost') as client:
+                response=client.post('/api/query/stream',json={'question':'查询','source_id':source['id']})
                 self.assertEqual(response.status_code,200)
                 events=[json.loads(l[5:]) for l in response.text.splitlines() if l.startswith('data:')]
                 self.assertEqual([e['type'] for e in events],['started','model_start','delta','model_end','finished'])
                 result=events[-1]['result']
                 self.assertEqual(result['run_stats']['model_calls'],1)
                 self.assertEqual(client.get('/api/history').json()[0],result)
-                self.assertEqual(client.post('/api/query/stream',json={'question':' '}).status_code,400)
+                self.assertEqual(client.post('/api/query/stream',json={'question':' ','source_id':source['id']}).status_code,400)
 
     def test_real_http_cancel_does_not_save_partial_answer(self):
         entered=threading.Event()
@@ -136,10 +139,11 @@ class StreamingTests(unittest.TestCase):
             return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text='不应该保存')]}]}
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
+            source=SourceStore(root/'sources').import_file('metrics.csv',b'value\n1\n')
             sock=socket.socket()
             sock.bind(('127.0.0.1',0))
             port=sock.getsockname()[1]
-            server=uvicorn.Server(uvicorn.Config(create_app(root/'data.db',root/'history.db',runner),log_level='error'))
+            server=uvicorn.Server(uvicorn.Config(create_app(root/'history.db',runner),log_level='error'))
             thread=threading.Thread(target=lambda:server.run(sockets=[sock]),daemon=True)
             thread.start()
             try:
@@ -148,7 +152,7 @@ class StreamingTests(unittest.TestCase):
                     time.sleep(.025)
                 self.assertTrue(server.started)
                 with httpx.Client(base_url=f'http://127.0.0.1:{port}',timeout=8,trust_env=False) as client:
-                    with client.stream('POST','/api/query/stream',json={'question':'停止测试'}) as response:
+                    with client.stream('POST','/api/query/stream',json={'question':'停止测试','source_id':source['id']}) as response:
                         self.assertEqual(response.status_code,200)
                         events=(json.loads(l[5:]) for l in response.iter_lines() if l.startswith('data:'))
                         started=next(events)

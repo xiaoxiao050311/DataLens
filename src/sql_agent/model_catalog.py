@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from uuid import uuid4
 
-from .model_settings import ModelSettings, ModelSettingsStore, SettingsError, normalize_url
+from .model_settings import ModelSettings, ModelSettingsStore, SettingsError, normalize_url, should_trust_env
 
 MAX_PROVIDERS = 40
 MAX_MODELS = 500
@@ -213,14 +213,16 @@ def discover_models(settings: ModelSettings):
     import httpx
     if settings.provider == "openai":
         headers = {"Authorization": f"Bearer {settings.api_key}"} if settings.api_key else {}
-        with httpx.Client(timeout=15, follow_redirects=False) as client:
+        with httpx.Client(timeout=15, follow_redirects=False,
+                          trust_env=should_trust_env(settings.base_url)) as client:
             response = client.get(f"{settings.base_url}/models", headers=headers)
             response.raise_for_status()
             data = response.json().get("data", [])
             values = [entry["id"] for entry in data if isinstance(entry, dict) and isinstance(entry.get("id"), str)]
     else:
         import anthropic
-        with anthropic.Anthropic(api_key=settings.api_key, base_url=settings.base_url, timeout=15, max_retries=0) as client:
+        with anthropic.Anthropic(api_key=settings.api_key, base_url=settings.base_url, timeout=15, max_retries=0,
+                                 http_client=httpx.Client(timeout=15, trust_env=should_trust_env(settings.base_url))) as client:
             values = []
             for item in client.models.list(limit=100):
                 values.append(item.id)

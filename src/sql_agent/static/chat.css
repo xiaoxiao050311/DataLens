@@ -1,4 +1,4 @@
-/* Sales Studio conversation workspace — green rail, white analysis canvas and native data evidence. */
+/* SQL Analyst Agent conversation workspace — green rail, white analysis canvas and native data evidence. */
 :root {
   --rail:#eaf3ee; --canvas:#fff; --ink:#18382b; --muted:#63776a;
   --green:#0e653a; --green-hover:#07532e; --line:#d5e3d9; --selected:#d5eedc;
@@ -39,8 +39,6 @@ body {font-size:15px;background:var(--canvas);overflow:hidden}
 .sidebar-footer {display:flex;align-items:center;gap:10px;border-top:1px solid #bdd0c1;padding:16px 8px 8px;font-size:14px;color:#345142;margin-top:auto;flex-shrink:0}
 .workspace {flex:1;min-width:0;max-width:none;width:auto;height:100%;position:relative;margin:0;padding:0;background:#fff;display:flex;flex-direction:column;overflow:hidden}
 .workspace-notice {flex-shrink:0;background:#fff7e8;color:#815d24;font-size:13px;padding:9px 18px;overflow-wrap:anywhere}
-#overview {height:100%;overflow:auto;padding:32px 38px;background:#f5f7f6}
-#overview .page-header {position:relative}
 .chat-view {flex:1;min-height:0;display:flex;flex-direction:column;background:#fff}
 .chat-header {display:flex;align-items:center;gap:12px;padding:15px var(--conversation-gutter) 12px;border-bottom:1px solid var(--line);margin:0;flex-shrink:0;min-width:0}
 .chat-heading {flex:1;min-width:0}
@@ -67,6 +65,9 @@ body {font-size:15px;background:var(--canvas);overflow:hidden}
 .suggestion-grid button:hover {border-color:#83b293;background:#edf7ef}
 .suggestion-grid strong {font-weight:650;font-size:14px}
 .suggestion-grid span {color:#678070;font-size:12px;line-height:1.5}
+.chat-empty-cta {display:inline-flex;align-items:center;justify-content:center;margin-top:4px;padding:10px 16px;border:1px solid #b8cbe0;border-radius:8px;background:#f5f8ff;color:#315fbd;font-size:13px;font-weight:650;text-decoration:none}
+.chat-empty-cta:hover {border-color:#8ba9df;background:#edf3ff}
+.chat-empty-cta[hidden] {display:none}
 .load-earlier-wrap {text-align:center;margin:0 0 18px}
 #load-earlier {border:1px solid var(--line);color:var(--green);background:white;padding:8px 15px;border-radius:6px;font-size:13px}
 .chat-turn {display:flex;flex-direction:column;gap:13px;min-width:0}
@@ -83,23 +84,66 @@ body {font-size:15px;background:var(--canvas);overflow:hidden}
 .turn-time {color:#788e7f;white-space:nowrap;font-size:11px;font-weight:400}
 .assistant-body .answer-content {font-size:15px;max-width:100%;line-height:1.75;color:#263d2e;margin:3px 0 9px;overflow-wrap:anywhere}
 .assistant-body .query-charts {margin:9px 0 0;padding:0;border:0}
-/* Compact query charts: one card never spans the entire conversation.
-   Two metric cards share a row when the result area is wide enough. */
+/* Result charts follow the confirmed count-aware layout:
+   one chart is centered and capped at 800px; multiple charts use two columns
+   on desktop and naturally wrap; narrow work areas remain single-column. */
 .assistant-body .query-chart-grid {
-  grid-template-columns:minmax(0,550px);
-  align-items:start;gap:12px;max-width:1100px;margin:7px 0
+  grid-template-columns:minmax(0,1fr);
+  align-items:stretch;
+  gap:16px;
+  max-width:1100px;
+  margin:7px 0;
 }
-@container (min-width:960px) {
-  .assistant-body .query-chart-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.assistant-body .query-chart-grid.charts-count-1 {
+  grid-template-columns:minmax(0,800px);
+  justify-content:center;
 }
-.assistant-body .query-chart-card {background:#f8fbf9;border-color:#cdded1;border-radius:8px;padding:11px 13px}
-.assistant-body .query-chart-card .chart-source {margin-bottom:8px}
-.assistant-body .query-chart-card .line-chart {min-width:430px;max-width:540px;margin:0 auto}
-.assistant-body .query-chart-card .result-bars {gap:7px;margin:8px 0 2px}
+@container (min-width:820px) {
+  .assistant-body .query-chart-grid:not(.charts-count-1) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+}
+.assistant-body .query-chart-card {
+  box-sizing:border-box;
+  width:100%;
+  background:#f8fbf9;
+  border-color:#d5e0ef;
+  border-radius:8px;
+  padding:10px 13px;
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  max-height:320px;
+  background:#f8faff;
+}
+.assistant-body .query-chart-card .chart-source {margin-bottom:6px;color:#647895}
+ .assistant-body .query-chart-card .line-chart {min-width:430px;max-width:700px;margin:0 auto}
+.assistant-body .query-chart-card .chart-readout {min-height:18px;margin-top:5px;padding:5px 8px;background:#eff4ff;color:#365b91}
+.assistant-body .query-chart-card .chart-line {stroke:#3569dc}
+.assistant-body .query-chart-card .chart-dot {fill:#3569dc}
+.assistant-body .query-chart-card .chart-point:hover .chart-dot,.assistant-body .query-chart-card .chart-point:focus .chart-dot {fill:#234d9a;stroke:#b8caf0}
+.assistant-body .query-chart-card .query-chart-title {color:#24466f}
+.assistant-body .query-chart-card .chart-kind {color:#3f6397;background:#eaf1ff}
+.assistant-body .query-chart-card .result-bar-fill {background:#4778e8}
+.assistant-body .query-chart-card .result-bar-fill.negative {background:#71829c}
+.assistant-body .query-chart-card .chart-export-actions {margin-top:auto}
+.assistant-body .query-charts-heading {color:#365d91}
+.assistant-body .raw-result-details>summary,.assistant-body .sql-details>summary {color:#355c91}
+.assistant-body .raw-result-details,.assistant-body .sql-details,.assistant-body .ai-table-details {border-color:#d5e0ef;background:#f9fbff}
+.assistant-body .query-chart-card .result-bars {
+  gap:7px;
+  margin:8px 0 2px;
+  max-height:180px;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+}
 .assistant-body .query-chart-card .result-bar-row {grid-template-columns:minmax(60px,1fr) minmax(48px,3fr) minmax(60px,auto);gap:7px}
 .assistant-body .query-chart-card .result-bar-track {height:10px}
 .assistant-body .query-chart-card .donut-layout {grid-template-columns:minmax(100px,160px) minmax(100px,1fr)}
 .assistant-body .query-chart-card .donut-chart {max-width:160px}
+.assistant-body .query-chart-grid.charts-count-1 .donut-layout {grid-template-columns:minmax(120px,210px) minmax(100px,1fr)}
+.assistant-body .query-chart-grid.charts-count-1 .donut-chart {max-width:210px}
 @container (max-width:400px) {
   .assistant-body .query-chart-card .result-bar-row {grid-template-columns:minmax(45px,1fr) minmax(36px,2fr) minmax(52px,auto);gap:5px}
   .assistant-body .query-chart-card .donut-layout {grid-template-columns:1fr}
@@ -156,15 +200,12 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid #3
   .assistant-body .answer-content{font-size:14px}
   .assistant-heading{font-size:15px;flex-wrap:wrap;gap:2px}
   .turn-time{font-size:10px}
-  .assistant-body .query-chart-card{padding:9px}
+  .assistant-body .query-chart-card{padding:9px;min-height:0;max-height:none}
   .composer{padding:8px var(--conversation-gutter) 7px}
   .composer-form{padding:6px 7px 6px 9px;gap:6px}
   .composer-icon{display:none}
   .send-button{min-width:60px;padding:7px 12px;font-size:14px}
   .keyboard-hint{display:none}
-  #overview{padding:18px 15px}
-  #overview .page-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  #overview .page-header .header-context{margin:0}
 }
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}.pending-dots{animation:none}}
 .composer-form {margin:0}
@@ -177,7 +218,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid #3
 #source-disclosure{text-align:center}
 @media(max-width:650px){.chat-source-control{flex-direction:column;align-items:flex-start;gap:2px;max-width:38%}.chat-source-control select{max-width:100%;padding:4px 5px}.chat-source-control>span{font-size:10px}.composer-hint{flex-wrap:wrap}}
 
-/* V1.6 compact execution timeline, separate from data evidence and final answer. */
+/* Compact execution timeline, separate from data evidence and final answer. */
 .stop-answer {align-self:flex-end;flex-shrink:0;border:1px solid #aac1b1;border-radius:7px;padding:9px 13px;line-height:20px;background:#f2f7f3;color:#275e42;font-size:14px;font-weight:650}
 .stop-answer:hover:not(:disabled){background:#e3efe6}
 .stop-answer:disabled{opacity:.6}
@@ -215,7 +256,7 @@ button:focus-visible,a:focus-visible,summary:focus-visible {outline:2px solid #3
 .assistant-body .answer-content pre code{background:transparent;padding:0}
 .assistant-body .answer-content hr{border:0;border-top:1px solid #dce9df;margin:12px 0}
 
-/* V1.7: only show an evidence warning when query evidence has a known limitation. */
+/* only show an evidence warning when query evidence has a known limitation. */
 .evidence-warning{font-size:13px;line-height:1.6;color:#805728;background:#fff8ea;border-left:3px solid #c49249;padding:8px 11px;margin:8px 0 12px;border-radius:4px;overflow-wrap:anywhere}
 .evidence-warning[hidden]{display:none!important}
 

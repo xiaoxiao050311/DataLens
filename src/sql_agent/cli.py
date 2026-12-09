@@ -1,10 +1,11 @@
-"""Command-line entry point: `python -m sql_agent "your question"`."""
+"""Command-line entry point requiring an explicit SQLite database path."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 import sys
+from pathlib import Path
 
 from .agent import MODEL, run_agent
 
@@ -12,10 +13,12 @@ from .agent import MODEL, run_agent
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sql_agent",
-        description="Ask a natural-language question about the sales database.",
-        epilog='Example: python -m sql_agent "What are the top 5 products by revenue?"',
+        description="Ask a natural-language question about an explicit SQLite database.",
+        epilog='Example: python -m sql_agent --database ./data.sqlite "Summarize the available data"',
     )
     parser.add_argument("question", help="The question to ask, in plain English.")
+    parser.add_argument("--database", required=True, type=Path,
+                        help="Path to the SQLite database to analyze (required).")
     parser.add_argument(
         "-q",
         "--quiet",
@@ -27,9 +30,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    database = args.database.expanduser().resolve()
+    if not database.is_file():
+        parser.error("SQLite database file does not exist: " + str(database))
     try:
-        final_state = asyncio.run(run_agent(args.question, verbose=not args.quiet))
+        final_state = asyncio.run(run_agent(args.question, verbose=not args.quiet,
+                                             db_path=database))
     except RuntimeError as exc:
         # Raised by create_llm_client when ANTHROPIC_API_KEY is missing.
         print(f"Error: {exc}", file=sys.stderr)

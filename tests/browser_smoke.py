@@ -2,6 +2,7 @@
 import base64
 import io
 import asyncio
+import json
 import os
 import shutil
 import socket
@@ -9,16 +10,53 @@ import sqlite3
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'fixtures'))
 from types import SimpleNamespace
+from uuid import uuid4
 
 import uvicorn
 from openpyxl import load_workbook
+from io import BytesIO
 from playwright.sync_api import sync_playwright, expect
 from sql_agent.history import HistoryStore
-from sql_agent.ecommerce import build_demo_database
+from ecommerce import build_demo_database
+from sql_agent.profiling import profile_database
+from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
 
+
+
+def register_sqlite_fixture(source_root, database_path):
+    source_root = Path(source_root)
+    source_id = uuid4().hex
+    directory = source_root / source_id
+    directory.mkdir(parents=True)
+    database = directory / 'data.db'
+    import shutil
+    shutil.copy2(database_path, database)
+    tables = []
+    with sqlite3.connect(database) as db:
+        names = [row[0] for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )]
+        for name in names:
+            columns = [{'name': row[1], 'original_name': row[1], 'type': row[2]}
+                       for row in db.execute('PRAGMA table_info("' + name.replace('"', '""') + '")')]
+            count = db.execute('SELECT COUNT(*) FROM "' + name.replace('"', '""') + '"').fetchone()[0]
+            tables.append({'name': name, 'original_name': name, 'columns': columns, 'row_count': count})
+        profile = profile_database(db, tables)
+    meta = {'id': source_id, 'name': '浏览器回归数据', 'kind': 'sqlite',
+            'filename': Path(database_path).name,
+            'created_at': datetime.now(timezone.utc).isoformat(), 'archived': False,
+            'tables': tables, 'table_count': len(tables),
+            'row_count': sum(table['row_count'] for table in tables)}
+    (directory / 'meta.json').write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+    profile['signature'] = SourceStore._signature(database)
+    SourceStore._write_profile(directory / 'profile.json', profile)
+    return meta
 
 def fixture_answer(question, path):
     base = """FROM orders o JOIN order_items i ON i.order_id=o.id
@@ -46,12 +84,14 @@ def run():
     with tempfile.TemporaryDirectory() as temp:
         data, history = Path(temp)/'sales.db', Path(temp)/'history.db'
         build_demo_database(data)
+        source = register_sqlite_fixture(Path(temp)/'sources', data)
         store = HistoryStore(history)
         store.initialize()
 
         def add(session, question):
             revision, _ = store.context(session)
-            return store.append(session, revision, question, *fixture_answer(question, data))
+            return store.append(session, revision, question, *fixture_answer(question, data),
+                                source_id=source['id'], source_name=source['name'])
 
         city = add(None,'哪个城市的销售额最高？')['session_id']
         add(city, '这个城市每个月的销售额是多少？')
@@ -85,7 +125,7 @@ def run():
             assert settings.base_url == 'http://127.0.0.1:3425/v1'
             assert settings.api_key == 'fake-browser-test-key'
             return ['demo-custom-model','demo-second-model','demo-third-model']
-        app = create_app(data, history, runner, model_tester=probe, model_discoverer=discover)
+        app = create_app(history, runner, model_tester=probe, model_discoverer=discover)
         with socket.socket() as sock:
             sock.bind(('127.0.0.1',0))
             port = sock.getsockname()[1]
@@ -106,11 +146,54 @@ def run():
                 errors = []
                 page.on('pageerror',lambda error: errors.append(str(error)))
                 page.goto(f'http://127.0.0.1:{port}/#analysis')
+                rail = page.locator('.app-rail').bounding_box()
+                assert abs(rail['width'] - 68) < 1, rail
+                assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--conversation-width').trim()") == '1100px'
+
+                # Each page owns its main scroll; both navigation columns stay pinned.
+                base_url = f'http://127.0.0.1:{port}'
+                page.set_viewport_size({'width':1536,'height':600})
+                for route in ('/settings','/sources','/evaluation'):
+                    page.goto(base_url+route)
+                    rail_locator = page.locator('.app-rail')
+                    main_locator = page.locator('.eval-main')
+                    context_locator = page.locator('.context-sidebar')
+                    expect(rail_locator).to_be_visible()
+                    main_locator.evaluate('(el) => el.scrollTop=el.scrollHeight')
+                    page.wait_for_timeout(40)
+                    pinned = rail_locator.bounding_box()
+                    context_box = context_locator.bounding_box()
+                    assert abs(pinned['y']) < 1, (route,pinned)
+                    assert abs(context_box['y']) < 1, (route,context_box)
+                    assert main_locator.evaluate('(el) => el.scrollTop > 0'), route
+                page.set_viewport_size({'width':1536,'height':1024})
+                page.goto(base_url+'/#analysis')
                 expect(page.locator('.session-link')).to_have_count(4)
+                # The primary rail and conversation sidebar stay pinned while chat content scrolls.
+                desktop_rail = page.locator('.app-rail')
+                desktop_sidebar = page.locator('#sidebar')
+                chat_scroll = page.locator('#chat-scroll')
+                chat_scroll.evaluate("""el => {
+                    const filler = document.createElement('div');
+                    filler.dataset.testScrollFiller = 'true';
+                    filler.style.cssText = 'height:1200px;min-height:1200px;flex:none;pointer-events:none';
+                    el.append(filler);
+                    el.scrollTop = el.scrollHeight;
+                }""")
+                page.wait_for_timeout(40)
+                assert chat_scroll.evaluate('(el) => el.scrollHeight > el.clientHeight')
+                assert chat_scroll.evaluate('(el) => el.scrollTop > 0')
+                assert abs(desktop_rail.bounding_box()['y']) < 1
+                assert abs(desktop_sidebar.bounding_box()['y']) < 1
+                chat_scroll.evaluate("""el => {
+                    el.querySelector('[data-test-scroll-filler]')?.remove();
+                    el.scrollTop = 0;
+                }""")
                 page.get_by_role('button',name='选择模型',exact=True).click()
                 expect(page.locator('#model-menu')).to_be_visible()
-                page.get_by_role('button',name='配置自定义模型',exact=True).click()
-                expect(page.get_by_role('dialog',name='模型设置')).to_be_visible()
+                page.get_by_role('link',name='配置自定义模型',exact=True).click()
+                expect(page.get_by_role('heading',name='系统设置',exact=True)).to_be_visible()
+                expect(page.get_by_role('heading',name='模型与供应商',exact=True)).to_be_visible()
                 expect(page.locator('#model-provider')).to_be_enabled()
                 page.get_by_role('button',name='添加供应商',exact=True).click()
                 page.locator('#provider-name').fill('Local Lab')
@@ -141,6 +224,10 @@ def run():
                 page.get_by_role('button',name='保存供应商',exact=True).click()
                 expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
                 expect(page.locator('.provider-item')).to_have_count(2)
+                page.locator('#default-provider-select').select_option(label='Cloud Lab')
+                page.locator('#default-model-select').select_option('cloud-b')
+                page.locator('#activate-default-model').click()
+                expect(page.locator('#default-model-current')).to_have_text('Cloud Lab · cloud-b')
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
                 expect(page.locator('#batch-model-editor')).to_be_hidden()
                 expect(page.locator('#provider-count')).to_have_text('2')
@@ -174,7 +261,8 @@ def run():
                     encoded = base64.b64encode(screenshot).decode()
                     for i in range(0, len(encoded), 6000):
                         print('SETTINGS_UI_DESKTOP_SCREENSHOT:' + encoded[i:i+6000])
-                page.get_by_role('button',name='关闭模型设置').click()
+                page.get_by_role('link',name='AI 数据分析',exact=True).click()
+                expect(page.locator('#analysis')).to_be_visible()
                 page.get_by_role('button',name='选择模型',exact=True).click()
                 expect(page.locator('.model-menu-group')).to_have_count(2)
                 expect(page.get_by_role('button',name='Local Lab：demo-custom-model',exact=True)).to_be_visible()
@@ -209,21 +297,122 @@ def run():
                 body = page.locator('.assistant-body').first.bounding_box()
                 composer = page.locator('#query-form').bounding_box()
                 assert sidebar['width'] <= 232.5, sidebar
-                assert 20 <= assistant['x'] - sidebar['width'] <= 46, (sidebar, assistant)
-                assert body['x'] - sidebar['width'] < 102, body
+                chat_view = page.locator('.chat-view').bounding_box()
+                chat_inner = page.locator('.chat-inner').bounding_box()
+                chat_header = page.locator('.chat-header').bounding_box()
+                composer_box = page.locator('.composer-form').bounding_box()
+                assert chat_inner['width'] <= 1100.5, chat_inner
+                assert abs((chat_inner['x'] + chat_inner['width']/2) - (chat_view['x'] + chat_view['width']/2)) < 2, (chat_inner, chat_view)
+                assert abs((chat_header['x'] + chat_header['width']/2) - (chat_view['x'] + chat_view['width']/2)) < 2, (chat_header, chat_view)
+                assert abs(assistant['x'] - chat_inner['x']) < 2, (assistant, chat_inner)
+                assert abs(composer_box['x'] - assistant['x']) < 2, (composer_box, assistant)
+                assert abs(composer_box['width'] - chat_inner['width']) < 2, (composer_box, chat_inner)
                 assert abs(assistant['x'] - composer['x']) < 2, (assistant, composer)
                 assert abs(assistant['x'] + assistant['width'] - composer['x'] - composer['width']) < 2
                 assert page.evaluate('document.documentElement.scrollWidth') <= 1705
                 print(f"Layout QA: sidebar {sidebar['width']:.1f}px, AI reply start {body['x']:.1f}px, composer aligned")
-                # The first turn has one bar chart and the next has two line charts.
-                single = page.locator('.chat-turn').first.locator('.query-chart-card').bounding_box()
-                paired = page.locator('.chat-turn').nth(1).locator('.query-chart-card')
+                page.set_viewport_size({'width':768,'height':900})
+                tablet_rail = page.locator('.app-rail').bounding_box()
+                assert abs(tablet_rail['height'] - 60) < 1, tablet_rail
+                expect(page.get_by_role('button',name='打开会话侧栏')).to_be_visible()
+                assert page.evaluate('document.documentElement.scrollWidth') <= 768
+                page.get_by_role('button',name='打开会话侧栏').click()
+                expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
+                page.locator('#close-sidebar').click()
+                page.set_viewport_size({'width':1705,'height':901})
+                # One chart is centered and capped at 800px; two charts share a desktop row.
+                first_turn = page.locator('.chat-turn').first
+                single = first_turn.locator('.query-chart-card').bounding_box()
+                single_body = first_turn.locator('.assistant-body').bounding_box()
+                single_grid = first_turn.locator('.query-chart-grid')
+                expect(single_grid).to_have_class('query-chart-grid charts-count-1')
+                paired_turn = page.locator('.chat-turn').nth(1)
+                paired = paired_turn.locator('.query-chart-card')
+                expect(paired_turn.locator('.query-chart-grid')).to_have_class('query-chart-grid charts-count-2')
                 first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
-                assert 390 < single['width'] <= 560, single
+                assert 390 < single['width'] <= 800, single
+                assert 140 <= single['height'] < 240, single
+                assert abs((single['x'] + single['width']/2) - (single_body['x'] + single_body['width']/2)) < 2, (single, single_body)
                 assert abs(first['y'] - second['y']) < 2 and second['x'] > first['x'] + first['width'], (first, second)
+                assert abs(first['height'] - second['height']) < 2, (first, second)
                 assert max(first['width'], second['width']) <= 560
                 assert paired.locator('.chart-scroll').evaluate_all('(els) => els.every(el => el.scrollWidth <= el.clientWidth + 2)')
-                print(f"Chart layout QA: single {single['width']:.1f}px, paired {first['width']:.1f}px and {second['width']:.1f}px, same row")
+                assert abs((single['x'] + single['width'] / 2) - (page.locator('.assistant-body').first.bounding_box()['x'] + page.locator('.assistant-body').first.bounding_box()['width'] / 2)) < 4, single
+                layout_qa = page.evaluate("""() => {
+                    const parent = document.querySelector('.assistant-body');
+                    const host = document.createElement('div');
+                    host.className = 'query-charts';
+                    host.style.cssText = 'position:fixed;left:-1200px;top:0;width:1100px;visibility:hidden;pointer-events:none';
+                    parent.append(host);
+                    const measure = count => {
+                        let remaining = count, metric = 0;
+                        const queries = [];
+                        while (remaining > 0) {
+                            const batch = Math.min(3, remaining);
+                            const columns = ['dteday', ...Array.from({length:batch}, () => 'metric_' + metric++)];
+                            const rows = [
+                                ['2025-01-01', ...Array.from({length:batch}, (_,i) => i + 10)],
+                                ['2025-01-02', ...Array.from({length:batch}, (_,i) => i + 20)]
+                            ];
+                            queries.push({status:'success',truncated:false,columns,rows});
+                            remaining -= batch;
+                        }
+                        window.SalesCharts.renderCharts(host,queries,true,null,{});
+                        const cards = [...host.querySelectorAll('.query-chart-card')].map(card => {
+                            const r = card.getBoundingClientRect();
+                            return {x:r.x,y:r.y,width:r.width,height:r.height};
+                        });
+                        const r = host.getBoundingClientRect();
+                        return {host:{x:r.x,width:r.width},cards};
+                    };
+                    const result = {};
+                    for (const count of [1,2,3,4,5]) result[count] = measure(count);
+                    host.style.width = '350px';
+                    result.mobile = measure(3);
+                    const categoryHost = document.createElement('div');
+                    categoryHost.className = 'query-charts';
+                    categoryHost.style.cssText = 'position:fixed;left:-1200px;top:0;width:600px;visibility:hidden;pointer-events:none';
+                    parent.append(categoryHost);
+                    const categoryRows = Array.from({length:20}, (_,i) => ['category-' + (i+1), 20-i]);
+                    window.SalesCharts.renderCharts(categoryHost,[{
+                        status:'success',truncated:false,columns:['category','metric'],rows:categoryRows
+                    }],true,null,{});
+                    const categoryList = categoryHost.querySelector('.result-bars');
+                    result.categories = {
+                        rows: categoryList.querySelectorAll('.result-bar-row').length,
+                        scrollHeight: categoryList.scrollHeight,
+                        clientHeight: categoryList.clientHeight,
+                        cardHeight: categoryHost.querySelector('.query-chart-card').getBoundingClientRect().height
+                    };
+                    categoryHost.remove();
+                    host.remove();
+                    return result;
+                }""")
+                one = layout_qa['1']['cards'][0]
+                assert abs((one['x'] + one['width']/2) - (layout_qa['1']['host']['x'] + layout_qa['1']['host']['width']/2)) < 2
+                for count in [1,2,3,4,5]:
+                    cards = layout_qa[str(count)]['cards']
+                    assert len(cards) == count, (count,cards)
+                    assert all(260 <= card['height'] <= 320 for card in cards), (count,cards)
+                assert abs(layout_qa['2']['cards'][0]['y'] - layout_qa['2']['cards'][1]['y']) < 2
+                assert layout_qa['3']['cards'][2]['y'] > layout_qa['3']['cards'][0]['y']
+                assert abs(layout_qa['4']['cards'][0]['y'] - layout_qa['4']['cards'][1]['y']) < 2
+                assert layout_qa['4']['cards'][2]['y'] > layout_qa['4']['cards'][0]['y']
+                assert abs(layout_qa['4']['cards'][2]['y'] - layout_qa['4']['cards'][3]['y']) < 2
+                assert layout_qa['5']['cards'][4]['y'] > layout_qa['5']['cards'][2]['y']
+                mobile_cards = layout_qa['mobile']['cards']
+                assert len(mobile_cards) == 3
+                assert abs(mobile_cards[0]['x'] - mobile_cards[1]['x']) < 2
+                assert mobile_cards[1]['y'] > mobile_cards[0]['y'] and mobile_cards[2]['y'] > mobile_cards[1]['y']
+                categories = layout_qa['categories']
+                assert categories['rows'] == 20, categories
+                assert categories['scrollHeight'] > categories['clientHeight'], categories
+                assert categories['cardHeight'] <= 320, categories
+                bar_color = first_turn.locator('.result-bar-fill').first.evaluate('(el) => getComputedStyle(el).backgroundColor')
+                line_color = paired_turn.locator('.chart-line').first.evaluate('(el) => getComputedStyle(el).stroke')
+                assert bar_color == 'rgb(71, 120, 232)', bar_color
+                assert line_color == 'rgb(53, 105, 220)', line_color
+                print(f"Chart layout QA: centered single {single['width']:.1f}px, paired {first['width']:.1f}px and {second['width']:.1f}px, blue theme verified")
                 screenshot = page.screenshot(type='jpeg',quality=48)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()
@@ -235,11 +424,14 @@ def run():
                     with page.expect_download() as event:
                         locator.click()
                     download = event.value
+                    assert download.suggested_filename.startswith('sql-analyst-agent-analysis-'), download.suggested_filename
                     assert download.suggested_filename.endswith(extension), download.suggested_filename
                     return Path(download.path()).read_bytes()
                 chart = first_turn.locator('.query-chart-card').first
-                assert download_file(chart.get_by_role('button', name='下载 销售额（元） PNG'),'.png').startswith(b'\x89PNG\r\n\x1a\n')
-                assert b'<svg ' in download_file(chart.get_by_role('button', name='下载 销售额（元） SVG'),'.svg')
+                assert download_file(chart.get_by_role('button', name='下载 revenue_cny PNG'),'.png').startswith(b'\x89PNG\r\n\x1a\n')
+                chart_svg = download_file(chart.get_by_role('button', name='下载 revenue_cny SVG'),'.svg')
+                assert b'<svg ' in chart_svg and b'SQL Analyst Agent' in chart_svg
+                assert b'Sales Studio' not in chart_svg
                 first_turn.locator('.raw-result-details summary').click()
                 assert '广州' in download_file(first_turn.get_by_role('button', name='下载 CSV'),'.csv').decode('utf-8-sig')
                 first_turn.locator('.raw-result-details summary').click()
@@ -264,12 +456,18 @@ def run():
                     if extension == '.html':
                         assert b'<svg ' in payload and b'report-charts' in payload
                 assert not calls, 'Exporting persisted data must not call the model'
-                print('V1.8 export QA: all six real downloads succeeded without model calls')
+                print('Export QA: all six real downloads succeeded without model calls')
                 # Narrow view stacks both metrics, and restores two columns on desktop.
                 page.set_viewport_size({'width':390,'height':844})
+                page.locator('#chat-scroll').evaluate('(el) => el.scrollTop=0')
                 first, second = paired.nth(0).bounding_box(), paired.nth(1).bounding_box()
                 assert abs(first['x'] - second['x']) < 2 and second['y'] > first['y']
                 assert page.evaluate('document.documentElement.scrollWidth') <= 390
+                mobile_screenshot = page.screenshot(type='jpeg',quality=48)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(mobile_screenshot).decode()
+                    for i in range(0, len(encoded), 6000):
+                        print('MOBILE_CHART_SCREENSHOT:' + encoded[i:i+6000])
                 page.set_viewport_size({'width':1705,'height':901})
                 page.locator('.raw-result-details summary').first.click()
                 expect(page.locator('.raw-result-details').first).to_have_attribute('open','')
@@ -318,12 +516,58 @@ def run():
                 expect(page.locator('#send')).to_be_enabled()
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(2)
-                page.get_by_text('销售数据总览',exact=True).first.click()
-                expect(page.locator('#overview')).to_be_visible()
+                # The application must not expose an unused overview or dashboard route.
+                assert page.locator('#overview').count() == 0
+                assert page.locator('#overview-link').count() == 0
+                assert page.locator('#overview-context').count() == 0
+                expect(page.locator('#analysis')).to_be_visible()
+                expect(page.locator('#chat-context')).to_contain_text('数据分析')
+                expect(page.locator('#chat-source')).to_be_disabled()
+                assert page.request.get(base_url + '/api/dashboard').status == 404
+                workspace_box = page.locator('.workspace').bounding_box()
+                chat_box = page.locator('.chat-inner').bounding_box()
+                assert abs((chat_box['x'] + chat_box['width'] / 2) -
+                           (workspace_box['x'] + workspace_box['width'] / 2)) < 12, (chat_box, workspace_box)
+                workbench_screenshot = page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(workbench_screenshot).decode()
+                    for i in range(0, len(encoded), 6000):
+                        print('AGENT_WORKBENCH_UI_DESKTOP_SCREENSHOT:' + encoded[i:i+6000])
                 page.set_viewport_size({'width':390,'height':844})
+                mobile_rail = page.locator('.app-rail')
+                mobile_chat_scroll = page.locator('#chat-scroll')
+                mobile_chat_scroll.evaluate("""el => {
+                    const filler = document.createElement('div');
+                    filler.dataset.testScrollFiller = 'true';
+                    filler.style.cssText = 'height:1200px;min-height:1200px;flex:none;pointer-events:none';
+                    el.append(filler);
+                    el.scrollTop = el.scrollHeight;
+                }""")
+                page.wait_for_timeout(40)
+                assert mobile_chat_scroll.evaluate('(el) => el.scrollHeight > el.clientHeight')
+                assert mobile_chat_scroll.evaluate('(el) => el.scrollTop > 0')
+                assert abs(mobile_rail.bounding_box()['y']) < 1
+                mobile_chat_scroll.evaluate("""el => {
+                    el.querySelector('[data-test-scroll-filler]')?.remove();
+                    el.scrollTop = 0;
+                }""")
+                mobile_chat = page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(mobile_chat).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('MOBILE_CHAT_SCREENSHOT:'+encoded[i:i+6000])
                 page.get_by_role('button',name='打开会话侧栏').click()
-                page.get_by_role('button',name='模型设置',exact=True).click()
-                expect(page.get_by_role('dialog',name='模型设置')).to_be_visible()
+                expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
+                page.wait_for_timeout(250)
+                drawer_box = page.locator('#sidebar').bounding_box()
+                assert -1 <= drawer_box['x'] <= 1 and drawer_box['width'] >= 280, drawer_box
+                mobile_sidebar = page.screenshot(type='jpeg',quality=55)
+                if os.getenv('CI'):
+                    encoded = base64.b64encode(mobile_sidebar).decode()
+                    for i in range(0,len(encoded),6000):
+                        print('MOBILE_SIDEBAR_SCREENSHOT:'+encoded[i:i+6000])
+                page.get_by_role('link',name='模型设置',exact=True).click()
+                expect(page.get_by_role('heading',name='系统设置',exact=True)).to_be_visible()
                 expect(page.locator('#model-id')).to_have_value('cloud-a\ncloud-b')
                 expect(page.locator('#model-api-key')).to_have_value('')
                 expect(page.locator('#keep-model-key')).to_be_checked()
@@ -331,27 +575,37 @@ def run():
                 expect(page.locator('#provider-active-badge')).to_be_visible()
                 content = page.locator('.settings-content')
                 assert content.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1')
-                assert content.evaluate('(el) => el.scrollHeight > el.clientHeight')
-                content.evaluate('(el) => el.scrollTop=el.scrollHeight')
                 expect(page.locator('#configured-model-list')).to_be_visible()
                 expect(page.get_by_role('button',name='保存供应商',exact=True)).to_be_visible()
-                content.evaluate('(el) => el.scrollTop=0')
-                box = page.locator('#model-settings-dialog').bounding_box()
-                assert box['x'] >= 0 and box['width'] <= 390 and box['height'] <= 844
-                expect(page.get_by_role('button',name='保存供应商',exact=True)).to_be_visible()
+                main_box = page.locator('.settings-main').bounding_box()
+                assert main_box['x'] >= 0 and main_box['width'] <= 390
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                expect(page.locator('#runtime-section')).to_be_visible()
+                expect(page.locator('#default-model-current')).to_have_text('Cloud Lab · cloud-b')
                 screenshot = page.screenshot(type='jpeg',quality=60)
                 if os.getenv('CI'):
                     encoded = base64.b64encode(screenshot).decode()
                     for i in range(0, len(encoded), 6000):
                         print('SETTINGS_UI_MOBILE_SCREENSHOT:' + encoded[i:i+6000])
-                page.get_by_role('button',name='关闭模型设置').click()
+                page.get_by_role('link',name='AI 数据分析',exact=True).click()
+                expect(page.locator('#analysis')).to_be_visible()
                 page.get_by_role('button',name='打开会话侧栏').click()
                 expect(page.locator('#sidebar')).to_have_class('sidebar drawer-open')
-                page.get_by_role('button',name='商品分类排行',exact=True).click()
+                page.locator('.session-link').filter(has_text='商品分类排行').click()
                 expect(page.locator('.chat-turn')).to_have_count(1)
                 expect(page.locator('#sidebar')).to_have_class('sidebar')
                 expect(page.locator('#question')).to_be_visible()
                 assert page.evaluate('document.documentElement.scrollWidth') <= 390
+
+                # The compact top navigation remains pinned on mobile pages too.
+                for route in ('/settings','/sources','/evaluation'):
+                    page.goto(base_url+route)
+                    mobile_rail = page.locator('.app-rail')
+                    expect(mobile_rail).to_be_visible()
+                    page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+                    page.wait_for_timeout(40)
+                    pinned = mobile_rail.bounding_box()
+                    assert abs(pinned['y']) < 1, (route,pinned)
                 assert not errors, errors
                 browser.close()
             print('Browser smoke passed: desktop 1536×1024 and 1705×901, mobile 390×844, history, search, new chat, follow-up and reload')

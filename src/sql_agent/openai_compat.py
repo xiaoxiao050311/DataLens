@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import httpx
 
 from .execution import check_stop
+from .model_settings import should_trust_env
 
 
 class OpenAICompatibleClient:
@@ -17,6 +18,7 @@ class OpenAICompatibleClient:
         self.model = model
         self.transport = transport
         self.timeout = timeout
+        self.trust_env = should_trust_env(self.base_url)
         self.messages = self
 
     def _payload(self, *, system, messages, tools, max_tokens, **_):
@@ -51,7 +53,7 @@ class OpenAICompatibleClient:
         return {'Authorization': f'Bearer {self.api_key}'} if self.api_key else {}
 
     def create(self, **kwargs):
-        with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
+        with httpx.Client(timeout=self.timeout, transport=self.transport, trust_env=self.trust_env) as client:
             response = client.post(f'{self.base_url}/chat/completions', headers=self._headers(),
                                    json=self._payload(**kwargs))
             response.raise_for_status()
@@ -80,7 +82,7 @@ class OpenAICompatibleClient:
         payload = {**self._payload(**kwargs), 'stream': True, 'stream_options': {'include_usage': True}}
         url = f'{self.base_url}/chat/completions'
         check_stop(cancelled)
-        with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
+        with httpx.Client(timeout=self.timeout, transport=self.transport, trust_env=self.trust_env) as client:
             # Some compatible gateways reject stream_options. Retry only an
             # explicitly rejected option, before any model output was received.
             with client.stream('POST', url, headers=self._headers(), json=payload) as response:

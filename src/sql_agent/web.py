@@ -1,9 +1,11 @@
-"""Local sales dashboard and question history API."""
+"""Local AI data analysis workbench API."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+from tempfile import TemporaryDirectory
 import threading
 from uuid import uuid4
 from contextlib import asynccontextmanager, suppress
@@ -12,26 +14,32 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field, SecretStr
 import httpx
 
 from .execution import ExecutionTrace, GenerationStopped, check_stop
 from .agent import extract_final_text, run_agent, test_model_connection
+from .semantic_context import build_semantic_context
 from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
-from .ecommerce import DEMO_DB, ROOT, build_demo_database, get_dashboard
-from .history import HistoryStore, SessionChanged, SessionNotFound
+from .history import HistoryStore, SessionChanged, SessionNotFound, LEGACY_SOURCE_ID
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
-from .sources import SourceStore, SourceError, SourceNotFound, DEMO_ID, MAX_BYTES
-from .evaluation import DATASET_VERSION, load_cases, load_attacks
+from .sources import SourceStore, SourceDeleted, SourceError, SourceInUse, SourceNotFound, import_byte_limit
+from .source_backup import BACKUP_MAX_BYTES, export_backup, export_database, restore_backup
+from .evaluation import load_attacks
+from .evaluation.datasets import (DatasetNotFound, DatasetStale, EvaluationDatasetError,
+                                  EvaluationDatasetStore, database_fingerprint, schema_fingerprint)
 from .evaluation.__main__ import run_safety, select_models
 from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, MAX_MODELS_PER_RUN
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).parent / 'static'
-HISTORY_DB = ROOT / 'data' / 'query_history.db'
+HISTORY_DB = PROJECT_ROOT / 'data' / 'query_history.db'
 
 
 class Question(BaseModel):
@@ -75,8 +83,63 @@ class Selection(BaseModel):
 class EvaluationRequest(BaseModel):
     mode: Literal['live','safety'] = 'live'
     models: list[Selection] = Field(default_factory=list, max_length=MAX_MODELS_PER_RUN)
-    case_ids: list[str] = Field(default_factory=list, max_length=35)
+    dataset_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+    case_ids: list[str] = Field(default_factory=list, max_length=100)
     confirmed: bool = False
+
+
+class EvaluationDatasetCreate(BaseModel):
+    source_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default='', max_length=500)
+
+
+class EvaluationDatasetDuplicate(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+
+
+class EvaluationDatasetUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class EvaluationReferencePreview(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    reference_sql: str = Field(min_length=1, max_length=16384)
+
+
+class EvaluationReferenceConfirm(BaseModel):
+    preview_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    case_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+    confirmed: bool
+    category: str = Field(default='自定义', min_length=1, max_length=60)
+    answer_format: Literal['none', 'scalar', 'table'] = 'none'
+    ordered: bool = False
+    tolerance: float = Field(default=0.000001, ge=0, le=1)
+
+
+class EvaluationUnscoredCase(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    category: str = Field(default='自定义', min_length=1, max_length=60)
+
+
+class EvaluationCaseUpdate(BaseModel):
+    question: str | None = Field(default=None, min_length=1, max_length=2000)
+    category: str | None = Field(default=None, min_length=1, max_length=60)
+    answer_format: Literal['none', 'scalar', 'table'] | None = None
+    ordered: bool | None = None
+    tolerance: float | None = Field(default=None, ge=0, le=1)
+
+
+class EvaluationSqlSuggestion(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    model_provider_id: str | None = Field(default=None, max_length=80)
+    model_id: str | None = Field(default=None, max_length=256)
+
+
+class EvaluationHistoryDelete(BaseModel):
+    run_ids: list[str] = Field(default_factory=list, max_length=200)
+    clear_all: bool = False
 
 
 class AITableExport(BaseModel):
@@ -86,6 +149,22 @@ class AITableExport(BaseModel):
 class SourceUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=80)
     archived: bool | None = None
+
+
+class SourceDeleteRequest(BaseModel):
+    confirmed: bool = False
+
+
+class SemanticFieldUpdate(BaseModel):
+    table: str = Field(min_length=1, max_length=100)
+    column: str = Field(min_length=1, max_length=100)
+    role: Literal['time', 'dimension', 'measure', 'identifier', 'status', 'geo', 'text', 'boolean', 'unknown'] | None = None
+    aggregation: Literal['sum', 'avg', 'min', 'max', 'count', 'count_distinct', 'none'] | None = None
+    unit: str | None = Field(default=None, max_length=32)
+
+
+class SemanticUpdate(BaseModel):
+    updates: list[SemanticFieldUpdate] = Field(min_length=1, max_length=1200)
 
 
 def local_only(request: Request):
@@ -104,13 +183,14 @@ def local_settings_only(request: Request):
         raise HTTPException(415, '请使用 JSON 请求。')
 
 
-def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent_runner=None,
+def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                settings_path: Path | None = None, model_tester=None, model_discoverer=None,
                evaluation_safety=None) -> FastAPI:
-    data_path, history_path = Path(data_path), Path(history_path)
+    history_path = Path(history_path)
     runner = agent_runner or run_agent
     store = HistoryStore(history_path)
-    sources = SourceStore(history_path.parent / "sources", data_path)
+    sources = SourceStore(history_path.parent / "sources")
+    evaluation_datasets = EvaluationDatasetStore(history_path.parent / "evaluation_sets", sources)
     settings_store = ModelCatalogStore(settings_path or history_path.with_name('model_settings.json'))
     probe = model_tester or test_model_connection
     discover = model_discoverer or discover_models
@@ -125,15 +205,20 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
 
     @asynccontextmanager
     async def lifespan(app):
-        if not data_path.exists():
-            build_demo_database(data_path)
         store.initialize()
         try:
             yield
         finally:
             jobs.shutdown()
 
-    app = FastAPI(title='Sales Studio', lifespan=lifespan)
+    app = FastAPI(title='SQL Analyst Agent', lifespan=lifespan)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def private_http_error(request: Request, exc: StarletteHTTPException):
+        response = await http_exception_handler(request, exc)
+        if request.url.path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
@@ -143,8 +228,12 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
                        else '模型配置格式不正确，请检查输入。')
             if request.url.path.startswith('/api/sources'):
                 message = '数据源请求格式不正确。'
-            return JSONResponse(status_code=422, content={'detail': message})
-        return await request_validation_exception_handler(request, exc)
+            return JSONResponse(status_code=422, content={'detail': message},
+                                headers={'Cache-Control': 'no-store'})
+        response = await request_validation_exception_handler(request, exc)
+        if request.url.path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'no-store'
+        return response
 
     def resolve_settings(body: ModelConfiguration):
         try:
@@ -271,42 +360,262 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     def evaluation_page():
         return FileResponse(STATIC_DIR / 'evaluation.html')
 
+    def evaluation_dataset_action(action):
+        try:
+            return action()
+        except DatasetNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except DatasetStale as exc:
+            raise HTTPException(409, str(exc)) from None
+        except EvaluationDatasetError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except OSError:
+            raise HTTPException(500, '无法读取或保存自定义测试集，请检查本地目录。') from None
+
+    @app.get('/api/evaluation/datasets', dependencies=[Depends(local_settings_only)])
+    def evaluation_dataset_list(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return {'items': evaluation_datasets.list()}
+
+    @app.post('/api/evaluation/datasets', status_code=201, dependencies=[Depends(local_settings_only)])
+    def evaluation_dataset_create(body: EvaluationDatasetCreate, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return evaluation_dataset_action(
+            lambda: {'dataset': evaluation_datasets.create(body.source_id, body.name, body.description)}
+        )
+
+    @app.get('/api/evaluation/datasets/{dataset_id}', dependencies=[Depends(local_settings_only)])
+    def evaluation_dataset_detail(dataset_id: str, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return evaluation_dataset_action(lambda: {'dataset': evaluation_datasets.get(dataset_id)})
+
+    @app.post('/api/evaluation/datasets/{dataset_id}/duplicate', status_code=201,
+              dependencies=[Depends(local_settings_only)])
+    def evaluation_dataset_duplicate(dataset_id: str, body: EvaluationDatasetDuplicate, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return evaluation_dataset_action(lambda: {
+            'dataset': evaluation_datasets.duplicate(dataset_id, body.name)
+        })
+
+    @app.put('/api/evaluation/datasets/{dataset_id}', dependencies=[Depends(local_settings_only)])
+    def evaluation_dataset_update(dataset_id: str, body: EvaluationDatasetUpdate, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        updates = body.model_dump(exclude_unset=True)
+        return evaluation_dataset_action(lambda: {
+            'dataset': evaluation_datasets.update(dataset_id, **updates)
+        })
+
+    @app.delete('/api/evaluation/datasets/{dataset_id}', dependencies=[Depends(local_settings_only)])
+    def evaluation_dataset_delete(dataset_id: str, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return evaluation_dataset_action(lambda: {
+            'deleted': evaluation_datasets.delete(dataset_id)
+        })
+
+    @app.post('/api/evaluation/datasets/{dataset_id}/cases/preview',
+              dependencies=[Depends(local_settings_only)])
+    def evaluation_case_preview(dataset_id: str, body: EvaluationReferencePreview, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return evaluation_dataset_action(lambda: {
+            'preview': evaluation_datasets.preview(dataset_id, body.question, body.reference_sql)
+        })
+
+    @app.post('/api/evaluation/datasets/{dataset_id}/cases/suggest-sql',
+              dependencies=[Depends(local_settings_only)])
+    async def evaluation_case_suggest_sql(dataset_id: str, body: EvaluationSqlSuggestion, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            dataset = evaluation_datasets.get(dataset_id)
+            if dataset.get('source_deleted'):
+                raise HTTPException(410, '原数据源已永久删除，不能生成参考 SQL。')
+            if dataset.get('stale'):
+                raise DatasetStale("数据源已变化，请先复制测试集并重新确认参考结果。")
+            if not dataset.get('source_available') or dataset.get('source_archived'):
+                raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。")
+            if body.model_provider_id is not None or body.model_id is not None:
+                if not body.model_provider_id or not body.model_id:
+                    raise SettingsError("请选择完整的供应商和模型。")
+                settings = settings_store.for_selection(body.model_provider_id, body.model_id)
+            else:
+                settings, _ = settings_store.current()
+            prompt = (
+                "请基于当前数据源的真实 Schema，为下面的问题生成并执行一条只读 SQLite 查询。"
+                "只允许使用 Schema 中存在的表和字段，不要臆造字段；如果问题无法由现有数据回答，请明确说明。"
+                "请优先给出可验证的 SQL 查询结果。\n用户问题：" + body.question
+            )
+            # Protect the source for the entire candidate-generation task.
+            source_id = dataset['source_id']
+            with sources.lease(source_id, purpose='reference_sql') as (db_path, source):
+                with TemporaryDirectory(prefix='sql-analyst-reference-') as tmp:
+                    snapshot = Path(tmp) / 'reference.db'
+                    try:
+                        profile = await run_in_threadpool(sources.profile, source_id)
+                        semantic_context = build_semantic_context(profile)
+                    except Exception:
+                        semantic_context = ""
+                    await run_in_threadpool(shutil.copyfile, db_path, snapshot)
+                    if (await run_in_threadpool(database_fingerprint, snapshot) != dataset['source_fingerprint']
+                            or await run_in_threadpool(schema_fingerprint, snapshot) != dataset['schema_fingerprint']):
+                        raise DatasetStale("准备候选 SQL 时数据源发生变化，请刷新测试集。")
+                    result = await runner(
+                        prompt, db_path=snapshot, verbose=False, conversation_history=[],
+                        model_settings=settings, semantic_context=semantic_context,
+                    )
+            statements = result.get('executed_sql', [])
+            sql = next((item.strip() for item in reversed(statements)
+                        if isinstance(item, str) and item.strip()), None)
+            if not sql:
+                raise HTTPException(422, "Agent 未生成可用 SQL，请手动填写参考 SQL。")
+            query_results = result.get('query_results', [])
+            return {
+                'sql': sql,
+                'query_result': query_results[-1] if query_results else None,
+                'source_name': source.get('name'),
+            }
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except DatasetNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except DatasetStale as exc:
+            raise HTTPException(409, str(exc)) from None
+        except (EvaluationDatasetError, SettingsError) as exc:
+            raise HTTPException(400, str(exc)) from None
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(502, "Agent SQL 生成失败，请检查当前模型配置或手动填写参考 SQL。") from None
+
+    @app.post('/api/evaluation/datasets/{dataset_id}/cases/confirm',
+              dependencies=[Depends(local_settings_only)])
+    def evaluation_case_confirm(dataset_id: str, body: EvaluationReferenceConfirm, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return evaluation_dataset_action(lambda: {
+            'case': evaluation_datasets.confirm_case(
+                dataset_id, body.preview_id, confirmed=body.confirmed,
+                category=body.category, answer_format=body.answer_format,
+                ordered=body.ordered, tolerance=body.tolerance, case_id=body.case_id,
+            )
+        })
+
+    @app.post('/api/evaluation/datasets/{dataset_id}/cases', status_code=201,
+              dependencies=[Depends(local_settings_only)])
+    def evaluation_case_create_unscored(dataset_id: str, body: EvaluationUnscoredCase, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return evaluation_dataset_action(lambda: {
+            'case': evaluation_datasets.add_unscored_case(dataset_id, body.question, body.category)
+        })
+
+    @app.put('/api/evaluation/datasets/{dataset_id}/cases/{case_id}',
+             dependencies=[Depends(local_settings_only)])
+    def evaluation_case_update(dataset_id: str, case_id: str, body: EvaluationCaseUpdate, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        updates = body.model_dump(exclude_unset=True)
+        return evaluation_dataset_action(lambda: {
+            'case': evaluation_datasets.update_case(dataset_id, case_id, updates)
+        })
+
+    @app.delete('/api/evaluation/datasets/{dataset_id}/cases/{case_id}',
+                dependencies=[Depends(local_settings_only)])
+    def evaluation_case_delete(dataset_id: str, case_id: str, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return evaluation_dataset_action(lambda: {
+            'deleted': evaluation_datasets.delete_case(dataset_id, case_id)
+        })
+
     @app.get('/api/evaluation/cases', dependencies=[Depends(local_settings_only)])
     def evaluation_cases(response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return {'dataset': DATASET_VERSION, 'safety_count': len(load_attacks()),
-                'max_models': MAX_MODELS_PER_RUN,
-                'cases': [{k: c[k] for k in ('id','category','question','answer_format')}
-                          for c in load_cases()]}
+        return {'dataset': None, 'safety_count': len(load_attacks()),
+                'safety_cases': [{'id': attack['id'], 'sql': attack['sql']} for attack in load_attacks()],
+                'max_models': MAX_MODELS_PER_RUN, 'cases': []}
+
+    def mark_deleted_source(item):
+        if item is not None:
+            item['source_deleted'] = bool(sources.deleted_meta(item.get('source_id')))
+        return item
+
+    @app.get('/api/evaluation/history', dependencies=[Depends(local_settings_only)])
+    def evaluation_history(response: Response, limit: int = Query(default=100, ge=1, le=200)):
+        response.headers['Cache-Control'] = 'no-store'
+        return {'items': [mark_deleted_source(item) for item in jobs.history(limit)]}
+
+    @app.post('/api/evaluation/history/delete', dependencies=[Depends(local_settings_only)])
+    def evaluation_history_delete(body: EvaluationHistoryDelete, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        if body.clear_all and body.run_ids:
+            raise HTTPException(400, '清空历史时不能同时指定单条记录。')
+        try:
+            return jobs.delete_history(None if body.clear_all else body.run_ids)
+        except JobConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except OSError:
+            raise HTTPException(500, '无法删除评估历史，请检查本地报告目录权限。') from None
+
+    @app.get('/api/evaluation/history/{run_id}', dependencies=[Depends(local_settings_only)])
+    def evaluation_history_detail(run_id: str, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        try:
+            return {'run': mark_deleted_source(jobs.load_report(run_id))}
+        except JobNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
 
     @app.get('/api/evaluation/run', dependencies=[Depends(local_settings_only)])
     def evaluation_status(response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return {'run': jobs.snapshot()}
+        return {'run': mark_deleted_source(jobs.snapshot())}
 
     @app.post('/api/evaluation/run', status_code=202, dependencies=[Depends(local_settings_only)])
     def evaluation_start(body: EvaluationRequest, response: Response):
         response.headers['Cache-Control'] = 'no-store'
         try:
             if body.mode == 'safety':
-                if body.models or body.case_ids:
-                    raise ValueError('安全回归不需要选择模型或测试题。')
+                if body.models or body.case_ids or body.dataset_id:
+                    raise ValueError('安全回归不需要选择模型、测试题或数据源。')
                 return {'run': jobs.start('safety', [], [])}
             if not body.confirmed:
                 raise ValueError('请确认评估可能消耗模型 API 额度。')
+            if not body.dataset_id:
+                raise ValueError('请选择一个自定义测试集。')
+            dataset, source_path, cases = evaluation_datasets.prepare_run(body.dataset_id, body.case_ids)
             pairs = [(m.provider_id, m.model) for m in body.models]
             if not pairs or len(set(pairs)) != len(pairs):
                 raise ValueError('请选择不同的模型。')
-            ids = set(body.case_ids)
-            cases = [c for c in load_cases() if c['id'] in ids]
-            if not cases or len(cases) != len(ids) or len(ids) != len(body.case_ids):
-                raise ValueError('请选择有效且不重复的测试题。')
             with settings_store.lock:
-                selected = select_models(settings_store,pairs)
-            return {'run': jobs.start('live',selected,cases)}
+                selected = select_models(settings_store, pairs)
+            source_id = dataset['source_id']
+            source_path, _ = sources.acquire(source_id, purpose='evaluation')
+            released = threading.Event()
+            release_lock = threading.Lock()
+            def release_source():
+                with release_lock:
+                    if released.is_set():
+                        return
+                    released.set()
+                sources.release(source_id, purpose='evaluation')
+            try:
+                run = jobs.start('live', selected, cases, dataset=dataset,
+                                 source_path=source_path, source_release=release_source)
+            except Exception:
+                release_source()
+                raise
+            return {'run': run}
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except SourceError as exc:
+            raise HTTPException(400, str(exc)) from None
         except JobConflict as exc:
             raise HTTPException(409,str(exc)) from None
-        except (SettingsError,ValueError) as exc:
+        except DatasetNotFound as exc:
+            raise HTTPException(404,str(exc)) from None
+        except DatasetStale as exc:
+            raise HTTPException(409,str(exc)) from None
+        except (EvaluationDatasetError, SettingsError, ValueError) as exc:
             raise HTTPException(400,str(exc)) from None
 
     @app.post('/api/evaluation/run/{run_id}/cancel', dependencies=[Depends(local_settings_only)])
@@ -332,9 +641,13 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             path = jobs.report(run_id,fmt)
         except JobNotFound as exc:
             raise HTTPException(404,str(exc)) from None
-        return FileResponse(path, filename=f'sales-studio-evaluation-{run_id}.{fmt}',
+        return FileResponse(path, filename=f'sql-analyst-agent-evaluation-{run_id}.{fmt}',
                             media_type='application/json' if fmt == 'json' else 'text/markdown',
                             headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+    @app.get('/settings')
+    def settings_page():
+        return FileResponse(STATIC_DIR / 'settings.html')
 
     @app.get('/sources')
     def sources_page():
@@ -344,8 +657,12 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         response.headers['Cache-Control'] = 'no-store'
         try:
             return action()
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
         except SourceNotFound as exc:
             raise HTTPException(404, str(exc)) from None
+        except SourceInUse as exc:
+            raise HTTPException(409, str(exc)) from None
         except SourceError as exc:
             raise HTTPException(400, str(exc)) from None
         except (OSError, ValueError):
@@ -360,31 +677,110 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
                             filename: str = Query(min_length=1,max_length=255),
                             name: str | None = Query(default=None,max_length=80)):
         if request.headers.get('content-type', '').split(';')[0].strip() != 'application/octet-stream':
-            raise HTTPException(415, '请选择 CSV 或 XLSX 文件上传。')
+            raise HTTPException(415, '请选择 CSV、XLSX、SQLite 或数据源备份文件上传。')
+        is_backup = Path(filename).suffix.lower() == '.zip'
+        limit = BACKUP_MAX_BYTES if is_backup else import_byte_limit(filename)
         data = bytearray()
         async for chunk in request.stream():
-            if len(data) + len(chunk) > MAX_BYTES:
-                raise HTTPException(413, '文件大小不能超过 10 MiB。')
+            if len(data) + len(chunk) > limit:
+                raise HTTPException(413, f'文件大小不能超过 {limit // (1024*1024)} MiB。')
             data.extend(chunk)
         # Parsing and SQLite import are blocking work, not model calls.
         from starlette.concurrency import run_in_threadpool
-        return await run_in_threadpool(source_action,response,lambda: sources.import_file(filename,bytes(data),name))
+        action = (lambda: restore_backup(sources, bytes(data), name)) if is_backup else (
+            lambda: sources.import_file(filename, bytes(data), name))
+        return await run_in_threadpool(source_action, response, action)
+
+    @app.get('/api/sources/{source_id}/export/{fmt}', dependencies=[Depends(local_only)])
+    def source_export(source_id: str, fmt: Literal['db', 'zip'], response: Response):
+        def build():
+            data = export_database(sources, source_id) if fmt == 'db' else export_backup(sources, source_id)
+            return attachment(data, f'source-{source_id[:8]}.{fmt}',
+                              'application/vnd.sqlite3' if fmt == 'db' else 'application/zip')
+        return source_action(response, build)
 
     @app.get('/api/sources/{source_id}', dependencies=[Depends(local_only)])
     def source_detail(source_id: str, response: Response):
         return source_action(response, lambda: sources.resolve(source_id,True)[1])
 
+    @app.get('/api/sources/{source_id}/profile', dependencies=[Depends(local_only)])
+    def source_profile(source_id: str, response: Response):
+        return source_action(response, lambda: sources.profile(source_id))
+
+    @app.put('/api/sources/{source_id}/semantics', dependencies=[Depends(local_settings_only)])
+    def source_semantics(source_id: str, body: SemanticUpdate, response: Response):
+        updates = [item.model_dump(exclude_unset=True) for item in body.updates]
+        return source_action(response, lambda: sources.update_semantics(source_id, updates))
+
     @app.get('/api/sources/{source_id}/preview', dependencies=[Depends(local_only)])
     def source_preview(source_id: str, response: Response, table: str = Query(min_length=1,max_length=100)):
         return source_action(response, lambda: sources.preview(source_id,table))
+
+    def source_dependency_snapshot(source_id):
+        with sources.lock:
+            _, meta = sources.resolve(source_id, allow_archived=True)
+            active = sources.active_uses(source_id)
+            references = {
+                'conversations': store.source_dependencies(source_id),
+                'evaluation_datasets': evaluation_datasets.source_dependencies(source_id),
+                'evaluation_reports': jobs.source_dependencies(source_id),
+            }
+            active_total = sum(active.values())
+            return {
+                'source': {key: meta.get(key) for key in
+                           ('id', 'name', 'filename', 'kind', 'created_at', 'archived',
+                            'table_count', 'row_count')},
+                'references': references,
+                'active': active,
+                'active_total': active_total,
+                'can_delete': active_total == 0,
+            }
+
+    @app.get('/api/sources/{source_id}/dependencies', dependencies=[Depends(local_only)])
+    def source_dependencies(source_id: str, response: Response):
+        return source_action(response, lambda: source_dependency_snapshot(source_id))
 
     @app.put('/api/sources/{source_id}', dependencies=[Depends(local_settings_only)])
     def source_update(source_id: str, body: SourceUpdate, response: Response):
         return source_action(response, lambda: sources.update(source_id,body.name,body.archived))
 
-    @app.get('/api/dashboard')
-    def dashboard():
-        return get_dashboard(data_path)
+    @app.delete('/api/sources/{source_id}', dependencies=[Depends(local_settings_only)])
+    def source_delete(source_id: str, body: SourceDeleteRequest, response: Response, request: Request):
+        response.headers['Cache-Control'] = 'no-store'
+        if request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
+            raise HTTPException(415, '请使用 JSON 请求确认永久删除。')
+        if body.confirmed is not True:
+            raise HTTPException(400, '请先确认永久删除数据源。')
+        try:
+            with sources.lock:
+                pending = sources.deleted_meta(source_id)
+                if pending and pending.get('cleanup_pending') and not (sources.root / source_id).exists():
+                    deleted = sources.delete(source_id)
+                    snapshot = {'references': deleted['preserved_dependencies']}
+                else:
+                    snapshot = source_dependency_snapshot(source_id)
+                    if not snapshot['can_delete']:
+                        raise HTTPException(409, '数据源仍被运行中的任务使用，请等待任务结束后重试。')
+                    refs = snapshot['references']
+                    deleted = sources.delete(source_id, preserved_dependencies={
+                        'conversations': refs['conversations'],
+                        'evaluation_datasets': {'count': refs['evaluation_datasets']['count']},
+                        'evaluation_reports': {'count': refs['evaluation_reports']['count']},
+                    })
+            # Do not acquire the dataset lock while holding the source lifecycle lock.
+            evaluation_datasets.invalidate_source_previews(source_id)
+            return {'deleted': True, 'source': deleted,
+                    'preserved': snapshot['references']}
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except SourceInUse as exc:
+            raise HTTPException(409, str(exc)) from None
+        except SourceError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except OSError:
+            raise HTTPException(500, '无法完成数据源删除，请检查本地目录权限。') from None
 
     @app.get('/api/history', dependencies=[Depends(local_only)])
     def history(response: Response):
@@ -394,13 +790,18 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     @app.get('/api/conversations', dependencies=[Depends(local_only)])
     def conversations(response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return store.sessions()
+        items = store.sessions()
+        for item in items:
+            item['source_deleted'] = bool(sources.deleted_meta(item.get('source_id')))
+        return items
 
     @app.get('/api/conversations/{session_id}', dependencies=[Depends(local_only)])
     def conversation(session_id: str, response: Response, before_id: int | None = Query(default=None, gt=0)):
         response.headers['Cache-Control'] = 'no-store'
         try:
-            return store.detail(session_id, before_id)
+            detail = store.detail(session_id, before_id)
+            detail['source_deleted'] = bool(sources.deleted_meta(detail.get('source_id')))
+            return detail
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
 
@@ -425,7 +826,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
                 'md': (export_markdown, 'text/markdown'),
                 'html': (export_html, 'text/html'),
             }[fmt]
-            return attachment(content(turn), f'sales-studio-analysis-{turn_id}.{fmt}', media_type)
+            return attachment(content(turn), f'sql-analyst-agent-analysis-{turn_id}.{fmt}', media_type)
         except ExportError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -437,7 +838,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             raise HTTPException(404, '表格不存在。')
         try:
             return attachment(export_ai_table(body.rows),
-                              f'sales-studio-analysis-{turn_id}-ai-table-{table_index}.xlsx',
+                              f'sql-analyst-agent-analysis-{turn_id}-ai-table-{table_index}.xlsx',
                               'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         except ExportError as exc:
             raise HTTPException(422, str(exc)) from None
@@ -450,7 +851,7 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
             content = export_csv(turn, query_index)
             partial = '-partial' if turn['query_results'][query_index-1].get('truncated') else ''
             return attachment(content,
-                              f'sales-studio-analysis-{turn_id}-query-{query_index}{partial}.csv', 'text/csv')
+                              f'sql-analyst-agent-analysis-{turn_id}-query-{query_index}{partial}.csv', 'text/csv')
         except ExportError as exc:
             raise HTTPException(409, str(exc)) from None
 
@@ -469,18 +870,25 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
     def prepare_query(body: Question):
         question = body.question.strip()
         if not question:
-            raise HTTPException(400, '请输入销售数据问题。')
+            raise HTTPException(400, '请输入数据分析问题。')
         try:
             revision, context = store.context(body.session_id)
-            source_id = body.source_id or DEMO_ID
             if body.session_id:
                 bound_source, _ = store.source(body.session_id)
+                if bound_source == LEGACY_SOURCE_ID:
+                    raise HTTPException(410, '此会话绑定的数据源已不可用。历史内容仍可查看；请导入数据并新建分析。')
                 if body.source_id is not None and body.source_id != bound_source:
                     raise HTTPException(409, '已有会话不能切换数据源，请新建分析。')
                 source_id = bound_source
+            else:
+                source_id = body.source_id
+                if not source_id:
+                    raise HTTPException(400, '请先导入并选择一个数据源，再开始分析。')
             query_path, source = sources.resolve(source_id, allow_archived=bool(body.session_id))
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
         except SourceNotFound as exc:
             raise HTTPException(404, str(exc)) from None
         except SourceError as exc:
@@ -497,10 +905,35 @@ def create_app(data_path: Path = DEMO_DB, history_path: Path = HISTORY_DB, agent
         return question, revision, context, source_id, query_path, source, settings
 
     async def execute_query(body, prepared, *, event_sink=None, cancelled=None, trace=None):
-        question, revision, context, source_id, query_path, source, settings = prepared
+        _, _, _, source_id, _, _, _ = prepared
+        try:
+            with sources.lease(source_id, allow_archived=bool(body.session_id), purpose='analysis') as (query_path, source):
+                return await execute_query_with_source(
+                    body, prepared, query_path, source, event_sink=event_sink,
+                    cancelled=cancelled, trace=trace,
+                )
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except SourceError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    async def execute_query_with_source(body, prepared, query_path, source, *,
+                                        event_sink=None, cancelled=None, trace=None):
+        question, revision, context, source_id, _, _, settings = prepared
         try:
             check_stop(cancelled)
-            options = {'data_source_kind': 'imported'} if source_id != DEMO_ID else {}
+            try:
+                profile = await run_in_threadpool(sources.profile, source_id)
+                semantic_context = build_semantic_context(profile)
+            except Exception:
+                # The live Schema remains usable if optional profile metadata is unavailable.
+                semantic_context = ""
+                if event_sink:
+                    event_sink({'type': 'semantic_context_warning'})
+
+            options = {'semantic_context': semantic_context}
             if event_sink:
                 options.update(event_sink=event_sink, cancelled=cancelled)
             result = await runner(question, db_path=query_path, verbose=False, conversation_history=context,

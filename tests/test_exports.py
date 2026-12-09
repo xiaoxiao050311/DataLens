@@ -7,7 +7,6 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from sql_agent.ecommerce import build_demo_database
 from sql_agent.exports import ExportError, export_csv, export_html, export_markdown, export_ai_table
 from sql_agent.history import HistoryStore
 from sql_agent.web import create_app
@@ -29,7 +28,7 @@ def evidence():
 def sample():
     results=evidence()
     return {"id":1,"title":"分析<标题>","question":"各城市销售额？","answer":"## 结论\n**广州**\n<script>alert(1)</script>",
-            "source_name":"模拟数据","source_id":"demo","created_at":"2025-01-01 12:00:00",
+            "source_name":"测试数据源","source_id":"a"*32,"created_at":"2025-01-01 12:00:00",
             "query_results":results,"sql":[q["sql"] for q in results],"run_stats":{}}
 
 
@@ -66,7 +65,7 @@ class ExportTests(unittest.TestCase):
         saved=sample()
         md=export_markdown(saved).decode()
         report=export_html(saved).decode()
-        for value in ("数据库查询证据","AI 分析（模型生成）","模拟数据","仅部分数据","广州","NULL","SELECT city"):
+        for value in ("数据库查询证据","AI 分析（模型生成）","测试数据源","仅部分数据","广州","NULL","SELECT city"):
             self.assertIn(value,md)
             self.assertIn(value,report)
         self.assertIn("&lt;script&gt;",report)
@@ -78,17 +77,17 @@ class ExportTests(unittest.TestCase):
 
     def test_read_saved_turn_only(self):
         with TemporaryDirectory() as folder:
-            data=Path(folder)/'sales.db'
             history=Path(folder)/'history.db'
-            build_demo_database(data)
             store=HistoryStore(history)
             store.initialize()
             results=evidence()
-            turn=store.append(None,0,"城市数据","已完成", [q["sql"] for q in results], results)
-            other=store.append(None,0,"其他会话","其他",[],[])
+            turn=store.append(None,0,"城市数据","已完成", [q["sql"] for q in results], results,
+                               source_id='a'*32, source_name='测试数据源')
+            other=store.append(None,0,"其他会话","其他",[],[],
+                                source_id='a'*32, source_name='测试数据源')
             async def forbidden(*args, **kwargs):
                 raise AssertionError("export must not call a model")
-            with TestClient(create_app(data,history,agent_runner=forbidden),base_url='http://localhost') as client:
+            with TestClient(create_app(history,agent_runner=forbidden),base_url='http://localhost') as client:
                 path=f"/api/conversations/{turn['session_id']}/turns/{turn['id']}"
                 for fmt in ("md","html"):
                     response=client.get(f"{path}/export/{fmt}")

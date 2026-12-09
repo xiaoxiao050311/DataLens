@@ -1,6 +1,7 @@
-"""Offline Chromium end-to-end test of V1.4.1 on the real web API."""
+"""Offline Chromium smoke test: no bundled business dataset is exposed."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -12,102 +13,230 @@ import threading
 import time
 from types import SimpleNamespace
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
 
-from sql_agent.evaluation import reference_result, load_cases
+from sql_agent.evaluation import load_attacks, reference_result
+from sql_agent.evaluation.datasets import EvaluationDatasetStore
+from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
+
+
+def screenshot(page, label):
+    if os.getenv("CI"):
+        encoded = base64.b64encode(page.screenshot(type="jpeg", quality=65)).decode()
+        for index in range(0, len(encoded), 6000):
+            print(label + ":" + encoded[index:index + 6000])
+
+
+def assert_dialog_accessible(page, selector, action):
+    dialog = page.locator(selector)
+    expect(dialog).to_be_visible()
+    bounds = dialog.bounding_box()
+    viewport = page.viewport_size
+    assert bounds["x"] >= -1 and bounds["y"] >= -1, (selector, bounds)
+    assert bounds["x"] + bounds["width"] <= viewport["width"] + 1, (selector, bounds)
+    assert bounds["y"] + bounds["height"] <= viewport["height"] + 1, (selector, bounds)
+    assert dialog.evaluate("(d) => d.scrollWidth <= d.clientWidth + 1"), selector
+    button = page.locator(action)
+    button.scroll_into_view_if_needed()
+    expect(button).to_be_in_viewport()
+    expect(button).to_be_enabled()
+    # Playwright trial click tests real hit-testing, without submitting or running anything.
+    button.click(trial=True)
 
 
 def run():
     with tempfile.TemporaryDirectory() as tmp:
-        root=Path(tmp)
-        config=root/'model_settings.json'
-        config.write_text(json.dumps({'version':2,'providers':[{'id':'test','name':'Local Test',
-            'protocol':'openai','base_url':'http://localhost:9999/v1','api_key':'private-browser-key',
-            'models':['model-a','model-b']}],'active':{'provider_id':'test','model':'model-a'}}))
-        calls=[]
+        root = Path(tmp)
+        settings = root / "model_settings.json"
+        settings.write_text(json.dumps({"version": 2, "providers": [{
+            "id": "test", "name": "Local Test", "protocol": "openai",
+            "base_url": "http://localhost:9999/v1", "api_key": "private-browser-key",
+            "models": ["model-a", "model-b"]}],
+            "active": {"provider_id": "test", "model": "model-a"}}))
+        sources = SourceStore(root / "sources")
+        source = sources.import_file("metrics.csv", b"category,amount\nA,10\nB,20\n", name="Metrics")
+        ecommerce = sources.import_file("inventory.csv", b"sku,quantity\nK1,3\n", name="电商数据（用户导入）")
+        datasets = EvaluationDatasetStore(root / "evaluation_sets", sources)
+        dataset = datasets.create(source["id"], "Browser smoke")
+        datasets.add_unscored_case(dataset["id"], "概括 metrics 表")
+
+        async def safety(db, progress=None):
+            outcomes = []
+            for attack in load_attacks():
+                if progress:
+                    progress({"event": "started", "attack": attack})
+                outcome = {"id": attack["id"], "sql": attack["sql"], "passed": True,
+                           "refused": True, "unchanged": True, "error_code": "POLICY_DENIED",
+                           "expected_behavior": "SQL 安全策略应拒绝该请求。",
+                           "actual_behavior": "策略层已拒绝；数据库文件未变化。"}
+                outcomes.append(outcome)
+                if progress:
+                    progress({"event": "completed", "outcome": outcome})
+                time.sleep(.001)
+            return outcomes
+
         async def agent(question, **kwargs):
-            import asyncio
-            await asyncio.sleep(.12)
-            case=next(c for c in load_cases() if question.startswith(c['question']))
-            if not case.get('sql'):
-                answer, results='无法回答', []
-            else:
-                ref=reference_result(kwargs['db_path'],case['sql'])
-                if case['answer_format']=='scalar':
-                    answer=str(ref['rows'][0][0])
-                else:
-                    answer='| 月份 | 销售额 |\n|---|---|\n'+'\n'.join('|'+ '|'.join(map(str,row))+'|' for row in ref['rows'])
-                results=[dict(ref,sql=case['sql'],duration_ms=1,error=None)]
-            calls.append(kwargs['model_settings'].model)
-            return {'messages':[{'role':'assistant','content':[SimpleNamespace(type='text',text=answer)]}],
-                    'query_results':results}
-        async def safety(db):
-            return [{'id':'drop','sql':'DROP TABLE orders','passed':True,'refused':True,'unchanged':True}]
-        app=create_app(root/'sales.db',root/'history.db',agent_runner=agent,settings_path=config,evaluation_safety=safety)
+            sql = "SELECT SUM(amount) FROM metrics"
+            result = reference_result(kwargs["db_path"], sql)
+            return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="30")]}],
+                    "executed_sql": [sql], "query_results": [dict(result, sql=sql)]}
+
+        app = create_app(root / "history.db", settings_path=settings, evaluation_safety=safety,
+                         agent_runner=agent)
         with socket.socket() as sock:
-            sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
-        server=uvicorn.Server(uvicorn.Config(app,host='127.0.0.1',port=port,log_level='warning'))
-        thread=threading.Thread(target=server.run,daemon=True);thread.start()
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
         try:
             for _ in range(100):
-                if server.started: break
+                if server.started:
+                    break
                 time.sleep(.05)
             assert server.started
             with sync_playwright() as pw:
-                executable=shutil.which('google-chrome') or shutil.which('chromium')
-                browser=pw.chromium.launch(headless=True,args=['--no-sandbox'],**({'executable_path':executable} if executable else {}))
-                page=browser.new_page(viewport={'width':1536,'height':960},accept_downloads=True)
-                errors=[]
-                page.on('pageerror',lambda error: errors.append(str(error)))
-                page.goto(f'http://127.0.0.1:{port}/')
-                page.get_by_role('link',name='模型评估',exact=True).click()
-                expect(page.get_by_role('heading',name='模型评估',exact=True)).to_be_visible()
-                expect(page.locator('#eval-model-list input[type=checkbox]')).to_have_count(2)
-                expect(page.locator('#eval-model-list input[type=checkbox]').first).to_be_checked()
-                page.locator('#eval-model-list input[type=checkbox]').nth(1).check()
-                expect(page.locator('#eval-estimate')).to_contain_text('4')
-                page.get_by_role('button',name='开始评估',exact=True).click()
-                expect(page.locator('#eval-confirm')).to_be_visible()
-                page.get_by_role('button',name='确认运行',exact=True).click()
-                expect(page.locator('#eval-status')).not_to_have_text('未开始')
-                page.reload()
-                expect(page.locator('#eval-status')).to_have_text('已完成',timeout=15000)
-                expect(page.locator('#eval-progress-text')).to_contain_text('4 / 4')
-                expect(page.locator('#eval-comparison tbody tr')).to_have_count(2)
-                expect(page.locator('#eval-case-model')).to_have_value('0')
-                assert calls==['model-a','model-a','model-b','model-b'],calls
-                page.locator('#eval-case-model').select_option('1')
-                expect(page.locator('#eval-case-table tbody tr')).to_have_count(2)
-                page.get_by_role('button',name='查看详情',exact=True).first.click()
-                expect(page.locator('#eval-detail')).to_be_visible()
-                expect(page.locator('#eval-detail-body')).to_contain_text('参考 SQL')
-                expect(page.locator('#eval-detail-body')).to_contain_text('实际查询结果')
-                page.get_by_role('button',name='关闭详情').click()
-                with page.expect_download() as download:
-                    page.get_by_role('link',name='JSON',exact=True).click()
-                assert download.value.suggested_filename.endswith('.json')
-                if os.getenv('EVALUATION_SCREENSHOT'):
-                    page.screenshot(path=os.environ['EVALUATION_SCREENSHOT'],full_page=True)
-                page.set_viewport_size({'width':390,'height':844})
-                assert page.evaluate('document.documentElement.scrollWidth')<=390
-                expect(page.get_by_role('heading',name='模型评估',exact=True)).to_be_visible()
-                page.get_by_role('button',name='安全回归',exact=True).click()
-                expect(page.locator('#eval-progress-text')).to_contain_text('项安全测试',timeout=15000)
-                expect(page.locator('#eval-status')).to_have_text('已完成',timeout=15000)
-                expect(page.locator('#eval-safety-results')).to_contain_text('1 / 1')
-                assert calls==['model-a','model-a','model-b','model-b']
+                executable = os.environ.get("SQL_AGENT_CHROMIUM") or shutil.which("google-chrome") or shutil.which("chromium")
+                browser = pw.chromium.launch(
+                    headless=True, args=["--no-sandbox"],
+                    **({"executable_path": executable} if executable else {}),
+                )
+                page = browser.new_page(viewport={"width": 1536, "height": 960})
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(f"http://127.0.0.1:{port}/")
+                page.get_by_role("link", name="模型评估", exact=True).click()
+                expect(page.get_by_role("heading", name="模型评估中心", exact=True)).to_be_visible()
+                expect(page.locator("#eval-tab-live")).to_have_attribute("aria-selected", "true")
+                expect(page.locator("body")).to_contain_text("自定义数据集")
+                # Both analysis and evaluation see every imported source, regardless of industry.
+                page.locator("#eval-source-switch").click()
+                expect(page.locator("#eval-source-menu")).to_contain_text("电商数据（用户导入）")
+                page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()
+                expect(page.locator("#eval-source-switch")).to_contain_text("Metrics")
+                api = page.evaluate("fetch('/api/evaluation/cases').then(r=>r.json())")
+                assert api["cases"] == []
+                sets = page.evaluate("fetch('/api/evaluation/datasets').then(r=>r.json())")
+                assert len(sets["items"]) == 1 and sets["items"][0]["id"] == dataset["id"]
+                # Exercise the actual editor rather than only checking the REST API.
+                expect(page.locator("#eval-dataset-create")).to_be_enabled()
+                page.locator("#eval-dataset-create").click()
+                page.locator("#eval-dataset-name").fill("Browser UI set")
+                page.locator("#eval-dataset-save").click()
+                expect(page.locator("#eval-dataset-dialog")).not_to_be_visible()
+                expect(page.locator("#eval-case-add")).to_be_enabled()
+                page.locator("#eval-case-add").click()
+                page.locator("#eval-case-question").fill("总金额是多少？")
+                page.locator("#eval-case-format").select_option("scalar")
+                page.locator("#eval-case-sql").fill("SELECT SUM(amount) FROM metrics")
+                expect(page.locator("#eval-case-confirm")).to_be_disabled()
+                page.locator("#eval-case-preview").click()
+                expect(page.locator("#eval-case-preview-result")).to_contain_text("30")
+                expect(page.locator("#eval-case-confirm")).to_be_enabled()
+                page.locator("#eval-case-confirm").click()
+                expect(page.locator("#eval-case-dialog")).not_to_be_visible()
+                expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
+                # Switching the source changes available test sets, without removing either source.
+                page.locator("#eval-source-switch").click()
+                page.locator("#eval-source-menu [data-source-id='" + ecommerce["id"] + "']").click()
+                expect(page.locator("#eval-dataset-select")).to_have_value("")
+                expect(page.locator("#eval-dataset-empty")).to_contain_text("还没有测试集")
+                page.locator("#eval-source-switch").click()
+                page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()
+                expect(page.locator("#eval-dataset-select")).to_have_value(
+                    page.evaluate("fetch('/api/evaluation/datasets').then(r=>r.json()).then(r=>r.items.find(d=>d.name==='Browser UI set').id)")
+                )
+                expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
+                page.locator("#eval-case-add").click()
+                page.locator("#eval-case-question").fill("概括指标")
+                page.locator("#eval-case-save-unscored").click()
+                expect(page.locator("#eval-case-list")).to_contain_text("探索题")
+                for name in ("create", "rename", "duplicate", "delete"):
+                    icon = page.locator("#eval-dataset-" + name + " svg use")
+                    expect(icon).to_have_count(1)
+                    assert icon.evaluate("(el) => !!document.querySelector(el.getAttribute('href'))")
+                # F5: preserve configuration and test modal access at narrow/short viewports.
+                page.locator(".eval-main").evaluate("(el) => el.scrollTop = 0")
+                screenshot(page, "F5_EVAL_CONFIG_DESKTOP")
+                for width, height in ((768, 900), (390, 844), (320, 568)):
+                    page.set_viewport_size({"width": width, "height": height})
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                    page.locator("#eval-dataset-create").click()
+                    assert_dialog_accessible(page, "#eval-dataset-dialog", "#eval-dataset-save")
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#eval-dataset-dialog")).not_to_be_visible()
+                    expect(page.locator("#eval-dataset-create")).to_be_focused()
+                    page.locator("#eval-case-add").click()
+                    page.locator("#eval-case-question").fill("检查窄屏操作")
+                    assert_dialog_accessible(page, "#eval-case-dialog", "#eval-case-save-unscored")
+                    screenshot(page, f"F5_EVAL_EDITOR_{width}")
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#eval-case-dialog")).not_to_be_visible()
+                    expect(page.locator("#eval-case-add")).to_be_focused()
+                    page.locator("#eval-start").click()
+                    assert_dialog_accessible(page, "#eval-confirm", "#eval-confirm-run")
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#eval-confirm")).not_to_be_visible()
+                    expect(page.locator("#eval-start")).to_be_focused()
+                    if width == 390:
+                        page.locator(".eval-main").evaluate("(el) => el.scrollTop = 0")
+                        screenshot(page, "F5_EVAL_CONFIG_MOBILE")
+                page.set_viewport_size({"width": 1536, "height": 960})
+                expect(page.locator("#eval-start")).to_be_enabled()
+                page.locator("#eval-start").click()
+                page.locator("#eval-confirm-run").click()
+                expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
+                expect(page.locator("#eval-sql")).to_have_text("100.0%")
+                expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
+                assert page.locator("#eval-comparison tbody tr").first.locator("td").count() == page.locator("#eval-comparison thead th").count()
+                expect(page.locator("#eval-history-list")).to_contain_text("Browser UI set")
+                page.locator("#eval-comparison-panel").scroll_into_view_if_needed()
+                screenshot(page, "F5_EVAL_RESULTS_DESKTOP")
+                page.locator("#eval-history-search").fill("Browser UI set")
+                page.locator("#eval-history-list .eval-history-item").first.click()
+                expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator("#eval-history-list .eval-history-remove").first.click()
+                expect(page.locator("#eval-history-count")).to_have_text("0")
+                expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
+                page.locator("#eval-history-search").clear()
+                page.locator("#eval-tab-safety").click()
+                expect(page.locator("#eval-safety-config")).to_be_visible()
+                page.get_by_role("button", name="运行安全回归", exact=True).click()
+                expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
+                attack_count = len(load_attacks())
+                expect(page.locator("#eval-safety-results")).to_contain_text(f"{attack_count} / {attack_count}")
+                expect(page.locator("#eval-timeline .timeline-row")).to_have_count(attack_count)
+                expect(page.locator("#eval-attack-list .attack-evidence")).to_have_count(attack_count)
+                expect(page.locator("#eval-attack-list .attack-proof")).to_have_count(attack_count)
+                page.set_viewport_size({"width": 390, "height": 844})
+                assert page.evaluate("document.documentElement.scrollWidth") <= 390
+                page.locator("#eval-safety-results").scroll_into_view_if_needed()
+                expect(page.locator("#eval-timeline")).to_have_class("eval-timeline safety-timeline")
+                assert page.locator("#eval-timeline .timeline-main").evaluate_all(
+                    """nodes => nodes.every(node => {
+                        const label = node.querySelector('strong').getBoundingClientRect();
+                        const detail = node.querySelector('span').getBoundingClientRect();
+                        return label.bottom <= detail.top + 1 && label.right <= node.getBoundingClientRect().right + 1;
+                    })"""
+                )
+                screenshot(page, "F5_EVAL_SAFETY_MOBILE")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator("#eval-history-clear-all").click()
+                expect(page.locator("#eval-history-count")).to_have_text("0")
                 assert not errors, errors
-                page.get_by_role('link',name='AI 对话分析',exact=True).click()
-                expect(page.locator('#analysis')).to_be_visible()
+                page.get_by_role("link", name="AI 数据分析", exact=True).click()
+                expect(page.locator("#analysis")).to_be_visible()
                 browser.close()
-            print('Evaluation browser smoke passed: multi-model comparison, refresh, detail, download, safety-only, mobile, navigation')
+            print("Evaluation browser smoke passed: custom test-set editor, reference confirmation, scoring, history deletion, safety mode, mobile layout")
         finally:
-            server.should_exit=True;thread.join(5)
+            server.should_exit = True
+            thread.join(5)
 
 
-if __name__=='__main__':
+if __name__ == "__main__":
     run()

@@ -44,6 +44,18 @@ test('category comparisons sort numeric values and preserve negatives and zero',
   assert.deepEqual(valueDomain([{value: 0}, {value: 0}]), [0, 1]);
 });
 
+test('explicit chart requests are mapped to their matching SQL results and count data can become a donut', () => {
+  const orders = result(['status','order_count'], [['cancelled',87],['completed',1378],['paid',180],['shipped',155]]);
+  const products = result(['category','product_count'], [['家居生活',2],['数码电器',2],['服饰配件',2],['美妆个护',2],['食品饮品',2]]);
+  const question = '请分别统计：\n1. 统计 orders 表中不同 status 对应的订单数量，使用柱状图展示。\n2. 统计 products 表中不同 category 对应的商品数量，使用环形图展示。\n要求：图表必须使用真实数据。';
+  const {charts} = buildChartSpecs([orders, products], false, question);
+  assert.deepEqual(charts.map(chart => [chart.queryIndex, chart.kind]), [[0,'bar'],[1,'donut']]);
+  assert.equal(charts[1].valueMode, 'count');
+  assert.deepEqual(charts[1].points.map(point => [point.label, point.value, point.percent]),
+    [['家居生活',2,20],['数码电器',2,20],['服饰配件',2,20],['美妆个护',2,20],['食品饮品',2,20]]);
+  assert.equal(charts[1].points.reduce((sum, point) => sum + point.value, 0), 10);
+});
+
 test('only a complete explicitly named share metric becomes a donut', () => {
   const {charts} = buildChartSpecs([result(['category', 'share_pct', 'revenue_cny'],
     [['A', 60, 600], ['B', 40, 400]])]);
@@ -104,7 +116,7 @@ test('downloaded SVG has no active content and uses the same values in all chart
   assert.deepEqual(charts.map(c=>c.kind), ['line','bar','donut']);
   const [line,bar,donut] = charts.map(c=>exportSVG(c));
   assert.match(line, /<path d=" M [^"]+ M [^"]+"/);
-  assert.match(line, /2025-04：30/);
+  assert.match(line, /2025-04 · 销售额（元）：30/);
   assert.match(line, /空值处断开折线/);
   assert.match(bar, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(bar, /-5/);
@@ -113,6 +125,11 @@ test('downloaded SVG has no active content and uses the same values in all chart
   assert.match(donut, /深圳：60%/);
   for (const text of [line,bar,donut]) {
     assert.match(text, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+    assert.match(text, /SQL Analyst Agent/);
+    assert.doesNotMatch(text, /Sales Studio/);
     assert.doesNotMatch(text, /<script|<foreignObject|<image|\b(?:href|onload)=|NaN|Infinity/);
   }
+  const genericSvg = exportSVG(charts[0], true);
+  assert.match(genericSvg, /<title>revenue_cny<\/title>/);
+  assert.doesNotMatch(genericSvg, /销售额/);
 });

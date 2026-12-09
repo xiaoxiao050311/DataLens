@@ -74,6 +74,56 @@ test('native SVG line skips null points, exposes exact values and keyboard reado
   assert.match(target.textContent,/无数据.*不按 0 处理/);
 }));
 
+test('chart grid exposes count-aware layouts and keeps generic field labels neutral', () => withDOM(() => {
+  const target = new Element('div');
+  const makeQuery = (metricCount, offset = 0) => query(
+    ['group_key', ...Array.from({length:metricCount}, (_,i) => 'metric_' + (offset+i+1))],
+    [['north', ...Array.from({length:metricCount}, (_,i) => i+1)],
+     ['south', ...Array.from({length:metricCount}, (_,i) => (i+1)*2)]]
+  );
+  const cases = [
+    {count:1, queries:[makeQuery(1)]},
+    {count:2, queries:[makeQuery(2)]},
+    {count:3, queries:[makeQuery(3)]},
+    {count:4, queries:[makeQuery(2),makeQuery(2,2)]},
+    {count:5, queries:[makeQuery(3),makeQuery(2,3)]},
+    {count:6, queries:[makeQuery(3),makeQuery(3,3)]}
+  ];
+  for (const item of cases) {
+    assert.equal(charts.renderCharts(target,item.queries,true),item.count);
+    const grid = byClass(target,'query-chart-grid')[0];
+    assert.ok(grid.className.split(/\s+/).includes('charts-count-' + item.count),grid.className);
+    assert.equal(byClass(target,'query-chart-card').length,item.count);
+  }
+  charts.renderCharts(target,[makeQuery(1)],true);
+  assert.equal(byClass(target,'chart-source')[0].textContent,
+    '查询 1 · 分组字段：group_key · 2 个类别');
+  assert.match(byClass(target,'query-chart-title')[0].textContent,/metric_1/);
+  assert.doesNotMatch(target.textContent,/销售额|商品类别|订单量|城市/);
+}));
+
+test('generic charts preserve schema names and confirmed units in the UI and SVG export', () => withDOM(() => {
+  const target = new Element('div');
+  const fixture = query(['dteday','cnt'],[
+    ['2011-01-01',100],['2011-01-02',200]
+  ]);
+  charts.renderCharts(target,[fixture],true,null,{cnt:'rentals'});
+  const title = byClass(target,'query-chart-title')[0].textContent;
+  assert.match(title,/cnt（rentals）/);
+  assert.match(byClass(target,'chart-source')[0].textContent,/时间字段：dteday/);
+  assert.doesNotMatch(target.textContent,/销售额|商品类别|城市/);
+  const readout = byClass(target,'chart-readout')[0];
+  assert.equal(readout.textContent,'选择数据点查看数值');
+  byClass(target,'chart-point')[0].handlers.focus();
+  assert.match(readout.textContent,/cnt（rentals）/);
+  assert.match(readout.textContent,/rentals/);
+  const spec = charts.buildChartSpecs([fixture],true).charts[0];
+  const svg = charts.exportSVG(spec,true,{cnt:'rentals'});
+  assert.match(svg,/cnt（rentals）/);
+  assert.match(svg,/SQL Analyst Agent/);
+  assert.doesNotMatch(svg,/Sales Studio/);
+}));
+ 
 test('category and composition charts render direct labels and never leak prior data', () => withDOM(() => {
   const target = new Element('div');
   charts.renderCharts(target,[query(['city','profit_cny'],[['A',-10],['B',30]])]);
@@ -186,6 +236,28 @@ test('model Markdown renders headings, lists and code as safe DOM without raw ##
   assert.match(target.textContent,/<img src=x/);
   assert.doesNotMatch(target.textContent,/##|\*\*高峰/);
   assert.equal(byClass(target,'ai-table-details').length,1);
+});
+
+test('explicit chart preferences flow from the user question into the multi-chart renderer', () => withDOM(() => {
+  const scope = frontendContext();
+  const target = new Element('div');
+  const orders = query(['status','order_count'], [['cancelled',87],['completed',1378],['paid',180],['shipped',155]]);
+  const products = query(['category','product_count'], [['家居生活',2],['数码电器',2],['服饰配件',2],['美妆个护',2],['食品饮品',2]]);
+  const question = '请分别统计：\n1. 统计 orders 表中不同 status 对应的订单数量，使用柱状图展示。\n2. 统计 products 表中不同 category 对应的商品数量，使用环形图展示。\n要求：图表必须使用真实数据。';
+  assert.equal(scope.renderDataCharts(target,[orders,products],false,null,{},question),2);
+  assert.equal(byClass(target,'result-bar-row').length,4);
+  assert.equal(byClass(target,'donut-chart').length,1);
+  assert.match(byClass(target,'query-chart-title')[1].textContent,/商品分类数量/);
+  assert.match(byClass(target,'donut-legend')[0].textContent,/家居生活2.*20%/);
+  assert.match(byClass(target,'donut-total')[0].textContent,/10/);
+}));
+
+test('raw model SVG is removed from the answer while surrounding analysis remains readable', () => {
+  const scope = frontendContext();
+  const target = new Element('div');
+  scope.renderAnswer(target, '环形图：\n<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>\n商品分类共 10 件。', false);
+  assert.doesNotMatch(target.textContent, /<svg|<path|<\/svg>/);
+  assert.match(target.textContent, /商品分类共 10 件/);
 });
 
 test('execution disclosure precedes the answer, starts collapsed, and restores real evidence', () => {

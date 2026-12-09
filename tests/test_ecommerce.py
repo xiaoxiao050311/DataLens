@@ -1,8 +1,12 @@
 import sqlite3
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'fixtures'))
 
 import pytest
 
-from sql_agent.ecommerce import build_demo_database, get_dashboard
+from ecommerce import build_demo_database
 
 
 def test_demo_database_has_reproducible_complete_order_data(tmp_path):
@@ -25,21 +29,3 @@ def test_demo_generation_never_overwrites_existing_database(tmp_path):
         build_demo_database(db)
     assert db.read_bytes() == b'original'
 
-
-def test_dashboard_excludes_cancelled_orders_and_counts_distinct_orders(tmp_path):
-    db = tmp_path / 'sales.db'
-    build_demo_database(db)
-    with sqlite3.connect(db) as conn:
-        conn.execute('DELETE FROM order_items')
-        conn.execute('DELETE FROM orders')
-        conn.executemany('INSERT INTO orders(id,customer_id,ordered_at,status) VALUES(?,?,?,?)', [
-            (1, 1, '2025-01-05', 'completed'), (2, 1, '2025-02-02', 'cancelled')])
-        conn.executemany('INSERT INTO order_items(order_id,product_id,quantity,unit_price_cents) VALUES(?,?,?,?)', [
-            (1, 1, 2, 3000), (1, 2, 1, 5000), (2, 1, 9, 3000)])
-    dashboard = get_dashboard(db)
-    assert dashboard['revenue_cents'] == 11000
-    assert dashboard['orders'] == 1
-    assert dashboard['units'] == 3
-    assert dashboard['average_order_cents'] == 11000
-    assert sum(row['revenue_cents'] for row in dashboard['monthly']) == 11000
-    assert sum(row['revenue_cents'] for row in dashboard['categories']) == 11000

@@ -1,5 +1,5 @@
 """
-server.py -- FastMCP server exposing the sales database over stdio.
+server.py -- FastMCP server exposing an explicitly selected SQLite database over stdio.
 
 Two tools are published to the agent:
   get_schema()      -> the CREATE TABLE statements for every user table
@@ -16,9 +16,8 @@ safety layers are enforced here, in this order:
   Layer 3 (handle)  the connection is opened with the URI `?mode=ro`, so the
                     file handle itself cannot write.
 
-The server never creates or modifies the database. The dashboard initializes
-the separate ecommerce demo database on first startup. The original sales.db
-and its CSV builder remain available independently.
+The server never creates or modifies a database. A database path must be
+provided explicitly through SQL_AGENT_DB or by the calling agent process.
 """
 
 from __future__ import annotations
@@ -33,15 +32,13 @@ from fastmcp import FastMCP
 from .guardrails import SQLGuardError, check_read_only, make_read_only_authorizer, MAX_SQL_CHARS
 from .sql_result import encode_sql_result, encoded_row_bytes
 
-# Paths are resolved relative to this file, never the current working
-# directory, so the server behaves identically however it is launched.
-# SQL_AGENT_DB overrides the location, which the test suite uses to point the
-# real server at a throwaway copy of the database.
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DB_PATH = Path(os.environ.get("SQL_AGENT_DB") or PROJECT_ROOT / "data" / "ecommerce.db")
+# The caller must supply SQL_AGENT_DB. Resolve it before opening the read-only
+# connection so the subprocess working directory cannot change its meaning.
+DB_PATH = Path(os.environ["SQL_AGENT_DB"]).expanduser().resolve() if os.environ.get("SQL_AGENT_DB") else None
 
 MAX_ROWS = 100
 MAX_RESULT_BYTES = 256 * 1024
+MAX_SCHEMA_BYTES = 64 * 1024
 MAX_SQLITE_LENGTH = 512 * 1024
 QUERY_TIMEOUT_SECONDS = 8
 BUSY_TIMEOUT_SECONDS = 1
@@ -51,15 +48,18 @@ mcp = FastMCP("SQL-Agent")
 
 def _connect(*, allow_schema=False, deadline=None) -> sqlite3.Connection:
     """Read-only connection with bounded execution and defence in depth."""
-    if not DB_PATH.is_file():
-        raise FileNotFoundError("Selected database is unavailable.")
+    if DB_PATH is None or not DB_PATH.is_file():
+        raise FileNotFoundError("Selected database is unavailable. Set SQL_AGENT_DB to an existing SQLite file.")
     conn = sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True,
                            timeout=BUSY_TIMEOUT_SECONDS)
     try:
         conn.execute("PRAGMA query_only=ON")
         conn.execute("PRAGMA trusted_schema=OFF")
         conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_SQLITE_LENGTH)
-        conn.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, MAX_SQL_CHARS * 4)
+        # SQLite may parse stored CREATE TABLE text while loading sqlite_schema.
+        # Permit that only for the schema tool; run_sql keeps its tighter limit.
+        sql_limit = MAX_SQLITE_LENGTH if allow_schema else MAX_SQL_CHARS * 4
+        conn.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, sql_limit)
         conn.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 200)
         conn.set_authorizer(make_read_only_authorizer(allow_schema=allow_schema))
         if deadline is None:
@@ -100,13 +100,33 @@ def get_schema() -> str:
         return "Schema Error: Selected database is unavailable."
     try:
         rows = conn.execute(
-            "SELECT sql FROM sqlite_master "
-            "WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-        ).fetchall()
-        schema = "\n\n".join(r[0] for r in rows if r[0])
+            "SELECT name, sql FROM sqlite_master "
+            "WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )
+        parts = []
+        schema_bytes = 0
+        for _, definition in rows:
+            if not definition:
+                continue
+            definition_bytes = len(definition.encode("utf-8"))
+            next_size = schema_bytes + (2 if parts else 0) + definition_bytes
+            if next_size > MAX_SCHEMA_BYTES:
+                return (
+                    "Schema Error: Database schema exceeds the 64 KiB prompt limit. "
+                    "Reduce the number or complexity of table definitions before analysis."
+                )
+            parts.append(definition)
+            schema_bytes = next_size
+        schema = "\n\n".join(parts)
         # Never hand the model an empty string -- it will invent column names.
-        return schema or "No tables found in database. The database may not have been built yet."
-    except sqlite3.Error:
+        return schema or "No tables found in the selected database."
+    except sqlite3.Error as exc:
+        code = (getattr(exc, "sqlite_errorcode", 0) or 0) & 0xff
+        if code == sqlite3.SQLITE_TOOBIG or "too big" in str(exc).lower() or "too long" in str(exc).lower():
+            return (
+                "Schema Error: Database schema exceeds the 64 KiB prompt limit. "
+                "Reduce the number or complexity of table definitions before analysis."
+            )
         return "Schema Error: Could not read database schema."
     finally:
         conn.close()
@@ -181,4 +201,5 @@ def run_sql(query: str) -> str:
 
 
 if __name__ == "__main__":
-    mcp.run()
+    # No banner or update lookup: local SQL/MCP must work offline.
+    mcp.run(show_banner=False)

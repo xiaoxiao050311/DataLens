@@ -2,7 +2,7 @@
 
 Stored credentials are never included in the public representation. CLI users
 continue using their environment configuration; web settings override it only
-for Sales Studio. No environment mutation is needed when switching models.
+for SQL Analyst Agent. No environment mutation is needed when switching models.
 """
 from __future__ import annotations
 
@@ -18,6 +18,15 @@ DEFAULT_OPENAI_URL = "https://api.openai.com/v1"
 DEFAULT_ANTHROPIC_URL = "https://api.anthropic.com"
 DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-6"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def should_trust_env(base_url: str) -> bool:
+    """Use system proxy settings for remote APIs, but never proxy loopback gateways."""
+    try:
+        hostname = urlsplit(base_url).hostname
+    except ValueError:
+        hostname = None
+    return (hostname or "").lower() not in LOCAL_HOSTS
 
 
 class SettingsError(ValueError):

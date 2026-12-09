@@ -10,14 +10,7 @@ textarea:focus::placeholder{color:transparent}
 .history-row button:disabled{opacity:.5;cursor:wait}
 @media(max-width:680px){.history-head,.history-row{grid-template-columns:105px minmax(0,1fr) 82px}.history-actions{gap:3px}}
 
-@media(min-width:1001px){
-  #overview:not([hidden]){min-height:calc(100vh - 173px);display:flex;flex-direction:column}
-  #overview .insights{flex:1}
-  #overview .trend,#overview .categories{display:flex;flex-direction:column}
-  #overview .chart{flex:1;min-height:174px}
-  #overview .category-list{flex:1;display:flex;flex-direction:column;justify-content:space-evenly}
-  #overview .metric strong{font-size:clamp(18px,1.8vw,27px);white-space:nowrap}
-}
+
 .query-progress{margin-top:18px;padding:16px;border:1px solid #dfece4;background:#f7fbf8;border-radius:5px}
 .progress-heading{display:flex;justify-content:space-between;gap:12px;color:#315b40;font-size:12px;font-weight:600}
 .progress-heading #elapsed-time{color:#7d9585;font-weight:400;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -47,7 +40,7 @@ textarea:focus::placeholder{color:transparent}
 .copy-sql:hover,.history-row .copy-sql:hover{background:#eaf4ec}
 .copy-sql:focus-visible{outline:2px solid #24774a;outline-offset:2px}
 
-/* V1.2: query-specific, data-backed charts and evidence disclosure */
+/* query-specific, data-backed charts and evidence disclosure */
 .query-charts{margin-top:20px;padding-top:14px;border-top:1px solid #dfe9e2;white-space:normal;min-width:0;container-type:inline-size}
 .query-charts-heading{margin:0 0 6px;color:#315b40;font-size:15px}
 .query-chart-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:12px 0}
@@ -95,7 +88,7 @@ textarea:focus::placeholder{color:transparent}
   .donut-chart{max-width:170px}
 }
 
-/* V1.3: session selection and on-demand earlier turns. */
+/* session selection and on-demand earlier turns. */
 .session-toolbar { display:flex; align-items:flex-end; gap:12px; margin:18px 0 8px; flex-wrap:wrap; }
 .session-choice { display:flex; flex-direction:column; gap:6px; flex:1; min-width:0; }
 .session-choice label { font-size:13px; color:#456656; font-weight:600; }
