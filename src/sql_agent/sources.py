@@ -123,7 +123,9 @@ def csv_rows(data):
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
     except csv.Error:
         dialect = csv.excel
-    return csv.reader(io.StringIO(decoded, newline=''), dialect, strict=True)
+    # Infer only the separator. Sniffer can also enable skipinitialspace or
+    # disable doubled-quote handling, silently changing otherwise valid values.
+    return csv.reader(io.StringIO(decoded, newline=''), delimiter=dialect.delimiter, strict=True)
 
 
 def _apply_numeric_missing_tokens(values, types):
@@ -134,7 +136,7 @@ def _apply_numeric_missing_tokens(values, types):
     rewriting categorical source data.
     """
     for index, current_type in enumerate(types):
-        if current_type not in {"TEXT", "INTEGER", "REAL"}:
+        if current_type != "TEXT":
             continue
         observed = []
         has_marker = False

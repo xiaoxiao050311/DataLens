@@ -318,6 +318,30 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(history.detail(sid)['turn_count'],2)
 
 
+
+    def test_csv_delimiter_detection_preserves_original_text_and_quoting(self):
+        for delimiter in (',', ';', '\t', '|'):
+            data = f'name{delimiter} notes\nA{delimiter} hello\nB{delimiter} world\n'
+            imported = self.store.import_file('spaces.csv', data.encode())
+            table = imported['tables'][0]
+            self.assertEqual(self.store.preview(imported['id'], table['name'])['rows'],
+                             [['A', ' hello'], ['B', ' world']])
+            quoted = f'name{delimiter}notes\nA{delimiter}"say ""hi"""\nB{delimiter}"line 1\nline 2"\n'
+            imported = self.store.import_file('quoted.csv', quoted.encode())
+            table = imported['tables'][0]
+            self.assertEqual(self.store.preview(imported['id'], table['name'])['rows'],
+                             [['A', 'say "hi"'], ['B', 'line 1\nline 2']])
+
+    def test_numeric_missing_markers_do_not_rewrite_text_categories(self):
+        imported = self.store.import_file(
+            'markers.csv', b'measure,category,unknown\n1.5,NA,NA\nNA,Namibia,N/A\n2.5,N/A,NULL\n'
+        )
+        table = imported['tables'][0]
+        self.assertEqual([c['type'] for c in table['columns']], ['REAL', 'TEXT', 'TEXT'])
+        self.assertEqual(self.store.preview(imported['id'], table['name'])['rows'],
+                         [[1.5, 'NA', 'NA'], [None, 'Namibia', 'N/A'], [2.5, 'N/A', 'NULL']])
+
+
     def test_uci_bank_marketing_semicolon_csv_preserves_17_column_schema(self):
         fixture = Path(__file__).parent / 'fixtures' / 'uci_bank_marketing_sample.csv'
         source = self.store.import_file('bank-marketing.csv', fixture.read_bytes())
