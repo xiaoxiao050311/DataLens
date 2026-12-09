@@ -56,7 +56,8 @@
     $('eval-refresh-models').disabled = locked;
     $('eval-source-switch').disabled = locked || !state.sources.length;
     $('eval-dataset-select').disabled = locked || !state.datasets.some(d=>d.source_id===state.sourceId);
-    $('eval-dataset-create').disabled = locked || !state.sources.length;
+    const currentSource = state.sources.find(source => source.id === state.sourceId);
+    $('eval-dataset-create').disabled = locked || !currentSource || currentSource.deleted || currentSource.archived;
     $('eval-dataset-rename').disabled = locked || !state.dataset;
     $('eval-dataset-duplicate').disabled = locked || !state.dataset || !state.dataset.source_available || state.dataset.source_archived;
     $('eval-dataset-delete').disabled = locked || !state.dataset;
@@ -125,7 +126,10 @@
     return state.cases.filter(c => category === 'all' || c.category === category);
   }
 
-  const sourceName = id => state.sources.find(source => source.id === id)?.name || '未选择';
+  const sourceName = id => {
+    const source=state.sources.find(item=>item.id===id);
+    return source ? source.name+(source.deleted?'（已永久删除）':'') : '未选择';
+  };
   function closeSourceMenu() {
     $('eval-source-menu').hidden = true;
     $('eval-source-switch').setAttribute('aria-expanded','false');
@@ -136,9 +140,10 @@
     button.title=state.sourceId?sourceName(state.sourceId):'选择已导入的数据源';
     menu.replaceChildren();
     for(const source of state.sources) {
-      const option=make('button', source.name, 'source-switch-option');
+      const option=make('button', sourceName(source.id), 'source-switch-option');
       option.type='button';
       option.dataset.sourceId=source.id;
+      if(source.deleted)option.title='原数据源已永久删除，仅可查看和清理历史测试集';
       option.setAttribute('aria-pressed',String(state.sourceId===source.id));
       if (source.id===state.sourceId) option.classList.add('selected');
       option.addEventListener('click',async()=>{
@@ -167,7 +172,7 @@
     select.replaceChildren(make('option','选择测试集'));
     select.options[0].value='';
     for (const item of matchingDatasets()) {
-      const option = make('option', item.name + (item.stale ? ' · 已过期' : ''));
+      const option = make('option', item.name + (item.source_deleted ? ' · 原数据源已删除' : item.stale ? ' · 已过期' : ''));
       option.value = item.id;
       select.append(option);
     }
@@ -182,7 +187,7 @@
       target.hidden = true;
       $('eval-dataset-empty').hidden = false;
       const empty=$('eval-dataset-empty');
-      empty.textContent=state.sources.length?'此数据源还没有测试集，点击“＋”创建。':'请先导入 CSV、XLSX 或 SQLite 数据源。';
+      empty.textContent=state.sources.some(source=>!source.deleted)?'此数据源还没有测试集，点击“＋”创建。':'请先导入 CSV、XLSX 或 SQLite 数据源。';
       if(!state.sources.length){const link=make('a','前往数据源管理 ↗');link.href='/sources';empty.append(' ',link);}
       return;
     }
@@ -192,7 +197,9 @@
       ? '' : '这个测试集还没有题目，点击“添加题目”开始创建。';
     target.append(make('span', dataset.source_name || '数据源不可用', 'dataset-source-name'));
     target.append(make('span', dataset.case_count + ' 道题', 'dataset-meta-item'));
-    if (dataset.stale) target.append(make('span','数据源已变化 · 请复制并重新确认','dataset-state warning'));
+    if (dataset.source_deleted)
+      target.append(make('span','原数据源已永久删除 · 测试集仅保留历史记录','dataset-state warning'));
+    else if (dataset.stale) target.append(make('span','数据源已变化 · 请复制并重新确认','dataset-state warning'));
     else if (dataset.source_archived || !dataset.source_available)
       target.append(make('span','数据源不可用','dataset-state warning'));
     else if (dataset.needs_confirmation_count)
@@ -275,6 +282,16 @@
     ]);
     state.sources = (sources || []).filter(source => !source.archived);
     state.datasets = datasets.items || [];
+    const deletedSources = new Map();
+    for (const item of state.datasets) {
+      if (item.source_deleted && item.source_id && !state.sources.some(source=>source.id===item.source_id)) {
+        deletedSources.set(item.source_id, {
+          id:item.source_id, name:item.source_name || '已删除的数据源',
+          archived:true, deleted:true
+        });
+      }
+    }
+    state.sources.push(...deletedSources.values());
     if (!state.sources.some(item=>item.id===state.sourceId)) {
       state.sourceId=state.sources.find(item=>item.id===state.dataset?.source_id)?.id||
         state.sources[0]?.id||null;
@@ -750,7 +767,7 @@
         (run.error || (status==='cancelling'?'将在当前调用结束后停止，已完成结果会保留。':
         status==='cancelled'?'评估已停止，报告包含已完成题目。':
         status==='completed'?'任务已结束。可查看明细并导出报告。':'任务在后台运行，切换页面或刷新不会中断任务。'));
-      $('eval-result-context').textContent=new Date(run.created_at).toLocaleString('zh-CN')+' · '+(safetyMode?'安全回归':[run.dataset,run.source_name,run.models.length+' 模型 / '+run.case_ids.length+' 题'].filter(Boolean).join(' · '));
+      $('eval-result-context').textContent=new Date(run.created_at).toLocaleString('zh-CN')+' · '+(safetyMode?'安全回归':[run.dataset,run.source_name+(run.source_deleted?'（已永久删除）':''),run.models.length+' 模型 / '+run.case_ids.length+' 题'].filter(Boolean).join(' · '));
       metricCard('eval-overall',totalMetric(run.models,'overall'),'全部指标同时通过');
       metricCard('eval-sql',totalMetric(run.models,'execution_accuracy'),'参考结果一致');
       metricCard('eval-answer',totalMetric(run.models,'answer_accuracy'),'数值与格式准确');
@@ -859,7 +876,7 @@
       const title=item.mode==='safety'?'SQL 安全回归':item.dataset||'Text-to-SQL 评估';
       const count=item.mode==='safety'?item.safety_count+' 项检查':item.case_count+' 道题 · '+(item.models||[]).length+' 个模型';
       button.append(make('strong',title,'eval-history-title'),
-        make('span',[item.source_name,...(item.models||[]).map(m=>m.model)].filter(Boolean).join(' · '),'eval-history-meta'),
+        make('span',[item.source_name ? item.source_name+(item.source_deleted?'（已永久删除）':'') : '',...(item.models||[]).map(m=>m.model)].filter(Boolean).join(' · '),'eval-history-meta'),
         make('span',count,'eval-history-meta'),
         make('span',new Date(item.created_at).toLocaleString('zh-CN')+' · '+(labels[item.status]||item.status),'eval-history-date'));
       button.addEventListener('click',()=>selectHistory(item.id));

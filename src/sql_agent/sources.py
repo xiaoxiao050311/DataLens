@@ -7,9 +7,10 @@ import json
 import math
 import re
 import sqlite3
+import shutil
 import tempfile
 import zipfile
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import date, datetime, time, timezone
 from pathlib import Path
 from threading import RLock
@@ -31,6 +32,19 @@ class SourceError(ValueError):
 
 class SourceNotFound(SourceError):
     pass
+
+
+class SourceDeleted(SourceNotFound):
+    def __init__(self, meta):
+        self.meta = meta
+        super().__init__("数据源正在等待删除清理，不能继续使用。" if meta.get("cleanup_pending")
+                         else "该数据源已永久删除。历史记录仍可查看，但无法继续查询或评估。")
+
+
+class SourceInUse(SourceError):
+    def __init__(self, usages):
+        self.usages = dict(usages)
+        super().__init__("数据源仍被运行中的任务使用，请等待任务结束后重试。")
 
 
 def import_byte_limit(filename):
@@ -138,13 +152,67 @@ class SourceStore:
     def __init__(self, root: Path):
         self.root = Path(root)
         self.lock = RLock()
+        self._active_uses = {}
+        self.retry_pending_deletions()
+
+    def _deleted_path(self, source_id):
+        return self.root / '.deleted' / (source_id + '.json')
+
+    def deleted_meta(self, source_id):
+        if not re.fullmatch(r'[a-f0-9]{32}', source_id or ''):
+            return None
+        path = self._deleted_path(source_id)
+        try:
+            if path.parent.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_size > 64 * 1024:
+                return None
+            meta = json.loads(path.read_text(encoding='utf-8'))
+            return meta if isinstance(meta, dict) and meta.get('id') == source_id else None
+        except (OSError, ValueError, TypeError):
+            return None
+
+    def active_uses(self, source_id):
+        with self.lock:
+            return dict(self._active_uses.get(source_id, {}))
+
+    def acquire(self, source_id, *, allow_archived=False, purpose='analysis'):
+        if not isinstance(purpose, str) or not re.fullmatch(r'[a-z_]{1,32}', purpose):
+            raise ValueError('数据源使用类型无效。')
+        with self.lock:
+            path, meta = self.resolve(source_id, allow_archived)
+            usages = self._active_uses.setdefault(source_id, {})
+            usages[purpose] = usages.get(purpose, 0) + 1
+            return path, meta
+
+    def release(self, source_id, *, purpose='analysis'):
+        with self.lock:
+            usages = self._active_uses.get(source_id)
+            if not usages or usages.get(purpose, 0) <= 0:
+                return
+            usages[purpose] -= 1
+            if usages[purpose] == 0:
+                usages.pop(purpose, None)
+            if not usages:
+                self._active_uses.pop(source_id, None)
+
+    @contextmanager
+    def lease(self, source_id, *, allow_archived=False, purpose='analysis'):
+        path, meta = self.acquire(source_id, allow_archived=allow_archived, purpose=purpose)
+        try:
+            yield path, meta
+        finally:
+            self.release(source_id, purpose=purpose)
 
     def resolve(self, source_id, allow_archived=False):
         with self.lock:
             if not re.fullmatch(r'[a-f0-9]{32}', source_id or ''):
                 raise SourceNotFound('数据源不存在。')
             directory = self.root / source_id
+            if directory.is_symlink():
+                raise SourceNotFound('数据源不存在。')
             if not (directory / 'data.db').is_file() or not (directory / 'meta.json').is_file():
+                deleted = self.deleted_meta(source_id)
+                if deleted:
+                    raise SourceDeleted(deleted)
                 raise SourceNotFound('数据源不存在。')
             meta = json.loads((directory / 'meta.json').read_text(encoding='utf-8'))
             if meta['archived'] and not allow_archived:
@@ -405,10 +473,96 @@ class SourceStore:
             return meta
 
     def preview(self, source_id, table):
-        path, meta = self.resolve(source_id,True)
-        selected = next((t for t in meta['tables'] if t['name']==table),None)
-        if selected is None:
-            raise SourceNotFound('数据表不存在。')
-        with closing(readonly_connection(path)) as db:
-            rows = db.execute('SELECT * FROM '+quote(table)+' LIMIT 20').fetchall()
-        return {**selected,'rows':[list(row) for row in rows]}
+        with self.lease(source_id, allow_archived=True, purpose='preview') as (path, meta):
+            selected = next((t for t in meta['tables'] if t['name']==table),None)
+            if selected is None:
+                raise SourceNotFound('数据表不存在。')
+            with closing(readonly_connection(path)) as db:
+                rows = db.execute('SELECT * FROM '+quote(table)+' LIMIT 20').fetchall()
+            return {**selected,'rows':[list(row) for row in rows]}
+
+    def _write_tombstone(self, meta):
+        path = self._deleted_path(meta['id'])
+        temp = path.with_name(path.name + '.' + uuid4().hex + '.tmp')
+        try:
+            temp.write_text(json.dumps(meta, ensure_ascii=False, allow_nan=False), encoding='utf-8')
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def _finish_delete(self, meta):
+        # A partially cleaned directory must never be restored as a live source.
+        staging = self.root / ('.deleting-' + meta['id'])
+        if staging.is_symlink():
+            raise OSError('Invalid staging directory')
+        if staging.exists():
+            shutil.rmtree(staging)
+        final = {**meta, 'cleanup_pending': False}
+        self._write_tombstone(final)
+        return final
+
+    def retry_pending_deletions(self):
+        """Resume interrupted cleanup; never restore a partially deleted database."""
+        with self.lock:
+            folder = self.root / '.deleted'
+            if folder.is_symlink() or not folder.is_dir():
+                return
+            for path in folder.glob('*.json'):
+                meta = self.deleted_meta(path.stem)
+                if not meta or not meta.get('cleanup_pending'):
+                    continue
+                try:
+                    live = self.root / path.stem
+                    staging = self.root / ('.deleting-' + path.stem)
+                    if live.exists() and not staging.exists():
+                        # Interrupted before the atomic rename: deletion never began.
+                        path.unlink()
+                    elif not live.exists():
+                        self._finish_delete(meta)
+                except OSError:
+                    # Keep the pending marker; a later restart or DELETE can retry.
+                    continue
+
+    def delete(self, source_id, *, preserved_dependencies=None):
+        """Remove managed source bytes, retaining a small provenance marker."""
+        with self.lock:
+            if not re.fullmatch(r'[a-f0-9]{32}', source_id or ''):
+                raise SourceNotFound('数据源不存在。')
+            directory = self.root / source_id
+            pending = self.deleted_meta(source_id)
+            if pending and pending.get('cleanup_pending') and not directory.exists():
+                try:
+                    return self._finish_delete(pending)
+                except OSError:
+                    raise SourceError('数据源已停用，但文件清理尚未完成；请检查文件占用后重试删除。') from None
+            _, meta = self.resolve(source_id, allow_archived=True)
+            usages = self._active_uses.get(source_id, {})
+            if usages:
+                raise SourceInUse(usages)
+            if directory.is_symlink() or not directory.is_dir():
+                raise SourceNotFound('数据源不存在。')
+            deleted_root = self.root / '.deleted'
+            if deleted_root.is_symlink():
+                raise SourceError('数据源删除记录目录无效。')
+            deleted_root.mkdir(parents=True, exist_ok=True)
+            staging = self.root / ('.deleting-' + source_id)
+            if staging.exists() or staging.is_symlink():
+                raise SourceError('存在未完成的删除目录，请检查本地文件。')
+            tombstone = {
+                'id': source_id, 'name': meta.get('name'), 'filename': meta.get('filename'),
+                'kind': meta.get('kind'), 'created_at': meta.get('created_at'),
+                'deleted_at': datetime.now(timezone.utc).isoformat(),
+                'table_count': meta.get('table_count', 0), 'row_count': meta.get('row_count', 0),
+                'preserved_dependencies': preserved_dependencies or {},
+                'cleanup_pending': True,
+            }
+            self._write_tombstone(tombstone)
+            try:
+                directory.rename(staging)
+            except OSError:
+                self._deleted_path(source_id).unlink(missing_ok=True)
+                raise SourceError('无法移除数据源，请检查文件占用和本地目录权限。') from None
+            try:
+                return self._finish_delete(tombstone)
+            except OSError:
+                raise SourceError('数据源已停用，但文件清理尚未完成；请检查文件占用后重试删除。') from None

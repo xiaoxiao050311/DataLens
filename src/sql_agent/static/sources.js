@@ -16,7 +16,7 @@ if(importDetails){
   syncDisclosure();
   window.addEventListener('resize',syncDisclosure);
 }
-let sources=[], selected=null, detail=null, serial=0, busy=false;
+let sources=[], selected=null, detail=null, serial=0, busy=false, deleteCanProceed=false;
 let profileData=null;
 const profileDrafts=new Map();
 window.addEventListener('beforeunload',event=>{
@@ -65,13 +65,13 @@ function message(text){
   node.textContent=text||'';node.hidden=!text;
   node.classList.remove('success','error','pending');
   if(!text)return;
-  const state=/成功|已更新/.test(text)?'success':/失败|不能|请选择|超过/.test(text)?'error':'pending';
+  const state=/成功|已更新|已永久删除/.test(text)?'success':/失败|不能|请选择|超过/.test(text)?'error':'pending';
   node.classList.add(state);
   if(state==='success')messageTimer=window.setTimeout(()=>{
     if(node.textContent===text){node.hidden=true;node.textContent='';node.classList.remove('success');}
   },3200);
 }
-function setBusy(value){busy=value;$('source-upload-button').disabled=value;$('source-refresh').disabled=value;$('source-table').disabled=value;$('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy',value);for(const button of $('source-edit').querySelectorAll('button'))button.disabled=value;for(const button of document.querySelectorAll('#source-list button,#source-archived-list button,#source-table-list button'))button.disabled=value;syncProfileDraftControls();}
+function setBusy(value){busy=value;$('source-upload-button').disabled=value;$('source-refresh').disabled=value;$('source-table').disabled=value;$('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy',value);for(const button of $('source-edit').querySelectorAll('button'))button.disabled=value;$('source-delete-confirm').disabled=value||!deleteCanProceed;for(const button of document.querySelectorAll('#source-list button,#source-archived-list button,#source-table-list button'))button.disabled=value;syncProfileDraftControls();}
 function sourceMatches(source, query) {
   return !query || [source.name,source.filename,source.kind].filter(Boolean).join(' ').toLocaleLowerCase().includes(query);
 }
@@ -111,6 +111,14 @@ async function refresh(id=selected){
   sources=await api('/api/sources');renderList();
   const source=sources.find(s=>s.id===id)||sources[0];
   if(source)await selectSource(source.id);
+  else{
+    selected=null;detail=null;serial++;profileData=null;profileDrafts.clear();
+    $('detail-title').textContent='数据详情';
+    $('detail-subtitle').textContent='选择左侧数据源。';
+    $('detail-body').hidden=true;$('detail-empty').hidden=false;$('source-analyze').hidden=true;
+    $('detail-empty').textContent='选择一个数据源，查看结构和数据。';
+    syncProfileDraftControls();
+  }
 }
 async function selectSource(id){
   if(selected!==id&&profileDrafts.size>0){
@@ -393,6 +401,81 @@ async function update(changes){
 }
 $('source-edit').addEventListener('submit',e=>{e.preventDefault();update({name:$('edit-name').value.trim()});});
 $('source-archive').addEventListener('click',()=>{if(detail)update({archived:!detail.archived});});
+
+function deleteStat(label,value,detailText=''){
+  const item=el('div',undefined,'source-delete-stat');
+  item.append(el('span',label),el('strong',value));
+  if(detailText)item.append(el('small',detailText));
+  return item;
+}
+async function openDeleteDialog(){
+  if(busy||!detail)return;
+  const sourceId=detail.id;
+  setBusy(true);message('正在检查关联资源…');
+  deleteCanProceed=false;
+  try{
+    const data=await api('/api/sources/'+encodeURIComponent(sourceId)+'/dependencies');
+    if(selected!==sourceId)return;
+    const refs=data.references||{}, conversations=refs.conversations||{};
+    const datasets=refs.evaluation_datasets||{}, reports=refs.evaluation_reports||{};
+    const active=data.active||{};
+    $('source-delete-source').textContent=(data.source?.name||detail.name)+' · '+(data.source?.filename||detail.filename||'');
+    $('source-delete-summary').replaceChildren(
+      deleteStat('关联会话',fmt(conversations.conversations||0)+' 个',fmt(conversations.turns||0)+' 轮历史记录'),
+      deleteStat('自定义测试集',fmt(datasets.count||0)+' 个',(datasets.names||[]).slice(0,3).join('、')),
+      deleteStat('评估报告',fmt(reports.count||0)+' 份'),
+      deleteStat('运行中分析',fmt(active.analysis||0)+' 个'),
+      deleteStat('运行中评估',fmt(active.evaluation||0)+' 个'),
+      deleteStat('其他数据源任务',fmt(Object.entries(active).filter(([key])=>!['analysis','evaluation'].includes(key)).reduce((n,[,v])=>n+Number(v||0),0))+' 个')
+    );
+    const blocked=Number(data.active_total||0)>0;
+    $('source-delete-active').hidden=!blocked;
+    $('source-delete-active').textContent=blocked
+      ? '当前有任务正在使用此数据源。请等待分析或评估结束后再删除。'
+      : '当前没有运行中的任务，可以安全删除。';
+    deleteCanProceed=!blocked;
+    $('source-delete-confirm').textContent=blocked?'任务运行中，暂不可删除':'永久删除数据源';
+    $('source-delete-confirm').disabled=blocked;
+    $('source-delete-dialog').showModal();
+    $('source-delete-cancel').focus();
+  }catch(error){
+    message('无法检查数据源关联：'+error.message);
+  }finally{
+    setBusy(false);
+  }
+}
+async function confirmDeleteSource(){
+  if(busy||!detail||!deleteCanProceed)return;
+  const sourceId=detail.id, sourceName=detail.name;
+  setBusy(true);$('source-delete-confirm').disabled=true;
+  message('正在永久删除数据源…');
+  try{
+    const result=await api('/api/sources/'+encodeURIComponent(sourceId),{
+      method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})
+    });
+    $('source-delete-dialog').close();
+    deleteCanProceed=false;profileDrafts.clear();profileData=null;
+    selected=null;detail=null;serial++;
+    await refresh('');
+    message('已永久删除 '+sourceName+'。历史会话、测试集和评估报告已保留。');
+  }catch(error){
+    message('删除失败：'+error.message);
+    $('source-delete-active').hidden=false;
+    $('source-delete-active').textContent=error.message;
+    if(error.message.includes('运行中的任务'))deleteCanProceed=false;
+  }finally{
+    setBusy(false);
+  }
+}
+$('source-delete').addEventListener('click',openDeleteDialog);
+$('source-delete-confirm').addEventListener('click',confirmDeleteSource);
+$('source-delete-cancel').addEventListener('click',()=>{if(!busy)$('source-delete-dialog').close();});
+$('source-delete-close').addEventListener('click',()=>{if(!busy)$('source-delete-dialog').close();});
+$('source-delete-dialog').addEventListener('click',event=>{
+  if(!busy&&event.target===$('source-delete-dialog'))$('source-delete-dialog').close();
+});
+$('source-delete-dialog').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+$('source-delete-dialog').addEventListener('close',()=>{deleteCanProceed=false;$('source-delete-confirm').disabled=true;});
 $('source-table').addEventListener('change',preview);
 $('profile-save').addEventListener('click',saveProfileSemantics);
 $('source-refresh').addEventListener('click',()=>refresh().catch(e=>message('刷新失败：'+e.message)));

@@ -126,6 +126,22 @@ class EvaluationJobs:
                 return None
             return self._snapshot_from_job(self._job, self._saved)
 
+    def source_dependencies(self, source_id):
+        """Count durable reports whose immutable snapshot names this source."""
+        run_ids = []
+        if not self.directory.exists():
+            return {"count": 0, "run_ids": run_ids}
+        for folder in self.directory.iterdir():
+            if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}", folder.name):
+                continue
+            try:
+                report = self._read_saved_report(folder.name)
+                if report.get("source_id") == source_id:
+                    run_ids.append(folder.name)
+            except (JobNotFound, OSError, ValueError, TypeError, KeyError):
+                continue
+        return {"count": len(run_ids), "run_ids": run_ids}
+
     def history(self, limit=100):
         if not self.directory.exists():
             return []
@@ -139,7 +155,8 @@ class EvaluationJobs:
                 items.append({
                     "id": report["run_id"], "mode": report["mode"], "status": report["status"],
                     "created_at": report["created_at"], "dataset": report.get("dataset"),
-                    "dataset_id": report.get("dataset_id"), "source_name": report.get("source_name"),
+                    "dataset_id": report.get("dataset_id"), "source_id": report.get("source_id"),
+                    "source_name": report.get("source_name"),
                     "models": [{"model": model.get("model", "未知模型"),
                                 "summary": model.get("summary") or summarize(model.get("cases", []))}
                                for model in models],
@@ -226,7 +243,7 @@ class EvaluationJobs:
                 return self._snapshot_from_job(self._job, self._saved)
         return self._snapshot_from_job(self._read_saved_report(run_id), True)
 
-    def start(self, mode, selected, cases, *, dataset=None, source_path=None):
+    def start(self, mode, selected, cases, *, dataset=None, source_path=None, source_release=None):
         if mode not in ("live", "safety"):
             raise ValueError("未知评估模式。")
         if mode == "live":
@@ -263,7 +280,7 @@ class EvaluationJobs:
             self._stop = Event()
             self._worker = Thread(
                 target=self._run,
-                args=(selected, cases, dataset, Path(source_path) if source_path is not None else None),
+                args=(selected, cases, dataset, Path(source_path) if source_path is not None else None, source_release),
                 name="sql-analyst-evaluation", daemon=True,
             )
             initial = self.snapshot()
@@ -337,33 +354,40 @@ class EvaluationJobs:
             return await self.safety_runner(db_path, progress=self._safety_progress)
         return await self.safety_runner(db_path)
 
-    def _run(self, selected, cases, dataset, source_path):
-        status, message = "completed", None
+    def _run(self, selected, cases, dataset, source_path, source_release=None):
         try:
-            status, message = asyncio.run(self._evaluate(selected, cases, dataset, source_path))
-        except Exception as exc:
-            phase = {"preparing": "准备评估数据", "safety": "SQL 安全回归",
-                     "evaluating": "模型评估", "cleanup": "清理临时数据库"}.get(self._job["phase"], "评估")
-            status, message = "failed", f"{phase}未能完成（{type(exc).__name__}）。{error_hint(exc)}"
-        with self.lock:
-            self._job["phase"] = "saving"
-            self._job["current"] = None
-            report = deepcopy(self._job)
-        report.update(status=status, phase="finished", error=message)
-        for model in report["models"]:
-            model["summary"] = summarize(model["cases"])
-        # Serialize report publication and history deletion under the same lock.
-        with self.lock:
+            status, message = "completed", None
             try:
-                write_report(report, self.directory / report["run_id"])
-                pointer = self.directory / ".latest.tmp"
-                pointer.write_text(json.dumps({"run_id": report["run_id"]}), encoding="utf-8")
-                pointer.replace(self.directory / "latest.json")
-                saved = True
-            except (OSError, ValueError, TypeError):
-                saved = False
-                report.update(status="failed", error="无法保存本地评估报告，请检查目录写入权限。")
-            self._job, self._saved = report, saved
+                status, message = asyncio.run(self._evaluate(selected, cases, dataset, source_path))
+            except Exception as exc:
+                phase = {"preparing": "准备评估数据", "safety": "SQL 安全回归",
+                         "evaluating": "模型评估", "cleanup": "清理临时数据库"}.get(self._job["phase"], "评估")
+                status, message = "failed", f"{phase}未能完成（{type(exc).__name__}）。{error_hint(exc)}"
+            with self.lock:
+                self._job["phase"] = "saving"
+                self._job["current"] = None
+                report = deepcopy(self._job)
+            report.update(status=status, phase="finished", error=message)
+            for model in report["models"]:
+                model["summary"] = summarize(model["cases"])
+            # Serialize report publication and history deletion under the same lock.
+            with self.lock:
+                try:
+                    write_report(report, self.directory / report["run_id"])
+                    pointer = self.directory / ".latest.tmp"
+                    pointer.write_text(json.dumps({"run_id": report["run_id"]}), encoding="utf-8")
+                    pointer.replace(self.directory / "latest.json")
+                    saved = True
+                except (OSError, ValueError, TypeError):
+                    saved = False
+                    report.update(status="failed", error="无法保存本地评估报告，请检查目录写入权限。")
+                self._job, self._saved = report, saved
+        finally:
+            if source_release is not None:
+                try:
+                    source_release()
+                except Exception:
+                    pass
 
     async def _evaluate(self, selected, cases, dataset, source_path):
         with TemporaryDirectory(prefix="sql-analyst-evaluation-") as tmp:

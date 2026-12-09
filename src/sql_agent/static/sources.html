@@ -4,9 +4,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SQL Analyst Agent · 数据源管理</title>
 <link rel="stylesheet" href="/static/evaluation.css?v=1.4.1">
-<link rel="stylesheet" href="/static/sources.css?v=1.9.10">
+<link rel="stylesheet" href="/static/sources.css?v=1.9.17">
 <link rel="stylesheet" href="/static/shell.css?v=1.9.9">
-<script defer src="/static/sources.js?v=1.9.16"></script>
+<script defer src="/static/sources.js?v=1.9.17"></script>
 <script defer src="/static/shell.js?v=1.9.3"></script>
 </head>
 <body>
@@ -57,7 +57,7 @@
 <div id="detail-body" hidden>
 <div class="source-metrics"><div><span>数据表</span><strong id="detail-tables">—</strong></div><div><span>数据行</span><strong id="detail-rows">—</strong></div><div><span>状态</span><strong id="detail-state">—</strong></div></div>
 <div id="source-meta" class="source-meta"></div>
-<form id="source-edit" class="source-edit" hidden><label for="edit-name">名称</label><input class="field" id="edit-name" maxlength="80" required><button class="secondary" type="submit">保存名称</button><button class="secondary" id="source-archive" type="button">归档</button></form>
+<form id="source-edit" class="source-edit" hidden><label for="edit-name">名称</label><input class="field" id="edit-name" maxlength="80" required><button class="secondary" type="submit">保存名称</button><button class="secondary" id="source-archive" type="button">归档</button><button class="source-delete-trigger" id="source-delete" type="button">永久删除</button></form>
 <div class="source-table-browser"><nav id="source-table-list" class="source-table-list" aria-label="数据表列表"></nav><div class="source-table-content"><div class="table-toolbar"><label for="source-table"><strong>当前数据表</strong></label><select class="field" id="source-table"></select><span id="table-row-count" class="hint"></span></div>
 <div class="schema-wrap"><h3>字段结构</h3><div id="source-schema" class="schema-chips"></div></div>
 <section class="profile-panel" aria-labelledby="profile-title">
@@ -71,8 +71,17 @@
 <p id="preview-empty" class="hint" hidden>此表没有记录。</p></div></div>
 <p id="detail-empty" class="hint">选择一个数据源，查看结构和数据。</p>
 </section>
-<p class="eval-foot">归档不会删除数据或旧会话，新会话仅可选择未归档的数据源。模型评估正在重构为使用用户选择的数据源和自定义测试集。</p>
+<p class="eval-foot">归档不会删除数据或旧会话；永久删除会移除数据文件，但保留历史会话、测试集和评估报告。</p>
 </main>
 </div>
+<dialog id="source-delete-dialog" class="source-delete-dialog" aria-labelledby="source-delete-title">
+<div class="source-delete-card">
+<div class="source-delete-heading"><div><h2 id="source-delete-title">永久删除数据源</h2><p id="source-delete-source" class="hint"></p></div><button id="source-delete-close" class="source-delete-close" type="button" aria-label="关闭">×</button></div>
+<div id="source-delete-summary" class="source-delete-summary"></div>
+<div id="source-delete-active" class="source-delete-active" role="alert" hidden></div>
+<p class="source-delete-warning">数据文件、Schema 和字段画像将被永久删除，无法恢复。历史会话、测试集与评估报告仍保留，可能包含原数据的查询结果。删除不会清除这些衍生数据，也不会删除电脑上的原始上传文件。</p>
+<div class="source-delete-actions"><button id="source-delete-cancel" class="secondary" type="button">取消</button><button id="source-delete-confirm" class="source-delete-confirm" type="button" disabled>永久删除数据源</button></div>
+</div>
+</dialog>
 </body>
 </html>

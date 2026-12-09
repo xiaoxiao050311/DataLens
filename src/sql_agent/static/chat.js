@@ -134,10 +134,11 @@ function renderSourceControls() {
   }
   const available = chatState.sources.filter(s => !s.archived || s.id === chatState.sourceId);
   if (!current && chatState.active) {
-    available.push({id:chatState.sourceId,name:chatState.active.source_name || '原数据源',archived:true});
+    available.push({id:chatState.sourceId,name:chatState.active.source_name || '原数据源',
+      archived:!chatState.active.source_deleted,deleted:Boolean(chatState.active.source_deleted)});
   }
   const options = available.map(s => {
-    const option = node('option','',s.name + (s.archived ? '（已归档）' : ''));
+    const option = node('option','',s.name + (s.deleted ? '（已永久删除）' : s.archived ? '（已归档）' : ''));
     option.value = s.id;
     return option;
   });
@@ -157,8 +158,10 @@ function renderSourceControls() {
     byId('chat-empty-description').textContent = '直接提出问题，Agent 会依据当前数据源的真实结构执行 SQL，并返回可核查的分析结果。';
     byId('question').placeholder = '向当前数据源提问…';
   } else if (chatState.active) {
-    byId('chat-empty-description').textContent = '此会话绑定的数据源当前不可用。历史内容仍可查看；导入自己的数据后，请新建分析继续工作。';
-    byId('question').placeholder = '当前会话的数据源不可用';
+    byId('chat-empty-description').textContent = chatState.active.source_deleted
+      ? '此会话绑定的数据源已永久删除。历史内容仍可查看和导出，但无法继续查询；请导入新数据并新建分析。'
+      : '此会话绑定的数据源当前不可用。历史内容仍可查看；导入自己的数据后，请新建分析继续工作。';
+    byId('question').placeholder = chatState.active.source_deleted ? '原数据源已永久删除' : '当前会话的数据源不可用';
   } else {
     byId('chat-empty-description').textContent = '尚未导入数据。请先导入 CSV、XLSX 或 SQLite 文件，之后即可开始分析。';
     byId('question').placeholder = '请先导入并选择数据源';
@@ -331,9 +334,11 @@ async function applySession(session) {
   chatState.nextBefore = session?.next_before_id ?? null;
   byId('question').value = '';
   resizeComposer();
-  messageError(session && !chatState.sources.some(s => s.id === session.source_id)
-    ? '此会话绑定的数据源已停用或不可用。历史内容仍可查看；请导入自己的数据并新建分析。'
-    : '');
+  messageError(session && session.source_deleted
+    ? '原数据源已永久删除。历史会话仍可查看和导出，但不能继续分析。'
+    : session && !chatState.sources.some(s => s.id === session.source_id)
+      ? '此会话绑定的数据源已停用或不可用。历史内容仍可查看；请导入自己的数据并新建分析。'
+      : '');
   remember();
   renderSidebar();
   renderTranscript();

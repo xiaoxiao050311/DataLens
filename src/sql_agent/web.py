@@ -28,7 +28,7 @@ from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .history import HistoryStore, SessionChanged, SessionNotFound, LEGACY_SOURCE_ID
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
-from .sources import SourceStore, SourceError, SourceNotFound, import_byte_limit
+from .sources import SourceStore, SourceDeleted, SourceError, SourceInUse, SourceNotFound, import_byte_limit
 from .evaluation import load_attacks
 from .evaluation.datasets import (DatasetNotFound, DatasetStale, EvaluationDatasetError,
                                   EvaluationDatasetStore, database_fingerprint, schema_fingerprint)
@@ -147,6 +147,10 @@ class AITableExport(BaseModel):
 class SourceUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=80)
     archived: bool | None = None
+
+
+class SourceDeleteRequest(BaseModel):
+    confirmed: bool = False
 
 
 class SemanticFieldUpdate(BaseModel):
@@ -409,38 +413,41 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         response.headers['Cache-Control'] = 'no-store'
         try:
             dataset = evaluation_datasets.get(dataset_id)
+            if dataset.get('source_deleted'):
+                raise HTTPException(410, '原数据源已永久删除，不能生成参考 SQL。')
             if dataset.get('stale'):
                 raise DatasetStale("数据源已变化，请先复制测试集并重新确认参考结果。")
             if not dataset.get('source_available') or dataset.get('source_archived'):
                 raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。")
-            db_path, source = sources.resolve(dataset['source_id'])
             if body.model_provider_id is not None or body.model_id is not None:
                 if not body.model_provider_id or not body.model_id:
                     raise SettingsError("请选择完整的供应商和模型。")
                 settings = settings_store.for_selection(body.model_provider_id, body.model_id)
             else:
                 settings, _ = settings_store.current()
-            try:
-                profile = await run_in_threadpool(sources.profile, dataset['source_id'])
-                semantic_context = build_semantic_context(profile)
-            except Exception:
-                semantic_context = ""
             prompt = (
                 "请基于当前数据源的真实 Schema，为下面的问题生成并执行一条只读 SQLite 查询。"
                 "只允许使用 Schema 中存在的表和字段，不要臆造字段；如果问题无法由现有数据回答，请明确说明。"
                 "请优先给出可验证的 SQL 查询结果。\n用户问题：" + body.question
             )
-            # Candidate generation uses an isolated copy, never the original source.
-            with TemporaryDirectory(prefix='sql-analyst-reference-') as tmp:
-                snapshot = Path(tmp) / 'reference.db'
-                await run_in_threadpool(shutil.copyfile, db_path, snapshot)
-                if (await run_in_threadpool(database_fingerprint, snapshot) != dataset['source_fingerprint']
-                        or await run_in_threadpool(schema_fingerprint, snapshot) != dataset['schema_fingerprint']):
-                    raise DatasetStale("准备候选 SQL 时数据源发生变化，请刷新测试集。")
-                result = await runner(
-                    prompt, db_path=snapshot, verbose=False, conversation_history=[],
-                    model_settings=settings, semantic_context=semantic_context,
-                )
+            # Protect the source for the entire candidate-generation task.
+            source_id = dataset['source_id']
+            with sources.lease(source_id, purpose='reference_sql') as (db_path, source):
+                with TemporaryDirectory(prefix='sql-analyst-reference-') as tmp:
+                    snapshot = Path(tmp) / 'reference.db'
+                    try:
+                        profile = await run_in_threadpool(sources.profile, source_id)
+                        semantic_context = build_semantic_context(profile)
+                    except Exception:
+                        semantic_context = ""
+                    await run_in_threadpool(shutil.copyfile, db_path, snapshot)
+                    if (await run_in_threadpool(database_fingerprint, snapshot) != dataset['source_fingerprint']
+                            or await run_in_threadpool(schema_fingerprint, snapshot) != dataset['schema_fingerprint']):
+                        raise DatasetStale("准备候选 SQL 时数据源发生变化，请刷新测试集。")
+                    result = await runner(
+                        prompt, db_path=snapshot, verbose=False, conversation_history=[],
+                        model_settings=settings, semantic_context=semantic_context,
+                    )
             statements = result.get('executed_sql', [])
             sql = next((item.strip() for item in reversed(statements)
                         if isinstance(item, str) and item.strip()), None)
@@ -452,6 +459,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 'query_result': query_results[-1] if query_results else None,
                 'source_name': source.get('name'),
             }
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
         except DatasetNotFound as exc:
             raise HTTPException(404, str(exc)) from None
         except DatasetStale as exc:
@@ -507,10 +518,15 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 'safety_cases': [{'id': attack['id'], 'sql': attack['sql']} for attack in load_attacks()],
                 'max_models': MAX_MODELS_PER_RUN, 'cases': []}
 
+    def mark_deleted_source(item):
+        if item is not None:
+            item['source_deleted'] = bool(sources.deleted_meta(item.get('source_id')))
+        return item
+
     @app.get('/api/evaluation/history', dependencies=[Depends(local_settings_only)])
     def evaluation_history(response: Response, limit: int = Query(default=100, ge=1, le=200)):
         response.headers['Cache-Control'] = 'no-store'
-        return {'items': jobs.history(limit)}
+        return {'items': [mark_deleted_source(item) for item in jobs.history(limit)]}
 
     @app.post('/api/evaluation/history/delete', dependencies=[Depends(local_settings_only)])
     def evaluation_history_delete(body: EvaluationHistoryDelete, response: Response):
@@ -530,14 +546,14 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     def evaluation_history_detail(run_id: str, response: Response):
         response.headers['Cache-Control'] = 'no-store'
         try:
-            return {'run': jobs.load_report(run_id)}
+            return {'run': mark_deleted_source(jobs.load_report(run_id))}
         except JobNotFound as exc:
             raise HTTPException(404, str(exc)) from None
 
     @app.get('/api/evaluation/run', dependencies=[Depends(local_settings_only)])
     def evaluation_status(response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return {'run': jobs.snapshot()}
+        return {'run': mark_deleted_source(jobs.snapshot())}
 
     @app.post('/api/evaluation/run', status_code=202, dependencies=[Depends(local_settings_only)])
     def evaluation_start(body: EvaluationRequest, response: Response):
@@ -557,7 +573,29 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 raise ValueError('请选择不同的模型。')
             with settings_store.lock:
                 selected = select_models(settings_store, pairs)
-            return {'run': jobs.start('live', selected, cases, dataset=dataset, source_path=source_path)}
+            source_id = dataset['source_id']
+            source_path, _ = sources.acquire(source_id, purpose='evaluation')
+            released = threading.Event()
+            release_lock = threading.Lock()
+            def release_source():
+                with release_lock:
+                    if released.is_set():
+                        return
+                    released.set()
+                sources.release(source_id, purpose='evaluation')
+            try:
+                run = jobs.start('live', selected, cases, dataset=dataset,
+                                 source_path=source_path, source_release=release_source)
+            except Exception:
+                release_source()
+                raise
+            return {'run': run}
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except SourceError as exc:
+            raise HTTPException(400, str(exc)) from None
         except JobConflict as exc:
             raise HTTPException(409,str(exc)) from None
         except DatasetNotFound as exc:
@@ -606,8 +644,12 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         response.headers['Cache-Control'] = 'no-store'
         try:
             return action()
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
         except SourceNotFound as exc:
             raise HTTPException(404, str(exc)) from None
+        except SourceInUse as exc:
+            raise HTTPException(409, str(exc)) from None
         except SourceError as exc:
             raise HTTPException(400, str(exc)) from None
         except (OSError, ValueError):
@@ -650,9 +692,71 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     def source_preview(source_id: str, response: Response, table: str = Query(min_length=1,max_length=100)):
         return source_action(response, lambda: sources.preview(source_id,table))
 
+    def source_dependency_snapshot(source_id):
+        with sources.lock:
+            _, meta = sources.resolve(source_id, allow_archived=True)
+            active = sources.active_uses(source_id)
+            references = {
+                'conversations': store.source_dependencies(source_id),
+                'evaluation_datasets': evaluation_datasets.source_dependencies(source_id),
+                'evaluation_reports': jobs.source_dependencies(source_id),
+            }
+            active_total = sum(active.values())
+            return {
+                'source': {key: meta.get(key) for key in
+                           ('id', 'name', 'filename', 'kind', 'created_at', 'archived',
+                            'table_count', 'row_count')},
+                'references': references,
+                'active': active,
+                'active_total': active_total,
+                'can_delete': active_total == 0,
+            }
+
+    @app.get('/api/sources/{source_id}/dependencies', dependencies=[Depends(local_only)])
+    def source_dependencies(source_id: str, response: Response):
+        return source_action(response, lambda: source_dependency_snapshot(source_id))
+
     @app.put('/api/sources/{source_id}', dependencies=[Depends(local_settings_only)])
     def source_update(source_id: str, body: SourceUpdate, response: Response):
         return source_action(response, lambda: sources.update(source_id,body.name,body.archived))
+
+    @app.delete('/api/sources/{source_id}', dependencies=[Depends(local_settings_only)])
+    def source_delete(source_id: str, body: SourceDeleteRequest, response: Response, request: Request):
+        response.headers['Cache-Control'] = 'no-store'
+        if request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
+            raise HTTPException(415, '请使用 JSON 请求确认永久删除。')
+        if body.confirmed is not True:
+            raise HTTPException(400, '请先确认永久删除数据源。')
+        try:
+            with sources.lock:
+                pending = sources.deleted_meta(source_id)
+                if pending and pending.get('cleanup_pending') and not (sources.root / source_id).exists():
+                    deleted = sources.delete(source_id)
+                    snapshot = {'references': deleted['preserved_dependencies']}
+                else:
+                    snapshot = source_dependency_snapshot(source_id)
+                    if not snapshot['can_delete']:
+                        raise HTTPException(409, '数据源仍被运行中的任务使用，请等待任务结束后重试。')
+                    refs = snapshot['references']
+                    deleted = sources.delete(source_id, preserved_dependencies={
+                        'conversations': refs['conversations'],
+                        'evaluation_datasets': {'count': refs['evaluation_datasets']['count']},
+                        'evaluation_reports': {'count': refs['evaluation_reports']['count']},
+                    })
+            # Do not acquire the dataset lock while holding the source lifecycle lock.
+            evaluation_datasets.invalidate_source_previews(source_id)
+            return {'deleted': True, 'source': deleted,
+                    'preserved': snapshot['references']}
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except SourceInUse as exc:
+            raise HTTPException(409, str(exc)) from None
+        except SourceError as exc:
+            raise HTTPException(400, str(exc)) from None
+        except OSError:
+            raise HTTPException(500, '无法完成数据源删除，请检查本地目录权限。') from None
 
     @app.get('/api/history', dependencies=[Depends(local_only)])
     def history(response: Response):
@@ -662,13 +766,18 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     @app.get('/api/conversations', dependencies=[Depends(local_only)])
     def conversations(response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return store.sessions()
+        items = store.sessions()
+        for item in items:
+            item['source_deleted'] = bool(sources.deleted_meta(item.get('source_id')))
+        return items
 
     @app.get('/api/conversations/{session_id}', dependencies=[Depends(local_only)])
     def conversation(session_id: str, response: Response, before_id: int | None = Query(default=None, gt=0)):
         response.headers['Cache-Control'] = 'no-store'
         try:
-            return store.detail(session_id, before_id)
+            detail = store.detail(session_id, before_id)
+            detail['source_deleted'] = bool(sources.deleted_meta(detail.get('source_id')))
+            return detail
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
 
@@ -754,6 +863,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             query_path, source = sources.resolve(source_id, allow_archived=bool(body.session_id))
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
         except SourceNotFound as exc:
             raise HTTPException(404, str(exc)) from None
         except SourceError as exc:
@@ -770,7 +881,23 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         return question, revision, context, source_id, query_path, source, settings
 
     async def execute_query(body, prepared, *, event_sink=None, cancelled=None, trace=None):
-        question, revision, context, source_id, query_path, source, settings = prepared
+        _, _, _, source_id, _, _, _ = prepared
+        try:
+            with sources.lease(source_id, allow_archived=bool(body.session_id), purpose='analysis') as (query_path, source):
+                return await execute_query_with_source(
+                    body, prepared, query_path, source, event_sink=event_sink,
+                    cancelled=cancelled, trace=trace,
+                )
+        except SourceDeleted as exc:
+            raise HTTPException(410, str(exc)) from None
+        except SourceNotFound as exc:
+            raise HTTPException(404, str(exc)) from None
+        except SourceError as exc:
+            raise HTTPException(400, str(exc)) from None
+
+    async def execute_query_with_source(body, prepared, query_path, source, *,
+                                        event_sink=None, cancelled=None, trace=None):
+        question, revision, context, source_id, _, _, settings = prepared
         try:
             check_stop(cancelled)
             try:

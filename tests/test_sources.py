@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 from openpyxl import Workbook
-from sql_agent.sources import SourceStore, SourceError, SourceNotFound
+from sql_agent.sources import SourceStore, SourceError, SourceNotFound, SourceDeleted, SourceInUse
 from sql_agent.history import HistoryStore, SessionChanged
 
 
@@ -316,3 +316,57 @@ class SourceTests(unittest.TestCase):
             history.append(sid,rev,'q','a',[],[],source_id='demo')
         history.append(sid,rev,'next','a',[],[],source_id='a'*32)
         self.assertEqual(history.detail(sid)['turn_count'],2)
+
+
+def test_permanent_delete_removes_source_bytes_and_keeps_metadata_tombstone(tmp_path):
+    store = SourceStore(tmp_path / 'sources')
+    source = store.import_file('inventory.csv', b'amount\n4\n7', 'Inventory')
+    source_id = source['id']
+    source_dir = store.root / source_id
+    assert (source_dir / 'data.db').is_file()
+    assert (source_dir / 'meta.json').is_file()
+    assert (source_dir / 'profile.json').is_file()
+
+    with store.lease(source_id, purpose='analysis'):
+        with unittest.TestCase().assertRaises(SourceInUse):
+            store.delete(source_id)
+        assert store.resolve(source_id)[1]['name'] == 'Inventory'
+
+    tombstone = store.delete(source_id, preserved_dependencies={
+        'conversations': {'conversations': 1, 'turns': 2}
+    })
+    assert tombstone['name'] == 'Inventory'
+    assert tombstone['preserved_dependencies']['conversations']['turns'] == 2
+    assert not source_dir.exists()
+    assert store.list() == []
+    assert store.deleted_meta(source_id)['deleted_at']
+    with unittest.TestCase().assertRaises(SourceDeleted):
+        store.resolve(source_id, allow_archived=True)
+
+    reopened = SourceStore(store.root)
+    assert reopened.deleted_meta(source_id)['name'] == 'Inventory'
+    assert reopened.list() == []
+
+
+def test_interrupted_delete_never_restores_partial_source(tmp_path, monkeypatch):
+    from sql_agent import sources as module
+    store = SourceStore(tmp_path / 'sources')
+    source_id = store.import_file('values.csv', b'amount\n4\n7')['id']
+    original = module.shutil.rmtree
+
+    def partial_failure(path):
+        (path / 'data.db').unlink()
+        raise PermissionError('simulated lock')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(module.shutil, 'rmtree', partial_failure)
+        with unittest.TestCase().assertRaises(SourceError):
+            store.delete(source_id)
+    assert not (store.root / source_id).exists()
+    assert store.deleted_meta(source_id)['cleanup_pending'] is True
+    with unittest.TestCase().assertRaises(SourceDeleted):
+        store.resolve(source_id, allow_archived=True)
+    reopened = SourceStore(store.root)
+    assert reopened.deleted_meta(source_id)['cleanup_pending'] is False
+    assert not (store.root / ('.deleting-' + source_id)).exists()
+    assert reopened.list() == []

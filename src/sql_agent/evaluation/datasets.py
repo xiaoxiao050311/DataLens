@@ -21,7 +21,7 @@ from threading import RLock
 from uuid import uuid4
 
 from ..guardrails import MAX_SQL_CHARS, SQLGuardError, check_read_only, make_read_only_authorizer
-from ..sources import SourceError, SourceNotFound
+from ..sources import SourceDeleted, SourceError, SourceNotFound
 
 MAX_DATASETS = 100
 MAX_CASES = 100
@@ -221,16 +221,22 @@ class EvaluationDatasetStore:
         )
         result["stale"] = False
         result["source_archived"] = False
+        result["source_deleted"] = False
         result["source_available"] = True
         try:
-            path, meta = self.sources.resolve(result["source_id"], allow_archived=True)
-            result["source_archived"] = bool(meta.get("archived"))
-            result["source_name"] = meta.get("name", result.get("source_name"))
-            if not result["source_archived"]:
-                result["stale"] = (
-                    database_fingerprint(path) != result.get("source_fingerprint")
-                    or schema_fingerprint(path) != result.get("schema_fingerprint")
-                )
+            with self.sources.lease(result["source_id"], allow_archived=True, purpose="dataset_read") as (path, meta):
+                result["source_archived"] = bool(meta.get("archived"))
+                result["source_name"] = meta.get("name", result.get("source_name"))
+                if not result["source_archived"]:
+                    result["stale"] = (
+                        database_fingerprint(path) != result.get("source_fingerprint")
+                        or schema_fingerprint(path) != result.get("schema_fingerprint")
+                    )
+        except SourceDeleted as exc:
+            result["source_deleted"] = True
+            result["source_name"] = exc.meta.get("name") or result.get("source_name")
+            result["source_available"] = False
+            result["stale"] = True
         except (SourceError, SourceNotFound, OSError, sqlite3.Error):
             result["source_available"] = False
             result["stale"] = True
@@ -278,18 +284,43 @@ class EvaluationDatasetStore:
             if len(self.list()) >= MAX_DATASETS:
                 raise EvaluationDatasetError("最多保存 100 个自定义测试集。")
             try:
-                path, meta = self.sources.resolve(source_id)
+                with self.sources.lease(source_id, purpose="dataset") as (path, meta):
+                    dataset = {
+                        "id": uuid4().hex, "name": name, "description": description,
+                        "source_id": source_id, "source_name": meta.get("name", "用户数据源"),
+                        "source_fingerprint": database_fingerprint(path),
+                        "schema_fingerprint": schema_fingerprint(path),
+                        "cases": [], "created_at": _now(), "updated_at": _now(),
+                    }
+                    self._write(dataset)
+                    return self._decorate(dataset)
+            except SourceDeleted:
+                raise EvaluationDatasetError("原数据源已永久删除，不能再创建测试集。") from None
             except (SourceError, SourceNotFound):
                 raise EvaluationDatasetError("请选择一个有效且未归档的数据源。") from None
-            dataset = {
-                "id": uuid4().hex, "name": name, "description": description,
-                "source_id": source_id, "source_name": meta.get("name", "用户数据源"),
-                "source_fingerprint": database_fingerprint(path),
-                "schema_fingerprint": schema_fingerprint(path),
-                "cases": [], "created_at": _now(), "updated_at": _now(),
+
+    def source_dependencies(self, source_id: str) -> dict:
+        """Count persisted test sets that remain as historical records after source deletion."""
+        names = []
+        if not self.root.exists():
+            return {"count": 0, "names": names}
+        for path in self.root.glob("*.json"):
+            if not _ID.fullmatch(path.stem):
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict) and data.get("id") == path.stem and data.get("source_id") == source_id:
+                    names.append(data.get("name") or "未命名测试集")
+            except (OSError, ValueError, TypeError):
+                continue
+        return {"count": len(names), "names": names}
+
+    def invalidate_source_previews(self, source_id: str) -> None:
+        with self.lock:
+            self._previews = {
+                key: value for key, value in self._previews.items()
+                if value.get("source_id") != source_id
             }
-            self._write(dataset)
-            return self._decorate(dataset)
 
 
     def duplicate(self, dataset_id: str, name: str | None = None) -> dict:
@@ -299,39 +330,42 @@ class EvaluationDatasetStore:
             if len(self.list()) >= MAX_DATASETS:
                 raise EvaluationDatasetError("最多保存 100 个自定义测试集。")
             try:
-                path, meta = self.sources.resolve(original["source_id"])
+                with self.sources.lease(original["source_id"], purpose="dataset") as (path, meta):
+                    current_file = database_fingerprint(path)
+                    current_schema = schema_fingerprint(path)
+                    stale = (
+                        current_file != original.get("source_fingerprint")
+                        or current_schema != original.get("schema_fingerprint")
+                    )
+                    cloned_name = name
+                    if cloned_name is None:
+                        cloned_name = (original["name"][:75] + " 副本").strip()
+                    cloned_name = self._clean_text(cloned_name, "测试集名称", MAX_NAME, required=True)
+                    cloned = {
+                        "id": uuid4().hex, "name": cloned_name,
+                        "description": original.get("description", ""),
+                        "source_id": original["source_id"],
+                        "source_name": meta.get("name", original.get("source_name")),
+                        "source_fingerprint": current_file,
+                        "schema_fingerprint": current_schema,
+                        "cases": [], "created_at": _now(), "updated_at": _now(),
+                    }
+                    for old_case in original.get("cases", []):
+                        case = deepcopy(old_case)
+                        case["id"] = uuid4().hex
+                        if stale and case.get("reference_sql"):
+                            case["expected_result"] = None
+                            case["confirmed_at"] = None
+                            case["needs_confirmation"] = True
+                        else:
+                            case["needs_confirmation"] = False
+                        cloned["cases"].append(case)
+                    self._write(cloned)
+                    return self._decorate(cloned)
+            except SourceDeleted:
+                raise EvaluationDatasetError("原数据源已永久删除，不能复制这个测试集。") from None
             except (SourceError, SourceNotFound):
                 raise EvaluationDatasetError("原测试集绑定的数据源不可用或已归档。") from None
-            current_file = database_fingerprint(path)
-            current_schema = schema_fingerprint(path)
-            stale = (
-                current_file != original.get("source_fingerprint")
-                or current_schema != original.get("schema_fingerprint")
-            )
-            if name is None:
-                name = (original["name"][:75] + " 副本").strip()
-            name = self._clean_text(name, "测试集名称", MAX_NAME, required=True)
-            cloned = {
-                "id": uuid4().hex, "name": name,
-                "description": original.get("description", ""),
-                "source_id": original["source_id"],
-                "source_name": meta.get("name", original.get("source_name")),
-                "source_fingerprint": current_file,
-                "schema_fingerprint": current_schema,
-                "cases": [], "created_at": _now(), "updated_at": _now(),
-            }
-            for old_case in original.get("cases", []):
-                case = deepcopy(old_case)
-                case["id"] = uuid4().hex
-                if stale and case.get("reference_sql"):
-                    case["expected_result"] = None
-                    case["confirmed_at"] = None
-                    case["needs_confirmation"] = True
-                else:
-                    case["needs_confirmation"] = False
-                cloned["cases"].append(case)
-            self._write(cloned)
-            return self._decorate(cloned)
 
     def update(self, dataset_id: str, *, name=None, description=None) -> dict:
         with self.lock:
@@ -362,24 +396,30 @@ class EvaluationDatasetStore:
             raise EvaluationDatasetError("请填写不超过 16,384 个字符的参考 SQL。")
         with self.lock:
             dataset = self._read(dataset_id)
-            path, meta, file_digest, schema_digest = self._resolve_current(dataset)
-            result = execute_reference_sql(path, reference_sql)
-            self._resolve_current(dataset)
-            preview_id = uuid4().hex
-            self._previews[preview_id] = {
-                "dataset_id": dataset_id, "source_id": dataset["source_id"],
-                "source_fingerprint": file_digest, "schema_fingerprint": schema_digest,
-                "question": question, "reference_sql": reference_sql.strip(),
-                "expected_result": result, "created_at": time.time(),
-            }
-            self._expire_previews()
-            return {
-                "preview_id": preview_id, "question": question,
-                "reference_sql": reference_sql.strip(), "expected_result": result,
-                "source_name": meta.get("name", dataset.get("source_name")),
-                "source_fingerprint": file_digest, "schema_fingerprint": schema_digest,
-                "requires_confirmation": True,
-            }
+            try:
+                with self.sources.lease(dataset["source_id"], purpose="reference_sql"):
+                    path, meta, file_digest, schema_digest = self._resolve_current(dataset)
+                    result = execute_reference_sql(path, reference_sql)
+                    self._resolve_current(dataset)
+                    preview_id = uuid4().hex
+                    self._previews[preview_id] = {
+                        "dataset_id": dataset_id, "source_id": dataset["source_id"],
+                        "source_fingerprint": file_digest, "schema_fingerprint": schema_digest,
+                        "question": question, "reference_sql": reference_sql.strip(),
+                        "expected_result": result, "created_at": time.time(),
+                    }
+                    self._expire_previews()
+                    return {
+                        "preview_id": preview_id, "question": question,
+                        "reference_sql": reference_sql.strip(), "expected_result": result,
+                        "source_name": meta.get("name", dataset.get("source_name")),
+                        "source_fingerprint": file_digest, "schema_fingerprint": schema_digest,
+                        "requires_confirmation": True,
+                    }
+            except SourceDeleted:
+                raise EvaluationDatasetError("原数据源已永久删除，不能再预览参考 SQL。") from None
+            except (SourceError, SourceNotFound):
+                raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。") from None
 
     def _expire_previews(self):
         now = time.time()
@@ -409,58 +449,70 @@ class EvaluationDatasetStore:
             if not preview or preview.get("dataset_id") != dataset_id:
                 raise EvaluationDatasetError("参考结果预览已过期，请重新执行预览。")
             dataset = self._read(dataset_id)
-            self._resolve_current(dataset)
-            if (preview["source_id"] != dataset["source_id"]
-                    or preview["source_fingerprint"] != dataset["source_fingerprint"]
-                    or preview["schema_fingerprint"] != dataset["schema_fingerprint"]):
-                raise DatasetStale("预览后数据源发生变化，请重新执行预览。")
-            expected_result = preview["expected_result"]
-            if answer_format == "scalar" and (
-                len(expected_result["columns"]) != 1 or len(expected_result["rows"]) != 1
-            ):
-                raise EvaluationDatasetError("标量回答评分要求参考结果恰好为 1 行、1 列。")
-            if case_id is None:
-                if len(dataset["cases"]) >= MAX_CASES:
-                    raise EvaluationDatasetError("每个测试集最多包含 100 道测试题。")
-                case = {"id": uuid4().hex}
-                dataset["cases"].append(case)
-            else:
-                if not _ID.fullmatch(case_id):
-                    raise DatasetNotFound("测试题不存在。")
-                case = next((item for item in dataset["cases"] if item["id"] == case_id), None)
-                if case is None:
-                    raise DatasetNotFound("测试题不存在。")
-            case.update({
-                "question": preview["question"], "category": category,
-                "reference_sql": preview["reference_sql"],
-                "expected_result": expected_result,
-                "answer_format": answer_format, "ordered": ordered,
-                "tolerance": float(tolerance), "confirmed_at": _now(),
-                "needs_confirmation": False,
-            })
-            dataset["updated_at"] = _now()
-            self._write(dataset)
-            self._previews.pop(preview_id, None)
-            return deepcopy(case)
+            try:
+                with self.sources.lease(dataset["source_id"], purpose="dataset"):
+                    self._resolve_current(dataset)
+                    if (preview["source_id"] != dataset["source_id"]
+                            or preview["source_fingerprint"] != dataset["source_fingerprint"]
+                            or preview["schema_fingerprint"] != dataset["schema_fingerprint"]):
+                        raise DatasetStale("预览后数据源发生变化，请重新执行预览。")
+                    expected_result = preview["expected_result"]
+                    if answer_format == "scalar" and (
+                        len(expected_result["columns"]) != 1 or len(expected_result["rows"]) != 1
+                    ):
+                        raise EvaluationDatasetError("标量回答评分要求参考结果恰好为 1 行、1 列。")
+                    if case_id is None:
+                        if len(dataset["cases"]) >= MAX_CASES:
+                            raise EvaluationDatasetError("每个测试集最多包含 100 道测试题。")
+                        case = {"id": uuid4().hex}
+                        dataset["cases"].append(case)
+                    else:
+                        if not _ID.fullmatch(case_id):
+                            raise DatasetNotFound("测试题不存在。")
+                        case = next((item for item in dataset["cases"] if item["id"] == case_id), None)
+                        if case is None:
+                            raise DatasetNotFound("测试题不存在。")
+                    case.update({
+                        "question": preview["question"], "category": category,
+                        "reference_sql": preview["reference_sql"],
+                        "expected_result": expected_result,
+                        "answer_format": answer_format, "ordered": ordered,
+                        "tolerance": float(tolerance), "confirmed_at": _now(),
+                        "needs_confirmation": False,
+                    })
+                    dataset["updated_at"] = _now()
+                    self._write(dataset)
+                    self._previews.pop(preview_id, None)
+                    return deepcopy(case)
+            except SourceDeleted:
+                raise EvaluationDatasetError("原数据源已永久删除，不能再确认参考结果。") from None
+            except (SourceError, SourceNotFound):
+                raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。") from None
 
     def add_unscored_case(self, dataset_id: str, question: str, category: str = "自由探索") -> dict:
         question = self._clean_text(question, "测试问题", MAX_QUESTION, required=True)
         category = self._clean_text(category, "题目分类", MAX_CATEGORY, required=True)
         with self.lock:
             dataset = self._read(dataset_id)
-            self._resolve_current(dataset)
-            if len(dataset["cases"]) >= MAX_CASES:
-                raise EvaluationDatasetError("每个测试集最多包含 100 道测试题。")
-            case = {
-                "id": uuid4().hex, "question": question, "category": category,
-                "reference_sql": None, "expected_result": None,
-                "answer_format": "none", "ordered": False, "tolerance": 1e-6,
-                "confirmed_at": None, "needs_confirmation": False,
-            }
-            dataset["cases"].append(case)
-            dataset["updated_at"] = _now()
-            self._write(dataset)
-            return deepcopy(case)
+            try:
+                with self.sources.lease(dataset["source_id"], purpose="dataset"):
+                    self._resolve_current(dataset)
+                    if len(dataset["cases"]) >= MAX_CASES:
+                        raise EvaluationDatasetError("每个测试集最多包含 100 道测试题。")
+                    case = {
+                        "id": uuid4().hex, "question": question, "category": category,
+                        "reference_sql": None, "expected_result": None,
+                        "answer_format": "none", "ordered": False, "tolerance": 1e-6,
+                        "confirmed_at": None, "needs_confirmation": False,
+                    }
+                    dataset["cases"].append(case)
+                    dataset["updated_at"] = _now()
+                    self._write(dataset)
+                    return deepcopy(case)
+            except SourceDeleted:
+                raise EvaluationDatasetError("原数据源已永久删除，不能再添加测试题。") from None
+            except (SourceError, SourceNotFound):
+                raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。") from None
 
     def update_case(self, dataset_id: str, case_id: str, updates: dict) -> dict:
         allowed = {"question", "category", "answer_format", "ordered", "tolerance"}
@@ -468,6 +520,8 @@ class EvaluationDatasetStore:
             raise EvaluationDatasetError("只允许修改问题、分类和评分选项；修改参考 SQL 必须重新预览并确认。")
         with self.lock:
             dataset = self._read(dataset_id)
+            if self.sources.deleted_meta(dataset["source_id"]):
+                raise EvaluationDatasetError("原数据源已永久删除，不能修改历史测试题。")
             case = next((item for item in dataset["cases"] if item["id"] == case_id), None)
             if case is None:
                 raise DatasetNotFound("测试题不存在。")
@@ -515,22 +569,28 @@ class EvaluationDatasetStore:
             raise EvaluationDatasetError("请选择 1–100 道不重复的测试题。")
         with self.lock:
             dataset = self._read(dataset_id)
-            source_path, meta, file_digest, schema_digest = self._resolve_current(dataset)
-            by_id = {case["id"]: case for case in dataset["cases"]}
-            if any(case_id not in by_id for case_id in case_ids):
-                raise EvaluationDatasetError("测试题已变化，请刷新测试集后重试。")
-            selected = [deepcopy(by_id[case_id]) for case_id in case_ids]
-            pending = [
-                case for case in selected
-                if case.get("needs_confirmation")
-                or (case.get("reference_sql") and case.get("expected_result") is None)
-            ]
-            if pending:
-                raise EvaluationDatasetError(
-                    "所选测试题包含尚未重新确认的参考结果，请先预览并确认参考 SQL。"
-                )
-            snapshot = deepcopy(dataset)
-            snapshot["source_name"] = meta.get("name", dataset.get("source_name"))
-            snapshot["source_fingerprint"] = file_digest
-            snapshot["schema_fingerprint"] = schema_digest
-            return snapshot, source_path, selected
+            try:
+                with self.sources.lease(dataset["source_id"], purpose="evaluation_setup"):
+                    source_path, meta, file_digest, schema_digest = self._resolve_current(dataset)
+                    by_id = {case["id"]: case for case in dataset["cases"]}
+                    if any(case_id not in by_id for case_id in case_ids):
+                        raise EvaluationDatasetError("测试题已变化，请刷新测试集后重试。")
+                    selected = [deepcopy(by_id[case_id]) for case_id in case_ids]
+                    pending = [
+                        case for case in selected
+                        if case.get("needs_confirmation")
+                        or (case.get("reference_sql") and case.get("expected_result") is None)
+                    ]
+                    if pending:
+                        raise EvaluationDatasetError(
+                            "所选测试题包含尚未重新确认的参考结果，请先预览并确认参考 SQL。"
+                        )
+                    snapshot = deepcopy(dataset)
+                    snapshot["source_name"] = meta.get("name", dataset.get("source_name"))
+                    snapshot["source_fingerprint"] = file_digest
+                    snapshot["schema_fingerprint"] = schema_digest
+                    return snapshot, source_path, selected
+            except SourceDeleted:
+                raise EvaluationDatasetError("原数据源已永久删除，不能运行这个测试集。") from None
+            except (SourceError, SourceNotFound):
+                raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。") from None

@@ -130,6 +130,18 @@ class HistoryStore:
                 raise SessionNotFound()
             return row['source_id'], row['source_name']
 
+    def source_dependencies(self, source_id):
+        """Count retained conversation and turn snapshots bound to one source."""
+        with self.connect() as db:
+            sessions = db.execute(
+                'SELECT COUNT(*) FROM conversations WHERE source_id=?', (source_id,)
+            ).fetchone()[0]
+            turns = db.execute(
+                'SELECT COUNT(*) FROM query_history h JOIN conversations c ON c.id=h.conversation_id '
+                'WHERE c.source_id=?', (source_id,)
+            ).fetchone()[0]
+            return {'conversations': sessions, 'turns': turns}
+
     def context(self, session_id):
         if session_id is None:
             return None, []
