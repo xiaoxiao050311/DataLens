@@ -1,6 +1,7 @@
 """Offline Chromium smoke test: no bundled business dataset is exposed."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,30 @@ from sql_agent.evaluation import load_attacks, reference_result
 from sql_agent.evaluation.datasets import EvaluationDatasetStore
 from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
+
+
+def screenshot(page, label):
+    if os.getenv("CI"):
+        encoded = base64.b64encode(page.screenshot(type="jpeg", quality=65)).decode()
+        for index in range(0, len(encoded), 6000):
+            print(label + ":" + encoded[index:index + 6000])
+
+
+def assert_dialog_accessible(page, selector, action):
+    dialog = page.locator(selector)
+    expect(dialog).to_be_visible()
+    bounds = dialog.bounding_box()
+    viewport = page.viewport_size
+    assert bounds["x"] >= -1 and bounds["y"] >= -1, (selector, bounds)
+    assert bounds["x"] + bounds["width"] <= viewport["width"] + 1, (selector, bounds)
+    assert bounds["y"] + bounds["height"] <= viewport["height"] + 1, (selector, bounds)
+    assert dialog.evaluate("(d) => d.scrollWidth <= d.clientWidth + 1"), selector
+    button = page.locator(action)
+    button.scroll_into_view_if_needed()
+    expect(button).to_be_in_viewport()
+    expect(button).to_be_enabled()
+    # Playwright trial click tests real hit-testing, without submitting or running anything.
+    button.click(trial=True)
 
 
 def run():
@@ -130,6 +155,33 @@ def run():
                 page.locator("#eval-case-question").fill("概括指标")
                 page.locator("#eval-case-save-unscored").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("探索题")
+                # F5: preserve configuration and test modal access at narrow/short viewports.
+                page.locator(".eval-main").evaluate("(el) => el.scrollTop = 0")
+                screenshot(page, "F5_EVAL_CONFIG_DESKTOP")
+                for width, height in ((768, 900), (390, 844), (320, 568)):
+                    page.set_viewport_size({"width": width, "height": height})
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                    page.locator("#eval-dataset-create").click()
+                    assert_dialog_accessible(page, "#eval-dataset-dialog", "#eval-dataset-save")
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#eval-dataset-dialog")).not_to_be_visible()
+                    expect(page.locator("#eval-dataset-create")).to_be_focused()
+                    page.locator("#eval-case-add").click()
+                    page.locator("#eval-case-question").fill("检查窄屏操作")
+                    assert_dialog_accessible(page, "#eval-case-dialog", "#eval-case-save-unscored")
+                    screenshot(page, f"F5_EVAL_EDITOR_{width}")
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#eval-case-dialog")).not_to_be_visible()
+                    expect(page.locator("#eval-case-add")).to_be_focused()
+                    page.locator("#eval-start").click()
+                    assert_dialog_accessible(page, "#eval-confirm", "#eval-confirm-run")
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#eval-confirm")).not_to_be_visible()
+                    expect(page.locator("#eval-start")).to_be_focused()
+                    if width == 390:
+                        page.locator(".eval-main").evaluate("(el) => el.scrollTop = 0")
+                        screenshot(page, "F5_EVAL_CONFIG_MOBILE")
+                page.set_viewport_size({"width": 1536, "height": 960})
                 expect(page.locator("#eval-start")).to_be_enabled()
                 page.locator("#eval-start").click()
                 page.locator("#eval-confirm-run").click()
@@ -138,6 +190,8 @@ def run():
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
                 assert page.locator("#eval-comparison tbody tr").first.locator("td").count() == page.locator("#eval-comparison thead th").count()
                 expect(page.locator("#eval-history-list")).to_contain_text("Browser UI set")
+                page.locator("#eval-comparison-panel").scroll_into_view_if_needed()
+                screenshot(page, "F5_EVAL_RESULTS_DESKTOP")
                 page.locator("#eval-history-search").fill("Browser UI set")
                 page.locator("#eval-history-list .eval-history-item").first.click()
                 expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
@@ -157,6 +211,8 @@ def run():
                 expect(page.locator("#eval-attack-list .attack-proof")).to_have_count(attack_count)
                 page.set_viewport_size({"width": 390, "height": 844})
                 assert page.evaluate("document.documentElement.scrollWidth") <= 390
+                page.locator("#eval-safety-results").scroll_into_view_if_needed()
+                screenshot(page, "F5_EVAL_SAFETY_MOBILE")
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.locator("#eval-history-clear-all").click()
                 expect(page.locator("#eval-history-count")).to_have_text("0")
