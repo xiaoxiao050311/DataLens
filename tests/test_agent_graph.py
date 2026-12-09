@@ -81,7 +81,8 @@ def make_tool_runner(responses: dict[str, str], log: list | None = None):
 
 BASE_STATE = {
     "messages": [{"role": "user", "content": "How many sales were made in Sydney?"}],
-    "database_schema": "",
+    # Most isolated graph tests exercise SQL behavior with a known schema.
+    "database_schema": "CREATE TABLE sales (city TEXT)",
     "sql_retry_count": 0,
     "tools": [{"name": "get_schema", "description": "", "input_schema": {"type": "object", "properties": {}}}],
     "turn_count": 0,
@@ -231,6 +232,7 @@ async def test_run_agent_records_real_tool_outcomes_and_retry(monkeypatch):
     failure = encode_sql_result(status="error", duration_ms=2.0, error="no such column: bad")
     success = encode_sql_result(status="success", duration_ms=3.0, columns=["value"], rows=[[7]])
     client = StubClient([
+        StubResponse([ToolUseBlock("get_schema", {}, "schema")], "tool_use"),
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT bad"}, "t1")], "tool_use"),
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 7 AS value"}, "t2")], "tool_use"),
         StubResponse([TextBlock("The result is 7.")], "end_turn"),
@@ -240,6 +242,8 @@ async def test_run_agent_records_real_tool_outcomes_and_retry(monkeypatch):
         return BASE_STATE["tools"]
 
     async def runner(name, arguments, db_path):
+        if name == "get_schema":
+            return "CREATE TABLE sample (value INTEGER)"
         return failure if arguments["query"] == "SELECT bad" else success
 
     monkeypatch.setattr(agent_module, "load_mcp_tools", tools)
@@ -257,6 +261,7 @@ async def test_run_agent_records_real_tool_outcomes_and_retry(monkeypatch):
 @pytest.mark.parametrize("unavailable", [True, False])
 async def test_run_agent_does_not_mark_unavailable_or_malformed_tool_as_success(monkeypatch, unavailable):
     client = StubClient([
+        StubResponse([ToolUseBlock("get_schema", {}, "schema")], "tool_use"),
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 1"}, "t1")], "tool_use"),
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 2"}, "t2")], "tool_use"),
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 3"}, "t3")], "tool_use"),
@@ -267,6 +272,8 @@ async def test_run_agent_does_not_mark_unavailable_or_malformed_tool_as_success(
         return BASE_STATE["tools"]
 
     async def runner(name, arguments, db_path):
+        if name == "get_schema":
+            return "CREATE TABLE sample (value INTEGER)"
         if unavailable:
             raise RuntimeError("private-provider-token")
         return "not a structured result"
@@ -399,15 +406,19 @@ async def test_invalid_tool_arguments_do_not_call_mcp_or_create_verified_answer(
     async def tools(db_path): return BASE_STATE["tools"]
     calls=[]
     async def runner(name, arguments, db_path):
-        calls.append(arguments)
+        if name == "get_schema":
+            calls.append(name)
+            return "CREATE TABLE sample (value INTEGER)"
+        calls.append(name)
         raise AssertionError("Malformed tool input must not reach MCP")
     monkeypatch.setattr(agent_module,"load_mcp_tools",tools)
     monkeypatch.setattr(agent_module,"mcp_tool_runner",runner)
     events=[]
-    client=StubClient([StubResponse([ToolUseBlock("run_sql",{"query":123},"t1")],"tool_use"),
+    client=StubClient([StubResponse([ToolUseBlock("get_schema",{},"schema")],"tool_use"),
+                       StubResponse([ToolUseBlock("run_sql",{"query":123},"t1")],"tool_use"),
                        StubResponse([TextBlock("Invented amount: 999.")],"end_turn")])
     result=await agent_module.run_agent("question",llm_client=client,verbose=False,event_sink=events.append)
-    assert calls==[] and result["query_results"]==[]
+    assert calls==["get_schema"] and result["query_results"]==[]
     assert "无法提供可靠的数据结论" in extract_final_text(result)
     assert any(e["type"]=="tool_skipped" and e["error_code"]=="INVALID_ARGUMENTS" for e in events)
 
