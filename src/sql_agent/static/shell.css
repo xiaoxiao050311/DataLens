@@ -122,7 +122,7 @@ button,a,input,select,textarea{accent-color:var(--green)}
 .eval-main .stat-card strong{color:#315fbd}
 .eval-main .stat-card,.eval-main .result-empty{border-radius:10px}
 .eval-main .dataset-tag{border-color:#e0e8f5;background:#f6f8fd;color:#647796}
-.eval-main .version,.eval-main .count-chip{background:#edf2ff;color:#4568b7}
+.eval-main .count-chip{background:#edf2ff;color:#4568b7}
 .eval-main .scope-option:has(input:checked){border-color:#8ca9ed;background:#f2f6ff}
 .eval-main .model-option:hover,.eval-main .model-option:has(input:checked){background:#edf3ff}
 .eval-main .rate-fill{background:#4778e8}
@@ -192,7 +192,7 @@ button,a,input,select,textarea{accent-color:var(--green)}
 
 
 
-/* V1.9 stage 3 — source feedback stays out of the document flow. */
+/* source feedback stays out of the document flow. */
 .source-message{position:fixed;top:16px;right:18px;z-index:70;width:min(440px,calc(100vw - 36px));margin:0;padding:11px 14px;border-radius:10px;box-shadow:0 10px 30px #1426401a;line-height:1.5;font-size:12px}
 .source-message.pending{border-color:#dce5f2;background:#f4f7fc;color:#536887}
 .source-message.success{border-color:#cdddf8;background:#eff6ff;color:#315fbd}
@@ -200,7 +200,7 @@ button,a,input,select,textarea{accent-color:var(--green)}
 @media(max-width:900px){.source-message{top:72px;left:12px;right:12px;width:auto}}
 
 
-/* V1.9 stage 3 — fixed application frame; each workspace owns its scroll. */
+/* fixed application frame; each workspace owns its scroll. */
 html,body{height:100%;min-height:0}
 body{height:100dvh;overflow:hidden}
 .shell,.eval-shell{height:100dvh;min-height:0;max-height:100dvh;overflow:hidden}
@@ -246,7 +246,7 @@ body{height:100dvh;overflow:hidden}
 
 
 
-/* V1.9 stage 3 — center the conversation column and align its header/composer. */
+/* center the conversation column and align its header/composer. */
 .chat-header{
   width:calc(100% - 2 * var(--conversation-gutter));
   max-width:var(--conversation-width);
@@ -337,7 +337,7 @@ body{height:100dvh;overflow:hidden}
 #load-earlier{border-color:#dce5f2;color:#315fbd}
 .chart-caveat{color:#61738e}
 
-/* V1.9 chart palette follows the blue/white application shell. */
+/* Chart palette follows the blue/white application shell. */
 .assistant-body .query-chart-title{color:#29466e}
 .assistant-body .chart-kind{color:#315fbd;background:#edf3ff}
 .assistant-body .chart-source{color:#71829c}

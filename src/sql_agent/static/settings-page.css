@@ -1,4 +1,4 @@
-/* V1.9 standalone settings workbench. */
+/* Standalone settings workbench. */
 .settings-page-body{margin:0;background:var(--app-canvas);color:var(--ink)}
 .settings-page-body .icon-definitions{position:absolute;width:0;height:0;overflow:hidden}
 .settings-page{min-height:100dvh}

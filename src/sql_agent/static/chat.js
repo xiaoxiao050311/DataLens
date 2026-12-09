@@ -237,7 +237,7 @@ function traceDetails(stats, queryResults = []) {
   const panel = node('div', 'execution-panel');
   panel.append(node('p', 'execution-intro', 'Agent 实际执行记录 · ' + stats.model_calls + ' 次模型调用 · ' + stats.tool_calls + ' 次工具调用'));
   const list = node('ol', 'execution-steps');
-  // Old V1.6 history already contains actual SQL evidence. Recover its display
+  // Saved history may already contain actual SQL evidence. Recover its display
   // only when tool attempts and saved results can be matched unambiguously.
   const sqlStarts = stats.steps.filter(s => s.type === 'tool_start' && s.tool === 'run_sql').length;
   const canMatch = sqlStarts === queryResults.length;

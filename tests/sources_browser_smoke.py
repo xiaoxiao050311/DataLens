@@ -529,7 +529,7 @@ def run():
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
                 assert not errors,errors
                 browser.close()
-                print('V1.9 browser smoke: CSV/XLSX import, multi-sheet preview, field quality, semantic drafts and source binding passed')
+                print('Data source browser smoke: CSV/XLSX import, multi-sheet preview, field quality, semantic drafts and source binding passed')
         finally:
             server.should_exit=True
             thread.join(timeout=10)

@@ -876,7 +876,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             if body.session_id:
                 bound_source, _ = store.source(body.session_id)
                 if bound_source == LEGACY_SOURCE_ID:
-                    raise HTTPException(410, '此会话绑定的是旧版内置数据源，现已停用。历史内容仍可查看；请导入自己的数据并新建分析。')
+                    raise HTTPException(410, '此会话绑定的数据源已不可用。历史内容仍可查看；请导入数据并新建分析。')
                 if body.source_id is not None and body.source_id != bound_source:
                     raise HTTPException(409, '已有会话不能切换数据源，请新建分析。')
                 source_id = bound_source

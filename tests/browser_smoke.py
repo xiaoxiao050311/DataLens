@@ -456,7 +456,7 @@ def run():
                     if extension == '.html':
                         assert b'<svg ' in payload and b'report-charts' in payload
                 assert not calls, 'Exporting persisted data must not call the model'
-                print('V1.8 export QA: all six real downloads succeeded without model calls')
+                print('Export QA: all six real downloads succeeded without model calls')
                 # Narrow view stacks both metrics, and restores two columns on desktop.
                 page.set_viewport_size({'width':390,'height':844})
                 page.locator('#chat-scroll').evaluate('(el) => el.scrollTop=0')
@@ -516,7 +516,7 @@ def run():
                 expect(page.locator('#send')).to_be_enabled()
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(2)
-                # V1.9 Agent-first workbench: no fixed overview or dashboard route remains.
+                # The application must not expose an unused overview or dashboard route.
                 assert page.locator('#overview').count() == 0
                 assert page.locator('#overview-link').count() == 0
                 assert page.locator('#overview-context').count() == 0

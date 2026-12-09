@@ -40,7 +40,7 @@ textarea:focus::placeholder{color:transparent}
 .copy-sql:hover,.history-row .copy-sql:hover{background:#eaf4ec}
 .copy-sql:focus-visible{outline:2px solid #24774a;outline-offset:2px}
 
-/* V1.2: query-specific, data-backed charts and evidence disclosure */
+/* query-specific, data-backed charts and evidence disclosure */
 .query-charts{margin-top:20px;padding-top:14px;border-top:1px solid #dfe9e2;white-space:normal;min-width:0;container-type:inline-size}
 .query-charts-heading{margin:0 0 6px;color:#315b40;font-size:15px}
 .query-chart-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:12px 0}
@@ -88,7 +88,7 @@ textarea:focus::placeholder{color:transparent}
   .donut-chart{max-width:170px}
 }
 
-/* V1.3: session selection and on-demand earlier turns. */
+/* session selection and on-demand earlier turns. */
 .session-toolbar { display:flex; align-items:flex-end; gap:12px; margin:18px 0 8px; flex-wrap:wrap; }
 .session-choice { display:flex; flex-direction:column; gap:6px; flex:1; min-width:0; }
 .session-choice label { font-size:13px; color:#456656; font-weight:600; }

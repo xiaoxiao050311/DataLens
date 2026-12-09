@@ -1,4 +1,4 @@
-/* Local model settings, shared by the conversation and dashboard surfaces. */
+/* Local model settings shared by the workbench and settings page. */
 .settings-nav {display:flex;align-items:center;gap:9px;color:#315342;text-align:left;padding:10px 9px;margin:6px 0;border:0;background:transparent;border-radius:7px;font:inherit;font-size:14px;flex-shrink:0;cursor:pointer}
 .settings-nav:hover {background:#dceee1;color:var(--green)}
 .settings-nav .model-dot {margin-left:auto}

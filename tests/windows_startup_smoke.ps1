@@ -36,7 +36,7 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $junction)) {
 }
 
 try {
-    $launcher = Join-Path $junction "启动看板.bat"
+    $launcher = Join-Path $junction "启动工作台.bat"
     $process = Start-Process -FilePath $env:ComSpec -ArgumentList @("/c", "`"$launcher`"") -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     # Use the same HTTP client as the application tests; no PowerShell HTML
     # parsing or ambient proxy settings are needed to check a loopback API.

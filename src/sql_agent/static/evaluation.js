@@ -911,7 +911,7 @@
   }
   async function deleteHistory(clear, ids=[...state.historySelection]) {
     if(state.historyDeleting||(!clear&&!ids.length)|| (clear&&active()))return;
-    if(!window.confirm(clear?'清空当前版本的全部评估历史（包括未显示的记录）？此操作不可撤销，不会删除测试集或旧版归档。':'删除 '+ids.length+' 份评估报告？此操作不可撤销，不会删除测试集。'))return;
+    if(!window.confirm(clear?'清空评估中心的全部报告（包括未显示的记录）？此操作不可撤销，不会删除测试集或其他归档文件。':'删除 '+ids.length+' 份评估报告？此操作不可撤销，不会删除测试集。'))return;
     state.historyDeleting=true;state.generation++;renderHistory();
     try {
       const data=await api('/api/evaluation/history/delete',clear?{clear_all:true}:{run_ids:ids});
