@@ -56,7 +56,10 @@ def _connect(*, allow_schema=False, deadline=None) -> sqlite3.Connection:
         conn.execute("PRAGMA query_only=ON")
         conn.execute("PRAGMA trusted_schema=OFF")
         conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_SQLITE_LENGTH)
-        conn.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, MAX_SQL_CHARS * 4)
+        # SQLite may parse stored CREATE TABLE text while loading sqlite_schema.
+        # Permit that only for the schema tool; run_sql keeps its tighter limit.
+        sql_limit = MAX_SQLITE_LENGTH if allow_schema else MAX_SQL_CHARS * 4
+        conn.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, sql_limit)
         conn.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 200)
         conn.set_authorizer(make_read_only_authorizer(allow_schema=allow_schema))
         if deadline is None:
@@ -117,7 +120,13 @@ def get_schema() -> str:
         schema = "\n\n".join(parts)
         # Never hand the model an empty string -- it will invent column names.
         return schema or "No tables found in the selected database."
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        code = (getattr(exc, "sqlite_errorcode", 0) or 0) & 0xff
+        if code == sqlite3.SQLITE_TOOBIG or "too big" in str(exc).lower() or "too long" in str(exc).lower():
+            return (
+                "Schema Error: Database schema exceeds the 64 KiB prompt limit. "
+                "Reduce the number or complexity of table definitions before analysis."
+            )
         return "Schema Error: Could not read database schema."
     finally:
         conn.close()
