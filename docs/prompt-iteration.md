@@ -1,5 +1,8 @@
 # Prompt Iteration
 
+> **Historical engineering record:** This describes an earlier iteration, not a fresh audit of V1.9. File references and prompt excerpts may be outdated. See [current documentation](README.md) for the release baseline.
+
+
 How the system prompt got from a first draft to the version in
 `src/sql_agent/agent.py`, and why each change was made. The prompt is the part
 of an LLM system that is easiest to change and hardest to change *well*, so the

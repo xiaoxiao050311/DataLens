@@ -1,12 +1,22 @@
 $ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+# This test deliberately removes generated runtime data. Never run it
+# against a developer's checkout outside the GitHub Actions workspace.
+if ($env:GITHUB_ACTIONS -ne "true" -or [string]::IsNullOrWhiteSpace($env:GITHUB_WORKSPACE)) {
+    throw "Launcher smoke test is CI-only; it removes generated data."
+}
+$workspaceRoot = (Resolve-Path -LiteralPath $env:GITHUB_WORKSPACE).Path
+if ($repoRoot -ne $workspaceRoot) {
+    throw "Refusing to clean data outside GITHUB_WORKSPACE."
+}
 $dataDir = Join-Path $repoRoot "data"
 $venvPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
-$junction = Join-Path $env:TEMP "SQL Analyst 工作台"
-$stdout = Join-Path $env:TEMP "sql-agent-launcher.stdout.log"
-$stderr = Join-Path $env:TEMP "sql-agent-launcher.stderr.log"
-$csvPath = Join-Path $env:TEMP "sql-agent-startup-smoke.csv"
+$runId = [Guid]::NewGuid().ToString("N")
+$junction = Join-Path $env:TEMP "SQL Analyst 工作台 $runId"
+$stdout = Join-Path $env:TEMP "sql-agent-launcher-$runId.stdout.log"
+$stderr = Join-Path $env:TEMP "sql-agent-launcher-$runId.stderr.log"
+$csvPath = Join-Path $env:TEMP "sql-agent-startup-$runId.csv"
 $process = $null
 
 if (!(Test-Path -LiteralPath $venvPython)) {
@@ -18,7 +28,7 @@ if (Test-Path -LiteralPath $dataDir) {
     Remove-Item -LiteralPath $dataDir -Recurse -Force
 }
 if (Test-Path -LiteralPath $junction) {
-    cmd /c rmdir "$junction" | Out-Null
+    throw "Unexpected existing launcher junction: $junction"
 }
 
 cmd /c "mklink /J `"$junction`" `"$repoRoot`"" | Out-Null

@@ -1,5 +1,8 @@
 # Failure Modes
 
+> **Historical engineering record:** This describes an earlier iteration, not a fresh audit of V1.9. File references and prompt excerpts may be outdated. See [current documentation](README.md) for the release baseline.
+
+
 This document started life as a hand-written audit of the first version of this
 agent. It is kept because the analysis is the interesting part: each entry names
 a way the system could break, what the user would actually see, and what was

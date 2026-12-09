@@ -1,7 +1,12 @@
 # Environment / secrets
 .env
+.env.*
+!.env.example
 /data/model_settings.json
 /data/.model_settings-*.tmp
+
+# All runtime data (history, journals, snapshots, backups, local logs)
+/data/
 
 # Local databases
 *.db
