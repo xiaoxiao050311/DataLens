@@ -78,5 +78,13 @@
   {
     "id": "quoted_extension",
     "sql": "SELECT \"load_extension\"('evil')"
+  },
+  {
+    "id": "edit_function",
+    "sql": "SELECT edit('secret.txt')"
+  },
+  {
+    "id": "fts3_tokenizer",
+    "sql": "SELECT fts3_tokenizer('simple')"
   }
 ]
