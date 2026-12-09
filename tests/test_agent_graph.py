@@ -511,3 +511,34 @@ async def test_run_sql_is_blocked_when_schema_discovery_fails():
     assert [name for name, _ in calls] == ["get_schema"]
     assert state["tool_call_count"] == 1
     assert any(event.get("error_code") == "SCHEMA_UNAVAILABLE" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_agent_analyzes_imported_bank_marketing_data_through_real_mcp(tmp_path):
+    from sql_agent.agent import run_agent
+    from sql_agent.sources import SourceStore
+
+    store = SourceStore(tmp_path / "sources")
+    fixture = Path(__file__).parent / "fixtures" / "uci_bank_marketing_sample.csv"
+    source = store.import_file("bank-marketing.csv", fixture.read_bytes())
+    db_path, _ = store.resolve(source["id"])
+    table_name = source["tables"][0]["name"].replace('"', '""')
+    query = f'SELECT COUNT(*) AS row_count FROM "{table_name}"'
+
+    client = StubClient([
+        StubResponse([ToolUseBlock("get_schema", {}, "schema")], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": query}, "query")], "tool_use"),
+        StubResponse([TextBlock("The imported dataset contains 200 records.")], "end_turn"),
+    ])
+    state = await run_agent(
+        "How many records are in the selected dataset?",
+        llm_client=client,
+        verbose=False,
+        db_path=db_path,
+    )
+
+    assert state["executed_sql"] == [query]
+    assert len(state["query_results"]) == 1
+    assert state["query_results"][0]["status"] == "success"
+    assert state["query_results"][0]["rows"] == [[200]]
+    assert "200 records" in extract_final_text(state)
