@@ -155,6 +155,10 @@ def run():
                 page.locator("#eval-case-question").fill("概括指标")
                 page.locator("#eval-case-save-unscored").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("探索题")
+                for name in ("create", "rename", "duplicate", "delete"):
+                    icon = page.locator("#eval-dataset-" + name + " svg use")
+                    expect(icon).to_have_count(1)
+                    assert icon.evaluate("(el) => !!document.querySelector(el.getAttribute('href'))")
                 # F5: preserve configuration and test modal access at narrow/short viewports.
                 page.locator(".eval-main").evaluate("(el) => el.scrollTop = 0")
                 screenshot(page, "F5_EVAL_CONFIG_DESKTOP")
@@ -212,6 +216,14 @@ def run():
                 page.set_viewport_size({"width": 390, "height": 844})
                 assert page.evaluate("document.documentElement.scrollWidth") <= 390
                 page.locator("#eval-safety-results").scroll_into_view_if_needed()
+                expect(page.locator("#eval-timeline")).to_have_class("eval-timeline safety-timeline")
+                assert page.locator("#eval-timeline .timeline-main").evaluate_all(
+                    """nodes => nodes.every(node => {
+                        const label = node.querySelector('strong').getBoundingClientRect();
+                        const detail = node.querySelector('span').getBoundingClientRect();
+                        return label.bottom <= detail.top + 1 && label.right <= node.getBoundingClientRect().right + 1;
+                    })"""
+                )
                 screenshot(page, "F5_EVAL_SAFETY_MOBILE")
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.locator("#eval-history-clear-all").click()

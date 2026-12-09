@@ -701,6 +701,7 @@
     const completed=run.progress?.completed||0,total=run.progress?.total|| (safetyMode?state.safetyCount:(run.case_ids||[]).length);
     $('eval-timeline-count').textContent=completed+' / '+total;
     $('eval-timeline-note').textContent=safetyMode?'逐项验证 SQL 策略拒绝与数据库文件完整性。':'按模型追踪每道题的等待、执行和完成状态。';
+    target.classList.toggle('safety-timeline', safetyMode);
     if(safetyMode) {
       const cases=state.safetyCases.length?state.safetyCases:(run.safety||[]);
       for(const attack of cases) {

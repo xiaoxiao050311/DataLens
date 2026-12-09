@@ -217,3 +217,12 @@ dialog{border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 46px #1
 .dataset-bound-source{padding:9px 11px;background:#f4f7fc;border:1px solid #e0e7f1;border-radius:6px;font-size:12px;color:var(--muted)}
 .dataset-bound-source strong{color:#29466e;overflow-wrap:anywhere}
 @media(max-width:500px){.eval-source-switcher{align-items:stretch;flex-wrap:wrap}.source-switch-menu{left:0}.source-switch-button{flex-basis:100%}}
+
+
+/* F5: attack identifiers are not fixed-width case numbers. Keep labels
+   readable without covering the explanation, including long IDs on phones. */
+.safety-timeline .timeline-main{grid-template-columns:minmax(0,1fr);gap:4px}
+.safety-timeline .timeline-main strong{min-width:0;overflow-wrap:anywhere;line-height:1.4}
+.safety-timeline .timeline-main>span{white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+@media(max-width:760px){.safety-timeline .timeline-duration{padding-left:0}}
+.dataset-select-row .icon-btn svg{width:15px;height:15px}
