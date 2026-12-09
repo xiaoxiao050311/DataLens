@@ -364,6 +364,7 @@ class EvaluationDatasetStore:
             dataset = self._read(dataset_id)
             path, meta, file_digest, schema_digest = self._resolve_current(dataset)
             result = execute_reference_sql(path, reference_sql)
+            self._resolve_current(dataset)
             preview_id = uuid4().hex
             self._previews[preview_id] = {
                 "dataset_id": dataset_id, "source_id": dataset["source_id"],
@@ -471,13 +472,19 @@ class EvaluationDatasetStore:
             if case is None:
                 raise DatasetNotFound("测试题不存在。")
             if "question" in updates:
-                case["question"] = self._clean_text(updates["question"], "测试问题", MAX_QUESTION, required=True)
+                question = self._clean_text(updates["question"], "测试问题", MAX_QUESTION, required=True)
+                if case.get("reference_sql") and question != case["question"]:
+                    raise EvaluationDatasetError("修改已确认基准的问题必须重新预览并确认参考 SQL。")
+                case["question"] = question
             if "category" in updates:
                 case["category"] = self._clean_text(updates["category"], "题目分类", MAX_CATEGORY, required=True)
             if "answer_format" in updates:
                 value = updates["answer_format"]
                 if value not in _ANSWER_FORMATS or (case.get("expected_result") is None and value != "none"):
                     raise EvaluationDatasetError("当前测试题不支持该回答评分格式。")
+                expected = case.get("expected_result")
+                if value == "scalar" and (len(expected["columns"]) != 1 or len(expected["rows"]) != 1):
+                    raise EvaluationDatasetError("标量回答评分要求参考结果恰好为 1 行、1 列。")
                 case["answer_format"] = value
             if "ordered" in updates:
                 if type(updates["ordered"]) is not bool:

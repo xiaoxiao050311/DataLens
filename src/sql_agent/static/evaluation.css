@@ -160,3 +160,46 @@ dialog{border:1px solid var(--line);border-radius:12px;box-shadow:0 14px 46px #1
 .custom-dataset-empty{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:92px;padding:18px 20px;border:1px dashed var(--border);border-radius:14px;background:var(--surface-subtle)}
 .custom-dataset-empty .hint{margin:0;max-width:58ch}
 @media(max-width:760px){.custom-dataset-empty{align-items:flex-start;flex-direction:column}}
+
+/* E3: test-set editor and report management, using the existing workbench tokens. */
+.dataset-manager,.dataset-meta,.case-toolbar,.case-toolbar-left,.case-toolbar-actions,.dataset-select-row,.case-form-row,.case-preview-actions,.case-sql-heading,.eval-history-toolbar,.eval-history-filters{display:flex;align-items:center;gap:8px;min-width:0}
+.dataset-manager{display:block}
+.dataset-select-row .field{flex:1}
+.dataset-select-row .icon-btn{border:1px solid var(--line);font-size:17px}
+.dataset-meta{font-size:12px;flex-wrap:wrap;margin:8px 0;color:var(--muted)}
+.dataset-state,.case-category,.case-pending,.case-unscored,.case-format{border-radius:4px;padding:3px 6px;background:var(--soft);font-size:11px}
+.dataset-state.warning,.case-pending{background:#fff3df;color:#865a23}
+.dataset-state.ready{color:#28724b}
+.case-toolbar{justify-content:space-between;flex-wrap:wrap;margin-top:10px}
+.case-toolbar-left,.case-toolbar-actions{flex-wrap:wrap}
+.case-toolbar .field{height:32px;padding:4px 7px;font-size:12px}
+.dataset-empty{padding:13px 0}
+.case-list:empty{display:none}
+.case-option{align-items:flex-start;border-bottom:1px solid var(--line);flex-wrap:wrap;cursor:default;padding:9px 6px}
+.case-option:last-child{border-bottom:0}
+.case-option-main{display:grid;gap:3px;flex:1 1 120px;min-width:0;overflow-wrap:anywhere}
+.case-option-meta,.case-option-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.case-option-actions .text-button{font-size:11px}
+.dataset-form,.case-form{display:grid;gap:12px}
+.dataset-form{padding:0;max-height:none}
+.dataset-form label,.case-form label{display:grid;gap:5px;font-size:12px;font-weight:600}
+.dataset-form .field,.case-form .field{width:100%}
+.dataset-form textarea,.case-form textarea{height:auto;resize:vertical}
+.case-form-row>label{flex:1;min-width:0}
+.case-form-row .inline-check{display:flex;align-items:center;flex-direction:row;gap:7px;padding-top:18px}
+.case-sql-heading{justify-content:space-between}
+.case-form .sql-editor{font-family:ui-monospace,monospace}
+.case-preview-result{min-width:0;max-height:250px;overflow:auto}
+.case-dialog-actions{flex-wrap:wrap}
+.eval-history-toolbar,.eval-history-filters{flex-wrap:wrap;margin:5px 0}
+.eval-history-filters .field{height:28px;flex:1 1 66px;font-size:11px;padding:3px 5px}
+.eval-history-row{display:flex;align-items:center;gap:3px;min-width:0}
+.eval-history-row>.eval-history-item{flex:1;min-width:0;width:auto}
+.eval-history-row>input{margin:0}
+.eval-history-remove{width:23px;border-radius:5px}
+.eval-history-row .eval-history-title,.eval-history-row .eval-history-meta{overflow-wrap:anywhere}
+.timeline-status.unscored,.mini-status.unscored{background:#eef2f7;color:#51657e}
+@media(max-width:760px){.eval-history-row{flex:0 0 230px}.case-form-row{flex-wrap:wrap}.case-form-row>label{flex-basis:100%}.case-form-row .inline-check{padding:0}.dataset-select-row{flex-wrap:wrap}.dataset-select-row .field{flex:1 1 180px}}
+/* Keep the app frame outside document scrolling; only the history and work area scroll. */
+.eval-shell{position:fixed;inset:0;width:100%;height:100dvh;overflow:hidden}
+@media(max-width:900px){.eval-shell .eval-context{flex:none;max-height:220px;overflow-y:auto}.eval-shell .eval-main{flex:1 1 0;min-height:0}}

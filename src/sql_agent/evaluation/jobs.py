@@ -66,7 +66,10 @@ class EvaluationJobs:
     def _read_saved_report(self, run_id):
         if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
             raise JobNotFound("评估任务不存在。")
-        path = self.directory / run_id / "latest.json"
+        folder = self.directory / run_id
+        path = folder / "latest.json"
+        if folder.is_symlink() or path.is_symlink():
+            raise JobNotFound("评估报告路径无效。")
         try:
             if path.stat().st_size > 50_000_000:
                 raise JobNotFound("评估报告超过读取限制。")
@@ -75,9 +78,9 @@ class EvaluationJobs:
             raise
         except (OSError, ValueError, TypeError):
             raise JobNotFound("评估报告不存在或无法读取。") from None
-        if report.get("run_id") != run_id or report.get("status") not in TERMINAL:
+        if not isinstance(report, dict) or report.get("run_id") != run_id or report.get("status") not in TERMINAL:
             raise JobNotFound("评估报告不存在或尚未完成。")
-        if report.get("dataset") in LEGACY_DEMO_DATASETS:
+        if not report.get("dataset_id") and report.get("dataset") in LEGACY_DEMO_DATASETS:
             raise JobNotFound("旧版内置样例评估报告已停用，不再显示在评估历史中。")
         return report
 
@@ -106,6 +109,8 @@ class EvaluationJobs:
             "phase": job.get("phase", "finished"), "created_at": job["created_at"],
             "dataset": job.get("dataset"), "dataset_id": job.get("dataset_id"),
             "source_id": job.get("source_id"), "source_name": job.get("source_name"),
+            "source_fingerprint": job.get("source_fingerprint"), "schema_fingerprint": job.get("schema_fingerprint"),
+            "dataset_updated_at": job.get("dataset_updated_at"), "case_questions": job.get("case_questions", {}),
             "case_ids": job.get("case_ids", []),
             "progress": {"completed": completed, "total": job.get("total", completed)},
             "current": job.get("current"), "models": models, "safety": job.get("safety", []),
@@ -156,10 +161,14 @@ class EvaluationJobs:
             if run_ids is None:
                 if self._job and self._job.get("status") not in TERMINAL:
                     raise JobConflict("评估任务运行期间不能清空历史记录。")
-                ids = [
-                    folder.name for folder in self.directory.iterdir()
-                    if folder.is_dir() and re.fullmatch(r"[a-f0-9]{32}", folder.name)
-                ] if self.directory.exists() else []
+                ids = []
+                if self.directory.exists():
+                    for folder in self.directory.iterdir():
+                        try:
+                            self._read_saved_report(folder.name)
+                        except JobNotFound:
+                            continue
+                        ids.append(folder.name)
                 if self._job and self._job.get("status") in TERMINAL:
                     ids.append(self._job["run_id"])
                 ids = list(dict.fromkeys(ids))
@@ -178,9 +187,14 @@ class EvaluationJobs:
             deleted = []
             for run_id in ids:
                 folder = self.directory / run_id
-                if folder.is_dir():
-                    shutil.rmtree(folder)
-                    deleted.append(run_id)
+                if folder.is_symlink():
+                    continue
+                try:
+                    self._read_saved_report(run_id)
+                except JobNotFound:
+                    continue
+                shutil.rmtree(folder)
+                deleted.append(run_id)
 
             if self._job and self._job.get("run_id") in ids and self._job.get("status") in TERMINAL:
                 if self._job["run_id"] not in deleted:
@@ -236,7 +250,9 @@ class EvaluationJobs:
                 "source_name": dataset.get("source_name") if dataset else None,
                 "source_fingerprint": dataset.get("source_fingerprint") if dataset else None,
                 "schema_fingerprint": dataset.get("schema_fingerprint") if dataset else None,
+                "dataset_updated_at": dataset.get("updated_at") if dataset else None,
                 "case_ids": [case["id"] for case in cases],
+                "case_questions": {case["id"]: case["question"] for case in cases},
                 "total": len(load_attacks()) if mode == "safety" else len(selected) * len(cases),
                 "current": None, "models": [{"model": label, "cases": []} for label, _ in selected],
                 "safety": [], "reference_cases": sum(case.get("expected_result") is not None for case in cases),
@@ -336,16 +352,17 @@ class EvaluationJobs:
         report.update(status=status, phase="finished", error=message)
         for model in report["models"]:
             model["summary"] = summarize(model["cases"])
-        try:
-            write_report(report, self.directory / report["run_id"])
-            pointer = self.directory / ".latest.tmp"
-            pointer.write_text(json.dumps({"run_id": report["run_id"]}), encoding="utf-8")
-            pointer.replace(self.directory / "latest.json")
-            saved = True
-        except (OSError, ValueError, TypeError):
-            saved = False
-            report.update(status="failed", error="无法保存本地评估报告，请检查目录写入权限。")
+        # Serialize report publication and history deletion under the same lock.
         with self.lock:
+            try:
+                write_report(report, self.directory / report["run_id"])
+                pointer = self.directory / ".latest.tmp"
+                pointer.write_text(json.dumps({"run_id": report["run_id"]}), encoding="utf-8")
+                pointer.replace(self.directory / "latest.json")
+                saved = True
+            except (OSError, ValueError, TypeError):
+                saved = False
+                report.update(status="failed", error="无法保存本地评估报告，请检查目录写入权限。")
             self._job, self._saved = report, saved
 
     async def _evaluate(self, selected, cases, dataset, source_path):

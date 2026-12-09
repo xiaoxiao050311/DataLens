@@ -24,6 +24,7 @@ def make_db(path):
         db.executemany("INSERT INTO metrics VALUES (?,?)", [
             ("A", 10), ("B", 20), ("A", 5),
         ])
+        db.commit()
     return path
 
 

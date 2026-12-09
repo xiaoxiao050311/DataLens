@@ -17,6 +17,7 @@ def make_db(path):
     with closing(sqlite3.connect(path)) as db:
         db.execute("CREATE TABLE metrics(category TEXT, amount INTEGER)")
         db.executemany("INSERT INTO metrics VALUES (?,?)", [("A", 10), ("B", 20), ("A", 5)])
+        db.commit()
     return path
 
 
@@ -76,7 +77,7 @@ class JobTests(unittest.TestCase):
         calls = []
         async def agent(question, db_path, settings):
             calls.append((settings, db_path, question))
-            sql = self.sqls[question]
+            sql = self.sqls[question.split("\n", 1)[0]]
             ref = reference_result(db_path, sql)
             return {"answer": str(ref["rows"][0][0]), "query_results": [dict(ref, sql=sql)]}
         jobs = EvaluationJobs(self.root, agent, safe)
@@ -189,6 +190,9 @@ class JobTests(unittest.TestCase):
         self.assertEqual(jobs.history(), [])
         with self.assertRaises(JobNotFound):
             jobs.load_report(run_id)
+        # Clearing current history must not implicitly destroy old demo archives.
+        assert jobs.delete_history()["deleted"] == []
+        assert (folder / "latest.json").exists()
 
 
     def test_history_delete_single_bulk_clear_all_and_protect_active_jobs(self):
@@ -231,7 +235,7 @@ class JobTests(unittest.TestCase):
 
     def test_history_lists_and_loads_multiple_persisted_reports(self):
         async def agent(question, db_path, settings):
-            sql = self.sqls[question]
+            sql = self.sqls[question.split("\n", 1)[0]]
             ref = reference_result(db_path, sql)
             return {"answer": str(ref["rows"][0][0]), "query_results": [dict(ref, sql=sql)]}
         jobs = EvaluationJobs(self.root, agent, safe)

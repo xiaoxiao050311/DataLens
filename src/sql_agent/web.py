@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
+from tempfile import TemporaryDirectory
 import threading
 from uuid import uuid4
 from contextlib import asynccontextmanager, suppress
@@ -29,7 +31,7 @@ from .exports import ExportError, export_csv, export_ai_table, export_markdown, 
 from .sources import SourceStore, SourceError, SourceNotFound, MAX_BYTES
 from .evaluation import load_attacks
 from .evaluation.datasets import (DatasetNotFound, DatasetStale, EvaluationDatasetError,
-                                  EvaluationDatasetStore)
+                                  EvaluationDatasetStore, database_fingerprint, schema_fingerprint)
 from .evaluation.__main__ import run_safety, select_models
 from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, MAX_MODELS_PER_RUN
 
@@ -138,7 +140,6 @@ class EvaluationHistoryDelete(BaseModel):
     clear_all: bool = False
 
 
-class AITableExport(BaseModel):
 class AITableExport(BaseModel):
     rows: list[list[str]] = Field(min_length=1, max_length=500)
 
@@ -429,10 +430,17 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 "只允许使用 Schema 中存在的表和字段，不要臆造字段；如果问题无法由现有数据回答，请明确说明。"
                 "请优先给出可验证的 SQL 查询结果。\n用户问题：" + body.question
             )
-            result = await runner(
-                prompt, db_path=db_path, verbose=False, conversation_history=[],
-                model_settings=settings, semantic_context=semantic_context,
-            )
+            # Candidate generation uses an isolated copy, never the original source.
+            with TemporaryDirectory(prefix='sql-analyst-reference-') as tmp:
+                snapshot = Path(tmp) / 'reference.db'
+                await run_in_threadpool(shutil.copyfile, db_path, snapshot)
+                if (await run_in_threadpool(database_fingerprint, snapshot) != dataset['source_fingerprint']
+                        or await run_in_threadpool(schema_fingerprint, snapshot) != dataset['schema_fingerprint']):
+                    raise DatasetStale("准备候选 SQL 时数据源发生变化，请刷新测试集。")
+                result = await runner(
+                    prompt, db_path=snapshot, verbose=False, conversation_history=[],
+                    model_settings=settings, semantic_context=semantic_context,
+                )
             statements = result.get('executed_sql', [])
             sql = next((item.strip() for item in reversed(statements)
                         if isinstance(item, str) and item.strip()), None)

@@ -75,6 +75,9 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         )
         assert suggested.status_code == 200, suggested.text
         assert suggested.json()["sql"] == "SELECT SUM(amount) FROM metrics"
+        assert calls[-1]["db_path"] != source_path
+        assert not calls[-1]["db_path"].exists()
+        assert source_path.read_bytes() == original_source
         assert client.get(f"/api/evaluation/datasets/{dataset_id}").json()["dataset"]["case_count"] == 1
 
         body = {"mode": "live", "dataset_id": dataset_id,
@@ -100,6 +103,9 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         assert run["progress"] == {"completed": 1, "total": 1}
         assert run["models"][0]["summary"]["overall"]["passed"] == 1
         assert run["source_name"] == "Metrics"
+        assert run["dataset_id"] == dataset_id and run["dataset_updated_at"]
+        assert len(run["source_fingerprint"]) == 64 and len(run["schema_fingerprint"]) == 64
+        assert run["case_questions"][case_id] == "总金额是多少？"
         assert "private-key" not in json.dumps(run)
         live_call = calls[-1]
         assert live_call["model_settings"].model == "b"

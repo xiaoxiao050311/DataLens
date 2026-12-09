@@ -3,7 +3,7 @@
 /data/model_settings.json
 /data/.model_settings-*.tmp
 
-# Generated database (rebuild with: python scripts/build_db.py)
+# Local databases
 *.db
 *.sqlite
 *.sqlite3
@@ -30,3 +30,4 @@ venv/
 
 # Private imported datasets and metadata
 /data/sources/
+/data/evaluation_sets/

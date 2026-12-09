@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>模型评估 · SQL Analyst Agent</title>
-  <link rel="stylesheet" href="/static/evaluation.css?v=1.9.12">
+  <link rel="stylesheet" href="/static/evaluation.css?v=1.9.13">
   <link rel="stylesheet" href="/static/shell.css?v=1.9.9">
-  <script defer src="/static/evaluation.js?v=1.9.12"></script>
+  <script defer src="/static/evaluation.js?v=1.9.13"></script>
   <script defer src="/static/shell.js?v=1.9.3"></script>
 </head>
 <body>
@@ -41,7 +41,12 @@
         <button id="eval-history-delete-selected" class="text-button" type="button" disabled>删除</button>
         <button id="eval-history-clear-all" class="text-button" type="button" disabled>清空</button>
       </div>
-      <label class="eval-history-search"><svg><use href="#e-search"/></svg><input id="eval-history-search" type="search" placeholder="搜索模型或日期" aria-label="搜索评估历史" autocomplete="off"></label>
+      <label class="eval-history-search"><svg><use href="#e-search"/></svg><input id="eval-history-search" type="search" placeholder="搜索测试集、模型或日期" aria-label="搜索评估历史" autocomplete="off"></label>
+      <div class="eval-history-filters">
+        <select id="eval-history-mode" class="field" aria-label="筛选评估类型"><option value="all">全部类型</option><option value="live">模型评估</option><option value="safety">安全回归</option></select>
+        <select id="eval-history-status" class="field" aria-label="筛选评估状态"><option value="all">全部状态</option><option value="completed">已完成</option><option value="failed">失败</option><option value="cancelled">已停止</option></select>
+        <select id="eval-history-sort" class="field" aria-label="历史排序"><option value="desc">最新优先</option><option value="asc">最早优先</option></select>
+      </div>
       <div id="eval-history-list" class="eval-history-list"></div>
       <p id="eval-history-empty" class="eval-history-empty">暂无历史报告</p>
     </aside>
@@ -67,7 +72,7 @@
             <div class="field-foot"><a href="/settings">前往系统设置配置模型 <span aria-hidden="true">↗</span></a><span>最多选择 4 个模型</span></div>
           </div>
           <div class="config-column">
-            <div class="field-head"><h3>自定义测试集 <span id="eval-case-count" class="count-chip">0 题</span></h3></div>
+            <div class="field-head"><h3>自定义测试集</h3></div>
             <p class="hint">选择已创建的自定义测试集；没有参考标准的测试题只统计执行成功率和耗时。</p>
             <div class="dataset-manager">
               <div class="dataset-select-row">
@@ -88,7 +93,6 @@
                 <div class="case-toolbar-actions">
                   <button id="eval-case-add" class="text-button" type="button" disabled>＋ 添加题目</button>
                   <button id="eval-case-select-all" class="text-button" type="button" disabled>全选</button>
-                  <button id="eval-case-delete-selected" class="text-button" type="button" disabled>删除所选</button>
                 </div>
               </div>
               <div id="eval-case-list" class="case-list"></div>
@@ -104,7 +108,7 @@
 
       <section id="eval-safety-config" class="panel safety-config" hidden>
         <div><span class="eyebrow">安全策略验证</span><h2>SQL 安全回归</h2><p class="hint">通过独立攻击样例验证只读策略、授权边界和数据库文件完整性，不调用模型 API。</p></div>
-        <div class="safety-config-actions"><span id="eval-safety-count" class="count-chip">20 项检查</span><button type="button" id="eval-safety-start" class="primary"><svg><use href="#e-shield"/></svg>运行安全回归</button></div>
+        <div class="safety-config-actions"><span id="eval-safety-count" class="count-chip">— 项检查</span><button type="button" id="eval-safety-start" class="primary"><svg><use href="#e-shield"/></svg>运行安全回归</button></div>
       </section>
 
       <section class="panel run-panel" aria-labelledby="eval-run-title">
@@ -169,7 +173,7 @@
   </div>
   <dialog id="eval-dataset-dialog" class="confirm-dialog" aria-labelledby="eval-dataset-dialog-title">
     <div class="dialog-header"><h2 id="eval-dataset-dialog-title">新建测试集</h2><button type="button" class="icon-btn" data-close="eval-dataset-dialog" aria-label="关闭"><svg><use href="#e-close"/></svg></button></div>
-    <div class="dialog-body dataset-form">
+    <div class="dialog-body dataset-form"><p id="eval-dataset-error" class="notice" role="alert" hidden></p>
       <label>测试集名称<input id="eval-dataset-name" class="field" maxlength="80" placeholder="例如：生产数据回归集"></label>
       <label>绑定数据源<select id="eval-dataset-source" class="field"></select></label>
       <label>描述（可选）<textarea id="eval-dataset-description" class="field" rows="2" maxlength="500" placeholder="记录测试集用途"></textarea></label>
@@ -178,7 +182,7 @@
   </dialog>
   <dialog id="eval-case-dialog" class="detail-dialog" aria-labelledby="eval-case-dialog-title">
     <div class="dialog-header"><div><h2 id="eval-case-dialog-title">添加测试题</h2><p class="hint">参考结果仅在预览并确认后保存。</p></div><button type="button" class="icon-btn" data-close="eval-case-dialog" aria-label="关闭"><svg><use href="#e-close"/></svg></button></div>
-    <div class="dialog-body case-form">
+    <div class="dialog-body case-form"><p id="eval-case-error" class="notice" role="alert" hidden></p>
       <label>用户问题<textarea id="eval-case-question" class="field" rows="2" maxlength="2000" placeholder="输入希望 Agent 回答的问题"></textarea></label>
       <div class="case-form-row">
         <label>分类<input id="eval-case-category" class="field" maxlength="60" value="自定义" placeholder="例如：聚合统计"></label>

@@ -318,6 +318,11 @@ def write_report(report: dict, directory: Path) -> None:
     lines = ["# SQL Analyst Agent 自定义数据集评估报告", "",
              f"模式：{cell(report['mode'])}；数据集：{cell(report['dataset'])}",
              "", "仅针对用户导入的数据源与已确认的测试集；没有参考标准的指标显示 N/A。", ""]
+    if report.get("dataset_id"):
+        lines.extend([f"数据源：{cell(report.get('source_name'))} ({report.get('source_id')})",
+                      f"测试集 ID：{report['dataset_id']}；版本：{report.get('dataset_updated_at', 'N/A')}",
+                      f"数据指纹：{report.get('source_fingerprint')}",
+                      f"Schema 指纹：{report.get('schema_fingerprint')}", ""])
     if "status" in report:
         lines.extend([f"任务状态：{cell(report['status'])}；计划题次：{report['total']}", ""])
         if report.get("error"):

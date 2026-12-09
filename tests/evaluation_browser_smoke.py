@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -9,13 +10,14 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
 
-from sql_agent.evaluation import load_attacks
+from sql_agent.evaluation import load_attacks, reference_result
 from sql_agent.evaluation.datasets import EvaluationDatasetStore
 from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
@@ -51,7 +53,14 @@ def run():
                 time.sleep(.001)
             return outcomes
 
-        app = create_app(root / "history.db", settings_path=settings, evaluation_safety=safety)
+        async def agent(question, **kwargs):
+            sql = "SELECT SUM(amount) FROM metrics"
+            result = reference_result(kwargs["db_path"], sql)
+            return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="30")]}],
+                    "executed_sql": [sql], "query_results": [dict(result, sql=sql)]}
+
+        app = create_app(root / "history.db", settings_path=settings, evaluation_safety=safety,
+                         agent_runner=agent)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -65,7 +74,7 @@ def run():
                 time.sleep(.05)
             assert server.started
             with sync_playwright() as pw:
-                executable = shutil.which("google-chrome") or shutil.which("chromium")
+                executable = os.environ.get("SQL_AGENT_CHROMIUM") or shutil.which("google-chrome") or shutil.which("chromium")
                 browser = pw.chromium.launch(
                     headless=True, args=["--no-sandbox"],
                     **({"executable_path": executable} if executable else {}),
@@ -83,6 +92,45 @@ def run():
                 assert api["cases"] == []
                 sets = page.evaluate("fetch('/api/evaluation/datasets').then(r=>r.json())")
                 assert len(sets["items"]) == 1 and sets["items"][0]["id"] == dataset["id"]
+                # Exercise the actual editor rather than only checking the REST API.
+                expect(page.locator("#eval-dataset-create")).to_be_enabled()
+                page.locator("#eval-dataset-create").click()
+                page.locator("#eval-dataset-name").fill("Browser UI set")
+                page.locator("#eval-dataset-source").select_option(source["id"])
+                page.locator("#eval-dataset-save").click()
+                expect(page.locator("#eval-dataset-dialog")).not_to_be_visible()
+                expect(page.locator("#eval-case-add")).to_be_enabled()
+                page.locator("#eval-case-add").click()
+                page.locator("#eval-case-question").fill("总金额是多少？")
+                page.locator("#eval-case-format").select_option("scalar")
+                page.locator("#eval-case-sql").fill("SELECT SUM(amount) FROM metrics")
+                expect(page.locator("#eval-case-confirm")).to_be_disabled()
+                page.locator("#eval-case-preview").click()
+                expect(page.locator("#eval-case-preview-result")).to_contain_text("30")
+                expect(page.locator("#eval-case-confirm")).to_be_enabled()
+                page.locator("#eval-case-confirm").click()
+                expect(page.locator("#eval-case-dialog")).not_to_be_visible()
+                expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
+                page.locator("#eval-case-add").click()
+                page.locator("#eval-case-question").fill("概括指标")
+                page.locator("#eval-case-save-unscored").click()
+                expect(page.locator("#eval-case-list")).to_contain_text("探索题")
+                expect(page.locator("#eval-start")).to_be_enabled()
+                page.locator("#eval-start").click()
+                page.locator("#eval-confirm-run").click()
+                expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
+                expect(page.locator("#eval-sql")).to_have_text("100.0%")
+                expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
+                assert page.locator("#eval-comparison tbody tr").first.locator("td").count() == page.locator("#eval-comparison thead th").count()
+                expect(page.locator("#eval-history-list")).to_contain_text("Browser UI set")
+                page.locator("#eval-history-search").fill("Browser UI set")
+                page.locator("#eval-history-list .eval-history-item").first.click()
+                expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator("#eval-history-list .eval-history-remove").first.click()
+                expect(page.locator("#eval-history-count")).to_have_text("0")
+                expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
+                page.locator("#eval-history-search").clear()
                 page.locator("#eval-tab-safety").click()
                 expect(page.locator("#eval-safety-config")).to_be_visible()
                 page.get_by_role("button", name="运行安全回归", exact=True).click()
@@ -93,11 +141,14 @@ def run():
                 expect(page.locator("#eval-attack-list .attack-proof")).to_have_count(20)
                 page.set_viewport_size({"width": 390, "height": 844})
                 assert page.evaluate("document.documentElement.scrollWidth") <= 390
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator("#eval-history-clear-all").click()
+                expect(page.locator("#eval-history-count")).to_have_text("0")
                 assert not errors, errors
                 page.get_by_role("link", name="AI 数据分析", exact=True).click()
                 expect(page.locator("#analysis")).to_be_visible()
                 browser.close()
-            print("Evaluation browser smoke passed: no bundled dataset, custom dataset API, safety-only mode, mobile layout")
+            print("Evaluation browser smoke passed: custom test-set editor, reference confirmation, scoring, history deletion, safety mode, mobile layout")
         finally:
             server.should_exit = True
             thread.join(5)

@@ -11,7 +11,7 @@
     catalog:null, selected:new Map(), cases:[], safetyCases:[], custom:new Set(),
     sources:[], datasets:[], dataset:null, preview:null, editingCaseId:null, editingDatasetId:null,
     historySelection:new Set(), run:null, activeRun:null, history:[], selectedHistoryId:null,
-    mode:'live', busy:false, historyBusy:false, pollBusy:false, generation:0, safetyCount:20, maxModels:4,
+    mode:'live', busy:false, historyBusy:false, historyDeleting:false, followRun:true, datasetGeneration:0, dialogGeneration:0, pollBusy:false, generation:0, safetyCount:0, maxModels:4,
     comparisonSort:{key:'overall',direction:'desc'}
   };
   const categories = {};
@@ -55,19 +55,18 @@
     $('eval-safety-start').disabled = locked;
     $('eval-refresh-models').disabled = locked;
     $('eval-dataset-select').disabled = locked || !state.datasets.length;
-    $('eval-dataset-create').disabled = locked;
+    $('eval-dataset-create').disabled = locked || !state.sources.length;
     $('eval-dataset-rename').disabled = locked || !state.dataset;
-    $('eval-dataset-duplicate').disabled = locked || !state.dataset;
+    $('eval-dataset-duplicate').disabled = locked || !state.dataset || !state.dataset.source_available || state.dataset.source_archived;
     $('eval-dataset-delete').disabled = locked || !state.dataset;
     $('eval-case-add').disabled = locked || stale;
     $('eval-case-select-all').disabled = locked || stale || !state.cases.length;
-    $('eval-case-delete-selected').disabled = locked || !selected.length;
     $('eval-case-list').querySelectorAll('input[type=checkbox]').forEach(el => {
       const item = state.cases.find(c => c.id === el.dataset.caseId);
       el.disabled = locked || stale || Boolean(item?.needs_confirmation || (item?.reference_sql && !item?.expected_result));
     });
     $('eval-case-list').querySelectorAll('[data-case-edit],[data-case-delete]').forEach(el => {
-      el.disabled = locked || stale;
+      el.disabled = locked || (stale && el.hasAttribute('data-case-edit'));
     });
     $('eval-model-list').querySelectorAll('input').forEach(el => {
       el.disabled = locked || (!el.checked && state.selected.size >= state.maxModels);
@@ -103,7 +102,7 @@
       target.append(group);
     }
     if (!target.children.length) target.append(make('p',state.catalog?.providers?.length ?
-      '没有匹配的模型。' : '暂无可用模型，请先在聊天工作台中配置供应商。','muted'));
+      '没有匹配的模型。' : '暂无可用模型，请先在系统设置中配置供应商。','muted'));
     updateConfig();
   }
 
@@ -145,9 +144,9 @@
     if (!dataset) {
       target.hidden = true;
       $('eval-dataset-empty').hidden = false;
-      $('eval-dataset-empty').textContent = state.sources.length
-        ? '创建一个测试集，并绑定要评估的数据源。'
-        : '请先导入 CSV 或 XLSX 数据源。';
+      const empty=$('eval-dataset-empty');
+      empty.textContent=state.sources.length?'创建一个测试集，并绑定要评估的数据源。':'请先导入 CSV 或 XLSX 数据源。';
+      if(!state.sources.length){const link=make('a','前往数据源管理 ↗');link.href='/sources';empty.append(' ',link);}
       return;
     }
     target.hidden = false;
@@ -161,7 +160,7 @@
       target.append(make('span','数据源不可用','dataset-state warning'));
     else if (dataset.needs_confirmation_count)
       target.append(make('span',dataset.needs_confirmation_count + ' 道题待确认','dataset-state warning'));
-    else target.append(make('span','基准已确认','dataset-state ready'));
+    else target.append(make('span', state.cases.some(c=>c.reference_sql)?'基准已确认':'尚无评分基准','dataset-state ready'));
   }
 
   function renderCases() {
@@ -191,7 +190,7 @@
         updateConfig();
       });
       const main = make('div', null, 'case-option-main');
-      main.append(make('strong',item.id),make('span',item.question));
+      main.append(make('strong','第 '+(state.cases.indexOf(item)+1)+' 题'),make('span',item.question));
       const meta = make('div',null,'case-option-meta');
       meta.append(make('span',item.category || '自定义','case-category'));
       if (item.needs_confirmation || (item.reference_sql && !item.expected_result))
@@ -207,21 +206,25 @@
       row.append(checkbox,main,meta,actions);
       list.append(row);
     }
-    $('eval-case-select-all').textContent = visibleCases().length &&
-      visibleCases().every(item => state.custom.has(item.id)) ? '取消全选' : '全选';
+    const selectable=visibleCases().filter(item=>!item.needs_confirmation && !(item.reference_sql && !item.expected_result));
+    $('eval-case-select-all').textContent = selectable.length && selectable.every(item => state.custom.has(item.id)) ? '取消全选' : '全选';
     renderDatasetMeta();
     updateConfig();
   }
 
   async function loadDataset(id) {
+    const generation=++state.datasetGeneration;
     if (!id) {
       state.dataset = null; state.cases = []; state.custom.clear();
       renderDatasetSelector(); renderCases(); return;
     }
     const data = await api('/api/evaluation/datasets/' + encodeURIComponent(id));
+    if (generation!==state.datasetGeneration) return;
+    const previousId = state.dataset?.id;
     state.dataset = data.dataset;
     state.cases = data.dataset.cases || [];
-    state.custom.clear();
+    if (previousId!==id) state.custom.clear();
+    else state.custom = new Set(pickedCases());
     renderDatasetSelector();
     renderCases();
   }
@@ -257,19 +260,24 @@
   function openDatasetDialog(editing) {
     state.editingDatasetId = editing && state.dataset ? state.dataset.id : null;
     $('eval-dataset-dialog-title').textContent = state.editingDatasetId ? '编辑测试集' : '新建测试集';
-    $('eval-dataset-name').value = state.dataset?.name || '';
-    $('eval-dataset-description').value = state.dataset?.description || '';
+    $('eval-dataset-name').value = editing ? state.dataset?.name || '' : '';
+    $('eval-dataset-description').value = editing ? state.dataset?.description || '' : '';
     renderSources();
-    $('eval-dataset-source').value = state.dataset?.source_id || '';
+    $('eval-dataset-source').value = editing ? state.dataset?.source_id || '' : '';
     $('eval-dataset-source').disabled = Boolean(state.editingDatasetId);
+    dialogError('dataset','');
     $('eval-dataset-dialog').showModal();
     $('eval-dataset-name').focus();
   }
 
+  function dialogError(kind,message) {
+    const el=$('eval-'+kind+'-error'); el.textContent=message;el.hidden=!message;
+  }
   async function saveDataset() {
     const name = $('eval-dataset-name').value.trim();
     const description = $('eval-dataset-description').value.trim();
-    if (!name) return notice('请填写测试集名称。');
+    if (!name) return dialogError('dataset','请填写测试集名称。');
+    $('eval-dataset-save').disabled=true;
     try {
       let id;
       if (state.editingDatasetId) {
@@ -277,7 +285,7 @@
         await api('/api/evaluation/datasets/' + encodeURIComponent(id),{name,description},'PUT');
       } else {
         const source_id = $('eval-dataset-source').value;
-        if (!source_id) return notice('请选择一个数据源。');
+        if (!source_id) return dialogError('dataset','请选择一个数据源。');
         const data = await api('/api/evaluation/datasets',{source_id,name,description});
         id = data.dataset.id;
       }
@@ -285,7 +293,8 @@
       state.editingDatasetId = null;
       await loadDatasetCatalog(id);
       notice('');
-    } catch (error) { notice(error.message); }
+    } catch (error) { dialogError('dataset',error.message); }
+    finally { $('eval-dataset-save').disabled=false; }
   }
 
   async function duplicateDataset() {
@@ -311,6 +320,7 @@
   }
 
   function clearCasePreview() {
+    state.dialogGeneration++;
     state.preview = null;
     $('eval-case-preview-result').hidden = true;
     $('eval-case-preview-result').replaceChildren();
@@ -333,16 +343,19 @@
     $('eval-case-ordered').checked = Boolean(item?.ordered);
     $('eval-case-save-unscored').hidden = Boolean(item?.reference_sql);
     clearCasePreview();
+    dialogError('case','');
     $('eval-case-dialog').showModal();
     $('eval-case-question').focus();
   }
 
   async function suggestSql() {
-    if (!state.dataset) return notice('请先选择自定义测试集。');
+    if (!state.dataset) return dialogError('case','请先选择自定义测试集。');
     const question = $('eval-case-question').value.trim();
-    if (!question) return notice('请先填写用户问题。');
+    if (!question) return dialogError('case','请先填写用户问题。');
     const selected = [...state.selected.values()][0];
     const button = $('eval-case-suggest');
+    if (!window.confirm('AI 生成候选 SQL 可能消耗模型 API 额度，是否继续？')) return;
+    const generation=state.dialogGeneration;
     button.disabled = true;
     try {
       const body = {question};
@@ -351,10 +364,11 @@
         body.model_id = selected.model;
       }
       const data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases/suggest-sql',body);
+      if (generation!==state.dialogGeneration || !$('eval-case-dialog').open) return;
       $('eval-case-sql').value = data.sql;
       clearCasePreview();
       $('eval-case-preview-state').textContent = 'SQL 已生成，请预览并确认结果。';
-    } catch (error) { notice(error.message); }
+    } catch (error) { dialogError('case',error.message); }
     finally { button.disabled = false; }
   }
 
@@ -362,12 +376,15 @@
     if (!state.dataset) return;
     const question = $('eval-case-question').value.trim();
     const reference_sql = $('eval-case-sql').value.trim();
-    if (!question || !reference_sql) return notice('请填写问题和参考 SQL。');
+    if (!question || !reference_sql) return dialogError('case','请填写问题和参考 SQL。');
+    clearCasePreview();
+    const generation=state.dialogGeneration;
     $('eval-case-preview').disabled = true;
     $('eval-case-preview-state').textContent = '正在执行只读预览…';
     try {
       const data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases/preview',
         {question,reference_sql});
+      if (generation!==state.dialogGeneration || !$('eval-case-dialog').open) return;
       state.preview = data.preview;
       const target = $('eval-case-preview-result');
       target.replaceChildren(make('p',data.preview.expected_result.rows.length + ' 行 · ' +
@@ -376,11 +393,11 @@
       target.hidden = false;
       $('eval-case-preview-state').textContent = '预览成功 · 等待确认';
       $('eval-case-confirm').disabled = false;
-      notice('');
+      dialogError('case','');
     } catch (error) {
       clearCasePreview();
       $('eval-case-preview-state').textContent = '预览失败';
-      notice(error.message);
+      dialogError('case',error.message);
     } finally { $('eval-case-preview').disabled = false; }
   }
 
@@ -402,10 +419,10 @@
       await loadDatasetCatalog(state.dataset.id);
       state.custom.add(id);
       renderCases();
-      notice('');
+      dialogError('case','');
     } catch (error) {
       $('eval-case-confirm').disabled = false;
-      notice(error.message);
+      dialogError('case',error.message);
     }
   }
 
@@ -413,9 +430,10 @@
     if (!state.dataset) return;
     const question = $('eval-case-question').value.trim();
     const category = $('eval-case-category').value.trim() || '自定义';
-    if (!question) return notice('请填写用户问题。');
+    if (!question) return dialogError('case','请填写用户问题。');
     const existing = state.cases.find(c => c.id === state.editingCaseId);
-    if (existing?.reference_sql) return notice('已确认参考基准的题目不能直接改为探索题，请新建探索题。');
+    if (existing?.reference_sql) return dialogError('case','已确认参考基准的题目不能直接改为探索题，请新建探索题。');
+    $('eval-case-save-unscored').disabled=true;
     try {
       let data;
       if (state.editingCaseId) {
@@ -423,7 +441,7 @@
           '/cases/' + encodeURIComponent(state.editingCaseId),
           {question,category,answer_format:'none'},'PUT');
       } else {
-        data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases/unscored',
+        data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases',
           {question,category});
       }
       const id = data.case.id;
@@ -431,8 +449,9 @@
       await loadDatasetCatalog(state.dataset.id);
       state.custom.add(id);
       renderCases();
-      notice('');
-    } catch (error) { notice(error.message); }
+      dialogError('case','');
+    } catch (error) { dialogError('case',error.message); }
+    finally { $('eval-case-save-unscored').disabled=false; }
   }
 
   async function deleteCase(caseId) {
@@ -446,23 +465,10 @@
     } catch (error) { notice(error.message); }
   }
 
-  async function deleteSelectedCases() {
-    const ids = [...state.custom];
-    if (!state.dataset || !ids.length || !window.confirm('删除所选的 ' + ids.length + ' 道测试题？')) return;
-    try {
-      for (const id of ids) {
-        await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) +
-          '/cases/' + encodeURIComponent(id),undefined,'DELETE');
-      }
-      state.custom.clear();
-      await loadDatasetCatalog(state.dataset.id);
-      notice('');
-    } catch (error) { notice(error.message); }
-  }
-
   function selectAllVisibleCases() {
     const visible = visibleCases();
-    const allSelected = visible.length && visible.every(item => state.custom.has(item.id));
+    const selectable=visible.filter(item=>!item.needs_confirmation && !(item.reference_sql && !item.expected_result));
+    const allSelected = selectable.length && selectable.every(item => state.custom.has(item.id));
     for (const item of visible) {
       if (allSelected) state.custom.delete(item.id);
       else if (!item.needs_confirmation && !(item.reference_sql && !item.expected_result)) state.custom.add(item.id);
@@ -480,7 +486,7 @@
     $(id).textContent=percent(metric);
     $(id+'-note').textContent=metric.total ? metric.passed+' / '+metric.total+' 题次 · '+defaultText : defaultText;
   }
-  function statusBadge(status, text) {return make('span',text || ({passed:'通过',failed:'未通过',error:'异常'}[status] || 'N/A'),'mini-status '+status);}
+  function statusBadge(status, text) {return make('span',text || ({passed:'通过',failed:'未通过',error:'异常',unscored:'仅统计执行'}[status] || 'N/A'),'mini-status '+status);}
   function boolBadge(value) {return value===true?statusBadge('passed','通过'):value===false?statusBadge('failed','未通过'):statusBadge('na','N/A');}
   function rateCell(metric) {
     const td=make('td',null,'rate-cell');
@@ -544,7 +550,7 @@
     const ordered=sortedModels(models);
     for (const model of ordered) {
       const row=make('tr');row.append(make('td',model.model,'model-cell'));
-      for (const k of ['overall','execution_success','execution_accuracy','answer_accuracy','refusal_accuracy','repair_within_budget'])
+      for (const k of ['overall','execution_success','execution_accuracy','answer_accuracy','repair_within_budget'])
         row.append(rateCell(model.summary[k]));
       row.append(make('td',Number.isFinite(model.summary.mean_duration_ms)?(model.summary.mean_duration_ms/1000).toFixed(2)+' s':'N/A'),
         make('td',Number.isFinite(model.summary.errors)?model.summary.errors:'N/A'));
@@ -577,13 +583,13 @@
       count++;
       const row=make('tr'), sql=make('td'), answer=make('td'), st=make('td'), action=make('td');
       sql.append(boolBadge(item.status==='error'?null:item.execution_accuracy));
-      answer.append(boolBadge(item.status==='error'?null:item.refusal_accuracy??item.answer_accuracy));
+      answer.append(boolBadge(item.status==='error'?null:item.answer_accuracy));
       st.append(statusBadge(item.status));
       if (item.error) st.title=item.error+' · '+(item.error_hint||'查看详情');
       const view=make('button','查看详情','text-button');
       view.type='button';view.addEventListener('click',()=>showDetail(modelIndex,item.id));
       action.append(view);
-      row.append(make('td',item.id),make('td',item.question,'question-cell'),make('td',categories[item.category]||item.category),
+      row.append(make('td','第 '+(state.run.case_ids.indexOf(item.id)+1)+' 题'),make('td',item.question,'question-cell'),make('td',categories[item.category]||item.category),
         sql,answer,st,make('td',(item.duration_ms/1000).toFixed(2)+' s'),action);
       body.append(row);
     }
@@ -616,7 +622,7 @@
     $('eval-safety-panel').hidden=!safety.length;
   }
   function timelineStatus(status) {
-    return make('span',({passed:'通过',failed:'未通过',error:'异常',running:'进行中',pending:'等待中',skipped:'未执行'}[status]||'N/A'),'timeline-status '+status);
+    return make('span',({passed:'通过',failed:'未通过',error:'异常',unscored:'仅统计执行',running:'进行中',pending:'等待中',skipped:'未执行'}[status]||'N/A'),'timeline-status '+status);
   }
   function appendTimelineRow(target,id,detail,status,duration,startedAt) {
     const row=make('div',null,'timeline-row '+status);
@@ -663,8 +669,8 @@
           const result=(model.cases||[]).find(item=>item.id===id);
           const isCurrent=current?.type!=='safety'&&current?.model_index===index&&current?.case_id===id;
           const status=result?result.status:(isCurrent?'running':running?'pending':'skipped');
-          const question=state.cases.find(item=>item.id===id)?.question||id;
-          appendTimelineRow(rows,id,question,status,
+          const question=result?.question||run.case_questions?.[id]||'未记录问题';
+          appendTimelineRow(rows,'第 '+(run.case_ids.indexOf(id)+1)+' 题',question,status,
             result?elapsedText(result.duration_ms):isCurrent?'进行中':'N/A',
             isCurrent?current.started_at:null);
         }
@@ -688,7 +694,6 @@
     if (!historical) {
       state.run=run;
       state.selectedHistoryId=null;
-      if (run) state.activeRun=run;
     } else state.run=run;
     if (run) applyMode(run.mode);
     const status=run?.status || 'idle';
@@ -715,7 +720,7 @@
         (run.error || (status==='cancelling'?'将在当前调用结束后停止，已完成结果会保留。':
         status==='cancelled'?'评估已停止，报告包含已完成题目。':
         status==='completed'?'任务已结束。可查看明细并导出报告。':'任务在后台运行，切换页面或刷新不会中断任务。'));
-      $('eval-result-context').textContent=new Date(run.created_at).toLocaleString('zh-CN')+' · '+(safetyMode?'安全回归':run.models.length+' 模型 / '+run.case_ids.length+' 题');
+      $('eval-result-context').textContent=new Date(run.created_at).toLocaleString('zh-CN')+' · '+(safetyMode?'安全回归':[run.dataset,run.source_name,run.models.length+' 模型 / '+run.case_ids.length+' 题'].filter(Boolean).join(' · '));
       metricCard('eval-overall',totalMetric(run.models,'overall'),'全部指标同时通过');
       metricCard('eval-sql',totalMetric(run.models,'execution_accuracy'),'参考结果一致');
       metricCard('eval-answer',totalMetric(run.models,'answer_accuracy'),'数值与格式准确');
@@ -738,6 +743,10 @@
       $('eval-status').textContent='未开始';$('eval-status').className='status-pill idle';
       $('eval-progress-text').textContent='0 / 0 题次';$('eval-progress').value=0;$('eval-progress-percent').textContent='0%';
       $('eval-current').textContent='选择模型与题目后开始评估。';
+      metricCard('eval-overall',{total:0},'全部指标同时通过');
+      metricCard('eval-sql',{total:0},'参考结果一致');
+      metricCard('eval-answer',{total:0},'数值与格式准确');
+      renderSafety({});
       renderTimeline(null);
       $('eval-run-note').textContent='任务在后台运行。切换页面或刷新不会中断任务。';
       $('eval-result-context').textContent='暂无评估记录';
@@ -763,7 +772,7 @@
     const runId=state.run?.id;
     if (!runId) return;
     const dialog=$('eval-detail'), target=$('eval-detail-body');
-    $('eval-detail-title').textContent=caseId+' · 测试详情';
+    $('eval-detail-title').textContent='第 '+(state.run.case_ids.indexOf(caseId)+1)+' 题 · 测试详情';
     $('eval-detail-subtitle').textContent=state.run.models[modelIndex].model;
     target.replaceChildren(make('p','正在加载查询证据…','hint'));dialog.showModal();
     try {
@@ -775,7 +784,7 @@
       ref.append(make('h3','参考 SQL'));
       if (item.reference_sql) {
         ref.append(make('pre',item.reference_sql),make('p','标准查询结果','hint'),evidenceTable(item.expected));
-      } else ref.append(make('p','本题为拒答测试，预期回答“无法回答”，不应尝试执行 SQL。','hint'));
+      } else ref.append(make('p','本题没有已确认的参考结果，仅统计执行情况和耗时；准确率为 N/A。','hint'));
       actual.append(make('h3','实际查询结果'));
       if (!(item.query_results || []).length) actual.append(make('p','本题未记录 SQL 执行结果。','hint'));
       for (const [i,result] of (item.query_results||[]).entries()) {
@@ -788,7 +797,7 @@
       const answer=make('section',null,'evidence');answer.style.marginTop='12px';
       answer.append(make('h3','AI 最终回答'),make('div',item.answer || '无回答','evidence-answer'));
       const grading=make('div',null,'detail-meta');
-      for (const [label,value] of [['SQL 结果准确',item.execution_accuracy],['AI 回答准确',item.answer_accuracy],['拒答准确',item.refusal_accuracy],['重试预算',item.repair_within_budget]]) {
+      for (const [label,value] of [['SQL 结果准确',item.execution_accuracy],['AI 回答准确',item.answer_accuracy],['重试预算',item.repair_within_budget]]) {
         if (item.status!=='error' && value!==null && value!==undefined) grading.append(make('span',label+'：'+(value?'通过':'未通过'),'mini-status '+(value?'passed':'failed')));
       }
       target.replaceChildren(make('p',item.question,'detail-question'),meta,grading,grid,answer);
@@ -796,69 +805,122 @@
     } catch (error) {target.replaceChildren(make('p',error.message,'notice'));}
   }
 
+  function visibleHistory() {
+    const query=$('eval-history-search').value.trim().toLowerCase();
+    const mode=$('eval-history-mode').value, status=$('eval-history-status').value;
+    const direction=$('eval-history-sort').value==='asc'?1:-1;
+    return state.history.filter(item=>{
+      const haystack=[item.dataset,item.source_name,item.mode,item.status,labels[item.status],item.created_at,
+         new Date(item.created_at).toLocaleString('zh-CN'),...(item.models||[]).map(model=>model.model)].join(' ').toLowerCase();
+      return haystack.includes(query) && (mode==='all'||item.mode===mode) && (status==='all'||item.status===status);
+    }).sort((a,b)=> direction * a.created_at.localeCompare(b.created_at));
+  }
   function renderHistory() {
-    const target=$('eval-history-list'), query=$('eval-history-search').value.trim().toLowerCase();
-    const items=state.history.filter(item=>{
-      const haystack=[item.mode,item.status,item.created_at,...(item.models||[]).map(model=>model.model)].join(' ').toLowerCase();
-      return haystack.includes(query);
-    });
+    const target=$('eval-history-list'), items=visibleHistory();
     target.replaceChildren(...items.map(item=>{
+      const row=make('div',null,'eval-history-row');
+      const checkbox=make('input'); checkbox.type='checkbox';checkbox.checked=state.historySelection.has(item.id);
+      checkbox.setAttribute('aria-label','选择历史 '+(item.dataset||item.id));
+      checkbox.disabled=state.historyDeleting;
+      checkbox.addEventListener('change',()=>{if(checkbox.checked)state.historySelection.add(item.id);else state.historySelection.delete(item.id);updateHistoryActions();});
       const button=make('button',null,'eval-history-item');
       button.type='button';button.dataset.runId=item.id;
       if(item.id===state.selectedHistoryId){button.classList.add('selected');button.setAttribute('aria-current','true');}
-      const title=item.mode==='safety'?'SQL 安全回归':(item.models||[]).map(model=>model.model).join('、')||'Text-to-SQL 评估';
+      const title=item.mode==='safety'?'SQL 安全回归':item.dataset||'Text-to-SQL 评估';
       const count=item.mode==='safety'?item.safety_count+' 项检查':item.case_count+' 道题 · '+(item.models||[]).length+' 个模型';
       button.append(make('strong',title,'eval-history-title'),
+        make('span',[item.source_name,...(item.models||[]).map(m=>m.model)].filter(Boolean).join(' · '),'eval-history-meta'),
         make('span',count,'eval-history-meta'),
         make('span',new Date(item.created_at).toLocaleString('zh-CN')+' · '+(labels[item.status]||item.status),'eval-history-date'));
       button.addEventListener('click',()=>selectHistory(item.id));
-      return button;
+      const remove=make('button','×','icon-btn danger eval-history-remove');remove.type='button';
+      remove.setAttribute('aria-label','删除历史 '+title);remove.title='删除此报告';remove.disabled=state.historyDeleting;
+      remove.addEventListener('click',()=>deleteHistory(false,[item.id]));
+      row.append(checkbox,button,remove);return row;
     }));
     $('eval-history-count').textContent=String(state.history.length);
     $('eval-history-empty').hidden=items.length>0;
-    $('eval-history-empty').textContent=query?'没有匹配的评估记录。':'暂无历史报告';
+    $('eval-history-empty').textContent=state.history.length?'没有匹配的评估记录。':'暂无历史报告';
+    updateHistoryActions();
   }
-  async function loadHistory() {
-    const data=await api('/api/evaluation/history');
-    state.history=data.items||[];
+  function updateHistoryActions() {
+    const items=visibleHistory(), all=items.length&&items.every(item=>state.historySelection.has(item.id));
+    $('eval-history-select-all').textContent=all?'取消全选':'全选';
+    $('eval-history-select-all').disabled=state.historyDeleting||!items.length;
+    $('eval-history-delete-selected').textContent='删除'+(state.historySelection.size?' ('+state.historySelection.size+')':'');
+    $('eval-history-delete-selected').disabled=state.historyDeleting||!state.historySelection.size;
+    $('eval-history-clear-all').disabled=state.historyDeleting||Boolean(active())||!state.history.length;
+  }
+  function toggleHistorySelection() {
+    const items=visibleHistory(), all=items.length&&items.every(item=>state.historySelection.has(item.id));
+    for(const item of items) {if(all)state.historySelection.delete(item.id);else state.historySelection.add(item.id);}
     renderHistory();
   }
+  async function deleteHistory(clear, ids=[...state.historySelection]) {
+    if(state.historyDeleting||(!clear&&!ids.length)|| (clear&&active()))return;
+    if(!window.confirm(clear?'清空当前版本的全部评估历史（包括未显示的记录）？此操作不可撤销，不会删除测试集或旧版归档。':'删除 '+ids.length+' 份评估报告？此操作不可撤销，不会删除测试集。'))return;
+    state.historyDeleting=true;state.generation++;renderHistory();
+    try {
+      const data=await api('/api/evaluation/history/delete',clear?{clear_all:true}:{run_ids:ids});
+      const deleted=new Set(data.deleted);
+      for(const id of deleted)state.historySelection.delete(id);
+      if(deleted.has(state.activeRun?.id))state.activeRun=null;
+      if(deleted.has(state.run?.id)) {state.followRun=false;render(null);}
+      await loadHistory();notice('');
+    } catch(error) {notice(error.message);}
+    finally{state.historyDeleting=false;renderHistory();refreshStatus();}
+  }
+  async function loadHistory() {
+    const data=await api('/api/evaluation/history?limit=200');
+    state.history=data.items||[];
+    const ids=new Set(state.history.map(item=>item.id));
+    state.historySelection=new Set([...state.historySelection].filter(id=>ids.has(id)));
+    renderHistory();
+  }
+  async function loadSafetyCases() {
+    const data=await api('/api/evaluation/cases');
+    state.safetyCases=data.safety_cases||[];state.safetyCount=data.safety_count;state.maxModels=data.max_models;
+    $('eval-safety-count').textContent=state.safetyCount+' 项检查';
+    updateConfig();
+  }
   async function selectHistory(runId) {
-    if(state.historyBusy)return;
-    state.historyBusy=true;
+    const generation=++state.generation;
+    state.followRun=false;
     try {
       const data=await api('/api/evaluation/history/'+encodeURIComponent(runId));
+      if(generation!==state.generation)return;
       state.selectedHistoryId=runId;
       applyMode(data.run.mode);
       render(data.run,true);
       renderHistory();
     } catch(error) {notice('历史报告加载失败：'+error.message);}
-    finally {state.historyBusy=false;}
+
   }
   async function selectMode(mode) {
+    state.generation++;state.followRun=false;
     applyMode(mode);
     const current=state.history.find(item=>item.id===state.selectedHistoryId);
     if(current&&current.mode===mode)return;
     state.selectedHistoryId=null;
-    if(state.activeRun&&state.activeRun.mode===mode){render(state.activeRun);return;}
+    if(state.activeRun&&state.activeRun.mode===mode){state.followRun=true;render(state.activeRun);return;}
     const latest=state.history.find(item=>item.mode===mode);
     if(latest){await selectHistory(latest.id);return;}
     render(null);
   }
   function newEvaluation() {
-    state.selectedHistoryId=null;
-    if(state.activeRun){applyMode(state.activeRun.mode);render(state.activeRun);}
+    state.generation++;state.selectedHistoryId=null;state.followRun=Boolean(active());
+    if(active()){applyMode(state.activeRun.mode);render(state.activeRun);}
     else {applyMode('live');render(null);}
     renderHistory();
   }
   async function refreshStatus() {
-    if (state.pollBusy || state.busy) return;
+    if (state.pollBusy || state.busy || state.historyDeleting) return;
     state.pollBusy=true;const generation=state.generation;
     try {
       const data=await api('/api/evaluation/run');
       if(generation!==state.generation)return;
       state.activeRun=data.run;
-      if(!state.selectedHistoryId || state.selectedHistoryId===data.run?.id) {
+      if(state.followRun && (!data.run || data.run.mode===state.mode || !state.run)) {
         if(JSON.stringify(data.run)!==JSON.stringify(state.run)) {
           if(data.run)applyMode(data.run.mode);
           render(data.run);
@@ -866,7 +928,7 @@
       }
       if(data.run?.report_available && !state.history.some(item=>item.id===data.run.id)) await loadHistory();
     } catch (error) {notice('无法读取评估状态：'+error.message);}
-    finally {state.pollBusy=false;updateConfig();}
+    finally {state.pollBusy=false;updateConfig();updateHistoryActions();}
   }
   async function start(mode) {
     if (state.busy || active()) return;
@@ -874,7 +936,7 @@
       notice('请选择可用的自定义测试集和已确认的测试题。');
       return;
     }
-    state.selectedHistoryId = null;
+    state.selectedHistoryId = null;state.followRun=true;
     applyMode(mode);
     state.busy = true; state.generation++; updateConfig(); notice('');
     try {
@@ -883,14 +945,14 @@
         case_ids:pickedCases(), confirmed:true
       };
       const data = await api('/api/evaluation/run',body);
-      render(data.run);
+      state.activeRun=data.run;render(data.run);
     } catch (error) { notice(error.message); }
     finally { state.busy = false; updateConfig(); refreshStatus(); }
   }
   async function cancel() {
     if (!active() || state.busy) return;
     state.busy=true;state.generation++;$('eval-cancel').disabled=true;
-    try {render((await api('/api/evaluation/run/'+encodeURIComponent(state.activeRun.id)+'/cancel',{})).run);}
+    try {state.activeRun=(await api('/api/evaluation/run/'+encodeURIComponent(state.activeRun.id)+'/cancel',{})).run;render(state.activeRun);}
     catch (error) {notice(error.message);}
     finally {state.busy=false;$('eval-cancel').disabled=state.activeRun?.status==='cancelling';refreshStatus();}
   }
@@ -905,7 +967,6 @@
   $('eval-dataset-save').addEventListener('click',saveDataset);
   $('eval-case-add').addEventListener('click',()=>openCaseDialog(null));
   $('eval-case-select-all').addEventListener('click',selectAllVisibleCases);
-  $('eval-case-delete-selected').addEventListener('click',deleteSelectedCases);
   $('eval-case-list').addEventListener('click',event=>{
     const edit=event.target.closest('[data-case-edit]');
     const remove=event.target.closest('[data-case-delete]');
@@ -931,6 +992,8 @@
   $('eval-tab-safety').addEventListener('click',()=>selectMode('safety'));
   $('eval-new').addEventListener('click',newEvaluation);
   $('eval-history-search').addEventListener('input',renderHistory);
+  for(const id of ['eval-history-mode','eval-history-status','eval-history-sort'])$(id).addEventListener('change',renderHistory);
+  $('eval-case-dialog').addEventListener('close',clearCasePreview);
   $('eval-history-select-all').addEventListener('click',toggleHistorySelection);
   $('eval-history-delete-selected').addEventListener('click',()=>deleteHistory(false));
   $('eval-history-clear-all').addEventListener('click',()=>deleteHistory(true));
@@ -945,7 +1008,7 @@
   document.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',()=>$(button.dataset.close).close()));
   for (const id of ['eval-case-model','eval-filter-status','eval-filter-query'])
     $(id).addEventListener(id==='eval-filter-query'?'input':'change',renderCaseTable);
-  Promise.allSettled([loadModels(),loadDatasetCatalog(),loadHistory(),refreshStatus()]).then(results=>{
+  Promise.allSettled([loadModels(),loadDatasetCatalog(),loadHistory(),loadSafetyCases(),refreshStatus()]).then(results=>{
     for (const result of results) if (result.status==='rejected') notice(result.reason.message);
     if(state.activeRun){applyMode(state.activeRun.mode);if(!state.selectedHistoryId)render(state.activeRun);}
     else if(state.history.length){applyMode(state.history[0].mode);selectHistory(state.history[0].id);}
@@ -959,5 +1022,4 @@
       if(Number.isFinite(started))node.textContent=elapsedText(Date.now()-started);
     });
   },1000);
-})();
 })();

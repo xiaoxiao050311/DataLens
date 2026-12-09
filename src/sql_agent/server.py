@@ -177,4 +177,5 @@ def run_sql(query: str) -> str:
 
 
 if __name__ == "__main__":
-    mcp.run()
+    # No banner or update lookup: local SQL/MCP must work offline.
+    mcp.run(show_banner=False)

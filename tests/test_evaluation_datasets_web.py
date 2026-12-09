@@ -56,6 +56,15 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
         updated = client.put(f"/api/evaluation/datasets/{dataset_id}/cases/{case_id}", json={
             "question": "按类别统计金额"
         })
+        assert updated.status_code == 400
+        assert "重新预览" in updated.json()["detail"]
+        revised = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/preview", json={
+            "question": "按类别统计金额", "reference_sql": preview_body["reference_sql"],
+        }).json()["preview"]
+        updated = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/confirm", json={
+            "preview_id": revised["preview_id"], "case_id": case_id, "confirmed": True,
+            "answer_format": "table",
+        })
         assert updated.status_code == 200
         assert updated.json()["case"]["question"] == "按类别统计金额"
 
