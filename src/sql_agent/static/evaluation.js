@@ -182,7 +182,7 @@
       target.hidden = true;
       $('eval-dataset-empty').hidden = false;
       const empty=$('eval-dataset-empty');
-      empty.textContent=state.sources.length?'此数据源还没有测试集，点击“＋”创建。':'请先导入 CSV 或 XLSX 数据源。';
+      empty.textContent=state.sources.length?'此数据源还没有测试集，点击“＋”创建。':'请先导入 CSV、XLSX 或 SQLite 数据源。';
       if(!state.sources.length){const link=make('a','前往数据源管理 ↗');link.href='/sources';empty.append(' ',link);}
       return;
     }

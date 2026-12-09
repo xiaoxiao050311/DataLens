@@ -254,6 +254,11 @@ def profile_table(db: sqlite3.Connection, table: dict[str, Any]) -> dict[str, An
             date_parse_count=date_parse_count,
             date_parse_ratio=date_parse_ratio,
         )
+        if column.get('primary_key'):
+            semantic.update(role='identifier', suggested_role='identifier', confidence=0.99,
+                            status='auto', source='auto', confirmed=False,
+                            recommended_aggregation=None, inferred_unit=None,
+                            evidence=['SQLite Schema 声明为主键'])
         # Numeric ranges are exposed only for confidently applied measures.
         # Identifiers and ambiguous numeric fields may contain personal codes.
         minimum = maximum = None

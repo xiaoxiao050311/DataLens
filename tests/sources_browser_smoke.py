@@ -326,6 +326,25 @@ def run():
                 page.locator('.source-item[title="质量数据"]').click()
                 expect(page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.profile-status')).to_have_text('已确认')
                 expect(page.locator('#profile-fields tbody tr').filter(has_text='amount').locator('.profile-null-count > span')).to_have_text('1')
+                # SQLite upload uses the same registry and source picker as CSV/XLSX.
+                from contextlib import closing
+                sqlite_path = Path(tmp) / 'relational.db'
+                with closing(sqlite3.connect(sqlite_path)) as db, db:
+                    db.executescript('CREATE TABLE parent(id INTEGER PRIMARY KEY); CREATE TABLE child(id INTEGER PRIMARY KEY,parent_id INTEGER REFERENCES parent(id),amount REAL); INSERT INTO parent VALUES(1); INSERT INTO child VALUES(1,1,12.5);')
+                page.locator('#source-file').set_input_files(str(sqlite_path))
+                page.locator('#source-name').fill('SQLite 关联数据')
+                page.locator('#source-upload-button').click()
+                expect(page.locator('#detail-title')).to_have_text('SQLite 关联数据')
+                expect(page.locator('#source-meta')).to_contain_text('SQLite')
+                expect(page.locator('#source-table-list .source-table-item')).to_have_count(2)
+                page.locator('#source-table-list .source-table-item').filter(has_text='child').click()
+                expect(page.locator('#source-schema')).to_contain_text('PK')
+                expect(page.locator('#source-preview tbody tr')).to_have_count(1)
+                page.locator('#source-analyze').click()
+                expect(page.locator('#chat-source option:checked')).to_have_text('SQLite 关联数据')
+                page.goto(url+'/evaluation')
+                page.locator('#eval-source-switch').click()
+                expect(page.locator('#eval-source-menu')).to_contain_text('SQLite 关联数据')
                 assert not errors,errors
                 browser.close()
                 print('V1.9 browser smoke: CSV/XLSX import, multi-sheet preview, field quality, semantic drafts and source binding passed')

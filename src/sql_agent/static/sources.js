@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const fmt = n => Number(n).toLocaleString('zh-CN');
-const types = {csv:'CSV',xlsx:'XLSX'};
+const types = {csv:'CSV',xlsx:'XLSX',db:'SQLite',sqlite:'SQLite',sqlite3:'SQLite'};
 const importDetails=$('source-import-details');
 let importDisclosureTouched=false;
 if(importDetails){
@@ -363,7 +363,7 @@ async function preview(){
     $('table-row-count').textContent=fmt(p.row_count)+' 行 · '+fmt(p.columns.length)+' 列';
     if(detail)renderTableList(detail.tables,table);
     $('source-schema').replaceChildren(...p.columns.map(c=>{
-      const chip=el('span',undefined,'schema-chip');chip.title='原始列名：'+c.original_name;chip.append(el('span',c.name),el('small',c.type||'未知类型'));return chip;
+      const chip=el('span',undefined,'schema-chip');chip.title='原始列名：'+c.original_name+(c.primary_key?' · 主键':'');chip.append(el('span',c.name),el('small',(c.declared_type||c.type||'未知类型')+(c.primary_key?' · PK':'')));return chip;
     }));
     const head=el('tr');head.append(...p.columns.map(c=>el('th',c.name)));$('source-preview').querySelector('thead').append(head);
     $('source-preview').querySelector('tbody').replaceChildren(...p.rows.map(r=>{
@@ -375,7 +375,10 @@ async function preview(){
 }
 $('source-upload').addEventListener('submit',async event=>{
   event.preventDefault();if(busy)return;const file=sourceFile.files[0];if(!file){message('请选择要导入的数据文件。');return;}
-  if(file.size===0||file.size>10*1024*1024){message('请选择不超过 10 MiB 的非空文件。');return;}
+  const suffix=file.name.split('.').pop().toLowerCase();
+  if(!['csv','xlsx','db','sqlite','sqlite3'].includes(suffix)){message('请选择 CSV、XLSX 或 SQLite 数据库文件。');return;}
+  const maxMiB=['db','sqlite','sqlite3'].includes(suffix)?50:10;
+  if(file.size===0||file.size>maxMiB*1024*1024){message('请选择不超过 '+maxMiB+' MiB 的非空文件。');return;}
   setBusy(true);message('正在导入并识别字段类型…');
   try{
     const q=new URLSearchParams({filename:file.name});if($('source-name').value.trim())q.set('name',$('source-name').value.trim());

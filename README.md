@@ -19,7 +19,7 @@
 
 ### 数据源管理
 
-- 导入 CSV 和 XLSX 文件。
+- 导入 CSV、XLSX 和独立 SQLite 数据库文件（.db/.sqlite/.sqlite3）。CSV/XLSX 最大 10 MiB；SQLite 最大 50 MiB。
 - Excel 工作簿中的工作表分别导入为数据表。
 - 查看数据源、Schema、字段类型和前 20 行数据。
 - 计算表级与字段级数据画像，包括空值率、唯一值和日期解析情况。
@@ -90,10 +90,12 @@ V1.9 不引入新的前端框架，不重写 Agent 或 SQL 安全层，也不扩
 
 ## 项目文档
 
+- [V1.9 E6–F 开发路线与 SQLite 接入](docs/V1.9-E6-F-开发路线.md)：完整子阶段、SQLite 导入边界及验收状态。
+
 - [本地使用指南](docs/本地使用指南.md)：启动、模型配置、数据安全和 V1.9 页面操作。
 - [系统架构说明](docs/架构说明.md)：组件边界、查询时序、数据流和安全设计。
 - [V1.9 自定义评估设计](docs/V1.9-E阶段-自定义数据源与模型评估重构设计.md)：测试集、评分口径与数据一致性；V1.4 指南仅供历史参考。
-- [V1.5 数据源使用指南](docs/V1.5-数据源使用指南.md)：CSV/XLSX 导入、类型推断和数据源隔离。
+- [V1.5 数据源使用指南](docs/V1.5-数据源使用指南.md)：历史 CSV/XLSX 导入、类型推断和数据源隔离；当前 SQLite 接入见 V1.9 E6 设计。
 - [Failure Modes](docs/failure-modes.md)：早期实现审计发现及修复记录。
 - [Prompt Iteration](docs/prompt-iteration.md)：Agent 系统提示词的演进记录。
 
@@ -174,7 +176,7 @@ Windows 可以双击项目根目录的 启动看板.bat，也可以在 PowerShel
 
 http://127.0.0.1:8010
 
-Web 工作台首次启动只初始化本地历史数据库，不会创建或选择任何业务数据。请先在「数据源管理」导入 CSV 或 XLSX 文件，再开始分析。
+Web 工作台首次启动只初始化本地历史数据库，不会创建或选择任何业务数据。请先在「数据源管理」导入 CSV、XLSX 或 SQLite 文件，再开始分析。
 
 ### 5. 配置模型
 
@@ -195,7 +197,7 @@ CLI 与 MCP 只分析明确指定的 SQLite 数据库，不会自动创建、寻
 python -m sql_agent --database .\path\to\your-data.sqlite "Summarize the available data"
 ~~~
 
-Web 工作台的数据源通过「数据源管理」导入 CSV 或 XLSX 文件。没有导入数据时，AI 数据分析工作台保持空状态；新会话必须明确选择一个可用数据源。MCP Server 通过 `SQL_AGENT_DB` 接收数据库路径，未配置或文件不存在时会报告数据库不可用。
+Web 工作台的数据源通过「数据源管理」导入 CSV、XLSX 或 SQLite 文件。没有导入数据时，AI 数据分析工作台保持空状态；新会话必须明确选择一个可用数据源。MCP Server 通过 `SQL_AGENT_DB` 接收数据库路径，未配置或文件不存在时会报告数据库不可用。
 
 ## 测试
 

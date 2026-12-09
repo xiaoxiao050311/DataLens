@@ -160,7 +160,7 @@ function renderSourceControls() {
     byId('chat-empty-description').textContent = '此会话绑定的数据源当前不可用。历史内容仍可查看；导入自己的数据后，请新建分析继续工作。';
     byId('question').placeholder = '当前会话的数据源不可用';
   } else {
-    byId('chat-empty-description').textContent = '尚未导入数据。请先导入 CSV 或 XLSX 文件，之后即可开始分析。';
+    byId('chat-empty-description').textContent = '尚未导入数据。请先导入 CSV、XLSX 或 SQLite 文件，之后即可开始分析。';
     byId('question').placeholder = '请先导入并选择数据源';
   }
   byId('source-disclosure').textContent = '问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。';

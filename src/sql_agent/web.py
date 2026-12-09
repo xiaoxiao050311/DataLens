@@ -28,7 +28,7 @@ from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .history import HistoryStore, SessionChanged, SessionNotFound, LEGACY_SOURCE_ID
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
-from .sources import SourceStore, SourceError, SourceNotFound, MAX_BYTES
+from .sources import SourceStore, SourceError, SourceNotFound, import_byte_limit
 from .evaluation import load_attacks
 from .evaluation.datasets import (DatasetNotFound, DatasetStale, EvaluationDatasetError,
                                   EvaluationDatasetStore, database_fingerprint, schema_fingerprint)
@@ -622,11 +622,12 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                             filename: str = Query(min_length=1,max_length=255),
                             name: str | None = Query(default=None,max_length=80)):
         if request.headers.get('content-type', '').split(';')[0].strip() != 'application/octet-stream':
-            raise HTTPException(415, '请选择 CSV 或 XLSX 文件上传。')
+            raise HTTPException(415, '请选择 CSV、XLSX 或 SQLite 数据库文件上传。')
+        limit = import_byte_limit(filename)
         data = bytearray()
         async for chunk in request.stream():
-            if len(data) + len(chunk) > MAX_BYTES:
-                raise HTTPException(413, '文件大小不能超过 10 MiB。')
+            if len(data) + len(chunk) > limit:
+                raise HTTPException(413, f'文件大小不能超过 {limit // (1024*1024)} MiB。')
             data.extend(chunk)
         # Parsing and SQLite import are blocking work, not model calls.
         from starlette.concurrency import run_in_threadpool

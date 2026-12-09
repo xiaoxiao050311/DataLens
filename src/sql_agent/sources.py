@@ -16,6 +16,7 @@ from threading import RLock
 from uuid import uuid4
 
 from .profiling import PROFILE_VERSION, profile_database
+from .sqlite_import import SQLITE_SUFFIXES, SQLITE_MAX_BYTES, SQLiteImportError, import_sqlite, readonly_connection
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_ROWS = 50_000
@@ -30,6 +31,10 @@ class SourceError(ValueError):
 
 class SourceNotFound(SourceError):
     pass
+
+
+def import_byte_limit(filename):
+    return SQLITE_MAX_BYTES if Path(filename).suffix.lower() in SQLITE_SUFFIXES else MAX_BYTES
 
 
 def quote(name):
@@ -168,12 +173,13 @@ class SourceStore:
         return name
 
     def import_file(self, filename, data, name=None):
-        if not data or len(data)>MAX_BYTES:
-            raise SourceError('请选择不超过 10 MiB 的非空文件。')
+        limit = import_byte_limit(filename)
+        if not data or len(data)>limit:
+            raise SourceError(f'请选择不超过 {limit // (1024*1024)} MiB 的非空文件。')
         filename = re.split(r'[/\\]', filename)[-1]
         suffix = Path(filename).suffix.lower()
-        if suffix not in ('.csv','.xlsx'):
-            raise SourceError('仅支持 CSV 和 XLSX 文件。')
+        if suffix not in {'.csv', '.xlsx', *SQLITE_SUFFIXES}:
+            raise SourceError('仅支持 CSV、XLSX 和 SQLite 数据库文件（.db/.sqlite/.sqlite3）。')
         name = self.clean_name(name if name else Path(filename).stem[:80])
         source_id = uuid4().hex
         self.root.mkdir(parents=True,exist_ok=True)
@@ -187,25 +193,30 @@ class SourceStore:
                 db.executemany('INSERT INTO '+quote(table)+' VALUES ('+','.join('?' for _ in columns)+')',values)
                 tables.append({'name':table,'original_name':original,'columns':columns,'row_count':len(values)})
             try:
-                with closing(sqlite3.connect(directory / 'data.db')) as db, db:
-                    if suffix == '.csv':
-                        write_table(db,identifiers([Path(filename).stem],'table')[0],Path(filename).stem,csv_rows(data))
-                    else:
-                        from openpyxl import load_workbook
-                        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                            if len(archive.infolist()) > 2000 or sum(x.file_size for x in archive.infolist()) > 64*1024*1024:
-                                raise SourceError('Excel 解压后体积过大。')
-                        book = load_workbook(io.BytesIO(data),read_only=True,data_only=True,keep_links=False)
-                        try:
-                            if not 1 <= len(book.worksheets) <= MAX_SHEETS:
-                                raise SourceError('Excel 最多支持 12 张工作表。')
-                            for table,sheet in zip(identifiers([s.title for s in book.worksheets],'table'),book.worksheets):
-                                if (sheet.max_column or 0)>MAX_COLUMNS or (sheet.max_row or 0)>MAX_ROWS+1:
-                                    raise SourceError('Excel 工作表超出导入限制。')
-                                write_table(db,table,sheet.title,sheet.iter_rows(values_only=True))
-                        finally:
-                            book.close()
-                    profiling = profile_database(db, tables)
+                if suffix in SQLITE_SUFFIXES:
+                    tables, profiling = import_sqlite(directory / 'data.db', data, profile_database)
+                else:
+                    with closing(sqlite3.connect(directory / 'data.db')) as db, db:
+                        if suffix == '.csv':
+                            write_table(db,identifiers([Path(filename).stem],'table')[0],Path(filename).stem,csv_rows(data))
+                        else:
+                            from openpyxl import load_workbook
+                            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                                if len(archive.infolist()) > 2000 or sum(x.file_size for x in archive.infolist()) > 64*1024*1024:
+                                    raise SourceError('Excel 解压后体积过大。')
+                            book = load_workbook(io.BytesIO(data),read_only=True,data_only=True,keep_links=False)
+                            try:
+                                if not 1 <= len(book.worksheets) <= MAX_SHEETS:
+                                    raise SourceError('Excel 最多支持 12 张工作表。')
+                                for table,sheet in zip(identifiers([s.title for s in book.worksheets],'table'),book.worksheets):
+                                    if (sheet.max_column or 0)>MAX_COLUMNS or (sheet.max_row or 0)>MAX_ROWS+1:
+                                        raise SourceError('Excel 工作表超出导入限制。')
+                                    write_table(db,table,sheet.title,sheet.iter_rows(values_only=True))
+                            finally:
+                                book.close()
+                        profiling = profile_database(db, tables)
+            except SQLiteImportError as exc:
+                raise SourceError(str(exc)) from None
             except SourceError:
                 raise
             except Exception:
@@ -304,7 +315,7 @@ class SourceStore:
                     and previous.get('signature') == signature and cached_names == table_names):
                 return self._public_profile(previous, source_id)
 
-            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            with closing(readonly_connection(path)) as db:
                 profile = profile_database(db, meta.get('tables', []))
                 profile = self._preserve_confirmed_semantics(profile, previous)
                 profile = self._populate_measure_ranges(db, profile)
@@ -318,7 +329,7 @@ class SourceStore:
             path, _ = self.resolve(source_id, True)
             tables = {table['name']: table for table in profile.get('tables', [])}
             seen = set()
-            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            with closing(readonly_connection(path)) as db:
                 for update in updates:
                     table_name = update.get('table')
                     column_name = update.get('column')
@@ -398,6 +409,6 @@ class SourceStore:
         selected = next((t for t in meta['tables'] if t['name']==table),None)
         if selected is None:
             raise SourceNotFound('数据表不存在。')
-        with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+        with closing(readonly_connection(path)) as db:
             rows = db.execute('SELECT * FROM '+quote(table)+' LIMIT 20').fetchall()
         return {**selected,'rows':[list(row) for row in rows]}
