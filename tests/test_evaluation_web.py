@@ -1,11 +1,14 @@
 """Web contract for custom evaluation datasets, model jobs and isolated history."""
 import json
 import time
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
+from sql_agent import web
 from sql_agent.evaluation import load_attacks, reference_result
 from sql_agent.evaluation.datasets import EvaluationDatasetStore
 from sql_agent.sources import SourceStore
@@ -28,6 +31,91 @@ def add_dataset(client, source_id):
     })
     assert confirmed.status_code == 200, confirmed.text
     return dataset_id, confirmed.json()["case"]["id"]
+
+
+def test_suggest_sql_snapshot_mismatch_points_to_dataset_recovery(tmp_path, monkeypatch):
+    source = SourceStore(tmp_path / "sources").import_file("metrics.csv", b"amount\n10\n")
+    with TestClient(create_app(tmp_path / "history.db"), base_url="http://127.0.0.1") as client:
+        dataset_id, _ = add_dataset(client, source["id"])
+        monkeypatch.setattr(web, "database_fingerprint", lambda snapshot: "changed-after-copy")
+        response = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/suggest-sql",
+                               json={"question": "总金额是多少？"})
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == (
+            "准备候选 SQL 时数据源发生变化，请刷新测试集；若已过期，请先复制测试集，再在副本中重新预览并确认参考 SQL。"
+        )
+
+
+@pytest.mark.parametrize("mode", ["safety", "live"])
+def test_evaluation_thread_start_failure_is_private_and_releases_live_source(tmp_path, monkeypatch, mode):
+    settings_path = tmp_path / "model_settings.json"
+    settings_path.write_text(json.dumps({"version": 2, "providers": [{
+        "id": "p", "name": "Local", "protocol": "openai",
+        "base_url": "http://localhost:9999/v1", "api_key": "", "models": ["a"],
+    }], "active": {"provider_id": "p", "model": "a"}}), encoding="utf-8")
+    source = SourceStore(tmp_path / "sources").import_file("metrics.csv", b"amount\n10\n")
+    entered, finish, released = Event(), Event(), Event()
+    release_calls = []
+    start, release = Thread.start, SourceStore.release
+    fail_next = True
+
+    def start_once(thread):
+        nonlocal fail_next
+        if thread.name == "sql-analyst-evaluation" and fail_next:
+            fail_next = False
+            raise RuntimeError("private-thread-details")
+        return start(thread)
+
+    def track_release(store, source_id, *, purpose):
+        result = release(store, source_id, purpose=purpose)
+        if purpose == "evaluation":
+            release_calls.append(source_id)
+            released.set()
+        return result
+
+    async def safety(db):
+        entered.set()
+        finish.wait(5)
+        return [{"id": "check", "passed": True}]
+
+    async def agent(question, **kwargs):
+        return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="10")]}]}
+
+    monkeypatch.setattr(Thread, "start", start_once)
+    monkeypatch.setattr(SourceStore, "release", track_release)
+    app = create_app(tmp_path / "history.db", agent_runner=agent,
+                     settings_path=settings_path, evaluation_safety=safety)
+    with TestClient(app, base_url="http://127.0.0.1") as client:
+        body = {"mode": mode}
+        if mode == "live":
+            dataset_id, case_id = add_dataset(client, source["id"])
+            body.update(dataset_id=dataset_id, case_ids=[case_id], confirmed=True,
+                        models=[{"provider_id": "p", "model": "a"}])
+        response = client.post("/api/evaluation/run", json=body)
+        assert response.status_code == 503, response.text
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.json() == {"detail": "无法启动评估后台任务，请稍后重试。"}
+        assert client.get("/api/evaluation/run").json() == {"run": None}
+        assert release_calls == ([source["id"]] if mode == "live" else [])
+        released.clear()
+
+        try:
+            retry = client.post("/api/evaluation/run", json=body)
+            assert retry.status_code == 202, retry.text
+            assert entered.wait(3)
+            assert client.post("/api/evaluation/run", json={"mode": "safety"}).status_code == 409
+        finally:
+            finish.set()
+        if mode == "live":
+            assert released.wait(5)
+            assert release_calls == [source["id"], source["id"]]
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if client.get("/api/evaluation/run").json()["run"]["report_available"]:
+                break
+            time.sleep(.01)
+        else:
+            pytest.fail("retry did not publish a report")
 
 
 def test_evaluation_page_and_custom_dataset_api(tmp_path):

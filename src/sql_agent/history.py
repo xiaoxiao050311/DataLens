@@ -11,6 +11,7 @@ LEGACY_SOURCE_ID = 'demo'
 LEGACY_SOURCE_NAME = '旧版内置数据（已停用）'
 
 CONTEXT_TURNS = 4
+SQLITE_TIMEOUT = 5.0
 
 
 class SessionNotFound(Exception):
@@ -21,19 +22,38 @@ class SessionChanged(Exception):
     pass
 
 
+class HistoryBusyError(RuntimeError):
+    pass
+
+
+def is_sqlite_busy(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is not None:
+        return (code & 0xFF) == sqlite3.SQLITE_BUSY
+    message = str(exc).lower()
+    return "database is locked" in message or "database is busy" in message
+
+
 class HistoryStore:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, timeout: float = SQLITE_TIMEOUT):
         self.path = path
+        self.timeout = timeout
 
     @contextmanager
     def connect(self):
-        db = sqlite3.connect(self.path)
-        db.row_factory = sqlite3.Row
         try:
-            with db:
-                yield db
-        finally:
-            db.close()
+            db = sqlite3.connect(self.path, timeout=self.timeout)
+            try:
+                db.row_factory = sqlite3.Row
+                db.execute(f"PRAGMA busy_timeout={max(0, int(self.timeout * 1000))}")
+                with db:
+                    yield db
+            finally:
+                db.close()
+        except sqlite3.OperationalError as exc:
+            if is_sqlite_busy(exc):
+                raise HistoryBusyError("历史记录数据库暂时繁忙，请稍后重试。") from None
+            raise
 
     def initialize(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)

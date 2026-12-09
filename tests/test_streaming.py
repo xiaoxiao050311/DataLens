@@ -2,18 +2,23 @@
 import asyncio
 import json
 import socket
+import sqlite3
 import tempfile
 import threading
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
+from sql_agent import web
 from sql_agent.execution import ExecutionTrace, GenerationStopped
+from sql_agent.history import HistoryStore
 from sql_agent.openai_compat import OpenAICompatibleClient
 from sql_agent.web import create_app
 from sql_agent.sources import SourceStore
@@ -166,6 +171,224 @@ class StreamingTests(unittest.TestCase):
                 server.should_exit=True
                 thread.join(10)
                 sock.close()
+
+
+@pytest.mark.parametrize('existing_session', [False, True])
+def test_stream_history_write_lock_ends_with_error_and_no_saved_turn(tmp_path, monkeypatch, existing_session):
+    history = HistoryStore(tmp_path / 'history.db')
+    source = SourceStore(tmp_path / 'sources').import_file('metrics.csv', b'value\n1\n')
+
+    async def runner(question, **kwargs):
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    monkeypatch.setattr(web, 'HistoryStore', lambda path: HistoryStore(path, timeout=0.05))
+    with TestClient(create_app(history.path, runner), base_url='http://localhost') as client:
+        initial = client.post('/api/query', json={'question': '首轮', 'source_id': source['id']})
+        assert initial.status_code == 200, initial.text
+        session_id = initial.json()['session_id']
+        before = history.sessions(), history.recent(), history.context(session_id)
+        body = {'question': '等待保存', 'source_id': source['id']}
+        if existing_session:
+            body['session_id'] = session_id
+        with closing(sqlite3.connect(history.path)) as blocker:
+            blocker.execute('BEGIN IMMEDIATE')
+            response = client.post('/api/query/stream', json=body)
+        assert response.status_code == 200, response.text
+        events = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith('data:')]
+        assert [event['type'] for event in events] == ['started', 'error']
+        assert events[-1]['detail'] == '历史记录数据库暂时繁忙，本次回答未能保存，请稍后重试。'
+        assert (history.sessions(), history.recent(), history.context(session_id)) == before
+
+
+def test_stream_nonbusy_save_error_is_private_and_leaves_history_intact(tmp_path, monkeypatch):
+    history = HistoryStore(tmp_path / 'history.db')
+    source = SourceStore(tmp_path / 'sources').import_file('metrics.csv', b'value\n1\n')
+
+    async def runner(question, **kwargs):
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    def fail(*args, **kwargs):
+        error = sqlite3.OperationalError('attempt to write a readonly database at a private path')
+        error.sqlite_errorcode = sqlite3.SQLITE_READONLY
+        raise error
+
+    with TestClient(create_app(history.path, runner), base_url='http://localhost') as client:
+        initial = client.post('/api/query', json={'question': '首轮', 'source_id': source['id']})
+        assert initial.status_code == 200, initial.text
+        session_id = initial.json()['session_id']
+        before = history.sessions(), history.recent(), history.context(session_id)
+        monkeypatch.setattr(HistoryStore, 'append', fail)
+
+        response = client.post('/api/query/stream', json={'question': '追问', 'session_id': session_id})
+        assert response.status_code == 200, response.text
+        events = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith('data:')]
+        assert [event['type'] for event in events] == ['started', 'error']
+        assert events[-1]['detail'] == '无法保存查询历史，本次回答未能保存，请检查本地数据库后重试。'
+        assert (history.sessions(), history.recent(), history.context(session_id)) == before
+
+
+@pytest.mark.asyncio
+async def test_disconnected_stream_keeps_same_session_and_source_leased_until_save_finishes(tmp_path, monkeypatch):
+    history = HistoryStore(tmp_path / 'history.db')
+    source = SourceStore(tmp_path / 'sources').import_file('metrics.csv', b'value\n1\n')
+    source_id = source['id']
+    loop = asyncio.get_running_loop()
+    saving, disconnect = asyncio.Event(), asyncio.Event()
+    started = asyncio.Queue()
+    append = HistoryStore.append
+
+    async def runner(question, **kwargs):
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    def observe_save(store, session_id, revision, question, *args, **kwargs):
+        if question == '断开连接':
+            loop.call_soon_threadsafe(saving.set)
+        return append(store, session_id, revision, question, *args, **kwargs)
+
+    monkeypatch.setattr(HistoryStore, 'append', observe_save)
+    app = create_app(history.path, runner)
+    path = '/api/query/stream'
+    scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.3'},
+             'http_version': '1.1', 'method': 'POST', 'scheme': 'http', 'path': path,
+             'query_string': b'', 'headers': [(b'host', b'localhost'),
+                                              (b'content-type', b'application/json')]}
+
+    async def send(message):
+        body = message.get('body', b'')
+        if body.startswith(b'data: '):
+            event = json.loads(body[6:])
+            if event['type'] == 'started':
+                started.put_nowait(event['run_id'])
+
+    async with app.router.lifespan_context(app), httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url='http://localhost'
+    ) as client:
+        initial = await client.post('/api/query', json={'question': '首轮', 'source_id': source_id})
+        assert initial.status_code == 200, initial.text
+        session_id = initial.json()['session_id']
+        request_body = json.dumps({'question': '断开连接', 'session_id': session_id}).encode()
+
+        async def receive():
+            nonlocal request_body
+            if request_body is not None:
+                body, request_body = request_body, None
+                return {'type': 'http.request', 'body': body}
+            await disconnect.wait()
+            return {'type': 'http.disconnect'}
+
+        dependencies = f'/api/sources/{source_id}/dependencies'
+        with closing(sqlite3.connect(history.path)) as blocker:
+            blocker.execute('BEGIN IMMEDIATE')
+            stream = asyncio.create_task(app(scope, receive, send))
+            try:
+                run_id = await asyncio.wait_for(started.get(), 3)
+                await asyncio.wait_for(saving.wait(), 3)
+                # The read must complete while SQLite is still waiting for this writer.
+                conversations = await asyncio.wait_for(client.get('/api/conversations'), 2)
+                assert conversations.status_code == 200
+                assert conversations.json()[0]['turn_count'] == 1
+                cancel = await client.post(f'{path}/{run_id}/cancel', json={})
+                assert cancel.json() == {'stopped': False}
+                disconnect.set()
+                await asyncio.wait_for(stream, 2)
+                assert (await client.get(dependencies)).json()['active'] == {'analysis': 1}
+                conflict = await client.post(path, json={'question': '并行追问', 'session_id': session_id})
+                assert conflict.status_code == 409, conflict.text
+            finally:
+                blocker.rollback()
+                disconnect.set()
+                await asyncio.wait_for(stream, 3)
+
+        deadline = loop.time() + 3
+        while loop.time() < deadline:
+            if (await client.get(dependencies)).json()['active_total'] == 0:
+                break
+            await asyncio.sleep(.01)
+        else:
+            pytest.fail('保存完成后仍持有数据源租约')
+        assert [turn['question'] for turn in history.detail(session_id)['turns']] == ['首轮', '断开连接']
+        assert history.context(session_id)[0] == 2
+        next_stream = await client.post(path, json={'question': '再次追问', 'session_id': session_id})
+        assert next_stream.status_code == 200, next_stream.text
+        assert '"type": "finished"' in next_stream.text
+        assert history.context(session_id)[0] == 3
+
+
+@pytest.mark.asyncio
+async def test_lifespan_waits_for_disconnected_stream_save(tmp_path, monkeypatch):
+    history = HistoryStore(tmp_path / 'history.db')
+    sources = SourceStore(tmp_path / 'sources')
+    source = sources.import_file('metrics.csv', b'value\n1\n')
+    source_id = source['id']
+    saving, disconnect = asyncio.Event(), asyncio.Event()
+    startup, exit_lifespan, shutdown_called = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    loop = asyncio.get_running_loop()
+    append, shutdown_jobs = HistoryStore.append, web.EvaluationJobs.shutdown
+
+    async def runner(question, **kwargs):
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    def observe_save(store, *args, **kwargs):
+        loop.call_soon_threadsafe(saving.set)
+        return append(store, *args, **kwargs)
+
+    def observe_shutdown(jobs):
+        shutdown_jobs(jobs)
+        shutdown_called.set()
+
+    monkeypatch.setattr(web, 'SourceStore', lambda path: sources)
+    monkeypatch.setattr(HistoryStore, 'append', observe_save)
+    monkeypatch.setattr(web.EvaluationJobs, 'shutdown', observe_shutdown)
+    app = create_app(history.path, runner)
+
+    async def lifespan():
+        async with app.router.lifespan_context(app):
+            startup.set()
+            await exit_lifespan.wait()
+
+    scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.3'},
+             'http_version': '1.1', 'method': 'POST', 'scheme': 'http', 'path': '/api/query/stream',
+             'query_string': b'', 'headers': [(b'host', b'localhost'),
+                                              (b'content-type', b'application/json')]}
+    request_body = json.dumps({'question': '关闭前保存', 'source_id': source_id}).encode()
+
+    async def receive():
+        nonlocal request_body
+        if request_body is not None:
+            body, request_body = request_body, None
+            return {'type': 'http.request', 'body': body}
+        await disconnect.wait()
+        return {'type': 'http.disconnect'}
+
+    async def send(message):
+        if message['type'] == 'http.response.start':
+            assert message['status'] == 200
+
+    serving = asyncio.create_task(lifespan())
+    try:
+        await asyncio.wait_for(startup.wait(), 3)
+        with closing(sqlite3.connect(history.path)) as blocker:
+            blocker.execute('BEGIN IMMEDIATE')
+            stream = asyncio.create_task(app(scope, receive, send))
+            try:
+                await asyncio.wait_for(saving.wait(), 3)
+                disconnect.set()
+                await asyncio.wait_for(stream, 2)
+                exit_lifespan.set()
+                await asyncio.wait_for(shutdown_called.wait(), 2)
+                assert not serving.done()
+                assert sources.active_uses(source_id) == {'analysis': 1}
+                assert history.recent() == []
+            finally:
+                blocker.rollback()
+                disconnect.set()
+                await asyncio.wait_for(stream, 3)
+    finally:
+        exit_lifespan.set()
+        await asyncio.wait_for(serving, 5)
+
+    assert sources.active_uses(source_id) == {}
+    assert [(turn['question'], turn['answer']) for turn in history.recent()] == [('关闭前保存', '已回答')]
 
 
 if __name__ == '__main__':

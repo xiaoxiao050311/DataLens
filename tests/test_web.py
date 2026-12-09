@@ -1,8 +1,15 @@
+import importlib.util
 import sqlite3
+import sys
+from contextlib import closing
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
+from uvicorn.importer import import_from_string
 
+from sql_agent import history as history_module
+from sql_agent import web
 from sql_agent.history import HistoryStore, LEGACY_SOURCE_ID, LEGACY_SOURCE_NAME, SessionChanged
 from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
@@ -17,6 +24,119 @@ def post_query(client, source_id, question, *, session_id=None, **extra):
     if session_id is not None:
         payload['session_id'] = session_id
     return client.post('/api/query', json=payload)
+
+
+def test_default_web_app_is_initialized_only_on_first_access(monkeypatch):
+    def unexpected_history(*args, **kwargs):
+        pytest.fail('Import must not construct the default history store')
+
+    monkeypatch.setattr(history_module, 'HistoryStore', unexpected_history)
+    spec = web.__spec__
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    assert module._default_app is None
+
+    sentinel = object()
+    calls = []
+
+    def create():
+        calls.append(True)
+        return sentinel
+
+    monkeypatch.setattr(module, 'create_app', create)
+    assert module.app is sentinel
+    assert getattr(module, 'app') is sentinel
+    assert import_from_string('sql_agent.web:app') is sentinel
+    from sql_agent.web import app
+    assert app is sentinel
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('endpoint', ['/api/query', '/api/query/stream'])
+def test_locked_history_during_query_preparation_returns_503(tmp_path, monkeypatch, endpoint):
+    history = HistoryStore(tmp_path / 'history.db')
+    source = create_source(tmp_path)
+    calls = []
+
+    async def agent(question, **kwargs):
+        calls.append(question)
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    monkeypatch.setattr(web, 'HistoryStore', lambda path: HistoryStore(path, timeout=0.05))
+    with TestClient(create_app(history.path, agent_runner=agent), base_url='http://localhost') as client:
+        initial = post_query(client, source['id'], '首轮')
+        assert initial.status_code == 200, initial.text
+        session_id = initial.json()['session_id']
+        before = history.sessions(), history.recent(), history.context(session_id)
+
+        with closing(sqlite3.connect(history.path)) as blocker:
+            blocker.execute('BEGIN EXCLUSIVE')
+            response = client.post(endpoint, json={'question': '追问', 'session_id': session_id})
+        assert response.status_code == 503, response.text
+        assert response.headers['Cache-Control'] == 'no-store'
+        assert response.json() == {'detail': '历史记录数据库暂时繁忙，请稍后重试。'}
+        assert calls == ['首轮']
+        assert (history.sessions(), history.recent(), history.context(session_id)) == before
+
+
+@pytest.mark.parametrize(('existing_session', 'lock'), [
+    (False, 'BEGIN IMMEDIATE'), (True, 'BEGIN IMMEDIATE'), (True, 'BEGIN'),
+])
+def test_locked_history_during_query_save_rolls_back(tmp_path, monkeypatch, existing_session, lock):
+    history = HistoryStore(tmp_path / 'history.db')
+    source = create_source(tmp_path)
+    calls = []
+
+    async def agent(question, **kwargs):
+        calls.append(question)
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    monkeypatch.setattr(web, 'HistoryStore', lambda path: HistoryStore(path, timeout=0.05))
+    with TestClient(create_app(history.path, agent_runner=agent), base_url='http://localhost') as client:
+        initial = post_query(client, source['id'], '首轮')
+        assert initial.status_code == 200, initial.text
+        session_id = initial.json()['session_id']
+        before = history.sessions(), history.recent(), history.context(session_id)
+        with closing(sqlite3.connect(history.path)) as blocker:
+            blocker.execute(lock)
+            blocker.execute('SELECT * FROM conversations').fetchall()
+            response = post_query(client, source['id'], '等待写入',
+                                  session_id=session_id if existing_session else None)
+        assert response.status_code == 503, response.text
+        assert response.json() == {'detail': '历史记录数据库暂时繁忙，本次回答未能保存，请稍后重试。'}
+        assert calls == ['首轮', '等待写入']
+        assert (history.sessions(), history.recent(), history.context(session_id)) == before
+
+
+@pytest.mark.parametrize(('endpoint', 'method', 'code', 'status', 'detail'), [
+    ('/api/query', 'context', None, 503, '历史记录数据库暂时繁忙，请稍后重试。'),
+    ('/api/query', 'append', None, 503, '历史记录数据库暂时繁忙，本次回答未能保存，请稍后重试。'),
+    ('/api/query', 'context', sqlite3.SQLITE_LOCKED, 500, '无法读取查询历史，请检查本地数据库后重试。'),
+    ('/api/query', 'append', sqlite3.SQLITE_READONLY, 500, '无法保存查询历史，本次回答未能保存，请检查本地数据库后重试。'),
+    ('/api/query/stream', 'context', sqlite3.SQLITE_LOCKED, 500, '无法读取查询历史，请检查本地数据库后重试。'),
+])
+def test_query_maps_sqlite_errors_without_exposing_database_details(
+    tmp_path, monkeypatch, endpoint, method, code, status, detail,
+):
+    async def agent(question, **kwargs):
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    def fail(*args, **kwargs):
+        error = sqlite3.OperationalError('database is locked: private details')
+        if code is not None:
+            error.sqlite_errorcode = code
+        raise error
+
+    source = create_source(tmp_path)
+    monkeypatch.setattr(HistoryStore, method, fail)
+    with TestClient(create_app(tmp_path / 'history.db', agent_runner=agent), base_url='http://localhost') as client:
+        response = client.post(endpoint, json={'question': '查询', 'source_id': source['id']})
+        assert response.status_code == status, response.text
+        assert response.headers['Cache-Control'] == 'no-store'
+        assert response.json() == {'detail': detail}
+        assert client.get('/api/history').json() == []
+        assert client.get('/api/conversations').json() == []
 
 
 def test_query_requires_explicit_source_and_history_persists(tmp_path):

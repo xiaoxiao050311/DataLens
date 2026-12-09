@@ -1,7 +1,9 @@
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
+from sql_agent.evaluation import datasets
 from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
 
@@ -82,7 +84,8 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
 
 
 
-def test_duplicate_dataset_endpoint_resets_stale_reference_baselines(tmp_path):
+@pytest.mark.parametrize("elapsed", [0, 15 * 60 + 1], ids=["valid-preview", "expired-preview"])
+def test_duplicate_dataset_endpoint_resets_stale_reference_baselines(tmp_path, monkeypatch, elapsed):
     sources = SourceStore(tmp_path / "sources")
     source = sources.import_file("metrics.csv", b"category,amount\nA,10\nB,20\n", name="Metrics")
     app = create_app(tmp_path / "history.db")
@@ -96,11 +99,28 @@ def test_duplicate_dataset_endpoint_resets_stale_reference_baselines(tmp_path):
         case = client.post(f"/api/evaluation/datasets/{created['id']}/cases/confirm", json={
             "preview_id": preview["preview_id"], "confirmed": True, "answer_format": "scalar"
         }).json()["case"]
+        cases_url = f"/api/evaluation/datasets/{created['id']}/cases"
+        preview_body = {"question": "总金额", "reference_sql": "SELECT SUM(amount) FROM metrics"}
+        pending = client.post(f"{cases_url}/preview", json=preview_body).json()["preview"]
 
         db_path, _ = sources.resolve(source["id"])
         import sqlite3
         with sqlite3.connect(db_path) as db:
             db.execute("UPDATE metrics SET amount=amount+1")
+        now = datasets.time.time() + elapsed
+        monkeypatch.setattr(datasets.time, "time", lambda: now)
+        for url, body in (
+            (f"{cases_url}/preview", preview_body),
+            (f"{cases_url}/confirm", {"preview_id": pending["preview_id"], "confirmed": True}),
+            (f"{cases_url}/suggest-sql", {"question": "总金额"}),
+            ("/api/evaluation/run", {
+                "mode": "live", "dataset_id": created["id"], "confirmed": True,
+                "models": [{"provider_id": "p", "model": "m"}], "case_ids": [case["id"]],
+            }),
+        ):
+            response = client.post(url, json=body)
+            assert response.status_code == 409, response.text
+            assert "请先复制测试集，再在副本中重新预览并确认参考 SQL" in response.json()["detail"]
         duplicated = client.post(f"/api/evaluation/datasets/{created['id']}/duplicate", json={})
         assert duplicated.status_code == 201, duplicated.text
         copy = duplicated.json()["dataset"]
@@ -121,6 +141,8 @@ def test_duplicate_dataset_endpoint_resets_stale_reference_baselines(tmp_path):
         })
         assert reconfirmed.status_code == 200
         assert reconfirmed.json()["case"]["expected_result"]["rows"] == [[32]]
+        original = client.get(f"/api/evaluation/datasets/{created['id']}").json()["dataset"]
+        assert original["cases"][0]["expected_result"]["rows"] == [[30]]
 
 
 def test_custom_evaluation_dataset_endpoints_reject_cross_origin_requests(tmp_path):

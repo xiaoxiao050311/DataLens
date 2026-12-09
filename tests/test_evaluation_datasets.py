@@ -2,6 +2,7 @@ import sqlite3
 
 import pytest
 
+from sql_agent.evaluation import datasets
 from sql_agent.evaluation.datasets import (
     DatasetStale,
     EvaluationDatasetError,
@@ -81,13 +82,54 @@ def test_reference_sql_uses_read_only_policy_and_bounded_results(tmp_path):
 def test_source_change_invalidates_confirmed_reference_results(tmp_path):
     sources, source, store = make_store(tmp_path)
     dataset = store.create(source["id"], "数据版本检查")
+    question, sql = "统计行数", "SELECT COUNT(*) FROM metrics"
+    preview = store.preview(dataset["id"], question, sql)
+    case = store.add_unscored_case(dataset["id"], question)
     db_path, _ = sources.resolve(source["id"])
     with sqlite3.connect(db_path) as db:
         db.execute("UPDATE metrics SET amount=amount+1 WHERE category='A'")
 
     assert store.get(dataset["id"])["stale"] is True
-    with pytest.raises(DatasetStale, match="已变化"):
-        store.preview(dataset["id"], "按类别统计金额", "SELECT category, SUM(amount) FROM metrics GROUP BY category")
+    stale = "已变化.*请先复制测试集，再在副本中重新预览并确认参考 SQL"
+    with pytest.raises(DatasetStale, match=stale):
+        store.preview(dataset["id"], question, sql)
+    with pytest.raises(DatasetStale, match=stale):
+        store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
+    with pytest.raises(DatasetStale, match=stale):
+        store.add_unscored_case(dataset["id"], question)
+    with pytest.raises(DatasetStale, match=stale):
+        store.prepare_run(dataset["id"], [case["id"]])
+
+
+def test_valid_dataset_with_mismatched_preview_requires_only_a_new_preview(tmp_path):
+    _, source, store = make_store(tmp_path)
+    dataset = store.create(source["id"], "数据版本检查")
+    preview = store.preview(dataset["id"], "统计行数", "SELECT COUNT(*) FROM metrics")
+    store._previews[preview["preview_id"]]["source_fingerprint"] = "previous-version"
+
+    assert store.get(dataset["id"])["stale"] is False
+    with pytest.raises(DatasetStale, match="^本次预览与当前测试集版本不一致，请重新执行预览。$"):
+        store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
+
+
+@pytest.mark.parametrize("source_changed", [False, True])
+def test_confirm_checks_dataset_version_before_expired_preview(tmp_path, monkeypatch, source_changed):
+    sources, source, store = make_store(tmp_path)
+    dataset = store.create(source["id"], "确认预览")
+    preview = store.preview(dataset["id"], "统计行数", "SELECT COUNT(*) FROM metrics")
+    if source_changed:
+        db_path, _ = sources.resolve(source["id"])
+        with sqlite3.connect(db_path) as db:
+            db.execute("UPDATE metrics SET amount=amount+1")
+    after_ttl = datasets.time.time() + 15 * 60 + 1
+    monkeypatch.setattr(datasets.time, "time", lambda: after_ttl)
+
+    error = DatasetStale if source_changed else EvaluationDatasetError
+    message = ("请先复制测试集，再在副本中重新预览并确认参考 SQL" if source_changed
+               else "参考结果预览已过期，请重新执行预览。")
+    with pytest.raises(error, match=message):
+        store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
+    assert not store.get(dataset["id"])["cases"]
 
 
 def test_scalar_reference_requires_one_cell(tmp_path):
@@ -131,6 +173,7 @@ def test_stale_dataset_can_be_duplicated_and_reconfirmed_before_running(tmp_path
     assert confirmed["needs_confirmation"] is False
     _, _, cases = store.prepare_run(copied["id"], [copied_case["id"]])
     assert cases[0]["expected_result"] == confirmed["expected_result"]
+    assert store.get(original["id"])["cases"][0]["expected_result"] == old_case["expected_result"]
 
 def test_archived_source_cannot_be_used_for_new_reference_results(tmp_path):
     sources, source, store = make_store(tmp_path)
