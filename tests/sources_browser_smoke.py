@@ -516,9 +516,14 @@ def run():
                 expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
                 expect(page.locator('#source-message')).to_be_hidden()
                 page.set_viewport_size({'width':390,'height':844})
+                # Let the responsive layout settle before scrolling nested sidebar content.
+                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
                 if not page.locator('#source-import-details').evaluate('(el)=>el.open'):
                     page.locator('#source-import-details summary').click()
-                page.locator('#source-upload-button').scroll_into_view_if_needed()
+                page.locator('#source-upload-button').evaluate(
+                    "(el) => el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})"
+                )
+                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
                 expect(page.locator('#source-upload-button')).to_be_in_viewport()
                 capture_dialog('E9_RESTORE_390')
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
