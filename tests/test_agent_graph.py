@@ -485,7 +485,7 @@ async def test_run_sql_requires_successful_schema_discovery_before_dispatch():
         event_sink=events.append,
     )
 
-    state = await graph.ainvoke(dict(BASE_STATE))
+    state = await graph.ainvoke({**BASE_STATE, "database_schema": ""})
     assert [name for name, _ in calls] == ["get_schema", "run_sql"]
     assert state["tool_call_count"] == 2
     assert any(event.get("error_code") == "SCHEMA_REQUIRED" for event in events)
