@@ -370,3 +370,59 @@ def test_interrupted_delete_never_restores_partial_source(tmp_path, monkeypatch)
     assert reopened.deleted_meta(source_id)['cleanup_pending'] is False
     assert not (store.root / ('.deleting-' + source_id)).exists()
     assert reopened.list() == []
+
+
+    def test_uci_bank_marketing_semicolon_csv_preserves_17_column_schema(self):
+        fixture = Path(__file__).parent / 'fixtures' / 'uci_bank_marketing_sample.csv'
+        source = self.store.import_file('bank-marketing.csv', fixture.read_bytes())
+        table = source['tables'][0]
+        fields = {column['name']: column for column in table['columns']}
+
+        self.assertEqual(source['row_count'], 200)
+        self.assertEqual(source['table_count'], 1)
+        self.assertEqual(table['column_count'], 17)
+        self.assertEqual(fields['age']['type'], 'INTEGER')
+        self.assertEqual(fields['job']['type'], 'TEXT')
+        self.assertEqual(fields['balance']['type'], 'INTEGER')
+        self.assertEqual(fields['y']['type'], 'TEXT')
+        self.assertEqual(
+            self.store.preview(source['id'], table['name'])['rows'][0],
+            [58, 'management', 'married', 'tertiary', 'no', 2143, 'yes', 'no',
+             'unknown', 5, 'may', 261, 1, -1, 0, 'unknown', 'no'],
+        )
+
+    def test_uci_wine_quality_full_semicolon_csv_imports_numeric_schema(self):
+        fixture = Path(__file__).parent / 'fixtures' / 'uci_winequality_white.csv'
+        source = self.store.import_file('winequality-white.csv', fixture.read_bytes())
+        table = source['tables'][0]
+        fields = {column['name']: column for column in table['columns']}
+
+        self.assertEqual(source['row_count'], 4898)
+        self.assertEqual(table['column_count'], 12)
+        self.assertEqual(fields['fixed_acidity']['type'], 'REAL')
+        self.assertEqual(fields['volatile_acidity']['type'], 'REAL')
+        self.assertEqual(fields['quality']['type'], 'INTEGER')
+        self.assertEqual(fields['quality']['null_count'], 0)
+
+    def test_palmer_penguins_numeric_missing_markers_become_null_but_text_na_is_preserved(self):
+        fixture = Path(__file__).parent / 'fixtures' / 'palmer_penguins.csv'
+        source = self.store.import_file('penguins.csv', fixture.read_bytes())
+        table = source['tables'][0]
+        fields = {column['name']: column for column in table['columns']}
+        profile = self.store.profile(source['id'])
+        profiled = {column['name']: column for column in profile['tables'][0]['columns']}
+
+        self.assertEqual(source['row_count'], 344)
+        self.assertEqual(table['column_count'], 8)
+        self.assertEqual(fields['bill_length_mm']['type'], 'REAL')
+        self.assertEqual(fields['flipper_length_mm']['type'], 'INTEGER')
+        self.assertEqual(fields['sex']['type'], 'TEXT')
+        self.assertEqual(profiled['bill_length_mm']['null_count'], 2)
+        self.assertEqual(profiled['bill_depth_mm']['null_count'], 2)
+        self.assertEqual(profiled['flipper_length_mm']['null_count'], 2)
+        self.assertEqual(profiled['body_mass_g']['null_count'], 2)
+        self.assertEqual(profiled['sex']['null_count'], 0)
+        self.assertEqual(
+            self.store.preview(source['id'], table['name'])['rows'][3],
+            ['Adelie', 'Torgersen', None, None, None, None, 'NA', 2007],
+        )
