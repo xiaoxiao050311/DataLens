@@ -490,3 +490,24 @@ async def test_run_sql_requires_successful_schema_discovery_before_dispatch():
     assert state["tool_call_count"] == 2
     assert any(event.get("error_code") == "SCHEMA_REQUIRED" for event in events)
     assert state["database_schema"] == "CREATE TABLE sample (value INTEGER)"
+
+
+
+async def test_run_sql_is_blocked_when_schema_discovery_fails():
+    calls, events = [], []
+    graph = build_graph(
+        StubClient([
+            StubResponse([ToolUseBlock("get_schema", {}, "schema")], "tool_use"),
+            StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 1"}, "query")], "tool_use"),
+            StubResponse([TextBlock("The schema is unavailable.")], "end_turn"),
+        ]),
+        make_tool_runner({"get_schema": "Schema Error: Selected database is unavailable.",
+                          "run_sql": "[(1,)]"}, log=calls),
+        verbose=False,
+        event_sink=events.append,
+    )
+
+    state = await graph.ainvoke(dict(BASE_STATE))
+    assert [name for name, _ in calls] == ["get_schema"]
+    assert state["tool_call_count"] == 1
+    assert any(event.get("error_code") == "SCHEMA_UNAVAILABLE" for event in events)
