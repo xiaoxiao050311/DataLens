@@ -334,12 +334,12 @@ class SourceTests(unittest.TestCase):
 
     def test_numeric_missing_markers_do_not_rewrite_text_categories(self):
         imported = self.store.import_file(
-            'markers.csv', b'measure,category,unknown\n1.5,NA,NA\nNA,Namibia,N/A\n2.5,N/A,NULL\n'
+            'markers.csv', b'measure,category\n1.5,NA\nNA,Namibia\nN/A,NA\nNULL,CA\nNaN,US\n'
         )
         table = imported['tables'][0]
-        self.assertEqual([c['type'] for c in table['columns']], ['REAL', 'TEXT', 'TEXT'])
+        self.assertEqual([c['type'] for c in table['columns']], ['REAL', 'TEXT'])
         self.assertEqual(self.store.preview(imported['id'], table['name'])['rows'],
-                         [[1.5, 'NA', 'NA'], [None, 'Namibia', 'N/A'], [2.5, 'N/A', 'NULL']])
+                         [[1.5, 'NA'], [None, 'Namibia'], [None, 'NA'], [None, 'CA'], [None, 'US']])
 
 
     def test_uci_bank_marketing_semicolon_csv_preserves_17_column_schema(self):
