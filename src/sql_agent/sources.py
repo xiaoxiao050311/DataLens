@@ -107,6 +107,9 @@ def merge_kind(a, b):
     return 'TEXT' if 'TEXT' in (a,b) else 'REAL'
 
 
+_NUMERIC_MISSING_TOKENS = frozenset({"na", "n/a", "null", "nan"})
+
+
 def csv_rows(data):
     try:
         decoded = data.decode('utf-8-sig')
@@ -115,7 +118,47 @@ def csv_rows(data):
             decoded = data.decode('gb18030')
         except UnicodeDecodeError:
             raise SourceError('CSV 编码不支持，请保存为 UTF-8 或 GB18030。') from None
-    return csv.reader(io.StringIO(decoded, newline=''), strict=True)
+    sample = decoded[:65_536]
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t|")
+    except csv.Error:
+        dialect = csv.excel
+    return csv.reader(io.StringIO(decoded, newline=''), dialect, strict=True)
+
+
+def _apply_numeric_missing_tokens(values, types):
+    """Treat common missing markers as NULL only in otherwise numeric columns.
+
+    Text columns retain tokens such as "NA" because they may be legitimate
+    category codes (for example, a country code). This avoids silently
+    rewriting categorical source data.
+    """
+    for index, current_type in enumerate(types):
+        if current_type not in {"TEXT", "INTEGER", "REAL"}:
+            continue
+        observed = []
+        has_marker = False
+        for row in values:
+            value = row[index]
+            if value is None:
+                continue
+            if value.strip().casefold() in _NUMERIC_MISSING_TOKENS:
+                has_marker = True
+            else:
+                observed.append(value)
+        if not has_marker or not observed:
+            continue
+        observed_kinds = [kind(value) for value in observed]
+        if not all(value_kind in {"INTEGER", "REAL"} for value_kind in observed_kinds):
+            continue
+        merged = None
+        for value_kind in observed_kinds:
+            merged = merge_kind(merged, value_kind)
+        for row in values:
+            value = row[index]
+            if value is not None and value.strip().casefold() in _NUMERIC_MISSING_TOKENS:
+                row[index] = None
+        types[index] = merged or current_type
 
 
 def collect(rows, totals):
@@ -142,6 +185,7 @@ def collect(rows, totals):
         types = [merge_kind(old,kind(v)) for old,v in zip(types, normalized)]
         values.append(normalized)
     types = [t or 'TEXT' for t in types]
+    _apply_numeric_missing_tokens(values, types)
     return [
         {'name': name, 'original_name': original, 'type': t}
         for name,original,t in zip(names, originals,types)
