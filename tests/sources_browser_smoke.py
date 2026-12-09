@@ -514,6 +514,7 @@ def run():
                 assert len(page.request.get(url+'/api/sources').json())==count
                 page.locator('#source-file').set_input_files(str(backup_path))
                 expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
+                expect(page.locator('#source-message')).to_be_hidden()
                 page.set_viewport_size({'width':390,'height':844})
                 if not page.locator('#source-import-details').evaluate('(el)=>el.open'):
                     page.locator('#source-import-details summary').click()

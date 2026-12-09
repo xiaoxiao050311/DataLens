@@ -54,7 +54,10 @@ function syncSourceFileName() {
   $('source-upload-button').textContent=restoring?'恢复备份':'导入数据';
   $('source-name').placeholder=restoring?'默认使用备份中的名称':'默认使用文件名';
 }
-sourceFile.addEventListener('change',syncSourceFileName);
+sourceFile.addEventListener('change',()=>{
+  syncSourceFileName();
+  if(!busy&&$('source-message').classList.contains('error'))message('');
+});
 async function api(path,options={}) {
   const response=await fetch(path,{cache:'no-store',...options});
   const data=await response.json();
