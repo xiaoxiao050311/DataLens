@@ -392,7 +392,7 @@ def run():
                     page.locator('#source-export-db').click()
                 raw=raw_info.value
                 assert raw.suggested_filename.endswith('.db')
-                assert Path(raw.path()).read_bytes()[:16] == b'SQLite format 3\\x00'
+                assert Path(raw.path()).read_bytes()[:16] == b'SQLite format 3\x00'
                 expect(page.locator('#source-export-dialog')).to_be_hidden()
                 page.locator('#source-export').click()
                 with page.expect_download() as backup_info:
