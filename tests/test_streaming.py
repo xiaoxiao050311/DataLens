@@ -83,6 +83,7 @@ class StreamingTests(unittest.TestCase):
         events=[]
         call=make_call_model(client, verbose=False, model='test', event_sink=events.append)
         state=call({'messages':[{'role':'user','content':'查询'}],'tools':[]})
+        state['database_schema'] = 'CREATE TABLE sample (value INTEGER)'
         async def tool(name, arguments):
             self.assertEqual(name,'run_sql')
             self.assertEqual(arguments,{'query':'SELECT 1'})
