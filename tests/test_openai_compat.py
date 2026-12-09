@@ -83,3 +83,23 @@ async def test_streaming_graph_executes_tools_and_reports_actual_steps():
     assert trace.summary()['usage']['total_tokens'] == 14
     assert trace.summary()['model_calls'] == 2
     assert trace.summary()['tool_calls'] == 1
+
+
+@pytest.mark.parametrize(('base_url','expected_trust_env'), [
+    ('http://127.0.0.1:3425/v1', False),
+    ('http://localhost:3425/v1', False),
+    ('https://provider.example/v1', True),
+])
+def test_openai_client_uses_system_proxy_only_for_remote_endpoints(monkeypatch, base_url, expected_trust_env):
+    actual=httpx.Client
+    options=[]
+    def endpoint(request):
+        return httpx.Response(200,json={'choices':[{'message':{'role':'assistant','content':'ok'}}]})
+    def client_factory(**kwargs):
+        options.append(kwargs)
+        return actual(**kwargs)
+    monkeypatch.setattr(httpx,'Client',client_factory)
+    client=OpenAICompatibleClient(base_url,'test-key','test-model',transport=httpx.MockTransport(endpoint))
+    result=client.create(system='system',messages=[],tools=[],max_tokens=10)
+    assert result.content[0].text=='ok'
+    assert options[-1]['trust_env'] is expected_trust_env

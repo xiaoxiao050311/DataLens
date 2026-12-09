@@ -20,6 +20,15 @@ DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-6"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
+def should_trust_env(base_url: str) -> bool:
+    """Use system proxy settings for remote APIs, but never proxy loopback gateways."""
+    try:
+        hostname = urlsplit(base_url).hostname
+    except ValueError:
+        hostname = None
+    return (hostname or "").lower() not in LOCAL_HOSTS
+
+
 class SettingsError(ValueError):
     """A safe, user-facing configuration error."""
 

@@ -34,7 +34,7 @@ from dotenv import load_dotenv
 from langgraph.graph import END, START, StateGraph
 
 from .sql_result import decode_sql_result, encode_sql_result
-from .model_settings import ModelSettings, LOCAL_HOSTS
+from .model_settings import ModelSettings, LOCAL_HOSTS, should_trust_env
 
 load_dotenv()
 
@@ -127,8 +127,12 @@ def create_llm_client(settings: ModelSettings | None = None, timeout: float = 12
     if not settings.api_key:
         raise RuntimeError("ANTHROPIC_API_KEY is not set. Configure the model in SQL Analyst Agent settings or .env.")
     settings = settings.validated()
+    http_client = None
+    if not should_trust_env(settings.base_url):
+        import httpx
+        http_client = httpx.Client(timeout=timeout, trust_env=False)
     return anthropic.Anthropic(api_key=settings.api_key, base_url=settings.base_url,
-                               timeout=timeout, max_retries=0)
+                               timeout=timeout, max_retries=0, http_client=http_client)
 
 
 # ════════════════════════════════════════════════════════════════════════════

@@ -107,12 +107,32 @@ def test_env_migration_and_discovery_does_not_persist_or_transfer_secrets(tmp_pa
 
 def test_openai_discover_http_models_uses_provider_key_and_deduplicates(monkeypatch):
     actual=httpx.Client
+    options=[]
     def handler(request):
         assert request.method=='GET' and str(request.url)=='https://provider.test/v1/models'
         assert request.headers['authorization']=='Bearer private-key'
         return httpx.Response(200,json={'data':[{'id':'one'},{'id':'two'},{'id':'one'},{'id':None}]})
-    monkeypatch.setattr(httpx,'Client',lambda **kwargs:actual(transport=httpx.MockTransport(handler),**kwargs))
+    def client_factory(**kwargs):
+        options.append(kwargs)
+        return actual(transport=httpx.MockTransport(handler),**kwargs)
+    monkeypatch.setattr(httpx,'Client',client_factory)
     assert discover_models(ModelSettings('openai','https://provider.test/v1','probe','private-key'))==['one','two']
+    assert options[-1]['trust_env'] is True
+
+
+def test_openai_discovery_bypasses_system_proxy_for_loopback_gateway(monkeypatch):
+    actual=httpx.Client
+    options=[]
+    def handler(request):
+        assert str(request.url)=='http://127.0.0.1:3425/v1/models'
+        return httpx.Response(200,json={'data':[{'id':'local-model'}]})
+    def client_factory(**kwargs):
+        options.append(kwargs)
+        return actual(transport=httpx.MockTransport(handler),**kwargs)
+    monkeypatch.setattr(httpx,'Client',client_factory)
+    result=discover_models(ModelSettings('openai','http://127.0.0.1:3425/v1','probe','local-key'))
+    assert result==['local-model']
+    assert options[-1]['trust_env'] is False
 
 
 def test_edit_removes_active_model_and_selects_valid_replacement(tmp_path,env):
