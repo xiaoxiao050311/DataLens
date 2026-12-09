@@ -20,3 +20,21 @@ def test_mcp_server_has_no_implicit_database_when_environment_is_unset(monkeypat
     finally:
         # Keep the imported module stable for other tests in this process.
         server.DB_PATH = original_path
+
+
+def test_mcp_schema_response_has_a_strict_prompt_size_limit(monkeypatch, tmp_path):
+    from sql_agent import server
+
+    db_path = tmp_path / "oversized-schema.db"
+    oversized_default = "x" * (server.MAX_SCHEMA_BYTES + 1024)
+    connection = __import__("sqlite3").connect(db_path)
+    connection.execute(
+        'CREATE TABLE large_schema (value TEXT DEFAULT "' + oversized_default + '")'
+    )
+    connection.commit()
+    connection.close()
+
+    monkeypatch.setattr(server, "DB_PATH", db_path)
+    schema = server.get_schema()
+    assert schema.startswith("Schema Error:")
+    assert "64 KiB" in schema
