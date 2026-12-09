@@ -1,6 +1,7 @@
 """Runtime database selection must never fall back to a bundled business fixture."""
 
 import importlib
+import sqlite3
 
 import pytest
 
@@ -27,9 +28,9 @@ def test_mcp_schema_response_has_a_strict_prompt_size_limit(monkeypatch, tmp_pat
 
     db_path = tmp_path / "oversized-schema.db"
     oversized_default = "x" * (server.MAX_SCHEMA_BYTES + 1024)
-    connection = __import__("sqlite3").connect(db_path)
+    connection = sqlite3.connect(db_path)
     connection.execute(
-        'CREATE TABLE large_schema (value TEXT DEFAULT "' + oversized_default + '")'
+        "CREATE TABLE large_schema (value TEXT DEFAULT '" + oversized_default + "')"
     )
     connection.commit()
     connection.close()
