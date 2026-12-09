@@ -166,6 +166,30 @@ def run():
                     assert abs(pinned['y']) < 1, (route,pinned)
                     assert abs(context_box['y']) < 1, (route,context_box)
                     assert main_locator.evaluate('(el) => el.scrollTop > 0'), route
+                page.set_viewport_size({'width':1920,'height':1080})
+                for route in ('/settings','/sources','/evaluation'):
+                    page.goto(base_url+route)
+                    page.wait_for_timeout(40)
+                    geom = page.evaluate("""() => {
+                        const context = document.querySelector('.context-sidebar').getBoundingClientRect();
+                        const main = document.querySelector('.eval-main').getBoundingClientRect();
+                        const inner = document.querySelector('.eval-main-inner').getBoundingClientRect();
+                        const leftMargin = inner.left - main.left;
+                        const rightMargin = main.right - inner.right;
+                        return {
+                            gapLeft: Math.abs(main.left - context.right),
+                            gapRight: Math.abs(window.innerWidth - main.right),
+                            innerMax: inner.width <= 1480.5,
+                            centered: Math.abs(leftMargin - rightMargin) <= 18,
+                            docOX: document.documentElement.scrollWidth - window.innerWidth,
+                        };
+                    }""")
+                    assert geom['gapLeft'] <= 1 and geom['gapRight'] <= 1, (route, geom)
+                    assert geom['innerMax'] and geom['centered'] and geom['docOX'] <= 0, (route, geom)
+                    if route == '/settings':
+                        page.locator('.settings-main').evaluate('(el) => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event("scroll")); }')
+                        page.wait_for_timeout(40)
+                        expect(page.locator('.settings-context .context-nav a[href="#runtime-section"]')).to_have_attribute('aria-current', 'location')
                 page.set_viewport_size({'width':1536,'height':1024})
                 page.goto(base_url+'/#analysis')
                 expect(page.locator('.session-link')).to_have_count(4)
@@ -547,6 +571,7 @@ def run():
                 assert mobile_chat_scroll.evaluate('(el) => el.scrollHeight > el.clientHeight')
                 assert mobile_chat_scroll.evaluate('(el) => el.scrollTop > 0')
                 assert abs(mobile_rail.bounding_box()['y']) < 1
+                assert page.locator('.app-rail-nav').evaluate('(el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1')
                 mobile_chat_scroll.evaluate("""el => {
                     el.querySelector('[data-test-scroll-filler]')?.remove();
                     el.scrollTop = 0;
@@ -566,7 +591,7 @@ def run():
                     encoded = base64.b64encode(mobile_sidebar).decode()
                     for i in range(0,len(encoded),6000):
                         print('MOBILE_SIDEBAR_SCREENSHOT:'+encoded[i:i+6000])
-                page.get_by_role('link',name='模型设置',exact=True).click()
+                page.get_by_role('link',name='系统设置',exact=True).click()
                 expect(page.get_by_role('heading',name='系统设置',exact=True)).to_be_visible()
                 expect(page.locator('#model-id')).to_have_value('cloud-a\ncloud-b')
                 expect(page.locator('#model-api-key')).to_have_value('')
@@ -602,10 +627,25 @@ def run():
                     page.goto(base_url+route)
                     mobile_rail = page.locator('.app-rail')
                     expect(mobile_rail).to_be_visible()
-                    page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)')
+                    assert page.locator('.app-rail-nav').evaluate('(el) => el.scrollHeight <= el.clientHeight + 1')
+                    main_scrolled = page.locator('.eval-main').evaluate("""(el) => {
+                        if (el.scrollHeight <= el.clientHeight + 2) return true;
+                        el.scrollTop = 120;
+                        return el.scrollTop > 0 && document.documentElement.scrollTop === 0;
+                    }""")
+                    assert main_scrolled, route
                     page.wait_for_timeout(40)
                     pinned = mobile_rail.bounding_box()
                     assert abs(pinned['y']) < 1, (route,pinned)
+                page.set_viewport_size({'width':320,'height':568})
+                for route in ('/','/settings','/sources','/evaluation'):
+                    page.goto(base_url+route)
+                    narrow_rail = page.locator('.app-rail')
+                    expect(narrow_rail).to_be_visible()
+                    assert abs(narrow_rail.bounding_box()['height'] - 60) < 1, route
+                    assert narrow_rail.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1'), route
+                    assert page.locator('.app-rail-nav').evaluate('(el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1'), route
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), route
                 assert not errors, errors
                 browser.close()
             print('Browser smoke passed: desktop 1536×1024 and 1705×901, mobile 390×844, history, search, new chat, follow-up and reload')

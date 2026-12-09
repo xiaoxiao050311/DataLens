@@ -3,6 +3,12 @@
   const path = '/api/model-catalog';
   const form = byId('model-settings-form');
   const settingsContent = document.querySelector('.settings-content');
+  const settingsScrollRoot = document.querySelector('.settings-main') || settingsContent;
+  function resetSettingsScroll() {
+    if (!settingsScrollRoot) return;
+    settingsScrollRoot.scrollTop = 0;
+    settingsScrollRoot.dispatchEvent(new Event('settings:scrollreset'));
+  }
   const defaultProviderSelect = byId('default-provider-select');
   const defaultModelSelect = byId('default-model-select');
   const activateDefaultButton = byId('activate-default-model');
@@ -18,9 +24,10 @@
   const trigger = byId('current-model');
   const defaults = {openai:'https://api.openai.com/v1', anthropic:'https://api.anthropic.com'};
   let catalog = {providers:[],active:null};
-  let loading = true, loadError = '', editing = null, working = false, dirty = false;
+  let loading = true, loadError = '', editing = null, working = false, dirty = false, modelChoosing = false, catalogSeq = 0, catalogPending = 0;
   let discovered = [], selected = new Set(), modelRowsKey = '';
   window.modelSwitchInProgress = false;
+  function syncSwitchLock() { window.modelSwitchInProgress = modelChoosing || catalogPending > 0; }
   window.getSelectedModel = () => catalog.active ? {model_provider_id:catalog.active.provider_id,model_id:catalog.active.model} : {};
   const el = (tag, cls, text) => {
     const result = document.createElement(tag);
@@ -34,9 +41,10 @@
   function editingProvider() { return catalog.providers.find(p => p.id === editing); }
   function refreshControls() {
     const busy = typeof chatState !== 'undefined' && chatState.busy;
-    if (trigger) trigger.disabled = Boolean(busy || window.modelSwitchInProgress);
+    const locked = Boolean(busy || window.modelSwitchInProgress || catalogPending > 0);
+    if (trigger) trigger.disabled = locked;
     const send = byId('send');
-    if (send) send.disabled = Boolean(busy || window.modelSwitchInProgress);
+    if (send) send.disabled = locked;
     if (menu && trigger) menu.querySelectorAll('.model-menu-item').forEach(b => b.disabled = trigger.disabled);
   }
   window.refreshModelControls = refreshControls;
@@ -93,6 +101,10 @@
     }
     renderMenu();
   }
+  function applyWriteCatalog(data) {
+    catalogSeq += 1;
+    applyCatalog(data);
+  }
   function updateSettingsSummary() {
     const runtime = byId('settings-runtime-status');
     if (runtime) runtime.textContent = loading ? '连接中' : loadError ? '连接失败' : '已连接';
@@ -142,21 +154,47 @@
     renderDefaultModels();
     updateSettingsSummary();
   }
-  async function loadCatalog() {
+  async function loadCatalog(preserveDirtyForm = false) {
+    const seq = ++catalogSeq;
     loading = true;
+    catalogPending += 1;
+    syncSwitchLock();
+    if (!form) catalog = {providers:[], active:null};
+    refreshControls();
     renderMenu();
     updateSettingsSummary();
     try {
-      applyCatalog(await request(path,{cache:'no-store'}));
-      if (form) edit(activeProvider()?.id || catalog.providers[0]?.id || null);
+      const data = await request(path,{cache:'no-store'});
+      if (seq !== catalogSeq) return true;
+      applyCatalog(data);
+      if (form && (!preserveDirtyForm || !dirty)) {
+        edit(activeProvider()?.id || catalog.providers[0]?.id || null);
+      }
       return true;
     } catch(error) {
+      if (seq !== catalogSeq) return false;
       loading = false;
       loadError = error.message;
+      if (!form) {
+        catalog = {providers:[], active:null};
+        const statusDot = byId('settings-nav-status');
+        if (statusDot) statusDot.className = 'model-dot';
+        const currentName = byId('current-model-name');
+        if (currentName) currentName.textContent = '选择模型';
+        if (trigger) {
+          trigger.title = '配置或选择模型';
+          const dot = trigger.querySelector('.model-dot');
+          if (dot) dot.className = 'model-dot';
+        }
+      }
       renderMenu();
       updateSettingsSummary();
-      if (form) edit(null);
+      if (form && (!preserveDirtyForm || !dirty)) edit(null);
       return false;
+    } finally {
+      catalogPending = Math.max(0, catalogPending - 1);
+      syncSwitchLock();
+      refreshControls();
     }
   }
   function setMenu(open) {
@@ -171,17 +209,19 @@
   async function choose(p, model) {
     if (!trigger || window.modelSwitchInProgress || trigger.disabled) return;
     if (activeMatch(p,model)) {setMenu(false);return;}
-    window.modelSwitchInProgress = true;
+    modelChoosing = true;
+    syncSwitchLock();
     refreshControls();
     try {
-      applyCatalog(await request(path+'/active',jsonOptions('PUT',{provider_id:p.id,model})));
+      applyWriteCatalog(await request(path+'/active',jsonOptions('PUT',{provider_id:p.id,model})));
       setMenu(false);
       byId('question').focus();
     } catch(error) {
       loadError = error.message;
       renderMenu();
     } finally {
-      window.modelSwitchInProgress = false;
+      modelChoosing = false;
+      syncSwitchLock();
       refreshControls();
     }
   }
@@ -195,7 +235,11 @@
     });
   }
 
-  if (!form) { loadCatalog(); return; }
+  if (!form) {
+    loadCatalog();
+    window.addEventListener('pageshow', (event) => { if (event.persisted) loadCatalog(true); });
+    return;
+  }
 
   function message(text,style='') {
     feedback.textContent = text;
@@ -346,7 +390,7 @@
         button.append(dot);
       }
       button.disabled=working;
-      button.addEventListener('click',()=>{if(!working&&canDiscard()) edit(p.id);});
+      button.addEventListener('click',()=>{if(!working&&canDiscard()){edit(p.id);resetSettingsScroll();}});
       list.append(button);
     }
   }
@@ -371,10 +415,9 @@
     message('');
     renderProviders();
     updateFields();
-    if (settingsContent) settingsContent.scrollTop=0;
   }
   function canDiscard() {return !dirty || window.confirm('当前修改还未保存，确定放弃这些修改吗？');}
-  byId('add-provider').addEventListener('click',()=>{if(!working&&canDiscard())edit(null);});
+  byId('add-provider').addEventListener('click',()=>{if(!working&&canDiscard()){edit(null);resetSettingsScroll();}});
   byId('toggle-batch-models').addEventListener('click',()=>{
     const open=byId('batch-model-editor').hidden;
     setBatchEditor(open);
@@ -409,7 +452,7 @@
     try{
       const data=await request(path+'/provider',jsonOptions('PUT',body));
       const id=editing||data.providers.find(p=>!previous.has(p.id))?.id;
-      applyCatalog(data);
+      applyWriteCatalog(data);
       edit(id);
       message('供应商已保存，可以在聊天框切换其中的模型。');
     }catch(error){message(error.message,'error');}
@@ -426,7 +469,7 @@
     setWorking(true);
     defaultMessage('正在更新默认模型…','pending');
     try {
-      applyCatalog(await request(path+'/active',jsonOptions('PUT',{provider_id:provider.id,model})));
+      applyWriteCatalog(await request(path+'/active',jsonOptions('PUT',{provider_id:provider.id,model})));
       defaultMessage('默认模型已更新。','success');
     } catch(error) {
       defaultMessage(error.message,'error');
@@ -439,7 +482,7 @@
     if(working||!p||!window.confirm('确定删除供应商「'+p.name+'」及其 '+p.models.length+' 个模型？历史会话不会删除。'))return;
     setWorking(true);
     try{
-      applyCatalog(await request(path+'/provider/'+encodeURIComponent(p.id),{method:'DELETE'}));
+      applyWriteCatalog(await request(path+'/provider/'+encodeURIComponent(p.id),{method:'DELETE'}));
       edit(activeProvider()?.id||catalog.providers[0]?.id||null);
       message('已删除供应商。');
     }catch(error){message(error.message,'error');}
@@ -512,4 +555,5 @@
     message('已添加 '+count+' 个选中模型，请点击保存供应商。');
   });
   loadCatalog();
+  window.addEventListener('pageshow', (event) => { if (event.persisted && !dirty && !working) loadCatalog(true); });
 })();

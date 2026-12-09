@@ -13,7 +13,7 @@
   <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="e-source" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
     <symbol id="e-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></symbol>
-    <symbol id="e-chat" viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></symbol>
+    <symbol id="e-chat" viewBox="0 0 24 24"><path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/></symbol>
     <symbol id="e-eval" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12l2 2 4-4M8 17h8"/></symbol>
     <symbol id="e-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v7c0 5-8 8-8 8s-8-3-8-8V6zM8 12l3 3 5-6"/></symbol>
     <symbol id="e-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="7.2"/><path d="m16 16 5 5"/></symbol>
@@ -36,7 +36,7 @@
         <a class="app-rail-link" href="/sources" title="数据源管理" aria-label="数据源管理"><svg><use href="#e-source"/></svg></a>
         <a class="app-rail-link" href="/evaluation" title="模型评估" aria-label="模型评估" aria-current="page"><svg><use href="#e-eval"/></svg></a>
       </nav>
-      <div class="app-rail-bottom"><a class="app-rail-button" href="/settings" title="模型设置" aria-label="模型设置"><svg><use href="#e-settings"/></svg></a></div>
+      <div class="app-rail-bottom"><a class="app-rail-button" href="/settings" title="系统设置" aria-label="系统设置"><svg><use href="#e-settings"/></svg><span id="settings-nav-status" class="model-dot" data-shell-model-status aria-hidden="true"></span></a></div>
     </aside>
     <aside class="context-sidebar eval-context" aria-label="评估历史">
       <div class="eval-history-heading"><h2>评估历史</h2><span id="eval-history-count">0</span></div>
@@ -55,6 +55,7 @@
       <p id="eval-history-empty" class="eval-history-empty">暂无历史报告</p>
     </aside>
     <main class="eval-main">
+      <div class="eval-main-inner">
       <header class="eval-header">
         <div><div class="breadcrumb">工作台 <span>/</span> 模型评估</div><div class="title-row"><h1>模型评估中心</h1></div><p>对比 Text-to-SQL 表现，追踪每次运行的 SQL 证据与安全回归。</p></div>
         <div class="export-actions" id="eval-exports" hidden><span><svg><use href="#e-download"/></svg>导出报告</span><a id="eval-export-json" class="secondary" href="#" download>JSON</a><a id="eval-export-md" class="secondary" href="#" download>Markdown</a></div>
@@ -177,6 +178,7 @@
         </div>
       </section>
       <footer class="eval-foot">评估仅使用你导入的数据源与确认的测试集；没有参考标准的指标显示 N/A。评分过程不使用 LLM 裁判。</footer>
+      </div>
     </main>
   </div>
   <dialog id="eval-dataset-dialog" class="confirm-dialog" aria-labelledby="eval-dataset-dialog-title">

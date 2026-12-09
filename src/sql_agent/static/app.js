@@ -8,7 +8,6 @@ function showPage() {
     analysisLink.classList.add('active');
     analysisLink.setAttribute('aria-current', 'page');
   }
-  document.title = 'SQL Analyst Agent · AI 数据分析';
 }
 window.addEventListener('hashchange', showPage);
 showPage();
