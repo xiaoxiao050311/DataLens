@@ -27,11 +27,13 @@ def test_mcp_schema_response_has_a_strict_prompt_size_limit(monkeypatch, tmp_pat
     from sql_agent import server
 
     db_path = tmp_path / "oversized-schema.db"
-    oversized_default = "x" * (server.MAX_SCHEMA_BYTES + 1024)
     connection = sqlite3.connect(db_path)
-    connection.execute(
-        "CREATE TABLE large_schema (value TEXT DEFAULT '" + oversized_default + "')"
-    )
+    # Keep each CREATE TABLE statement below SQLite's SQL length limit while
+    # making the aggregate schema exceed the prompt budget.
+    for index in range(1600):
+        connection.execute(
+            f'CREATE TABLE "schema_table_{index:04d}" ("id" INTEGER)'
+        )
     connection.commit()
     connection.close()
 
