@@ -293,6 +293,12 @@ def make_execute_tools(tool_runner: ToolRunner, verbose: bool = True, event_sink
                 skip_reason = "INVALID_ARGUMENTS"
                 result = "Error: run_sql requires a query string. Correct the tool arguments."
                 sql_retry_count += 1
+            elif tool_name == "run_sql" and schema_failed:
+                skip_reason = "SCHEMA_UNAVAILABLE"
+                result = "Error: The selected database schema could not be read. SQL execution is disabled for this request."
+            elif tool_name == "run_sql" and not new_schema.strip():
+                skip_reason = "SCHEMA_REQUIRED"
+                result = "Error: Call get_schema successfully before running SQL. Do not guess table or column names."
 
             if skip_reason:
                 is_error = True
