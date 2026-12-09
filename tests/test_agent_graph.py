@@ -469,35 +469,6 @@ async def test_run_sql_requires_successful_schema_before_execution():
     assert any(e.get("error_code") == "SCHEMA_UNAVAILABLE" for e in events)
 
 
-async def test_run_sql_is_not_allowed_before_schema_is_loaded():
-    from sql_agent.agent import make_execute_tools
-
-    calls, events = [], []
-
-    async def runner(name, arguments):
-        calls.append(name)
-        return "unexpected"
-
-    execute = make_execute_tools(runner, verbose=False, event_sink=events.append)
-    state = {
-        "messages": [{"role": "assistant", "content": [
-            ToolUseBlock("run_sql", {"query": "SELECT 1"}, "query"),
-        ]}],
-        "database_schema": "",
-        "schema_failed": False,
-        "sql_retry_count": 0,
-        "tool_call_count": 0,
-        "sql_blocked": False,
-        "sql_requested": False,
-    }
-    result = await execute(state)
-
-    assert calls == []
-    assert result["tool_call_count"] == 0
-    assert result["messages"][0]["content"][0]["is_error"] is True
-    assert any(e.get("error_code") == "SCHEMA_REQUIRED" for e in events)
-
-
 
 async def test_run_sql_requires_successful_schema_discovery_before_dispatch():
     calls, events = [], []
