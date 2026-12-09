@@ -1,7 +1,22 @@
 """Standalone system settings page and cross-workspace navigation."""
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
+
 from fastapi.testclient import TestClient
 
 from sql_agent.web import create_app
+
+
+class ScriptReferences(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.sources = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            src = dict(attrs).get("src")
+            if src:
+                self.sources.append(src)
 
 
 def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_path):
@@ -19,8 +34,16 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'id="settings-runtime-status"' in html
         assert 'id="settings-nav-status"' in html
         assert 'model-settings-dialog' not in html
-        assert '/static/settings-page.js?v=1.9.2' in html
-        assert '/static/settings.js?v=1.9.3' in html
+        parser = ScriptReferences()
+        parser.feed(html)
+        for path in ('/static/settings-page.js', '/static/settings.js'):
+            references = [src for src in parser.sources if urlsplit(src).path == path]
+            assert len(references) == 1
+            assert urlsplit(references[0]).query.startswith('v=')
+            asset = client.get(references[0])
+            assert asset.status_code == 200
+            assert 'javascript' in asset.headers['content-type']
+            assert asset.content.strip()
 
 
 def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
