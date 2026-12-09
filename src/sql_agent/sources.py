@@ -253,8 +253,11 @@ class SourceStore:
             if not re.fullmatch(r'[a-f0-9]{32}', source_id or ''):
                 raise SourceNotFound('数据源不存在。')
             directory = self.root / source_id
-            if directory.is_symlink():
-                raise SourceNotFound('数据源不存在。')
+            if directory.is_symlink() or any(
+                (directory / name).is_symlink()
+                for name in ('data.db', 'meta.json', 'profile.json')
+            ):
+                raise SourceNotFound('数据源不存在或文件路径无效。')
             if not (directory / 'data.db').is_file() or not (directory / 'meta.json').is_file():
                 deleted = self.deleted_meta(source_id)
                 if deleted:
@@ -357,9 +360,13 @@ class SourceStore:
     def _write_profile(path, profile):
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        temp = path.with_suffix(path.suffix + '.tmp')
-        temp.write_text(json.dumps(profile, ensure_ascii=False), encoding='utf-8')
-        temp.replace(path)
+        temp = path.with_name(path.name + '.' + uuid4().hex + '.tmp')
+        try:
+            with temp.open('x', encoding='utf-8') as handle:
+                json.dump(profile, handle, ensure_ascii=False)
+            temp.replace(path)
+        finally:
+            temp.unlink(missing_ok=True)
 
     @staticmethod
     def _public_profile(profile, source_id):
@@ -513,9 +520,13 @@ class SourceStore:
             if archived is not None:
                 meta['archived'] = archived
             path = self.root / source_id / 'meta.json'
-            temp = path.with_suffix('.tmp')
-            temp.write_text(json.dumps(meta,ensure_ascii=False),encoding='utf-8')
-            temp.replace(path)
+            temp = path.with_name(path.name + '.' + uuid4().hex + '.tmp')
+            try:
+                with temp.open('x', encoding='utf-8') as handle:
+                    json.dump(meta, handle, ensure_ascii=False)
+                temp.replace(path)
+            finally:
+                temp.unlink(missing_ok=True)
             return meta
 
     def preview(self, source_id, table):

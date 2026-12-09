@@ -454,3 +454,27 @@ def test_interrupted_delete_never_restores_partial_source(tmp_path, monkeypatch)
     assert not (store.root / ('.deleting-' + source_id)).exists()
     assert reopened.list() == []
 
+
+
+def test_managed_source_rejects_linked_internal_files(tmp_path):
+    import pytest
+
+    store = SourceStore(tmp_path / "sources")
+    for filename in ("data.db", "meta.json", "profile.json"):
+        source = store.import_file("metrics.csv", b"value\n1\n2\n")
+        internal = store.root / source["id"] / filename
+        outside = tmp_path / (source["id"] + "-" + filename)
+        internal.rename(outside)
+        original = outside.read_bytes()
+        try:
+            internal.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            pytest.skip("Creating symlinks is unavailable in this environment")
+        with pytest.raises(SourceNotFound):
+            store.resolve(source["id"], allow_archived=True)
+        with pytest.raises(SourceNotFound):
+            store.profile(source["id"])
+        with pytest.raises(SourceNotFound):
+            store.delete(source["id"])
+        assert outside.read_bytes() == original
+        assert source["id"] not in {item["id"] for item in store.list()}

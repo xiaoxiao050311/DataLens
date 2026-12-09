@@ -296,3 +296,16 @@ def test_history_pagination_and_delete_session_isolated(tmp_path):
         assert client.delete('/api/conversations/' + session).status_code == 404
         assert client.get('/api/conversations/' + session).status_code == 404
         assert client.get('/api/history').json() == [other]
+
+
+def test_private_api_error_responses_are_not_cacheable(tmp_path):
+    with TestClient(create_app(tmp_path / 'history.db'), base_url='http://localhost') as client:
+        cases = [
+            client.get('/api/sources', headers={'Origin': 'https://foreign.example'}),
+            client.get('/api/history', headers={'Host': 'foreign.example'}),
+            client.get('/api/conversations/missing'),
+            client.post('/api/query', json={}),
+            client.put('/api/model-catalog/provider', json={}),
+        ]
+        assert [r.status_code for r in cases] == [403, 403, 404, 422, 422]
+        assert all(r.headers.get('cache-control') == 'no-store' for r in cases)

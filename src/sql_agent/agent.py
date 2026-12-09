@@ -142,13 +142,20 @@ def _stdio_transport(db_path: Path | None = None):
     """Launch `server.py` as a module so its package-relative imports resolve."""
     from fastmcp.client.transports import StdioTransport
 
-    env = dict(os.environ)
-    if db_path is not None:
-        env["SQL_AGENT_DB"] = str(Path(db_path).expanduser().resolve())
-    elif env.get("SQL_AGENT_DB"):
-        env["SQL_AGENT_DB"] = str(Path(env["SQL_AGENT_DB"]).expanduser().resolve())
-    existing = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = f"{SRC_DIR}{os.pathsep}{existing}" if existing else str(SRC_DIR)
+    # The SQL subprocess needs no model credentials, proxy credentials or
+    # arbitrary parent environment variables. Keep platform runtime essentials.
+    runtime_keys = {
+        "PATH", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT",
+        "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA",
+        "TEMP", "TMP", "TMPDIR", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE",
+        "USER", "USERNAME", "LOGNAME", "SHELL", "TERM",
+        "PYTHONUTF8", "PYTHONIOENCODING",
+    }
+    env = {key: value for key, value in os.environ.items() if key.upper() in runtime_keys}
+    selected = db_path if db_path is not None else os.environ.get("SQL_AGENT_DB")
+    if selected:
+        env["SQL_AGENT_DB"] = str(Path(selected).expanduser().resolve())
+    env["PYTHONPATH"] = str(SRC_DIR)
     return StdioTransport(
         command=sys.executable,
         args=["-m", "sql_agent.server"],

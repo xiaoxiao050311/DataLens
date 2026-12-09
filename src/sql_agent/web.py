@@ -14,10 +14,11 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field, SecretStr
 import httpx
 
@@ -212,6 +213,13 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
 
     app = FastAPI(title='SQL Analyst Agent', lifespan=lifespan)
 
+    @app.exception_handler(StarletteHTTPException)
+    async def private_http_error(request: Request, exc: StarletteHTTPException):
+        response = await http_exception_handler(request, exc)
+        if request.url.path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'no-store'
+        return response
+
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
         if request.url.path.startswith(('/api/model-settings', '/api/model-catalog', '/api/evaluation', '/api/sources')):
@@ -220,8 +228,12 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                        else '模型配置格式不正确，请检查输入。')
             if request.url.path.startswith('/api/sources'):
                 message = '数据源请求格式不正确。'
-            return JSONResponse(status_code=422, content={'detail': message})
-        return await request_validation_exception_handler(request, exc)
+            return JSONResponse(status_code=422, content={'detail': message},
+                                headers={'Cache-Control': 'no-store'})
+        response = await request_validation_exception_handler(request, exc)
+        if request.url.path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'no-store'
+        return response
 
     def resolve_settings(body: ModelConfiguration):
         try:

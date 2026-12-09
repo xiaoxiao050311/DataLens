@@ -542,3 +542,29 @@ async def test_agent_analyzes_imported_bank_marketing_data_through_real_mcp(tmp_
     assert state["query_results"][0]["status"] == "success"
     assert state["query_results"][0]["rows"] == [[200]]
     assert "200 records" in extract_final_text(state)
+
+
+def test_mcp_transport_uses_minimal_environment(monkeypatch, tmp_path):
+    from fastmcp.client import transports
+
+    captured = {}
+
+    def transport(**kwargs):
+        captured.update(kwargs)
+        return kwargs
+
+    monkeypatch.setattr(transports, "StdioTransport", transport)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "private-anthropic")
+    monkeypatch.setenv("OPENAI_API_KEY", "private-openai")
+    monkeypatch.setenv("CUSTOM_ACCESS_TOKEN", "private-custom")
+    monkeypatch.setenv("HTTPS_PROXY", "http://user:secret@proxy.invalid")
+    monkeypatch.setenv("PYTHONPATH", "unrelated-python-path")
+    monkeypatch.setenv("SQL_AGENT_DB", str(tmp_path / "wrong.db"))
+    selected = tmp_path / "selected.db"
+    agent_module._stdio_transport(selected)
+    env = captured["env"]
+    assert env["SQL_AGENT_DB"] == str(selected.resolve())
+    assert env["PYTHONPATH"] == str(agent_module.SRC_DIR)
+    assert not {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CUSTOM_ACCESS_TOKEN", "HTTPS_PROXY"} & env.keys()
+    agent_module._stdio_transport()
+    assert captured["env"]["SQL_AGENT_DB"] == str((tmp_path / "wrong.db").resolve())
