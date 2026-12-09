@@ -120,7 +120,7 @@ def csv_rows(data):
             raise SourceError('CSV 编码不支持，请保存为 UTF-8 或 GB18030。') from None
     sample = decoded[:65_536]
     try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t|")
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
     except csv.Error:
         dialect = csv.excel
     return csv.reader(io.StringIO(decoded, newline=''), dialect, strict=True)
