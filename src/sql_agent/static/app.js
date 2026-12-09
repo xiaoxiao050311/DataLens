@@ -158,7 +158,8 @@ const queryErrorLabels = {
   TIMEOUT:'执行超时', DB_UNAVAILABLE:'数据库不可用', DB_BUSY:'数据库繁忙',
   TOOL_UNAVAILABLE:'查询工具不可用', INVALID_TOOL_RESPONSE:'工具响应无效',
   NON_RETRYABLE:'不可重试，已跳过', RETRY_BUDGET:'重试次数已达上限',
-  TOOL_BUDGET:'工具调用次数已达上限', UNKNOWN_TOOL:'未知工具', INVALID_ARGUMENTS:'工具参数不正确'
+  TOOL_BUDGET:'工具调用次数已达上限', UNKNOWN_TOOL:'未知工具', INVALID_ARGUMENTS:'工具参数不正确',
+  SCHEMA_REQUIRED:'需先读取数据结构', SCHEMA_UNAVAILABLE:'数据结构不可用'
 };
 function queryErrorLabel(code) {
   return Object.hasOwn(queryErrorLabels,code) ? queryErrorLabels[code] : '查询失败';
