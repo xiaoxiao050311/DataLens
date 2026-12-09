@@ -37,6 +37,11 @@ def _text(value: Any, limit: int) -> str | None:
     return value[:limit] if value else None
 
 
+def _schema_name(value: Any) -> str | None:
+    # SQLite identifiers are exact, including spaces and punctuation.
+    return value if isinstance(value, str) and 1 <= len(value) <= 100 else None
+
+
 def _field_entry(table: dict[str, Any], column: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     semantic = column.get("semantic")
     if not isinstance(semantic, dict):
@@ -58,8 +63,8 @@ def _field_entry(table: dict[str, Any], column: dict[str, Any]) -> tuple[int, di
         effective_role = None
 
     entry: dict[str, Any] = {
-        "table": _text(table.get("name"), 100) or "",
-        "column": _text(column.get("name"), 64) or "",
+        "table": _schema_name(table.get("name")) or "",
+        "column": _schema_name(column.get("name")) or "",
         "storage_type": (_text(column.get("storage_type") or column.get("type"), 32) or "unknown").upper(),
         "status": effective_status,
     }
@@ -109,13 +114,13 @@ def build_semantic_context(
     for table in profile["tables"]:
         if not isinstance(table, dict):
             continue
-        if not _text(table.get("name"), 100):
+        if not _schema_name(table.get("name")):
             continue
         columns = table.get("columns")
         if not isinstance(columns, list):
             continue
         for column in columns:
-            if not isinstance(column, dict) or not _text(column.get("name"), 64):
+            if not isinstance(column, dict) or not _schema_name(column.get("name")):
                 continue
             priority, entry = _field_entry(table, column)
             candidates.append((priority, order, entry))

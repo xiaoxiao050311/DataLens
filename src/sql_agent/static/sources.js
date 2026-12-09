@@ -150,7 +150,7 @@ function profileMetric(label,value,detail){
 function profilePendingCounts(fields,tableName){
   let pending=0,unclassified=0;
   for(const field of fields){
-    const draft=profileDrafts.get(tableName+'::'+field.name);
+    const draft=profileDrafts.get(JSON.stringify([tableName,field.name]));
     const roleDraft=draft?.role!==undefined&&draft?.role!==null;
     if(roleDraft)continue;
     if(field.semantic?.status==='needs_confirmation')pending++;
@@ -226,7 +226,7 @@ function renderProfile(profile,tableName){
     for(const [value,label] of Object.entries(semanticRoles)){
       const option=el('option',label);option.value=value;roleSelect.append(option);
     }
-    const key=tableName+'::'+field.name;
+    const key=JSON.stringify([tableName,field.name]);
     const draft=profileDrafts.get(key);
     let roleConfirmed=draft?.role!==undefined&&draft?.role!==null
       || semantic.role!==undefined&&semantic.role!==null;

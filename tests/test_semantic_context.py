@@ -127,3 +127,12 @@ def test_empty_or_invalid_profile_returns_no_context():
     assert build_semantic_context(None) == ""
     assert build_semantic_context({"tables": []}) == ""
     assert build_semantic_context({"tables": "invalid"}) == ""
+
+
+def test_sqlite_identifiers_are_preserved_without_truncation():
+    table = ' table::name '
+    column = ' ' + 'a' * 80 + '::field '
+    context = build_semantic_context({'tables': [{'name': table, 'columns': [{'name': column}]}]})
+    field = payload(context)['fields'][0]
+    assert field['table'] == table
+    assert field['column'] == column

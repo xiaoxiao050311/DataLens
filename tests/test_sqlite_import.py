@@ -134,3 +134,21 @@ async def test_sqlite_real_mcp_readonly(tmp_path):
     rejected = decode_sql_result(await mcp_tool_runner('run_sql', {'query':'DELETE FROM child'}, path))
     assert rejected['status'] == 'error'
     assert path.read_bytes() == data
+
+
+def test_sqlite_long_identifiers_can_be_confirmed(tmp_path):
+    table = ' table::name '
+    field = ' ' + 'a' * 80 + '::field '
+    p = tmp_path / 'quoted.db'
+    with closing(sqlite3.connect(p)) as db, db:
+        db.execute(f'CREATE TABLE "{table}" ("{field}" INTEGER)')
+        db.execute(f'INSERT INTO "{table}" VALUES (8)')
+    with TestClient(create_app(tmp_path/'history.db'), base_url='http://127.0.0.1') as c:
+        r = c.post('/api/sources/import?filename=quoted.db', content=p.read_bytes(),
+                   headers={'Content-Type':'application/octet-stream'})
+        assert r.status_code == 201, r.text
+        sid = r.json()['id']
+        saved = c.put(f'/api/sources/{sid}/semantics', json={'updates': [
+            {'table': table, 'column': field, 'role': 'measure', 'aggregation': 'sum'}]})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()['tables'][0]['columns'][0]['name'] == field
