@@ -137,8 +137,9 @@ async def test_public_penguin_data_converted_to_related_tables(tmp_path, format)
         obs = workbook.active
         obs.title = "observations"
         obs.append(["observation_id", "species_id", "bill_length_mm"])
-        for row in measurements:
-            obs.append(row)
+        for observation_id, species_id, bill_length_mm in measurements:
+            # Exercise the common missing-value sentinel in XLSX numeric columns.
+            obs.append([observation_id, species_id, "NA" if bill_length_mm is None else bill_length_mm])
         ref = workbook.create_sheet("species")
         ref.append(["species_id", "species_name"])
         for row in lookup:
