@@ -72,3 +72,32 @@ jobs:
       - name: Windows CLI safety regression
         run: |
           python -m sql_agent.evaluation --guardrails-only
+
+  windows-python313:
+    name: Windows cold start (Python 3.13.7)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.7"
+          cache: pip
+      - name: Create the project virtual environment and install dependencies
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
+          & ".\.venv\Scripts\python.exe" -m pip install -r requirements.txt
+          & ".\.venv\Scripts\python.exe" -m pip install -e .
+          & ".\.venv\Scripts\python.exe" -m pip check
+      - name: Full Python test suite
+        shell: pwsh
+        run: '& ".\.venv\Scripts\python.exe" -m pytest'
+      - name: Test visualization data model
+        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+      - name: Windows CLI safety regression
+        shell: pwsh
+        run: '& ".\.venv\Scripts\python.exe" -m sql_agent.evaluation --guardrails-only'
+      - name: Cold-start the actual Windows launcher
+        shell: pwsh
+        run: '& ".\.venv\Scripts\python.exe" -m pip show sql-analyst-agent; pwsh -NoProfile -File tests/windows_startup_smoke.ps1'
