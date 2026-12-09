@@ -38,6 +38,7 @@ DB_PATH = Path(os.environ["SQL_AGENT_DB"]).expanduser().resolve() if os.environ.
 
 MAX_ROWS = 100
 MAX_RESULT_BYTES = 256 * 1024
+MAX_SCHEMA_BYTES = 64 * 1024
 MAX_SQLITE_LENGTH = 512 * 1024
 QUERY_TIMEOUT_SECONDS = 8
 BUSY_TIMEOUT_SECONDS = 1
@@ -96,10 +97,24 @@ def get_schema() -> str:
         return "Schema Error: Selected database is unavailable."
     try:
         rows = conn.execute(
-            "SELECT sql FROM sqlite_master "
-            "WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-        ).fetchall()
-        schema = "\n\n".join(r[0] for r in rows if r[0])
+            "SELECT name, sql FROM sqlite_master "
+            "WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        )
+        parts = []
+        schema_bytes = 0
+        for _, definition in rows:
+            if not definition:
+                continue
+            definition_bytes = len(definition.encode("utf-8"))
+            next_size = schema_bytes + (2 if parts else 0) + definition_bytes
+            if next_size > MAX_SCHEMA_BYTES:
+                return (
+                    "Schema Error: Database schema exceeds the 64 KiB prompt limit. "
+                    "Reduce the number or complexity of table definitions before analysis."
+                )
+            parts.append(definition)
+            schema_bytes = next_size
+        schema = "\n\n".join(parts)
         # Never hand the model an empty string -- it will invent column names.
         return schema or "No tables found in the selected database."
     except sqlite3.Error:
