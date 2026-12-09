@@ -69,6 +69,9 @@ async def test_public_csv_datasets_import_profile_and_execute_through_real_mcp(t
         assert source["row_count"] == case["expected_rows"]
         assert source["table_count"] == 1
         assert len(source["tables"][0]["columns"]) >= len(case["schema_fields"])
+        profile = store.profile(source["id"])
+        assert profile["tables"][0]["row_count"] == case["expected_rows"]
+        assert profile["tables"][0]["column_count"] == len(source["tables"][0]["columns"])
 
         schema = await mcp_tool_runner("get_schema", {}, db_path)
         assert schema.startswith("CREATE TABLE")
