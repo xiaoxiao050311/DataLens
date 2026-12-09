@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>模型评估 · SQL Analyst Agent</title>
-  <link rel="stylesheet" href="/static/evaluation.css?v=1.9.13">
+  <link rel="stylesheet" href="/static/evaluation.css?v=1.9.14">
   <link rel="stylesheet" href="/static/shell.css?v=1.9.9">
-  <script defer src="/static/evaluation.js?v=1.9.13"></script>
+  <script defer src="/static/evaluation.js?v=1.9.14"></script>
   <script defer src="/static/shell.js?v=1.9.3"></script>
 </head>
 <body>
@@ -72,8 +72,12 @@
             <div class="field-foot"><a href="/settings">前往系统设置配置模型 <span aria-hidden="true">↗</span></a><span>最多选择 4 个模型</span></div>
           </div>
           <div class="config-column">
-            <div class="field-head"><h3>自定义测试集</h3></div>
-            <p class="hint">选择已创建的自定义测试集；没有参考标准的测试题只统计执行成功率和耗时。</p>
+            <div class="field-head"><h3>测试数据</h3><a href="/sources" class="text-button">管理数据源 ↗</a></div>
+            <div class="eval-source-switcher">
+              <span class="source-switch-label">当前数据源</span>
+              <button id="eval-source-switch" class="source-switch-button field" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="eval-source-menu">选择数据源 ▾</button>
+              <div id="eval-source-menu" class="source-switch-menu" hidden></div>
+            </div>
             <div class="dataset-manager">
               <div class="dataset-select-row">
                 <label class="visually-hidden" for="eval-dataset-select">选择自定义测试集</label>
@@ -175,7 +179,7 @@
     <div class="dialog-header"><h2 id="eval-dataset-dialog-title">新建测试集</h2><button type="button" class="icon-btn" data-close="eval-dataset-dialog" aria-label="关闭"><svg><use href="#e-close"/></svg></button></div>
     <div class="dialog-body dataset-form"><p id="eval-dataset-error" class="notice" role="alert" hidden></p>
       <label>测试集名称<input id="eval-dataset-name" class="field" maxlength="80" placeholder="例如：生产数据回归集"></label>
-      <label>绑定数据源<select id="eval-dataset-source" class="field"></select></label>
+      <div class="dataset-bound-source">数据源：<strong id="eval-dataset-source-name"></strong></div>
       <label>描述（可选）<textarea id="eval-dataset-description" class="field" rows="2" maxlength="500" placeholder="记录测试集用途"></textarea></label>
     </div>
     <div class="dialog-actions"><button class="secondary" type="button" data-close="eval-dataset-dialog">取消</button><button id="eval-dataset-save" class="primary" type="button">保存</button></div>

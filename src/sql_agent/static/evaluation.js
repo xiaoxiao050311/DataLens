@@ -9,7 +9,7 @@
   };
   const state = {
     catalog:null, selected:new Map(), cases:[], safetyCases:[], custom:new Set(),
-    sources:[], datasets:[], dataset:null, preview:null, editingCaseId:null, editingDatasetId:null,
+    sources:[], sourceId:null, datasets:[], dataset:null, caseSelections:new Map(), preview:null, editingCaseId:null, editingDatasetId:null,
     historySelection:new Set(), run:null, activeRun:null, history:[], selectedHistoryId:null,
     mode:'live', busy:false, historyBusy:false, historyDeleting:false, followRun:true, datasetGeneration:0, dialogGeneration:0, pollBusy:false, generation:0, safetyCount:0, maxModels:4,
     comparisonSort:{key:'overall',direction:'desc'}
@@ -54,7 +54,8 @@
     $('eval-start').disabled = locked || stale || pending || !state.selected.size || !chosen.length;
     $('eval-safety-start').disabled = locked;
     $('eval-refresh-models').disabled = locked;
-    $('eval-dataset-select').disabled = locked || !state.datasets.length;
+    $('eval-source-switch').disabled = locked || !state.sources.length;
+    $('eval-dataset-select').disabled = locked || !state.datasets.some(d=>d.source_id===state.sourceId);
     $('eval-dataset-create').disabled = locked || !state.sources.length;
     $('eval-dataset-rename').disabled = locked || !state.dataset;
     $('eval-dataset-duplicate').disabled = locked || !state.dataset || !state.dataset.source_available || state.dataset.source_archived;
@@ -124,17 +125,53 @@
     return state.cases.filter(c => category === 'all' || c.category === category);
   }
 
+  const sourceName = id => state.sources.find(source => source.id === id)?.name || '未选择';
+  function closeSourceMenu() {
+    $('eval-source-menu').hidden = true;
+    $('eval-source-switch').setAttribute('aria-expanded','false');
+  }
+  function renderSourceSwitcher() {
+    const button=$('eval-source-switch'),menu=$('eval-source-menu');
+    button.textContent = state.sourceId ? sourceName(state.sourceId)+' ▾' : '选择数据源 ▾';
+    button.title=state.sourceId?sourceName(state.sourceId):'选择已导入的数据源';
+    menu.replaceChildren();
+    for(const source of state.sources) {
+      const option=make('button', source.name, 'source-switch-option');
+      option.type='button';
+      option.dataset.sourceId=source.id;
+      option.setAttribute('aria-pressed',String(state.sourceId===source.id));
+      if (source.id===state.sourceId) option.classList.add('selected');
+      option.addEventListener('click',async()=>{
+        closeSourceMenu();
+        await switchSource(source.id);
+      });
+      menu.append(option);
+    }
+    const manage=make('a','前往数据源管理 ↗','source-switch-manage');manage.href='/sources';
+    menu.append(manage);
+  }
+  function matchingDatasets() {
+    return state.datasets.filter(item=>item.source_id===state.sourceId);
+  }
+  async function switchSource(id) {
+    if (!state.sources.some(source=>source.id===id)) return;
+    if (state.sourceId===id) return;
+    state.sourceId=id;
+    renderSourceSwitcher();
+    await loadDataset(matchingDatasets()[0]?.id||'');
+    notice('');
+  }
   function renderDatasetSelector() {
     const select = $('eval-dataset-select');
-    const previous = state.dataset?.id || select.value;
-    select.replaceChildren(make('option','选择自定义测试集'));
-    select.options[0].value = '';
-    for (const item of state.datasets) {
+    const previous = state.dataset?.source_id===state.sourceId ? state.dataset?.id : select.value;
+    select.replaceChildren(make('option','选择测试集'));
+    select.options[0].value='';
+    for (const item of matchingDatasets()) {
       const option = make('option', item.name + (item.stale ? ' · 已过期' : ''));
       option.value = item.id;
       select.append(option);
     }
-    if (state.datasets.some(item => item.id === previous)) select.value = previous;
+    select.value = matchingDatasets().some(item => item.id === previous) ? previous : '';
   }
 
   function renderDatasetMeta() {
@@ -145,7 +182,7 @@
       target.hidden = true;
       $('eval-dataset-empty').hidden = false;
       const empty=$('eval-dataset-empty');
-      empty.textContent=state.sources.length?'创建一个测试集，并绑定要评估的数据源。':'请先导入 CSV 或 XLSX 数据源。';
+      empty.textContent=state.sources.length?'此数据源还没有测试集，点击“＋”创建。':'请先导入 CSV 或 XLSX 数据源。';
       if(!state.sources.length){const link=make('a','前往数据源管理 ↗');link.href='/sources';empty.append(' ',link);}
       return;
     }
@@ -215,16 +252,19 @@
   async function loadDataset(id) {
     const generation=++state.datasetGeneration;
     if (!id) {
+      if (state.dataset) state.caseSelections.set(state.dataset.id,new Set(state.custom));
       state.dataset = null; state.cases = []; state.custom.clear();
       renderDatasetSelector(); renderCases(); return;
     }
     const data = await api('/api/evaluation/datasets/' + encodeURIComponent(id));
-    if (generation!==state.datasetGeneration) return;
+    if (generation!==state.datasetGeneration || data.dataset.source_id!==state.sourceId) return;
     const previousId = state.dataset?.id;
+    if (previousId && previousId!==id) state.caseSelections.set(previousId,new Set(state.custom));
+    const choices=previousId===id?new Set(state.custom):new Set(state.caseSelections.get(id)||[]);
     state.dataset = data.dataset;
     state.cases = data.dataset.cases || [];
-    if (previousId!==id) state.custom.clear();
-    else state.custom = new Set(pickedCases());
+    state.custom=new Set(state.cases.filter(c=>choices.has(c.id)&&!c.needs_confirmation&&
+      !(c.reference_sql&&!c.expected_result)).map(c=>c.id));
     renderDatasetSelector();
     renderCases();
   }
@@ -235,26 +275,17 @@
     ]);
     state.sources = (sources || []).filter(source => !source.archived);
     state.datasets = datasets.items || [];
-    renderDatasetSelector();
-    const wanted = preferredId || state.dataset?.id || $('eval-dataset-select').value ||
-      state.datasets[0]?.id || '';
-    if (wanted && state.datasets.some(item => item.id === wanted)) await loadDataset(wanted);
-    else await loadDataset('');
-    renderSources();
-  }
-
-  function renderSources() {
-    const select = $('eval-dataset-source');
-    const previous = select.value;
-    select.replaceChildren(make('option','选择数据源'));
-    select.options[0].value = '';
-    for (const source of state.sources) {
-      const option = make('option',source.name + ' · ' + (source.row_count || 0) + ' 行');
-      option.value = source.id;
-      select.append(option);
+    if (!state.sources.some(item=>item.id===state.sourceId)) {
+      state.sourceId=state.sources.find(item=>item.id===state.dataset?.source_id)?.id||
+        state.sources[0]?.id||null;
     }
-    if (state.sources.some(source => source.id === previous)) select.value = previous;
-    $('eval-dataset-save').disabled = !state.sources.length && !state.editingDatasetId;
+    renderSourceSwitcher();
+    const allowed=matchingDatasets();
+    const preferred=allowed.find(item=>item.id===preferredId)?.id;
+    const wanted=preferred||
+      allowed.find(item=>item.id===state.dataset?.id)?.id||
+      allowed[0]?.id||'';
+    await loadDataset(wanted);
   }
 
   function openDatasetDialog(editing) {
@@ -262,9 +293,7 @@
     $('eval-dataset-dialog-title').textContent = state.editingDatasetId ? '编辑测试集' : '新建测试集';
     $('eval-dataset-name').value = editing ? state.dataset?.name || '' : '';
     $('eval-dataset-description').value = editing ? state.dataset?.description || '' : '';
-    renderSources();
-    $('eval-dataset-source').value = editing ? state.dataset?.source_id || '' : '';
-    $('eval-dataset-source').disabled = Boolean(state.editingDatasetId);
+    $('eval-dataset-source-name').textContent = sourceName(state.sourceId);
     dialogError('dataset','');
     $('eval-dataset-dialog').showModal();
     $('eval-dataset-name').focus();
@@ -284,8 +313,8 @@
         id = state.editingDatasetId;
         await api('/api/evaluation/datasets/' + encodeURIComponent(id),{name,description},'PUT');
       } else {
-        const source_id = $('eval-dataset-source').value;
-        if (!source_id) return dialogError('dataset','请选择一个数据源。');
+        const source_id = state.sourceId;
+        if (!source_id) return dialogError('dataset','请先选择数据源。');
         const data = await api('/api/evaluation/datasets',{source_id,name,description});
         id = data.dataset.id;
       }
@@ -313,6 +342,7 @@
     try {
       const id = state.dataset.id;
       await api('/api/evaluation/datasets/' + encodeURIComponent(id),undefined,'DELETE');
+      state.caseSelections.delete(id);
       state.dataset = null;
       await loadDatasetCatalog();
       notice('');
@@ -959,6 +989,17 @@
 
   $('eval-model-search').addEventListener('input',renderModels);
   $('eval-refresh-models').addEventListener('click',()=>loadModels().catch(error=>notice(error.message)));
+  $('eval-source-switch').addEventListener('click',()=>{
+    if($('eval-source-menu').hidden) {
+      renderSourceSwitcher();
+      $('eval-source-menu').hidden=false;
+      $('eval-source-switch').setAttribute('aria-expanded','true');
+    } else closeSourceMenu();
+  });
+  document.addEventListener('click',event=>{
+    if (!event.target.closest('.eval-source-switcher')) closeSourceMenu();
+  });
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeSourceMenu();});
   $('eval-dataset-select').addEventListener('change',()=>loadDataset($('eval-dataset-select').value).catch(error=>notice(error.message)));
   $('eval-dataset-create').addEventListener('click',()=>openDatasetDialog(false));
   $('eval-dataset-rename').addEventListener('click',()=>openDatasetDialog(true));
