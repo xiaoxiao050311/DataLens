@@ -187,7 +187,7 @@ def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(t
         assert client.post("/api/evaluation/run", json={"mode": "safety"}).status_code == 202
         safety = wait()
         assert safety["status"] == "completed", safety["error"]
-        assert len(safety["safety"]) == 20 and all(row["passed"] for row in safety["safety"])
+        assert len(safety["safety"]) == len(load_attacks()) and all(row["passed"] for row in safety["safety"])
         assert safety["database_unchanged"] and not requests
 
         body = {"mode": "live", "dataset_id": dataset["id"],
