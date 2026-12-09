@@ -439,6 +439,88 @@ def run():
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('恢复质量数据')
                 expect(page.locator('#eval-dataset-create')).to_be_enabled()
                 expect(page.locator('#eval-case-add')).to_be_enabled()
+                # E9.3: real Chromium keyboard, viewport and destructive-action checks.
+                page.goto(url+'/sources')
+                page.locator('.source-item[title="恢复质量数据"]').click()
+                expect(page.locator('#detail-title')).to_have_text('恢复质量数据')
+                expect(page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.profile-status')).to_have_text('已确认')
+
+                def capture_dialog(marker):
+                    if os.getenv('CI'):
+                        encoded=base64.b64encode(page.screenshot(type='jpeg',quality=65)).decode()
+                        for offset in range(0,len(encoded),6000):
+                            print(marker+':'+encoded[offset:offset+6000])
+
+                def check_dialog(selector, buttons):
+                    dialog=page.locator(selector)
+                    expect(dialog).to_be_visible()
+                    assert dialog.evaluate('(d)=>d.scrollWidth<=d.clientWidth+1'), selector
+                    assert dialog.evaluate('(d)=>{const r=d.getBoundingClientRect();return r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}'), selector
+                    for button in buttons:
+                        locator=page.locator(button)
+                        expect(locator).to_be_enabled()
+                        locator.scroll_into_view_if_needed()
+                        expect(locator).to_be_in_viewport()
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
+
+                for width,height in [(1440,900),(390,844),(320,568)]:
+                    page.set_viewport_size({'width':width,'height':height})
+                    page.locator('#source-delete').click()
+                    check_dialog('#source-delete-dialog',['#source-delete-confirm','#source-delete-cancel'])
+                    expect(page.locator('#source-delete-cancel')).to_be_focused()
+                    page.locator('#source-delete-dialog').evaluate('(d)=>d.scrollTop=0')
+                    capture_dialog('E9_DELETE_'+str(width))
+                    page.keyboard.press('Tab')
+                    expect(page.locator('#source-delete-confirm')).to_be_focused()
+                    page.keyboard.press('Escape')
+                    expect(page.locator('#source-delete-dialog')).to_be_hidden()
+                    expect(page.locator('#source-delete')).to_be_focused()
+                    assert page.request.get(url+'/api/sources/'+recovered_id).ok
+
+                    page.locator('#source-export').click()
+                    check_dialog('#source-export-dialog',['#source-export-db','#source-export-zip','#source-export-cancel'])
+                    expect(page.locator('#source-export-db')).to_be_focused()
+                    page.locator('#source-export-dialog').evaluate('(d)=>d.scrollTop=0')
+                    capture_dialog('E9_EXPORT_'+str(width))
+                    page.keyboard.press('Tab')
+                    expect(page.locator('#source-export-zip')).to_be_focused()
+                    page.keyboard.press('Escape')
+                    expect(page.locator('#source-export-dialog')).to_be_hidden()
+                    expect(page.locator('#source-export')).to_be_focused()
+
+                # A pending semantic edit must never silently enter a complete backup.
+                page.set_viewport_size({'width':1440,'height':900})
+                segment=page.locator('#profile-fields tbody tr').filter(has_text='segment')
+                segment.locator('.profile-unit').fill('test-unit')
+                expect(page.locator('#profile-save')).to_be_enabled()
+                page.locator('#source-export').click()
+                page.locator('#source-export-zip').click()
+                expect(page.locator('#source-export-error')).to_contain_text('请先保存字段语义修改')
+                expect(page.locator('#source-export-dialog')).to_be_visible()
+                page.keyboard.press('Escape')
+                page.locator('#profile-save').click()
+                expect(page.locator('#profile-save')).to_be_disabled()
+
+                # Invalid backup recovery keeps the current data and selection intact.
+                count=len(page.request.get(url+'/api/sources').json())
+                if not page.locator('#source-import-details').evaluate('(el)=>el.open'):
+                    page.locator('#source-import-details summary').click()
+                page.locator('#source-file').set_input_files({'name':'invalid.zip','mimeType':'application/zip','buffer':b'not a backup'})
+                expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
+                expect(page.locator('#source-name')).to_have_attribute('placeholder','默认使用备份中的名称')
+                page.locator('#source-upload-button').click()
+                expect(page.locator('#source-message')).to_contain_text('恢复失败')
+                expect(page.locator('#detail-title')).to_have_text('恢复质量数据')
+                assert len(page.request.get(url+'/api/sources').json())==count
+                page.locator('#source-file').set_input_files(str(backup_path))
+                expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
+                page.set_viewport_size({'width':390,'height':844})
+                if not page.locator('#source-import-details').evaluate('(el)=>el.open'):
+                    page.locator('#source-import-details summary').click()
+                page.locator('#source-upload-button').scroll_into_view_if_needed()
+                expect(page.locator('#source-upload-button')).to_be_in_viewport()
+                capture_dialog('E9_RESTORE_390')
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
                 assert not errors,errors
                 browser.close()
                 print('V1.9 browser smoke: CSV/XLSX import, multi-sheet preview, field quality, semantic drafts and source binding passed')

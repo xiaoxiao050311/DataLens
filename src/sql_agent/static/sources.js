@@ -50,7 +50,9 @@ const sourceFile=$('source-file');
 const sourceFileName=$('source-file-name');
 function syncSourceFileName() {
   sourceFileName.textContent=sourceFile.files?.[0]?.name || '未选择文件';
-  $('source-upload-button').textContent=sourceFile.files?.[0]?.name.toLowerCase().endsWith('.zip')?'恢复备份':'导入数据';
+  const restoring=sourceFile.files?.[0]?.name.toLowerCase().endsWith('.zip');
+  $('source-upload-button').textContent=restoring?'恢复备份':'导入数据';
+  $('source-name').placeholder=restoring?'默认使用备份中的名称':'默认使用文件名';
 }
 sourceFile.addEventListener('change',syncSourceFileName);
 async function api(path,options={}) {
@@ -439,6 +441,7 @@ async function openDeleteDialog(){
     deleteCanProceed=!blocked;
     $('source-delete-confirm').textContent=blocked?'任务运行中，暂不可删除':'永久删除数据源';
     $('source-delete-confirm').disabled=blocked;
+    $('source-delete-progress').hidden=true;
     $('source-delete-dialog').showModal();
     $('source-delete-cancel').focus();
   }catch(error){
@@ -451,23 +454,36 @@ async function confirmDeleteSource(){
   if(busy||!detail||!deleteCanProceed)return;
   const sourceId=detail.id, sourceName=detail.name;
   setBusy(true);$('source-delete-confirm').disabled=true;
+  const controls=[$('source-delete-cancel'),$('source-delete-close')];
+  controls.forEach(button=>button.disabled=true);
+  $('source-delete-progress').textContent='正在删除数据源…';
+  $('source-delete-progress').hidden=false;
   message('正在永久删除数据源…');
   try{
-    const result=await api('/api/sources/'+encodeURIComponent(sourceId),{
+    await api('/api/sources/'+encodeURIComponent(sourceId),{
       method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmed:true})
     });
     $('source-delete-dialog').close();
     deleteCanProceed=false;profileDrafts.clear();profileData=null;
     selected=null;detail=null;serial++;
-    await refresh('');
-    message('已永久删除 '+sourceName+'。历史会话、测试集和评估报告已保留。');
+    try{
+      await refresh('');
+      message('已永久删除 '+sourceName+'。历史会话、测试集和评估报告已保留。');
+    }catch(error){
+      $('detail-body').hidden=true;$('source-edit').hidden=true;$('source-analyze').hidden=true;
+      $('detail-empty').hidden=false;$('detail-empty').textContent='请刷新数据源列表。';
+      message('数据源已删除，但列表刷新失败，请手动刷新。');
+    }
   }catch(error){
     message('删除失败：'+error.message);
     $('source-delete-active').hidden=false;
     $('source-delete-active').textContent=error.message;
     if(error.message.includes('运行中的任务'))deleteCanProceed=false;
   }finally{
+    $('source-delete-progress').hidden=true;
+    controls.forEach(button=>button.disabled=false);
     setBusy(false);
+    if($('source-delete-dialog').open)$('source-delete-cancel').focus();
   }
 }
 const exportDialog=$('source-export-dialog');
@@ -476,11 +492,14 @@ $('source-export').addEventListener('click',()=>{
   if(busy||!detail)return;
   $('source-export-name').textContent=detail.name;
   $('source-export-error').hidden=true;
+  $('source-export-progress').hidden=true;
   exportDialog.showModal();
+  $('source-export-db').focus();
 });
 $('source-export-close').addEventListener('click',closeExport);
 $('source-export-cancel').addEventListener('click',closeExport);
 exportDialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+exportDialog.addEventListener('close',()=>{if(!busy)$('source-export').focus();});
 exportDialog.addEventListener('click',event=>{if(event.target===exportDialog)closeExport();});
 async function downloadSource(fmt){
   if(busy||!detail)return;
@@ -493,6 +512,8 @@ async function downloadSource(fmt){
   setBusy(true);
   const buttons=[$('source-export-db'),$('source-export-zip'),$('source-export-close'),$('source-export-cancel')];
   buttons.forEach(button=>button.disabled=true);
+  const progress=$('source-export-progress');
+  progress.textContent=fmt==='zip'?'正在生成备份…':'正在导出数据库…';progress.hidden=false;
   message(fmt==='zip'?'正在生成完整数据源备份…':'正在导出数据库…');
   let objectUrl;
   try{
@@ -512,7 +533,8 @@ async function downloadSource(fmt){
     errorNode.textContent=error.message;errorNode.hidden=false;message('导出失败：'+error.message);
   }finally{
     if(objectUrl)URL.revokeObjectURL(objectUrl);
-    buttons.forEach(button=>button.disabled=false);setBusy(false);
+    progress.hidden=true;buttons.forEach(button=>button.disabled=false);setBusy(false);
+    if(exportDialog.open)$('source-export-cancel').focus();else $('source-export').focus();
   }
 }
 $('source-export-db').addEventListener('click',()=>downloadSource('db'));
@@ -525,7 +547,7 @@ $('source-delete-dialog').addEventListener('click',event=>{
   if(!busy&&event.target===$('source-delete-dialog'))$('source-delete-dialog').close();
 });
 $('source-delete-dialog').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
-$('source-delete-dialog').addEventListener('close',()=>{deleteCanProceed=false;$('source-delete-confirm').disabled=true;});
+$('source-delete-dialog').addEventListener('close',()=>{deleteCanProceed=false;$('source-delete-confirm').disabled=true;if(!busy&&detail)$('source-delete').focus();});
 $('source-table').addEventListener('change',preview);
 $('profile-save').addEventListener('click',saveProfileSemantics);
 $('source-refresh').addEventListener('click',()=>refresh().catch(e=>message('刷新失败：'+e.message)));

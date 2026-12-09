@@ -4,9 +4,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SQL Analyst Agent · 数据源管理</title>
 <link rel="stylesheet" href="/static/evaluation.css?v=1.4.1">
-<link rel="stylesheet" href="/static/sources.css?v=1.9.18">
+<link rel="stylesheet" href="/static/sources.css?v=1.9.20">
 <link rel="stylesheet" href="/static/shell.css?v=1.9.9">
-<script defer src="/static/sources.js?v=1.9.18"></script>
+<script defer src="/static/sources.js?v=1.9.20"></script>
 <script defer src="/static/shell.js?v=1.9.3"></script>
 </head>
 <body>
@@ -74,23 +74,25 @@
 <p class="eval-foot">归档不会删除数据或旧会话；永久删除会移除数据文件，但保留历史会话、测试集和评估报告。</p>
 </main>
 </div>
-<dialog id="source-delete-dialog" class="source-delete-dialog" aria-labelledby="source-delete-title">
+<dialog id="source-delete-dialog" class="source-delete-dialog" aria-labelledby="source-delete-title" aria-describedby="source-delete-warning">
 <div class="source-delete-card">
 <div class="source-delete-heading"><div><h2 id="source-delete-title">永久删除数据源</h2><p id="source-delete-source" class="hint"></p></div><button id="source-delete-close" class="source-delete-close" type="button" aria-label="关闭">×</button></div>
 <div id="source-delete-summary" class="source-delete-summary"></div>
 <div id="source-delete-active" class="source-delete-active" role="alert" hidden></div>
-<p class="source-delete-warning">数据文件、Schema 和字段画像将被永久删除，无法恢复。历史会话、测试集与评估报告仍保留，可能包含原数据的查询结果。删除不会清除这些衍生数据，也不会删除电脑上的原始上传文件。</p>
+<p class="source-delete-warning" id="source-delete-warning">数据文件、Schema 和字段画像将被永久删除，无法撤销。历史会话、测试集与评估报告仍保留，可能包含原数据的查询结果。删除不会清除这些衍生数据，也不会删除电脑上的原始上传文件。</p>
+<p id="source-delete-progress" class="source-dialog-progress" role="status" hidden></p>
 <div class="source-delete-actions"><button id="source-delete-cancel" class="secondary" type="button">取消</button><button id="source-delete-confirm" class="source-delete-confirm" type="button" disabled>永久删除数据源</button></div>
 </div>
 </dialog>
-<dialog id="source-export-dialog" class="source-delete-dialog source-export-dialog" aria-labelledby="source-export-title">
+<dialog id="source-export-dialog" class="source-delete-dialog source-export-dialog" aria-labelledby="source-export-title" aria-describedby="source-export-note">
 <div class="source-delete-card">
 <div class="source-delete-heading"><div><h2 id="source-export-title">导出 / 备份</h2><p class="hint" id="source-export-name"></p></div><button class="source-delete-close" id="source-export-close" type="button" aria-label="关闭">×</button></div>
 <div class="source-export-options">
 <button class="source-export-option" id="source-export-db" type="button"><svg aria-hidden="true"><use href="#s-source"/></svg><span><strong>SQLite 数据库</strong><small>原始数据、表、主外键、索引</small></span><span class="source-export-ext">.db</span></button>
 <button class="source-export-option" id="source-export-zip" type="button"><svg aria-hidden="true"><use href="#s-file"/></svg><span><strong>完整数据源备份</strong><small>数据库、字段画像与已保存的语义设置</small></span><span class="source-export-ext">.zip</span></button>
 </div>
-<p class="hint source-export-note">备份不含聊天记录、评估报告或模型密钥。ZIP 可在导入数据处恢复为独立数据源；不会覆盖原数据。</p>
+<p id="source-export-note" class="hint source-export-note">备份不含聊天记录、评估报告或模型密钥。ZIP 可在导入数据处恢复为独立数据源；不会覆盖原数据。</p>
+<p id="source-export-progress" class="source-dialog-progress" role="status" hidden></p>
 <p class="hint" id="source-export-error" role="alert" hidden></p>
 <div class="source-delete-actions"><button class="secondary" id="source-export-cancel" type="button">关闭</button></div>
 </div>

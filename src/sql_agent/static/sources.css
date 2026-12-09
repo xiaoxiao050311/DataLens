@@ -223,3 +223,27 @@
 .source-export-note{margin:14px 0;line-height:1.55}
 #source-export-error{color:#a83e49;margin:0 0 12px;overflow-wrap:anywhere}
 .source-edit{flex-wrap:wrap}
+
+/* E9: lifecycle dialogs stay readable and operable on narrow/short screens. */
+.source-delete-dialog{max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain}
+.source-delete-heading>div,.source-export-option>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
+.source-delete-heading h2{line-height:1.4}
+.source-delete-stat strong{overflow-wrap:anywhere}
+.source-delete-actions{flex-wrap:wrap}
+.source-delete-actions button:focus-visible,.source-delete-close:focus-visible{outline:2px solid #557bb4;outline-offset:2px}
+.source-delete-close:disabled,.source-delete-trigger:disabled,.source-delete-actions button:disabled{cursor:not-allowed;opacity:.6}
+.source-dialog-progress{font-size:11px;color:#547aa6;margin:0 0 12px;line-height:1.5}
+.source-upload-form:has(#source-file:focus-visible) .source-file-trigger{outline:2px solid #6f91e3;outline-offset:2px}
+@media(max-width:520px){
+  .source-delete-dialog{width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}
+  .source-delete-actions button{min-height:42px;min-width:0;white-space:normal}
+  .source-export-option{min-height:58px;gap:9px;padding:11px 10px}
+  .source-export-option small{overflow-wrap:anywhere}
+}
+@media(max-width:350px){
+  .source-delete-card{padding:13px}
+  .source-delete-stat{padding:8px}
+  .source-delete-stat small{font-size:10px}
+  .source-delete-warning{margin:12px 0}
+  .source-export-option svg{width:20px;height:20px}
+}
