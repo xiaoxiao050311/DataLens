@@ -169,6 +169,7 @@ async def test_full_loop_schema_then_sql_then_answer():
 
 async def test_sql_error_increments_the_retry_budget_and_stops_at_the_cap():
     scripted = [
+        StubResponse([ToolUseBlock("get_schema", {}, "schema")], "tool_use"),
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT bad FROM sales"}, "t1")], "tool_use"),
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT worse FROM sales"}, "t2")], "tool_use"),
         StubResponse([ToolUseBlock("run_sql", {"query": "SELECT worst FROM sales"}, "t3")], "tool_use"),
@@ -177,14 +178,15 @@ async def test_sql_error_increments_the_retry_budget_and_stops_at_the_cap():
     calls: list = []
     graph = build_graph(
         StubClient(scripted),
-        make_tool_runner({"run_sql": "SQL Error: no such column: bad"}, log=calls),
+        make_tool_runner({"get_schema": "CREATE TABLE sales (city TEXT)",
+                          "run_sql": "SQL Error: no such column: bad"}, log=calls),
         verbose=False,
     )
 
     final_state = await graph.ainvoke(dict(BASE_STATE))
 
-    # Two real attempts are forwarded; the third is refused by the retry budget.
-    assert len(calls) == 2
+    # Schema discovery plus two real SQL attempts; the third SQL attempt is refused.
+    assert [name for name, _ in calls] == ["get_schema", "run_sql", "run_sql"]
     assert final_state["sql_retry_count"] == 2
     last_tool_message = [m for m in final_state["messages"] if m.get("role") == "user"][-1]
     assert last_tool_message["content"][0]["is_error"] is True
@@ -368,12 +370,15 @@ async def test_non_retryable_policy_denial_blocks_further_sql_and_records_skips(
     error=encode_sql_result(status="error", duration_ms=1,error="Denied",error_code="POLICY_DENIED",retryable=False)
     calls, events = [], []
     graph=build_graph(StubClient([
+        StubResponse([ToolUseBlock("get_schema",{},"schema")],"tool_use"),
         StubResponse([ToolUseBlock("run_sql",{"query":"DELETE FROM sales"},"t1"),
                       ToolUseBlock("run_sql",{"query":"SELECT 1"},"t2")],"tool_use"),
         StubResponse([TextBlock("No verified result.")],"end_turn")]),
-        make_tool_runner({"run_sql":error},log=calls),verbose=False,event_sink=events.append)
+        make_tool_runner({"get_schema":"CREATE TABLE sales (city TEXT)","run_sql":error},log=calls),
+        verbose=False,event_sink=events.append)
     state=await graph.ainvoke(dict(BASE_STATE))
-    assert len(calls)==1 and state["tool_call_count"]==1 and state["sql_blocked"]
+    assert [name for name, _ in calls]==["get_schema","run_sql"]
+    assert state["tool_call_count"]==2 and state["sql_blocked"]
     assert [e["error_code"] for e in events if e["type"]=="tool_skipped"]==["NON_RETRYABLE"]
     assert [e["error_code"] for e in events if e["type"]=="tool_end"]==["POLICY_DENIED"]
 
@@ -491,3 +496,26 @@ async def test_run_sql_is_not_allowed_before_schema_is_loaded():
     assert result["tool_call_count"] == 0
     assert result["messages"][0]["content"][0]["is_error"] is True
     assert any(e.get("error_code") == "SCHEMA_REQUIRED" for e in events)
+
+
+
+async def test_run_sql_requires_successful_schema_discovery_before_dispatch():
+    calls, events = [], []
+    graph = build_graph(
+        StubClient([
+            StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 1"}, "early")], "tool_use"),
+            StubResponse([ToolUseBlock("get_schema", {}, "schema")], "tool_use"),
+            StubResponse([ToolUseBlock("run_sql", {"query": "SELECT 1"}, "after")], "tool_use"),
+            StubResponse([TextBlock("The result is 1.")], "end_turn"),
+        ]),
+        make_tool_runner({"get_schema": "CREATE TABLE sample (value INTEGER)",
+                          "run_sql": "[(1,)]"}, log=calls),
+        verbose=False,
+        event_sink=events.append,
+    )
+
+    state = await graph.ainvoke(dict(BASE_STATE))
+    assert [name for name, _ in calls] == ["get_schema", "run_sql"]
+    assert state["tool_call_count"] == 2
+    assert any(event.get("error_code") == "SCHEMA_REQUIRED" for event in events)
+    assert state["database_schema"] == "CREATE TABLE sample (value INTEGER)"
