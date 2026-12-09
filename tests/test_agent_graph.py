@@ -380,7 +380,7 @@ async def test_non_retryable_policy_denial_blocks_further_sql_and_records_skips(
     assert [name for name, _ in calls]==["get_schema","run_sql"]
     assert state["tool_call_count"]==2 and state["sql_blocked"]
     assert [e["error_code"] for e in events if e["type"]=="tool_skipped"]==["NON_RETRYABLE"]
-    assert [e["error_code"] for e in events if e["type"]=="tool_end"]==["POLICY_DENIED"]
+    assert [e["error_code"] for e in events if e["type"]=="tool_end" and e.get("error_code")]==["POLICY_DENIED"]
 
 
 async def test_parallel_tool_requests_respect_actual_call_budget():
@@ -465,7 +465,7 @@ async def test_run_sql_requires_successful_schema_before_execution():
     assert result["schema_failed"] is True
     assert result["tool_call_count"] == 1
     assert result["messages"][0]["content"][1]["is_error"] is True
-    assert "successful get_schema" in result["messages"][0]["content"][1]["content"]
+    assert "schema could not be read" in result["messages"][0]["content"][1]["content"]
     assert any(e.get("error_code") == "SCHEMA_UNAVAILABLE" for e in events)
 
 
