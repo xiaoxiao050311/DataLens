@@ -82,9 +82,9 @@
 
 ## 7. UI/UX 设计约束
 
-- 前端采用原生 HTML / CSS / JavaScript / SVG，共享壳层样式位于 `src/sql_agent/static/shell.css` 与 `src/sql_agent/static/shell.js`。
-- 保持深海蓝左侧导航（`--app-navy: #142640`）+ 浅蓝/白工作区的既有视觉基线与桌面/平板/移动端响应式布局，不引入第三方前端构建框架。
-- 优化阶段以解决具体视觉/交互问题为导向，不改动既有核心交互流程或业务语义。
+- 遵循项目根目录 `DESIGN.md`（基于只读参考文件 `DESIGN-notion.md` 适配的 Notion 风格浅色设计系统）：浅色左侧导航栏、暖白工作区画布（`#f6f5f4`）、纯白内容表面（`#ffffff`）与克制的 Notion 蓝主色（`#0075de`）。
+- 前端采用原生 HTML / CSS / JavaScript / SVG，共享壳层位于 `src/sql_agent/static/shell.css` 与 `src/sql_agent/static/shell.js`，不引入第三方前端构建框架。
+- 严格维持固定应用壳层与明确滚动归属（右侧内容滚动时左侧导航栏始终保持固定），兼顾桌面/平板/移动端响应式布局；优化阶段以解决具体视觉/交互问题为导向，不改动既有核心交互流程或业务语义。
 
 ---
 
@@ -114,12 +114,13 @@
 
 1. **新会话启动必读**：每次新开 Antigravity 会话时，优先读取以下文件恢复状态：
    - `AGENTS.md`（本文件）
+   - `DESIGN.md`（阶段 3 视觉与交互设计规范；`DESIGN-notion.md` 为只读原始参考）
    - `docs/ai-context/PROJECT_CONTEXT.md`
    - `docs/ai-context/DECISIONS.md`
    - `.agent-context/CURRENT_STATE.md`
    - `.agent-context/HANDOFF.md`
-   - 若在全新克隆或独立工作树中缺少 `.agent-context/`，则以 `AGENTS.md` + `docs/ai-context/` + `git status`/`git log` 为准，并向用户确认当前进度后再创建本地 `.agent-context/` 文件。
+   - 若在全新克隆或独立工作树中缺少 `.agent-context/`，则以 `AGENTS.md` + `DESIGN.md` + `docs/ai-context/` + `git status`/`git log` 为准，并向用户确认当前进度后再创建本地 `.agent-context/` 文件。
 2. **会话结束更新**：在具备写入授权的开发会话结束时，更新 `.agent-context/CURRENT_STATE.md` 与 `.agent-context/HANDOFF.md`（只读诊断/咨询回合不得擅自写文件）。
 3. **决策更新**：仅当用户明确确认新的长期规则、架构/设计决策或阶段目标变更时，在具备写入授权的前提下更新 `docs/ai-context/DECISIONS.md`；未确认的讨论方案**不得**写入正式决策。
 4. **事实优先**：当文档描述与实际源码或 Git 状态发生冲突时，以**实际源码和 Git 状态**为准，并在获准写入时同步修正对应文档。
-5. **版本控制边界**：`AGENTS.md`、`docs/ai-context/PROJECT_CONTEXT.md`、`docs/ai-context/DECISIONS.md` 纳入 Git 管理；`.agent-context/`（含 `CURRENT_STATE.md`、`HANDOFF.md`、`TASK_BRIEF.md`）由 `.gitignore` 排除，仅保存在本地。
+5. **版本控制边界**：`AGENTS.md`、`DESIGN.md`、`docs/ai-context/PROJECT_CONTEXT.md`、`docs/ai-context/DECISIONS.md` 纳入 Git 管理；`.agent-context/`（含 `CURRENT_STATE.md`、`HANDOFF.md`、`TASK_BRIEF.md`）由 `.gitignore` 排除，仅保存在本地。
