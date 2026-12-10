@@ -214,7 +214,7 @@ export function createEvaluationController(env = {}) {
       return row;
     }));
     $('eval-dataset-library-empty').hidden = rows.length > 0;
-    $('eval-dataset-library-empty').textContent = state.datasets.length ? '没有匹配的测试集。' : '暂无测试集，创建测试集后即可维护题目。';
+    $('eval-dataset-library-empty').textContent = state.datasets.length ? '没有匹配的测试集。' : '暂无测试集';
     syncWorkbench();
   }
 
@@ -258,7 +258,7 @@ export function createEvaluationController(env = {}) {
     }
     if (currentEl) {
       currentEl.textContent = isSafety
-        ? `点击「运行安全回归」执行 ${safetyTotal} 项只读攻击拦截检查，无需配置模型或测试集。`
+        ? `${safetyTotal} 项安全检查，未开始。`
         : '选择模型与题目后开始评估。';
     }
     if (emptyTitle) {
@@ -267,7 +267,7 @@ export function createEvaluationController(env = {}) {
     if (emptyDesc) {
       emptyDesc.textContent = isSafety
         ? `独立检查 ${safetyTotal} 项 SQL 攻击拦截、引擎授权边界与数据库文件完整性，不调用外部模型 API。`
-        : '选择最多 4 个模型与已确认测试集运行评估，此处将展示模型对比指标、逐题结果与 SQL 证据。';
+        : '尚无评估结果。';
     }
   }
 
@@ -473,7 +473,7 @@ export function createEvaluationController(env = {}) {
         source && (source.archived || source.deleted || source.unavailable)
           ? '此数据源当前不可用于新评估。'
           : source
-            ? '此数据源还没有测试集，点击“＋”创建。'
+            ? '此数据源暂无测试集。'
             : '请先导入数据源或恢复备份。';
       if (!state.sources.length) {
         const link = make('a', '前往数据源管理 ↗');
@@ -484,7 +484,7 @@ export function createEvaluationController(env = {}) {
     }
     target.hidden = false;
     $('eval-dataset-empty').hidden = state.cases.length > 0;
-    $('eval-dataset-empty').textContent = state.cases.length ? '' : '这个测试集还没有题目，点击“添加题目”开始创建。';
+    $('eval-dataset-empty').textContent = state.cases.length ? '' : '暂无测试题目。';
     target.append(make('span', dataset.source_name || '数据源不可用', 'dataset-source-name'));
     target.append(make('span', dataset.case_count + ' 道题', 'dataset-meta-item'));
     if (dataset.source_deleted) {
@@ -1496,15 +1496,16 @@ export function createEvaluationController(env = {}) {
           : run.current.model + ' · ' + run.current.case_id + ' · ' + run.current.question
         : phases[run.phase] || '';
       $('eval-run-note').textContent = historical
-        ? '历史报告 · 只读查看，不会影响正在运行的评估任务。'
+        ? '历史报告 · 只读'
         : run.error ||
           (status === 'cancelling'
             ? '将在当前调用结束后停止，已完成结果会保留。'
             : status === 'cancelled'
               ? '评估已停止，报告包含已完成题目。'
               : status === 'completed'
-                ? '任务已结束。可查看明细并导出报告。'
-                : '任务在后台运行，切换页面或刷新不会中断任务。');
+                ? ''
+                : '后台运行，离开页面不中断。');
+      $('eval-run-note').hidden = !$('eval-run-note').textContent;
       $('eval-result-context').textContent =
         new Date(run.created_at).toLocaleString('zh-CN') +
         ' · ' +
@@ -1551,7 +1552,8 @@ export function createEvaluationController(env = {}) {
       metricCard('eval-answer', { total: 0 }, '数值与格式准确');
       renderSafety({});
       renderTimeline(null);
-      $('eval-run-note').textContent = '任务在后台运行。切换页面或刷新不会中断任务。';
+      $('eval-run-note').textContent = '';
+      $('eval-run-note').hidden = true;
       $('eval-result-context').textContent = '暂无评估记录';
       $('eval-cancel').hidden = true;
       $('eval-exports').hidden = true;
@@ -1749,7 +1751,7 @@ export function createEvaluationController(env = {}) {
     $('eval-history-empty').hidden = items.length > 0;
     $('eval-history-empty').textContent = state.history.length
       ? '没有匹配的评估记录。'
-      : '暂无评估记录，完成首次运行后将在此归档。';
+      : '暂无评估记录';
     updateHistoryActions();
   }
 

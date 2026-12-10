@@ -21,8 +21,8 @@
       "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
       "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.3",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.3",
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.4",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.4",
       "@components/icons": "/static/js/components/icons.js?v=2.0.0",
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.0",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
@@ -173,7 +173,7 @@
       </div>
     </div>
     <div class="eval-history-table-wrap"><div id="eval-history-columns" class="eval-history-columns" aria-hidden="true" hidden><span></span><span>测试集 / 数据源</span><span>模型</span><span>题次 / 项目</span><span>综合通过率</span><span>状态</span><span>运行时间</span><span></span></div><div id="eval-history-list" class="eval-history-list"></div></div>
-    <p id="eval-history-empty" class="eval-history-empty">暂无历史报告，完成首次运行后将在此归档。</p>
+    <p id="eval-history-empty" class="eval-history-empty">暂无评估记录</p>
   </aside>
           <section id="eval-datasets-library" hidden aria-label="测试集">
             <div class="eval-library-toolbar">
@@ -188,7 +188,7 @@
             <div class="eval-surface-head">
               <div>
                 <h2 id="eval-config-title" class="sr-only">创建评估任务</h2>
-                <p id="eval-config-description" class="form-hint">同库隔离快照并行对比最多 4 个模型，基于真实 SQL 执行与确认基准评分。</p>
+                <p id="eval-config-description" class="form-hint">使用同一隔离快照与已确认的基准评分。</p>
               </div>
               <span class="status-badge is-neutral" hidden>自定义数据集</span>
             </div>
@@ -211,8 +211,8 @@
                   <p class="muted">正在读取模型配置…</p>
                 </div>
                 <div class="field-foot">
-                  <a href="/settings" class="inline-link">前往系统设置配置模型 ↗</a>
-                  <span class="form-hint">最多选择 4 个模型</span>
+                  <a href="/settings" class="inline-link">管理模型 ↗</a>
+                  
                 </div>
               </div>
 
@@ -273,7 +273,7 @@
                 <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-shield"></use></svg>
                 <div>
                   <strong id="eval-estimate">预计 0 题次</strong>
-                  <small>真实模型评估可能消耗 API 额度；安全回归不调用模型。</small>
+                  <small>可能消耗模型 API 额度。</small>
                 </div>
               </div>
               <button type="button" class="btn-primary" id="eval-start" disabled>
@@ -286,7 +286,7 @@
           <section id="eval-safety-config" class="eval-surface safety-config" hidden>
             <div class="safety-config-copy">
               <h2>SQL 安全回归</h2>
-              <p class="form-hint">通过独立攻击样例验证只读策略、授权边界和数据库文件完整性，不调用模型 API。</p>
+              <p class="form-hint">验证只读防护与数据库完整性，不调用模型 API。</p>
             </div>
             <div class="safety-config-actions">
               <span id="eval-safety-count" class="count-chip">— 项检查</span>
@@ -361,7 +361,7 @@
                 <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-evaluation"></use></svg>
               </span>
               <h3 id="eval-empty-title" class="empty-state-title">开始第一次模型评估</h3>
-              <p id="eval-empty-desc" class="empty-state-desc">完成任务后，此处会展示模型对比、逐题结果和 SQL 查询证据。</p>
+              <p id="eval-empty-desc" class="empty-state-desc">尚无评估结果。</p>
             </div>
 
             <div id="eval-result-content" class="eval-result-content" hidden>
@@ -369,7 +369,7 @@
                 <div class="eval-surface-head">
                   <div>
                     <h3 id="eval-timeline-title">逐题执行时间线</h3>
-                    <p id="eval-timeline-note" class="form-hint">按模型追踪每道题的等待、执行和完成状态。</p>
+                    <p id="eval-timeline-note" class="sr-only"></p>
                   </div>
                   <span id="eval-timeline-count" class="count-chip">0 / 0</span>
                 </div>
@@ -380,7 +380,7 @@
                 <div class="eval-surface-head">
                   <div>
                     <h3 id="comparison-title">模型效果对比</h3>
-                    <p class="form-hint">同一测试范围 · 各指标按适用题目统计 · 点击表头排序</p>
+                    <p class="form-hint">各指标按适用题目统计。</p>
                   </div>
                 </div>
                 <div class="data-table-wrap">
@@ -425,7 +425,7 @@
                 <div class="eval-surface-head">
                   <div>
                     <h3 id="case-title">逐题测试详情</h3>
-                    <p class="form-hint">查看参考答案、模型生成的 SQL 和实际执行结果。</p>
+                    
                   </div>
                   <span id="eval-detail-count" class="count-chip">0 道</span>
                 </div>
@@ -468,13 +468,13 @@
                   <span>SQL 安全回归明细</span>
                   <span id="eval-safety-results" class="count-chip">未运行</span>
                 </summary>
-                <p class="form-hint">独立检查危险语句是否被 MCP 安全层拒绝，并验证数据库文件未修改。</p>
+                
                 <div class="eval-safety-workspace"><div id="eval-attack-navigation" class="eval-attack-navigation" aria-label="安全测试列表"></div><div id="eval-attack-list" class="attack-list" aria-label="测试证据"></div></div>
               </details>
             </div>
           </section>
 
-          <footer class="eval-foot">评估仅使用导入的数据源与确认的测试集；无参考标准的指标显示 N/A，评分过程不使用 LLM 裁判。</footer>
+          <footer class="eval-foot">无参考基准的指标显示 N/A；评分不使用 LLM 裁判。</footer>
         </div>
       </div>
     </main>
@@ -513,7 +513,7 @@
     <div class="dialog-head">
       <div class="dialog-head-text">
         <h2 id="eval-case-dialog-title" class="datalens-dialog-title">添加测试题</h2>
-        <p class="form-hint">参考结果仅在预览并确认后保存。</p>
+        <p class="form-hint">预览并确认后保存参考结果。</p>
       </div>
       <button type="button" class="icon-btn" data-close="eval-case-dialog" aria-label="关闭">
         <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-close"></use></svg>

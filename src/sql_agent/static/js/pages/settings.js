@@ -228,8 +228,8 @@ function updateFields() {
   const anthropic = protocolSelect.value === 'anthropic';
 
   byId('base-url-hint').textContent = anthropic
-    ? '填写基础地址，不包含 /v1/messages。'
-    : '填写 API 基础地址，例如 http://127.0.0.1:3425/v1，不包含 /chat/completions。';
+    ? '不含 /v1/messages。'
+    : '不含 /chat/completions。';
 
   byId('keep-key-row').hidden = !available;
   if (!available) keepKeyCheckbox.checked = false;
@@ -244,15 +244,15 @@ function updateFields() {
     /* ignore invalid URL while typing */
   }
   byId('model-key-hint').textContent = !anthropic && loopback
-    ? '本机 OpenAI 兼容服务可以留空。'
-    : '远程服务或 Anthropic 协议需要 API Key。更换地址后请重新填写。';
+    ? '本地兼容接口可留空。'
+    : '远程或 Anthropic 接口需要密钥；更换地址后重新填写。';
   if (baseUrlInput.value.startsWith('http://') && !loopback) {
     byId('model-key-hint').textContent += ' 当前使用非加密 HTTP。';
   }
   apiKeyInput.required = (anthropic || !loopback) && !(available && keepKeyCheckbox.checked);
 
   byId('model-count').textContent = parseModels().length + ' 个';
-  byId('settings-save-status').textContent = state.dirty ? '有未保存的修改' : '保存后即生效，无需重启';
+  byId('settings-save-status').textContent = state.dirty ? '未保存' : '已保存';
   byId('settings-dirty-dot').classList.toggle('unsaved', state.dirty);
   renderModelRows();
   byId('test-model-settings').disabled = state.working || !parseModels().length;
