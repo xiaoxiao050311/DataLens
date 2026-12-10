@@ -190,12 +190,20 @@ def run():
                     # Empty library states need not overflow; long states must scroll without moving the sidebar.
                     assert scroll_locator.evaluate('(el) => el.scrollHeight <= el.clientHeight + 1 || el.scrollTop > 0'), route
                     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                    assert page.locator('.page-inner').evaluate("el=>getComputedStyle(el).maxWidth") == '1180px'
+                    assert page.locator('.page-header h1').evaluate("el=>getComputedStyle(el).fontSize") == '22px'
+                    assert scroll_locator.evaluate("el=>getComputedStyle(el).scrollbarWidth") == 'thin'
+                    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--control-height').trim()") == '36px'
+                    assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--menu-row-height').trim()") == '32px'
 
                 # 3. Settings configuration & persistence roundtrip back to DataLens homepage
                 page.set_viewport_size({'width': 1440, 'height': 900})
                 page.goto(base_url + '/#analysis')
                 page.get_by_role('button', name='选择模型', exact=True).click()
                 expect(page.locator('#model-menu')).to_be_visible()
+                menu_style = page.locator('#model-menu').evaluate("el=>{const s=getComputedStyle(el);return [s.padding,s.borderRadius,s.boxShadow]}")
+                assert menu_style[0:2] == ['5px','12px']
+                assert page.locator('#model-menu .composer-picker-item').first.evaluate("el=>getComputedStyle(el).minHeight") == '32px'
                 page.get_by_role('link', name='配置自定义模型', exact=True).click()
                 expect(page.get_by_role('heading', name='系统设置', exact=True)).to_be_visible()
 
@@ -203,6 +211,7 @@ def run():
                 expect(page.locator('#provider-create-dialog')).to_be_visible()
                 page.locator('#provider-name').fill('Local Lab')
                 provider_picker = page.locator('.dl-select').filter(has=page.locator('#model-provider')).locator('.dl-select-trigger')
+                assert provider_picker.evaluate("el=>getComputedStyle(el).borderRadius") == page.locator('#provider-name').evaluate("el=>getComputedStyle(el).borderRadius") == '8px'
                 provider_picker.click()
                 expect(page.get_by_role('option', name='OpenAI 兼容')).to_have_attribute('aria-selected','true')
                 provider_picker.press('Escape')
