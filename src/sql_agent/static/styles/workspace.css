@@ -590,9 +590,22 @@
   }
 
   .composer-picker-label {
+    display: block;
+    line-height: 1.4;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Center the database glyph optically with the CJK label. */
+  #chat-source > svg.ui-icon {
+    transform: translateY(-0.75px);
+  }
+
+  #chat-source-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .composer-picker-menu {
@@ -686,7 +699,7 @@
     justify-content: center;
     width: 34px;
     height: 34px;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-full);
     background: var(--cta-primary);
     color: var(--cta-primary-fg);
     transition: background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
@@ -707,7 +720,7 @@
     gap: 6px;
     height: 34px;
     padding: 0 12px;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-full);
     background: var(--status-danger-bg);
     border: 1px solid var(--status-danger-border);
     color: var(--status-danger-fg);

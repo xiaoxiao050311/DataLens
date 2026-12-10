@@ -542,6 +542,14 @@ def run():
                 page.set_viewport_size({'width':1440,'height':900})
                 # Composer controls are embedded; the privacy disclosure lives in the model menu.
                 expect(page.locator('.composer-hint')).to_have_count(0)
+                expect(page.locator('#current-model .model-dot')).to_have_count(0)
+                assert page.locator('#send').evaluate("el=>{const r=el.getBoundingClientRect();return Math.abs(r.width-r.height)<1 && parseFloat(getComputedStyle(el).borderTopLeftRadius)>=r.width/2}")
+                assert page.locator('#chat-source').evaluate("""el=>{
+                    const icon=el.querySelector(':scope > svg').getBoundingClientRect();
+                    const label=el.querySelector('.composer-picker-label').getBoundingClientRect();
+                    const center=r=>(r.top+r.bottom)/2;
+                    return Math.abs(center(icon)-center(label))<=1;
+                }""")
                 expect(page.locator('#source-disclosure')).to_be_hidden()
                 assert page.locator('#question').evaluate("el=>el.getBoundingClientRect().height") >= 46
                 page.mouse.move(500,40)
@@ -639,6 +647,7 @@ def run():
                 stop_size = page.locator('#stop-answer').bounding_box()
                 assert abs(send_size['width']-stop_size['width'])<1 and abs(send_size['height']-stop_size['height'])<1
                 expect(page.locator('#stop-answer svg')).to_have_count(1)
+                assert page.locator('#stop-answer').evaluate("el=>{const r=el.getBoundingClientRect();return Math.abs(r.width-r.height)<1 && parseFloat(getComputedStyle(el).borderTopLeftRadius)>=r.width/2}")
                 page.wait_for_function("""() => {
                     const turn=document.querySelector('.pending-turn');
                     const composer=document.querySelector('.composer-box');
