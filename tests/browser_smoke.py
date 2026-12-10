@@ -170,6 +170,24 @@ def run():
 
                 # 1. DataLens 2.0 unified sidebar & CSS @layer tokens on homepage
                 assert_sidebar_nav()
+                # Sidebar entries share press feedback in expanded and collapsed layouts.
+                page.emulate_media(reduced_motion='no-preference')
+                for selector in ['#new-session','#sidebar a[href="/sources"]','#evaluation-link','#open-model-settings']:
+                    entry=page.locator(selector)
+                    entry.hover()
+                    page.mouse.down()
+                    page.wait_for_function("""selector=>Math.abs(parseFloat(getComputedStyle(document.querySelector(selector)).scale)-.98)<.001""", arg=selector)
+                    # Release outside the entry to avoid navigation during this visual check.
+                    page.mouse.move(500,40)
+                    page.mouse.up()
+                page.emulate_media(reduced_motion='reduce')
+                entry=page.locator('#new-session')
+                entry.hover()
+                page.mouse.down()
+                assert entry.evaluate("el=>['none','1'].includes(getComputedStyle(el).scale)")
+                page.mouse.move(500,40)
+                page.mouse.up()
+                page.emulate_media(reduced_motion='no-preference')
                 sidebar_box = page.locator('#sidebar').bounding_box()
                 assert abs(sidebar_box['width'] - 252) < 1.5, sidebar_box
                 assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--chat-max-width').trim()") == '800px'
