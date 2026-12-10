@@ -525,7 +525,6 @@ export class WorkspaceApp {
       desc.textContent = '尚无可用数据源。';
       input.placeholder = '请先导入并选择数据源';
     }
-    byId('source-disclosure').textContent = '问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。';
   }
 
   renderHeader() {

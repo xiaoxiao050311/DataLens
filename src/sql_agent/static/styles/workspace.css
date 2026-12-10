@@ -520,6 +520,7 @@
     background: transparent;
     font-size: 14.5px;
     line-height: 1.55;
+    min-height: 46px;
     max-height: 150px;
     overflow-y: auto;
     outline: none;
@@ -567,19 +568,25 @@
     gap: 6px;
     height: 32px;
     padding: 0 10px;
-    border-radius: var(--radius-full);
-    background: var(--bg-page);
-    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-md);
+    background: transparent;
+    border: 1px solid transparent;
     font-size: 12.5px;
     font-weight: 500;
     color: var(--ink-secondary);
     max-width: 210px;
+    transition: background-color var(--motion-control) var(--ease-standard), border-color var(--motion-control) var(--ease-standard), color var(--motion-control) var(--ease-standard);
   }
 
   .composer-picker-trigger:hover:not(:disabled),
+  .composer-picker-trigger:focus-visible,
   .composer-picker-trigger[aria-expanded="true"] {
-    background: var(--bg-subtle);
+    background: var(--bg-selected);
     color: var(--ink-primary);
+  }
+
+  .composer-picker-trigger[aria-expanded="true"] {
+    border-color: var(--border-hairline);
   }
 
   .composer-picker-label {
@@ -708,14 +715,13 @@
     font-weight: 600;
   }
 
-  .composer-hint {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 0 6px;
-    font-size: 11.5px;
-    color: var(--ink-faint);
+  .composer-model-disclosure {
+    padding: 6px 10px 4px;
+    border-top: 1px solid var(--border-hairline);
+    color: var(--ink-muted);
+    font-size: var(--text-meta);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
   }
 
   /* Inspector Splitter & Right Analysis Workspace */
@@ -1253,10 +1259,6 @@
       padding-left: 0;
     }
 
-    .composer-hint .keyboard-hint {
-      display: none;
-    }
-
     .inspector-readonly-badge {
       display: none;
     }
@@ -1342,7 +1344,7 @@
     .composer-picker-trigger { padding-inline:7px; gap:4px; }
   }
   @media(max-height:420px) {
-    .composer-textarea { max-height: min(100px,25dvh); }
+    .composer-textarea { min-height: min(32px,25dvh); max-height: min(100px,25dvh); }
     .chat-scroll { min-height:0; }
   }
 }

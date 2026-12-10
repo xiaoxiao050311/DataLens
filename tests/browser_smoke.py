@@ -540,6 +540,37 @@ def run():
                     assert bounds['inside'] and not bounds['overflow'], bounds
                     assert bounds['offset'] <= max(40,bounds['available']*0.12), bounds
                 page.set_viewport_size({'width':1440,'height':900})
+                # Composer controls are embedded; the privacy disclosure lives in the model menu.
+                expect(page.locator('.composer-hint')).to_have_count(0)
+                expect(page.locator('#source-disclosure')).to_be_hidden()
+                assert page.locator('#question').evaluate("el=>el.getBoundingClientRect().height") >= 46
+                page.mouse.move(500,40)
+                page.locator('#question').focus()
+                page.wait_for_function("""() => ['chat-source','current-model'].every(id=>{
+                    const s=getComputedStyle(document.getElementById(id));
+                    return s.backgroundColor==='rgba(0, 0, 0, 0)' && s.borderTopColor==='rgba(0, 0, 0, 0)';
+                })""")
+                for trigger_id, menu_id in [('chat-source','source-menu'),('current-model','model-menu')]:
+                    trigger=page.locator('#'+trigger_id)
+                    trigger.hover()
+                    page.wait_for_function("""id=>{
+                        const el=document.getElementById(id);
+                        const expected=getComputedStyle(document.documentElement).getPropertyValue('--bg-selected').trim();
+                        const probe=document.createElement('span');
+                        probe.style.backgroundColor=expected;
+                        document.body.append(probe);
+                        const color=getComputedStyle(probe).backgroundColor;
+                        probe.remove();
+                        return getComputedStyle(el).backgroundColor===color;
+                    }""", arg=trigger_id)
+                    trigger.click()
+                    expect(trigger).to_have_attribute('aria-expanded','true')
+                    expect(page.locator('#'+menu_id)).to_be_visible()
+                    if menu_id=='model-menu':
+                        expect(page.locator('#source-disclosure')).to_be_visible()
+                    page.keyboard.press('Escape')
+                    expect(trigger).to_have_attribute('aria-expanded','false')
+                    expect(trigger).to_be_focused()
                 expect(page.locator('#send')).to_be_disabled()
                 page.locator('#question').fill('   ')
                 expect(page.locator('#send')).to_be_disabled()
