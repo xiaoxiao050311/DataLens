@@ -860,6 +860,18 @@
 @layer pages {
   .page-sources [hidden] { display: none !important; }
   .page-sources .page-inner { padding: 24px 28px 40px; }
+  /* Center the asset library; preserve fluid width for table preparation. */
+  .page-sources .page-inner:has(#sources-workspace[data-view="library"]) {
+    max-width: 1180px;
+    margin-inline: auto;
+    padding: 28px 32px 48px;
+  }
+  .source-library-row { column-gap: 12px; }
+  @media (max-width: 768px) {
+    .page-sources .page-inner:has(#sources-workspace[data-view="library"]) {
+      padding: 18px 16px 36px;
+    }
+  }
   .sources-workspace { display: block; }
   .sources-browser-pane { position: static; padding: 0; border: 0; border-radius: 0; background: transparent; gap: 18px; }
   .source-library-tabs { display:flex; gap:24px; border-bottom:1px solid var(--border-hairline); }
