@@ -727,6 +727,8 @@
   }
 
   .inspector-turn-label {
+    white-space: nowrap;
+    flex: none;
     font-size: 12.5px;
     font-weight: 600;
     color: var(--ink-primary);
@@ -738,20 +740,6 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-  }
-
-  .inspector-readonly-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: var(--radius-full);
-    background: var(--bg-canvas);
-    border: 1px solid var(--border-hairline);
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--ink-muted);
-    white-space: nowrap;
   }
 
   .inspector-banner {
@@ -1213,9 +1201,6 @@
       padding-left: 0;
     }
 
-    .inspector-readonly-badge {
-      display: none;
-    }
   }
 }
 

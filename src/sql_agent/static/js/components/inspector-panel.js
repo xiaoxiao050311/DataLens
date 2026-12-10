@@ -110,7 +110,6 @@ export class InspectorPanel {
     nav.append(this.prevBtn, this.turnLabel, this.nextBtn);
 
     const headerRight = el('div', 'inspector-header-right');
-    const badge = el('span', 'inspector-readonly-badge', '数据库真实返回 · 只读快照');
 
     this.exportBtn = el('button', 'pill-btn');
     this.exportBtn.id = 'inspector-export-btn';
@@ -129,7 +128,7 @@ export class InspectorPanel {
     this.closeBtn.append(createIcon('close'));
     this.closeBtn.addEventListener('click', () => this.callbacks.onClose?.());
 
-    headerRight.append(badge, this.exportBtn, this.closeBtn);
+    headerRight.append(this.exportBtn, this.closeBtn);
     header.append(nav, headerRight);
 
     // Passive Banner (Anti-Focus-Stealing)

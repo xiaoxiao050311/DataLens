@@ -427,6 +427,8 @@ def run():
                 expect(page.locator('#inspector-panel')).to_be_visible()
                 expect(page.locator('#inspector-panel .query-chart-card')).to_have_count(1)
                 expect(page.locator('#inspector-turn-label')).to_have_text('第 1 / 2 轮')
+                expect(page.locator('.inspector-readonly-badge')).to_have_count(0)
+                assert page.locator('#inspector-turn-label').evaluate("el=>getComputedStyle(el).whiteSpace") == 'nowrap'
 
                 def download_file(locator, extension):
                     with page.expect_download() as event:
