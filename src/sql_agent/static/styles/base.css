@@ -110,3 +110,14 @@
     }
   }
 }
+
+@layer base {
+  /* Native scrolling stays available; avoid permanent heavy scrollbar chrome. */
+  :is(.page-scroll,.chat-scroll,.sidebar-groups,.data-table-wrap,.table-scroll,.profile-table-scroll,.source-preview-wrap,.configured-model-list,.discovery-list,.dl-select-menu,.composer-picker-menu,.source-switch-menu,.datalens-dialog) {
+    scrollbar-width:thin;
+    scrollbar-color:var(--scrollbar-thumb) transparent;
+  }
+  @media (forced-colors:active) {
+    :is(.page-scroll,.chat-scroll,.sidebar-groups,.data-table-wrap,.table-scroll,.profile-table-scroll,.source-preview-wrap,.configured-model-list,.discovery-list,.dl-select-menu,.composer-picker-menu,.source-switch-menu,.datalens-dialog) { scrollbar-color:auto; }
+  }
+}
