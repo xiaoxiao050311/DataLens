@@ -56,16 +56,24 @@ function enhance(select){
       const active=enabled(opt);node.setAttribute('aria-disabled',String(!active));
       const text=document.createElement('span');text.textContent=opt.textContent;node.append(text);
       if(opt.selected){const mark=document.createElement('span');mark.className='dl-select-check';mark.textContent='✓';mark.setAttribute('aria-hidden','true');node.append(mark);}
-      node.addEventListener('pointerdown',event=>event.preventDefault());
+      node.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse')event.preventDefault();});
       node.addEventListener('click',event=>{event.stopPropagation();pick(index);});
       menu.append(node);items.push({index,node,enabled:active});
     }
     if(!items.length)return;
     const popover=typeof menu.showPopover==='function';if(popover)menu.setAttribute('popover','manual');
     (select.closest('dialog')||document.body).append(menu);if(popover)menu.showPopover();
-    const rect=button.getBoundingClientRect(),width=Math.min(innerWidth-16,Math.max(rect.width,180));
-    const below=innerHeight-rect.bottom-8,above=rect.top-8,upward=below<160&&above>below;
-    Object.assign(menu.style,{width:width+'px',left:Math.max(8,Math.min(rect.left,innerWidth-width-8))+'px',maxHeight:Math.max(64,Math.min(280,upward?above:below))+'px',top:upward?'auto':rect.bottom+5+'px',bottom:upward?innerHeight-rect.top+5+'px':'auto'});
+    const rect=button.getBoundingClientRect(),viewport=window.visualViewport;
+    const leftEdge=(viewport?.offsetLeft||0)+8, topEdge=(viewport?.offsetTop||0)+8;
+    const rightEdge=(viewport?.offsetLeft||0)+(viewport?.width||innerWidth)-8;
+    const bottomEdge=(viewport?.offsetTop||0)+(viewport?.height||innerHeight)-8;
+    const width=Math.max(0,Math.min(rightEdge-leftEdge,Math.max(rect.width,180)));
+    const below=bottomEdge-rect.bottom-5,above=rect.top-topEdge-5,upward=below<160&&above>below;
+    const available=Math.max(0,upward?above:below);
+    // Extremely short visual viewports use a bounded overlay instead of a clipped menu.
+    const overlay=available<48;
+    const maxHeight=Math.max(0,Math.min(280,overlay?bottomEdge-topEdge:available));
+    Object.assign(menu.style,{width:width+'px',left:Math.max(leftEdge,Math.min(rect.left,rightEdge-width))+'px',maxHeight:maxHeight+'px',top:(overlay?topEdge:upward?Math.max(topEdge,rect.top-5-Math.min(menu.scrollHeight,maxHeight)):Math.max(topEdge,rect.bottom+5))+'px',bottom:'auto'});
     menu.dataset.placement=upward?'above':'below';
     current={button,menu,items,index:-1};
     button.setAttribute('aria-expanded','true');button.setAttribute('aria-controls',menu.id);
@@ -108,11 +116,13 @@ function init(){
   scan(document);
   new MutationObserver(records=>{
     for(const record of records)for(const node of record.addedNodes)scan(node);
-    if(current&&!current.button.isConnected)closeMenu();
+    if(current&&(!current.button.isConnected||!current.button.getClientRects().length))closeMenu();
   }).observe(document.body,{childList:true,subtree:true});
   document.addEventListener('pointerdown',e=>{if(current&&!current.button.contains(e.target)&&!current.menu.contains(e.target))closeMenu();},true);
   document.addEventListener('focusin',e=>{if(current&&!current.button.contains(e.target)&&!current.menu.contains(e.target))closeMenu();});
   window.addEventListener('resize',()=>closeMenu());
+  window.visualViewport?.addEventListener('resize',()=>closeMenu());
+  window.visualViewport?.addEventListener('scroll',()=>closeMenu());
   document.addEventListener('scroll',e=>{if(current&&!current.menu.contains(e.target))closeMenu();},true);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();

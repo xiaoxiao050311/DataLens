@@ -1302,3 +1302,29 @@
   .composer-picker-item.selected:hover:not(:disabled) { background:var(--bg-selected-accent); }
   .model-group-name { color:var(--ink-muted); }
 }
+
+@layer pages {
+  .composer-left,.composer-right,.composer-picker-trigger,.composer-picker-label { min-width:0; }
+  .composer-left,.composer-right { max-width:100%; }
+  .composer-picker-trigger { max-inline-size:min(210px,100%); }
+  .composer-right > .composer-picker { flex:1; }
+  .model-menu-label,.model-group-name { min-width:0; overflow-wrap:anywhere; }
+  .model-check { flex:none; }
+  .composer-picker-menu { overscroll-behavior:contain; }
+  .chat-inner,.chat-turn,.assistant-message,.answer-content { min-width:0; }
+  .answer-content { overflow-wrap:anywhere; }
+  .answer-content pre { max-width:100%; overflow-wrap:normal; }
+  .inspector-tabs { overflow-x:auto; }
+  .inspector-tab { flex:none; white-space:nowrap; }
+  @media(max-width:480px) {
+    .composer-toolbar { flex-wrap:nowrap; gap:6px; }
+    .composer-left { flex:1 1 40%; }
+    .composer-right { flex:1 1 60%; gap:6px; }
+    .composer-left > .composer-picker { width:100%; }
+    .composer-picker-trigger { padding-inline:7px; gap:4px; }
+  }
+  @media(max-height:420px) {
+    .composer-textarea { max-height: min(100px,25dvh); }
+    .chat-scroll { min-height:0; }
+  }
+}

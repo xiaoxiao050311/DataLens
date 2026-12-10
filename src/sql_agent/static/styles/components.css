@@ -739,3 +739,14 @@
   .datalens-dialog { --dialog-inline:22px; }
   @media(max-width:640px) { .datalens-dialog { --dialog-inline:14px; } }
 }
+
+/* F4.6: viewport-bounded floating surfaces, without clipping table data. */
+@layer components {
+  .floating-menu { overflow:auto; min-width:min(176px,calc(100vw - 16px)); }
+  .floating-menu-item > span { min-width:0; overflow-wrap:anywhere; }
+  .datalens-dialog { overscroll-behavior:contain; }
+  .dialog-head-text,.datalens-dialog-message { overflow-wrap:anywhere; }
+  .dialog-body > *, .dl-select { min-width:0; }
+  .dl-select-menu { overscroll-behavior:contain; }
+  .segmented-tabs { max-width:100%; min-width:0; }
+}

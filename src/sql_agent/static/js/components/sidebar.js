@@ -180,12 +180,17 @@ export class SidebarView {
       }
     };
     this._onDocKeyDown = (event) => {
-      if (event.key === 'Escape' && this.openMenuEl) {
-        this._closeMenu();
+      if (event.key === 'Escape' && this.openMenuEl && !event.defaultPrevented) {
+        event.preventDefault();
+        this._closeMenu(true);
       }
     };
     document.addEventListener('pointerdown', this._onDocPointerDown);
     document.addEventListener('keydown', this._onDocKeyDown);
+    this._onViewportChange=()=>this._closeMenu();
+    this._onDocScroll=event=>{if(this.openMenuEl&&!this.openMenuEl.contains(event.target))this._closeMenu();};
+    window.addEventListener('resize',this._onViewportChange);
+    document.addEventListener('scroll',this._onDocScroll,true);
   }
 
   destroy() {
@@ -200,13 +205,19 @@ export class SidebarView {
       document.removeEventListener?.('keydown', this._onDocKeyDown);
       this._onDocKeyDown = null;
     }
+    window.removeEventListener('resize',this._onViewportChange);
+    document.removeEventListener('scroll',this._onDocScroll,true);
     this.root.replaceChildren();
   }
 
-  _closeMenu() {
+  _closeMenu(restoreFocus=false) {
     if (this.openMenuEl) {
       this.openMenuEl.remove();
       this.openMenuEl = null;
+      const anchor=this.menuAnchor;
+      this.menuAnchor=null;
+      anchor?.setAttribute('aria-expanded','false');
+      if(restoreFocus&&anchor?.isConnected)anchor.focus({preventScroll:true});
     }
   }
 
@@ -235,12 +246,25 @@ export class SidebarView {
 
     document.body.append(menu);
     const rect = anchorBtn.getBoundingClientRect();
+    menu.style.maxHeight=Math.max(0,window.innerHeight-16)+'px';
+    menu.style.maxWidth=Math.max(0,window.innerWidth-16)+'px';
     const menuRect = menu.getBoundingClientRect();
-    const left = Math.min(window.innerWidth - menuRect.width - 8, Math.max(8, rect.right - menuRect.width + 20));
-    const top = Math.min(window.innerHeight - menuRect.height - 8, rect.bottom + 4);
+    const left = Math.max(8,Math.min(window.innerWidth - menuRect.width - 8, rect.right - menuRect.width + 20));
+    const top = Math.max(8,Math.min(window.innerHeight - menuRect.height - 8, rect.bottom + 4));
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
     this.openMenuEl = menu;
+    this.menuAnchor=anchorBtn;
+    anchorBtn.setAttribute('aria-expanded','true');
+    const buttons=Array.from(menu.querySelectorAll('button:not(:disabled)'));
+    menu.addEventListener('keydown',event=>{
+      if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key)||!buttons.length)return;
+      event.preventDefault();
+      const index=buttons.indexOf(document.activeElement);
+      const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:event.key==='ArrowDown'?(index+1)%buttons.length:(index<=0?buttons.length-1:index-1);
+      buttons[next].focus();
+    });
+    buttons[0]?.focus({preventScroll:true});
   }
 
   _renderSessionRow(session) {

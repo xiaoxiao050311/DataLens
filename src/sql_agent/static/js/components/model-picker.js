@@ -9,7 +9,19 @@ export function bindComposerPicker(trigger, menu, onOpen) {
   const setOpen = (open) => {
     menu.hidden = !open;
     trigger.setAttribute('aria-expanded', String(open));
-    if (open) onOpen?.();
+    if (open) {
+      onOpen?.();
+      const viewport=window.visualViewport;
+      const left=(viewport?.offsetLeft||0)+8, right=(viewport?.offsetLeft||0)+(viewport?.width||window.innerWidth)-8;
+      const top=(viewport?.offsetTop||0)+8;
+      const rect=trigger.getBoundingClientRect();
+      menu.style.maxWidth=Math.max(0,right-left)+'px';
+      menu.style.maxHeight=Math.max(0,Math.min(320,rect.top-top-8))+'px';
+      menu.style.translate='none';
+      const bounds=menu.getBoundingClientRect();
+      const dx=Math.max(left,Math.min(bounds.left,right-bounds.width))-bounds.left;
+      if(dx)menu.style.translate=dx+'px 0';
+    }
   };
   const dismissOutside = (event) => {
     if (!menu.hidden && !trigger.parentElement.contains(event.target)) setOpen(false);
@@ -17,6 +29,9 @@ export function bindComposerPicker(trigger, menu, onOpen) {
   trigger.addEventListener('click', () => setOpen(menu.hidden));
   document.addEventListener('pointerdown', dismissOutside);
   document.addEventListener('focusin', dismissOutside);
+  const dismissOnResize=()=>{if(!menu.hidden)setOpen(false);};
+  window.addEventListener('resize',dismissOnResize);
+  window.visualViewport?.addEventListener('resize',dismissOnResize);
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !menu.hidden && !event.defaultPrevented) {
       event.preventDefault();
@@ -50,6 +65,7 @@ export class ModelPicker {
   syncDisabled() {
     const locked = Boolean(this.isChatBusy() || this.store.isBusy());
     this.trigger.disabled = locked;
+    if(locked && !this.menu.hidden && this.isChatBusy()) this.setOpen(false);
     this.menu.querySelectorAll('.composer-picker-item').forEach((btn) => {
       btn.disabled = locked;
     });
