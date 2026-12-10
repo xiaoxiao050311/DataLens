@@ -643,3 +643,12 @@
   .dl-feedback-close { flex:none; width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; border-radius:var(--radius-sm); font-size:18px; color:inherit; opacity:.75; }
   .dl-feedback-close:hover { background:var(--bg-hover); opacity:1; }
 }
+
+@layer pages {
+  .dl-select:has(>#source-switch),.dl-select:has(>select.source-table-select),.eval-library-toolbar .dl-select,.case-toolbar-left .dl-select { width:auto; }
+  .dl-select:has(>select.source-table-select) { min-width:140px; max-width:220px; }
+  .dataset-select-row .dl-select { flex:1; min-width:0; }
+  .field-editor-control .dl-select { width:100%; }
+  .dl-select:has(>select.profile-role) { min-width:84px; }
+  .dl-select:has(>select.profile-aggregation) { min-width:74px; }
+}

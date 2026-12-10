@@ -147,6 +147,7 @@ function setBusy(value) {
     button.disabled = state.busy;
   }
   for (const control of byId('profile-fields').querySelectorAll('input, select, button')) {
+    if (control.classList.contains('dl-select-trigger')) continue;
     control.disabled = state.busy ? true : control.dataset.semanticDisabled === '1';
   }
   syncFieldInspector();
