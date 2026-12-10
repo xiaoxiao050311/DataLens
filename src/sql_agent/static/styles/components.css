@@ -652,3 +652,77 @@
   .dl-select:has(>select.profile-role) { min-width:84px; }
   .dl-select:has(>select.profile-aggregation) { min-width:74px; }
 }
+
+
+/* F4.1 — interaction-first motion. Keep layout and business state independent. */
+@layer tokens {
+  :root {
+    --motion-press: 100ms;
+    --motion-control: 140ms;
+    --motion-menu: 170ms;
+    --motion-feedback: 180ms;
+    --motion-dialog: 210ms;
+    --motion-enter-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+@layer components {
+  :is(.btn-primary,.btn-secondary,.btn-danger,.icon-btn,.pill-btn,.dl-select-trigger,.dl-feedback-close) {
+    transition: background-color var(--motion-control) var(--ease-standard),
+      border-color var(--motion-control) var(--ease-standard),
+      color var(--motion-control) var(--ease-standard),
+      opacity var(--motion-control) var(--ease-standard),
+      scale var(--motion-press) var(--ease-standard);
+  }
+  :is(.btn-primary,.btn-secondary,.btn-danger,.icon-btn,.pill-btn,.dl-select-trigger,.dl-feedback-close):active:not(:disabled):not([aria-disabled="true"]) {
+    scale: .98;
+  }
+  .dl-select-chevron {
+    transition: rotate var(--motion-control) var(--ease-standard);
+  }
+  .dl-select-trigger[aria-expanded="true"] .dl-select-chevron { rotate: 180deg; }
+  .dl-select-option,.floating-menu-item,.composer-picker-item {
+    transition: background-color var(--motion-control) var(--ease-standard), color var(--motion-control) var(--ease-standard);
+  }
+  @keyframes dl-menu-enter {
+    from { opacity: 0; translate: 0 var(--dl-menu-offset, -4px); scale: .985; }
+    to { opacity: 1; translate: 0 0; scale: 1; }
+  }
+  .dl-select-menu,.floating-menu:not([hidden]),.composer-picker-menu:not([hidden]) {
+    transform-origin: top center;
+    animation: dl-menu-enter var(--motion-menu) var(--motion-enter-ease) both;
+  }
+  .dl-select-menu[data-placement="above"],.composer-picker-menu:not([hidden]) {
+    --dl-menu-offset: 4px;
+    transform-origin: bottom center;
+  }
+  @keyframes dl-dialog-enter {
+    from { opacity: 0; translate: 0 6px; scale: .99; }
+    to { opacity: 1; translate: 0 0; scale: 1; }
+  }
+  @keyframes dl-opacity-enter {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .datalens-dialog[open] {
+    animation: dl-dialog-enter var(--motion-dialog) var(--motion-enter-ease) both;
+  }
+  .datalens-dialog[open]::backdrop {
+    animation: dl-opacity-enter var(--motion-feedback) var(--ease-standard) both;
+  }
+  .dl-feedback:not([hidden]) {
+    animation: dl-opacity-enter var(--motion-feedback) var(--ease-standard) both;
+  }
+  input[type="checkbox"],input[type="radio"] {
+    accent-color: var(--accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dl-select-menu,.floating-menu:not([hidden]),.composer-picker-menu:not([hidden]),
+    .datalens-dialog[open],.datalens-dialog[open]::backdrop,.dl-feedback:not([hidden]) {
+      animation: none !important;
+    }
+    :is(.btn-primary,.btn-secondary,.btn-danger,.icon-btn,.pill-btn,.dl-select-trigger,.dl-feedback-close):active:not(:disabled) {
+      scale: 1;
+    }
+    .dl-select-chevron { transition: none; }
+  }
+}

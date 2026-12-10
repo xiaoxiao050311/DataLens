@@ -66,6 +66,7 @@ function enhance(select){
     const rect=button.getBoundingClientRect(),width=Math.min(innerWidth-16,Math.max(rect.width,180));
     const below=innerHeight-rect.bottom-8,above=rect.top-8,upward=below<160&&above>below;
     Object.assign(menu.style,{width:width+'px',left:Math.max(8,Math.min(rect.left,innerWidth-width-8))+'px',maxHeight:Math.max(64,Math.min(280,upward?above:below))+'px',top:upward?'auto':rect.bottom+5+'px',bottom:upward?innerHeight-rect.top+5+'px':'auto'});
+    menu.dataset.placement=upward?'above':'below';
     current={button,menu,items,index:-1};
     button.setAttribute('aria-expanded','true');button.setAttribute('aria-controls',menu.id);
     highlight(items.find(x=>x.enabled&&x.index===select.selectedIndex)?.index??items.find(x=>x.enabled)?.index);
