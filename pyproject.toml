@@ -37,7 +37,14 @@ sql-agent = "sql_agent.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sql_agent = ["static/*"]
+sql_agent = [
+    "static/*",
+    "static/icons/*.svg",
+    "static/styles/*.css",
+    "static/js/core/*.js",
+    "static/js/components/*.js",
+    "static/js/pages/*.js",
+]
 "sql_agent.evaluation" = ["*.json"]
 
 [tool.pytest.ini_options]

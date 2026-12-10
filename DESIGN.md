@@ -1,201 +1,187 @@
 ---
-name: SQL Analyst Agent Design System
-base: DESIGN-notion.md
-version: 1.0-draft
-scope: Stage 3 UI/UX & Product Refinement (Vanilla HTML/CSS/JS/SVG)
+name: DataLens (SQL Analyst Agent 2.0) Design System
+base: Refined AI Tool Aesthetic (Conversation-Centric Data Analysis Workspace)
+historical_reference: DESIGN-notion.md (read-only archive)
+version: 2.0
+status: Approved Baseline (Phase 1 Handover)
+homepage_visual_reference: DataLens-首页默认状态.png (homepage only)
+scope: DataLens / SQL Analyst Agent 2.0 Full-Site Redesign (No-build Native ES Modules + CSS @layer)
 ---
 
-# DESIGN.md — SQL Analyst Agent 视觉与交互设计规范
+# DESIGN.md — DataLens（SQL Analyst Agent 2.0）视觉与交互设计规范
 
-本文件是 **SQL Analyst Agent** 阶段 3 的权威设计规范，由 Antigravity 与 Codex 在后续开发中共同遵守。  
-本规范以根目录 [DESIGN-notion.md](./DESIGN-notion.md)（保留作原始参考文件，严禁覆盖或修改）为视觉母本，针对**纯原生 HTML / CSS / JavaScript / SVG、无前端构建体系、本地 AI 数据分析工作台**的实际形态完成适配与收敛。
-
----
-
-## 1. 设计哲学与适配原则
-
-1. **纸感暖白 + 克制单主色**：使用温和的纸感暖白工作区（`#f6f5f4`）与纯白内容表面（`#ffffff`）构建低疲劳、长时可读的工作台桌面；全站仅保留 **Notion Blue（`#0075de`）** 作为唯一结构主色与交互强调色。
-2. **浅色统一导航**：废除原深海蓝左侧主导航栏（`#142640`）以及历史残留的绿色（`#0e653a` / `#eaf3ee`）与蓝绿色混搭补丁；全站统一浅色左导航、浅色二级侧栏与纯白内容卡片的三层温和明度阶梯。
-3. **只读数据信任感**：通过 `1px` 细线边框（`#e6e6e6`）、极轻分层微阴影和清晰的等宽代码/表格排版呈现 SQL 证据与数据画像，不以炫技装饰遮蔽真实数据。
-4. **合理取舍 Notion 营销页特性**：
-   - **采用**：暖纸白画布、纯白表面、Notion Blue 单主色、近黑暖墨排版、8px 网格、1px 细线 + 多层极淡阴影、克制圆角阶梯、仅作装饰与状态反馈的辅助色板。
-   - **舍弃**：64px 营销巨字（`display-1`）、深靛蓝全宽夜间 Hero Band（`#213183`）、全圆角营销巨型胶囊按钮（常规操作按钮回归紧凑 `8px` 圆角，仅小型标签/头像/点状控件用 `9999px`）。
+> **状态说明**：本规范为已批准的 **DataLens（SQL Analyst Agent 2.0）正式设计基线**。用户可见产品名称、首页品牌与设计文档统一使用 **DataLens**（GitHub 仓库名、Python 包名 `sql-analyst-agent` 与内部模块名 `sql_agent` 保持不变）。**Phase 1.5 已正式取消，不再需要额外 AI 生图**。根目录 [DataLens-首页默认状态.png](./DataLens-首页默认状态.png) 为**首页 `/` 的视觉参考基线（仅约束首页 `/`）**；其余三个次级页面（`/sources`、`/evaluation`、`/settings`）留待 Phase 3 由 Agent 基于本规范自主发挥设计，不受首页参考图的像素布局限制。原阶段 3 参考母本 [DESIGN-notion.md](./DESIGN-notion.md) 保持只读归档，严禁覆盖或修改。
 
 ---
 
-## 2. 颜色系统（CSS Custom Properties 单一真相源）
+## 1. 设计哲学（Refined AI Tool Aesthetic）
 
-所有颜色 Token 统一定义在 `src/sql_agent/static/shell.css` 的 `:root` 中；各模块 CSS 与 `charts.js` 必须引用或严格对齐下列唯一色值，禁止在页面 CSS 中各自覆盖冲突主色变量。
+1. **对话控制面 + 独立证据表面**：遵循 AI-native 对话中心架构——左侧（或居中）对话流专注自然语言思考、结论阅读与轻量证据锚点；右侧可展开专业分析工作区作为**单一权威证据容器**，集中承载完整 SQL、数据库真实只读结果、AI 整理表格和确定性图表。
+2. **冷静中性表面 + 克制交互主色**：摆脱传统中后台模板感与“满屏高饱和蓝按钮”。采用纯白对话画布（`#ffffff`）配微暖/冷静浅灰功能侧栏（`#f7f7f8`）与 `1px` 细线（`#e5e7eb`）；主要行动按钮（Primary CTA）回归高质感**炭黑（`#18181b`）**，**精准蓝（`#0066cc`）**仅克制用于激活指示、焦点环、行内链接及主数据可视化系列。
+3. **零卡片套娃与高信噪比**：淘汰多层圆角嵌套卡片（如旧 `/settings` 的四列三层嵌套与 `/sources` 的多层窄框），改用清晰的表面明度差、`1px` 细分割线和恰当留白组织层级。
+4. **只读数据真值信任感**：严禁以装饰性渐变或玻璃拟态遮蔽数据。全站数值、KPI、耗时、表格与 SQL 均采用等宽对齐（`tabular-nums` / `JetBrains Mono`），并明确区分「数据库真实返回 · 只读快照」与「AI 生成解释 / AI 整理表格」。
+5. **可读性绝对优先**：当右侧专业分析工作区展开时，优先保障对话区（`>= 520px`）与分析区（`>= 420px`）的可用宽度；视口不足时自动折叠左侧栏至 `52px` 甚至切换覆盖抽屉，绝不为了同时硬塞三栏而牺牲任何一区的内容可读性。
 
-### 2.1 画布、导航与表面
+---
 
-| Token | 色值 | 用途 |
-| :--- | :--- | :--- |
-| `--bg-canvas` | `#f6f5f4` | 全局暖纸白画布底色、工作台页面背景、页脚背景 |
-| `--bg-rail` | `#f6f5f4` | **浅色左侧主导航栏**背景（移动端为顶部导航栏背景），以 `1px solid var(--border-hairline)` 分隔 |
-| `--bg-sidebar` | `#fbfbfa` | 二级上下文侧栏背景（会话记录、数据源浏览器、评估历史、设置目录） |
-| `--bg-surface` | `#ffffff` | 卡片、聊天主区域、输入框、表主体、下拉菜单、模态框表面 |
-| `--bg-subtle` | `#f6f5f4` | 表头、SQL/代码块、次级指标卡、空状态框、分段 Tab 轨道 |
-| `--bg-hover` | `rgba(55, 53, 47, 0.05)` | 导航项、列表行、图标按钮的通用浅暖灰悬停态 |
-| `--bg-selected` | `#ebf5fe` | 当前选中会话、选中表、选中历史/供应商行背景 |
+## 2. 颜色系统（CSS `@layer tokens` 单一真相源）
 
-### 2.2 文字层级
+所有 Design Tokens 定义于共享样式 `src/sql_agent/static/styles/tokens.css`（声明在 `@layer tokens`），全站 4 个页面与离线导出主题严格对齐以下唯一色值。
+
+### 2.1 表面与背景阶梯
 
 | Token | 色值 | 用途 |
 | :--- | :--- | :--- |
-| `--ink-primary` | `#1f1e1c` | 主标题、核心 KPI 数值、用户输入文本（近黑暖墨，柔和不刺眼） |
-| `--ink-secondary` | `#31302e` | 正文、AI 分析段落、表格单元格内容、次级标题 |
-| `--ink-muted` | `#615d59` | 辅助说明、面包屑、表头、时间戳、默认图标描边 |
-| `--ink-faint` | `#a39e98` | 占位符（Placeholder）、弱元信息、禁用态文字 |
+| `--bg-canvas` | `#ffffff` | 主对话区画布、卡片主体、表单输入域、模态框表面 |
+| `--bg-page` | `#f7f7f8` | 统一可折叠左侧栏、次级页面外层底色、工作区头部底色 |
+| `--bg-subtle` | `#f3f4f6` | 表头、SQL 代码块、内联证据锚点条、用户消息气泡、Segmented Tab 轨道 |
+| `--bg-hover` | `rgba(24, 24, 27, 0.045)` | 导航项、列表行、图标按钮通用悬停态 |
+| `--bg-selected` | `#eef2f6` | 侧栏当前会话、供应商列表选中行、表格选中行（配合 `--accent` 左侧指示或文字） |
+| `--bg-selected-accent` | `#eff6ff` | 激活证据锚点卡、数据图例激活态浅蓝底 |
 
-### 2.3 边框与结构主色
+### 2.2 文字层级（Ink）
 
 | Token | 色值 | 用途 |
 | :--- | :--- | :--- |
-| `--border-hairline` | `#e6e6e6` | `1px` 侧栏分割线、卡片边框、表格行线、Popover 边框 |
-| `--border-input` | `#dcdad7` | 输入框、选择框、次级按钮默认边框 |
-| `--border-strong` | `#c7c4be` | 悬停边框、拖拽上传虚线边框 |
-| `--primary` | `#0075de` | **唯一结构主色**：主 CTA、激活导航指示条、行内链接、复选/单选 `accent-color`、主图表色 |
-| `--primary-hover` | `#005bab` | 主 CTA 悬停与按压态（`primary-active`） |
-| `--primary-soft` | `#ebf5fe` | 主色极浅底色（激活项背景、信息徽章底色） |
-| `--primary-ring` | `rgba(0, 117, 222, 0.18)` | 输入框与交互控件 `:focus-visible` 外光晕 |
+| `--ink-primary` | `#18181b` | 页面标题、核心 KPI 数值、用户输入、SQL 代码、表格主内容 |
+| `--ink-secondary` | `#3f3f46` | AI 分析正文、常规正文、次级按钮文字 |
+| `--ink-muted` | `#71717a` | 辅助说明、表头、时间戳、侧栏分组标题、默认图标描边 |
+| `--ink-faint` | `#a1a1aa` | Placeholder、`NULL` 单元格斜体提示、禁用态说明、分隔点 |
 
-### 2.4 语义状态色（收敛自 Notion 点缀色板，严禁用于常规 CTA）
+### 2.3 边框、主 CTA 与功能强调色
 
-| 语义 | 前景色 Token & 值 | 背景色 Token & 值 | 边框色 Token & 值 | 适用场景 |
+| Token | 色值 | 用途 |
+| :--- | :--- | :--- |
+| `--border-hairline` | `#e5e7eb` | `1px` 侧栏分割线、分屏分隔线、表格行线、Popover/Panel 细边框 |
+| `--border-input` | `#d4d4d8` | 输入框、选择框、次级按钮默认边框 |
+| `--border-strong` | `#a1a1aa` | 悬停边框、拖拽上传虚线边框、滚动分隔拖拽把手激活态 |
+| `--cta-primary` | `#18181b` | **主要行动按钮背景**（发送、新建分析、保存/确认主按钮） |
+| `--cta-primary-hover` | `#27272a` | 主要行动按钮悬停态 |
+| `--cta-primary-fg` | `#ffffff` | 主要行动按钮文字与图标 |
+| `--accent` | `#0066cc` | **精准功能蓝**：当前证据锚点激活态、键盘焦点环主色、行内链接、图表主色 |
+| `--accent-hover` | `#0052a3` | 链接及蓝色强调控件悬停态 |
+| `--accent-soft` | `#eff6ff` | 激活信息标签与运行态极浅底色 |
+| `--accent-ring` | `rgba(0, 102, 204, 0.22)` | `:focus-visible` 与输入盒聚焦外光晕（`0 0 0 3px`） |
+
+### 2.4 语义状态色（仅限微徽章、状态点与提示条）
+
+| 语义 | 前景 Token & 值 | 背景 Token & 值 | 边框 Token & 值 | 适用场景 |
 | :--- | :--- | :--- | :--- | :--- |
-| **成功 / 通过 / 已确认** | `--status-success-fg: #157f30` | `--status-success-bg: #edf8ef` | `--status-success-border: #cdebd3` | 查询成功、安全回归通过、自动识别/已确认、模型已配置点 |
-| **警告 / 待确认 / 归档** | `--status-warning-fg: #9a4700` | `--status-warning-bg: #fff6ed` | `--status-warning-border: #f5d9bf` | 数据隐私提醒、未保存草稿警告、结果截断、待确认字段、已归档提示 |
-| **错误 / 危险 / 拦截** | `--status-danger-fg: #c23934` | `--status-danger-bg: #fef2f2` | `--status-danger-border: #f5cecd` | SQL 策略拒绝、连接失败、永久删除警告与危险按钮 |
-| **信息 / 草稿 / 运行中** | `--status-info-fg: #005bab` | `--status-info-bg: #ebf5fe` | `--status-info-border: #c5e0fb` | 评估运行中、正在加载、待保存草稿、聊天气泡底色（浅蓝） |
+| **成功 / 通过 / 已确认** | `--status-success-fg: #15803d` | `--status-success-bg: #f0fdf4` | `--status-success-border: #bbf7d0` | 查询成功、安全回归 22/22、模型已连接、字段已确认/自动识别 |
+| **警告 / 待确认 / 截断** | `--status-warning-fg: #b45309` | `--status-warning-bg: #fffbeb` | `--status-warning-border: #fde68a` | 结果截断提醒、待确认字段、已归档提示、未保存草稿警告 |
+| **错误 / 危险 / 拦截** | `--status-danger-fg: #b91c1c` | `--status-danger-bg: #fef2f2` | `--status-danger-border: #fecaca` | SQL 策略拒绝、查询失败、连接错误、永久删除确认按钮 |
+| **运行中 / 信息** | `--status-info-fg: #1d4ed8` | `--status-info-bg: #eff6ff` | `--status-info-border: #bfdbfe` | SSE 流式执行胶囊、后台评估运行态、模型配置引导横幅 |
 
 ### 2.5 数据可视化色板（`charts.js`）
 
-- 单系列折线图与主柱状图统一使用 `--primary`（`#0075de`），负值柱使用中性石板色 `#78746e`。
-- 环形图及多系列色板（上限 8 色，需兼顾网页与导出 SVG/PNG 一致性）：
-  `['#0075de', '#2a9d99', '#dd5b00', '#7e57c2', '#1aae39', '#62aef0', '#d9489b', '#8d6e63']`
-- 图表网格线使用 `--border-hairline`（`#e6e6e6`），零基线使用 `#a39e98`，坐标轴刻度文字使用 `--ink-muted`（`#615d59`）。
+- 单系列折线图与主柱状图：`#0066cc`（悬停高亮点 `#0052a3`）；负值柱：`#71717a`。
+- 多系列 / 环形图调色板（8 色，兼容网页与导出 SVG/PNG）：
+  `['#0066cc', '#0d9488', '#d97706', '#7c3aed', '#16a34a', '#3b82f6', '#db2777', '#78716c']`
+- 网格线：`#e5e7eb`；零基线：`#a1a1aa`；轴刻度文字：`#71717a`。
 
 ---
 
-## 3. 排版与字号层级
+## 3. 排版、间距、圆角与海拔体系
 
+### 3.1 字体栈与排版层级
 - **正文字体栈**：`Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`
-- **等宽字体栈**（SQL、代码、类型标注、哈希）：`"JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Consolas, monospace`
-- **数字排版**：KPI 统计卡片、表格数值列、百分比、进度、耗时统一启用 `font-variant-numeric: tabular-nums`。
+- **等宽字体栈**：`"JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Consolas, monospace`
+- **数字排版规则**：全站 KPI 卡片、数据预览表、数据库原始结果表、字段画像统计列、评估指标表、耗时与 Token 计数强制启用 `font-variant-numeric: tabular-nums`。
 
 | 角色 | 字号 | 字重 | 行高 | 字距 | 适用元素 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| 页面标题 `h1` | `24px` | `700` | `1.25` | `-0.02em` | 各页面顶部主标题 |
-| 区块标题 `h2` | `18px` | `650` | `1.35` | `-0.015em` | 面板标题、AI 回答 `h2`、弹窗标题 |
-| 子标题 `h3` | `15px` | `600` | `1.4` | `-0.01em` | 配置分栏标题、图表标题、AI 回答 `h3` |
-| 对话阅读正文 | `15px` | `400` | `1.7` | `0` | AI 分析文字与用户问题气泡 |
-| 界面紧凑正文 | `13px–14px` | `400–500` | `1.45` | `0` | 侧栏列表、表单标签、输入框、数据表格 |
-| 辅助/脚注/时间 | `12px` | `400` | `1.45` | `0` | 提示语、面包屑、页脚、时间轴 |
-| Eyebrow / 微徽章 | `11px–12px` | `600` | `1.33` | `+0.02em` | `01 / 模型配置`、`<th>` 表头、状态胶囊 |
+| 页面标题 `h1` | `22px` | `650` | `1.3` | `-0.02em` | 各页面顶部主标题 |
+| 区块标题 `h2` | `17px` | `600` | `1.35` | `-0.015em` | AI 回答 `h2`、工作区面板标题、弹窗标题 |
+| 子标题 `h3` | `15px` | `600` | `1.4` | `-0.01em` | AI 回答 `h3`、图表标题、表单分组标题 |
+| 对话阅读正文 | `15px` | `400` | `1.68` | `0` | AI 分析文字（限宽 `780px–820px`）与用户问题气泡 |
+| 界面与表格正文 | `13px–14px` | `400–500` | `1.45` | `0` | 侧栏会话列表、数据表单元格、表单输入与标签 |
+| 辅助说明 / 脚注 | `12px` | `400` | `1.45` | `0` | 次级元信息、执行摘要、时间戳 |
+| 微徽章 / 表头 | `11px–12px` | `600` | `1.33` | `+0.01em` | `<th>` 表头、状态胶囊、证据计数标签 |
+
+### 3.2 间距、圆角与海拔
+- **8px 网格间距**：`4px`（微距）· `8px`（按钮/紧凑列表）· `12px`（表单字段/侧栏内边距）· `16px`（标准组件间距）· `20px–24px`（主工作区面板内边距）· `32px`（页面顶部/底部留白）。
+- **圆角 Tokens**：`--radius-xs: 4px`（微徽章/行内代码）、`--radius-sm: 6px`（输入框/列表项/次级控件）、`--radius-md: 8px`（常规按钮/SQL 块/小卡片）、`--radius-lg: 12px`（内容面板/图表卡/证据锚点条）、`--radius-xl: 16px`（浮动 Composer 外盒/`<dialog>` 弹窗）、`--radius-full: 9999px`（胶囊与状态点）。
+- **海拔阴影（极轻层次）**：
+  - **Level 0**：`box-shadow: none; border: 1px solid var(--border-hairline);`（默认面板、表格容器、图卡）
+  - **Level 1**：`0 1px 2px rgba(24, 24, 27, 0.04), 0 6px 18px rgba(24, 24, 27, 0.06)`（浮动 Composer、Popover、下拉菜单）
+  - **Level 2**：`0 8px 24px rgba(24, 24, 27, 0.08), 0 20px 48px rgba(24, 24, 27, 0.12)`（模态 `<dialog>` 与全高覆盖 Sheet）
+- **克制动效**：侧栏折叠、分析面板滑入/调宽、抽屉开关使用 `180ms cubic-bezier(0.2, 0, 0, 1)`；完整遵循 `@media (prefers-reduced-motion: reduce)` 降级为即时切换。
 
 ---
 
-## 4. 间距、圆角与阴影体系
+## 4. 全局统一壳层与三区自适应断点规则
 
-### 4.1 间距（8px 基准）
-`4px`（控件内微距）· `8px`（紧凑列表/按钮内距）· `12px`（表单字段间距/侧栏内边距）· `16px`（卡片/面板标准间距）· `24px`（卡片内边距/主区块垂直间距）· `32px`（主工作区顶部/底部留白）。
+### 4.1 统一可折叠侧栏（全站 4 页共用）
+- **展开态**：宽 `252px`，背景 `var(--bg-page)`（`#f7f7f8`），右界 `1px solid var(--border-hairline)`。严格遵循已确认的左侧完整信息架构与 `DataLens-首页默认状态.png` 视觉节奏（本地开源项目，**不需要用户与账户管理**）：
+  1. **顶部品牌与控制**：极简蓝色柱状 **DataLens** 品牌标识 + 搜索入口 + 侧栏折叠入口；
+  2. **主操作与功能入口**：柔和浅灰圆角主按钮 `＋ 新建会话`，其下为两个导航入口 **`数据源`**（`/sources`）与 **`模型评估`**（`/evaluation`）；
+  3. **三个可展开/折叠的会话组织分组**（在 `/` 页面呈现，均支持独立展开与折叠）：
+     - **`数据集`**：作为**会话归类容器**（类似 ChatGPT 项目分组，同一数据集下可归类多个分析会话；**注意**：它不是与数据源/模型评估并列的数据管理页面，也不是模型评估中的「测试数据集」）；
+     - **`置顶`**：独立的置顶会话分组；
+     - **`最近`**：独立的历史会话分组（当前选中会话以柔和浅蓝高亮）；
+     - *能力区分*：`最近`与基于 `source_id`/`source_name` 的`数据集`归类由现有 `GET /api/conversations` 直接支撑；`置顶`持久化及扩展会话归类元数据属于待实现能力（Phase 2 实施时按约定落地方案补全，不删除需求）；
+  4. **底部固定区**：**`系统设置`**（`/settings`，附轻模型连接状态指示）。
+- **折叠态**：宽 `52px`，仅展示图标（带 `title` 与 `aria-label`），悬停显示清晰背景反馈。
+- **移动端抽屉（`W <= 768px`）**：收起为顶栏左上角汉堡按钮 + 滑出式 `280px` 抽屉（带半透明遮罩、`Esc` 关闭、焦点回归）。
 
-### 4.2 圆角（与 `DESIGN-notion.md` 保持一致）
+### 4.2 右侧专业分析工作区与自动折叠状态机
+设壳层实际可用宽度为 `W`，预留横向分隔与安全边距 `24px`：
+- 主区域可用宽度 `M = W - 左栏宽 - 24`；
+- 右侧分析面板默认宽度 `clamp(420px, 44% * M, M - 520px)`（同时满足拖拽调宽下限：对话区 `>= 520px`、分析区 `>= 420px`）。
+- **精确断点矩阵**：
 
-| Token | 值 | 适用元素 |
+| 视口 / 可用宽度 `W` | 左侧栏（未展开分析面板时） | 展开右侧分析工作区时的布局行为 |
 | :--- | :--- | :--- |
-| `--radius-xs` | `4px` | 紧凑微标签、行内代码 `<code>`、小芯片 |
-| `--radius-sm` | `6px` | 表单输入框（`input` / `select` / `textarea`）、导航列表项、下拉菜单项、状态标签 |
-| `--radius-md` | `8px` | 主按钮、次级按钮、危险按钮、搜索框、小型工具栏 |
-| `--radius-lg` | `12px` | 内容卡片（`.panel`）、图表卡片、聊天输入盒（`.composer-form`）、SQL 折叠卡 |
-| `--radius-xl` | `16px` | `<dialog>` 模态对话框 |
-| `--radius-full` | `9999px` | 胶囊标签（`badge-pill`）、状态圆点、用户头像 |
+| **`W >= 1216px`**（`1920` / `1440` / `1280`） | 默认展开 `252px`（支持手动折叠至 `52px`） | **三栏并存**：左栏 `252px` + 对话控制面（`>= 520px`）+ 右侧分析面板（`>= 420px`）；若用户手动拖宽右栏导致对话区将低于 `520px`，自动将左栏折叠为 `52px` |
+| **`1016px <= W < 1216px`**（`1024`） | 默认展开 `252px` | **自动折叠左侧栏至 `52px`**：优先保证对话控制面（约 `528px`）与右侧分析面板（`>= 420px`）同屏清晰可读 |
+| **`768px < W < 1016px`**（平板窄横/竖屏） | 展开 `252px` 或折叠 `52px` | **右栏切换为全高覆盖 Sheet（Slide-over）**，不挤压对话区阅读宽度 |
+| **`W <= 768px`**（`768` / `390` / `320`） | **左栏进入滑出抽屉**，顶栏高度 `48px` | **右栏切换为全高覆盖 Sheet**；左侧导航抽屉与右侧分析 Sheet **严格互斥**，同一时刻最多显示一个覆盖层，关闭后焦点回到触发按钮 |
 
-### 4.3 海拔阴影（Barely-there 哲学）
-
-| 层级 | 定义 | 适用元素 |
-| :--- | :--- | :--- |
-| **Level 0（平层）** | `box-shadow: none; border: 1px solid var(--border-hairline);` | 默认面板、指标卡、图表卡、表格容器 |
-| **Level 1（微浮）** | `0 1px 2px rgba(0, 0, 0, 0.02), 0 4px 14px rgba(0, 0, 0, 0.04)` | 聊天输入盒、弹出菜单（`#model-menu`、`.action-menu`、`.source-switch-menu`） |
-| **Level 2（浮层）** | `0 4px 16px rgba(0, 0, 0, 0.04), 0 18px 44px rgba(0, 0, 0, 0.08)` | `<dialog>` 模态弹窗、浮动 Toast 通知 |
+- **用户偏好与恢复策略**：仅持久化用户**手动**选择的侧栏偏好（`expanded` / `collapsed`）；因空间不足触发的**自动折叠不覆盖用户偏好**，当用户关闭右侧分析面板或窗口拉宽回 `>= 1216px` 时，自动恢复用户原偏好。
 
 ---
 
-## 5. 全局应用壳层与滚动归属规范（核心架构约束）
+## 5. 单一权威证据容器与四页核心布局规范
 
-### 5.1 桌面端（`> 900px`）三栏固定壳层
+### 5.1 首页 `/`（对话控制面 + 右侧分析工作区 · 参考 `DataLens-首页默认状态.png`）
+- **对话控制面**：未展开分析面板时，内容区居中限宽 `780px–820px`；极简顶栏展示会话标题（带会话操作菜单）及当前数据源身份胶囊（已绑定会话以锁图标 + 清晰说明解释不可切换原因，并提供一键「查看表结构」弹层）以及「分析面板」开关按钮。
+- **消息与证据职责严格分离（严格单权威证据容器）**：
+  - 用户气泡：极淡冷灰底 `#f3f4f6`、右对齐、`12px` 圆角（**不额外渲染冗余用户头像圆圈**）；
+  - AI 回答：纯白无外框、紧凑蓝色柱状品牌标 + **`DataLens`** 标识、清晰 Markdown 文档流（核心结论摘要/引用块支持克制浅蓝底强调）；
+  - **流式 Live Pill**：执行期间在正上方显示单行状态胶囊（`正在连接` → `正在执行 SQL 查询` → `正在生成结论`），点击即打开右侧「SQL 与执行」Tab；
+  - **严格剥离重型证据**：**对话区不重复维护完整 SQL、数据库原始结果表格、AI 整理大表或复杂图表**。AI 回复中的 Markdown 表格在原位收敛为轻量「AI 整理表格锚点」；
+  - **内联证据锚点条（Evidence Artifact Bar）**：位于回答底部，单行呈现 SQL 执行结果状态（绿色对勾/截断警告/失败红 + 摘要文案 `已执行 N 条 SQL 查询 · 执行成功`）+ 三个白底轻边框直达胶囊：**`[数据结果]`、`[图表]`、`[SQL 与执行]`**，点击即展开右侧专业分析工作区并定位至对应 Tab。
+- **底部悬浮 Composer**：纯白 `16px` 圆角一体化输入盒，左下角集成数据源切换/状态胶囊（新会话可切换，已绑定会话清晰显示锁定态），右下角集成模型选择器胶囊 + 炭黑圆角方发送按钮（`#18181B` 白箭头 `↑`，流式生成中切换为停止按钮）。
+- **右侧专业分析工作区（Analysis Inspector Panel）**：
+  - 头部：轮次切换胶囊（`< 上一轮` / `第 N 轮` / `下一轮 >`）+ 显式权威标识 `数据库真实返回 · 只读快照` + 报告导出（HTML / MD）+ 关闭 `×`；
+  - 三大 Tab（完整证据与导出唯一权威入口）：
+    1. **`数据结果`**：分段切换多条 SQL（严格保留原始 1-based `queryIndex` 防 CSV 导出错位）+ 吸顶表头只读表 + 独立分区展示「AI 整理表格（非原始库表）」与导出 XLSX；
+    2. **`图表视图`**：无 `max-height: 320px` 裁切、Nice Ticks 整数刻度、容器宽度自适应动态 X 轴抽稀、PNG/SVG 导出；
+    3. **`SQL 与执行`**：合并去重后的步骤时间线、Token 用量与格式化 SQL 代码块（一键复制）。
 
-1. **文档锁定**：`html, body` 统一设置 `height: 100%; height: 100dvh; overflow: hidden;`。严禁在 `html` 或 `body` 产生垂直或水平滚动条。
-2. **外层容器统一**：`.shell` 与 `.eval-shell` 统一使用 `display: flex; width: 100%; height: 100dvh; overflow: hidden;`（移除 `evaluation.css` 中冗余的 `position: fixed; inset: 0`）。
-3. **第一栏：浅色主导航栏（`.app-rail`）**
-   - 固定宽 `68px`（`flex: 0 0 68px; height: 100%;`），背景 `var(--bg-rail)`，右边界 `1px solid var(--border-hairline)`。
-   - 顶部：品牌标识（深墨色或 Notion Blue 三柱图标）；中部：三大主模块入口（AI 数据分析 `/`、数据源管理 `/sources`、模型评估 `/evaluation`）；底部：系统设置入口（`/settings`），**全站 4 页均须统一携带状态点 `#settings-nav-status` 并同步模型配置状态**。
-   - 激活态：浅蓝背景 `var(--bg-selected)`、图标颜色 `var(--primary)`，左侧 `3px` 宽 `var(--primary)` 指示条。
-4. **第二栏：上下文侧栏（`.sidebar` / `.context-sidebar`）**
-   - 固定宽 `clamp(220px, 15vw, 248px)`（保持既有紧凑比例且兼容桌面测试），背景 `var(--bg-sidebar)`，右边界 `1px solid var(--border-hairline)`，内部通过 `overflow-y: auto; overscroll-behavior: contain` 独立滚动。
-5. **第三栏：右侧工作区滚动归属（解决超宽屏滚动条悬空问题）**
-   - **标准列表/表单页（`/sources`、`/evaluation`、`/settings`）**：`.eval-main`（或 `.settings-main`）作为 Flex 剩余空间容器，必须设置 `flex: 1 1 0; min-width: 0; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;`。**禁止直接在 `.eval-main` 上同时设置 `max-width` 和 `margin: 0 auto`**（否则在 1920px 宽屏下会导致滚动条脱离窗口右边缘悬空且左侧产生缝隙）；内容居中限宽（如 `max-width: 1280px`）须由 `.eval-main` 内部容器（`.page-container` 或子区块统一约束）承担。
-   - **AI 数据分析页（`/`）**：`.workspace` 为 `flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; overflow: hidden;`；头部 `.chat-header` 与底部 `.composer` 固定，**仅中间 `#chat-scroll` 独立滚动**（`flex: 1 1 0; min-height: 0; overflow-y: auto;`）。
-
-### 5.2 平板与移动端（`<= 900px`）
-
-- `.app-rail` 切换为顶部固定横栏（高度 `60px`，`flex: 0 0 60px; width: 100%;`），背景 `var(--bg-rail)`，底部 `1px solid var(--border-hairline)`；严禁顶栏自身出现内部滚动条。
-- 聊天页 `/` 的 `.sidebar` 维持左侧滑出抽屉（保留 `.drawer-open`、`#sidebar-overlay` 与 `aria-expanded` 联动），`.workspace` 占满下方剩余高度。
-- `/sources`、`/evaluation`、`/settings` 的 `.context-sidebar` 位于顶栏下方（合理限高或可折叠），下方 `.eval-main` 设置 `flex: 1 1 0; min-height: 0; overflow-y: auto;`，确保整个页面不发生整页滚动把顶栏推走，且全视口 `scrollWidth <= innerWidth`。
-
----
-
-## 6. 统一图标、组件与交互规范
-
-### 6.1 统一 SVG 图标系统
-
-- 四页共用的导航图标（数据分析、数据源、模型评估、系统设置）与通用操作图标（搜索、加号、关闭、删除、复制、下载、刷新、展开）统一风格：**`viewBox="0 0 24 24"`、`fill="none"`、`stroke="currentColor"`、`stroke-width="1.75"`、`stroke-linecap="round"`、`stroke-linejoin="round"`**（参考 MIT 协议 Keyline Icons 线框规范）。
-- 禁止在同一符号内硬编码 `fill="white"`（修复原 `#icon-settings` 在浅色背景上圆点变白隐形的问题）。
-- 页面 `<title>` 全站统一格式为 `<模块名称> · SQL Analyst Agent`；`系统设置` 入口 `title` 与 `aria-label` 全站统一为 `系统设置`。
-
-### 6.2 按钮与控件
-
-- **主按钮（`.btn-primary` / `.primary`）**：填充 `var(--primary)`，文字 `#ffffff`，`8px` 圆角，最小高度 `36px`，悬停变为 `var(--primary-hover)`。
-- **次级按钮（`.btn-secondary` / `.secondary`）**：白底 `var(--bg-surface)`，`1px solid var(--border-input)`，文字 `var(--ink-secondary)`，`8px` 圆角，悬停底色 `var(--bg-hover)`。
-- **危险按钮（`.btn-danger`）**：默认态白底 + `--status-danger-border` + `--status-danger-fg`；高危确认态实心 `--status-danger-fg` + 白字。
-- **输入框 / 选择框 / 多行文本**：统一白底 `var(--bg-surface)`、`1px solid var(--border-input)`、`6px` 圆角；聚焦时边框变为 `var(--primary)` 并附带 `0 0 0 3px var(--primary-ring)`。
-
-### 6.3 反馈、弹窗与交互细节
-
-- **Toast / 通知栏**：状态样式必须通过显式状态类型（`info` / `success` / `warning` / `error`）控制，禁止依赖中文文案正则判断；移动端定位须避开顶部 `60px` 导航栏（`top: 72px`）且不得遮挡关键上下文交互。
-- **确认弹窗**：阶段 3 逐步将重要破坏性/不可逆操作的原生 `window.confirm()` 收敛为统一样式 `<dialog>`（白底 `16px` 圆角、Level 2 阴影、支持 `Esc` 关闭、点击遮罩关闭、关闭后焦点返回触发按钮）。
-- **微反馈与滚动礼仪**：
-  - 「复制回答」与「复制 SQL」按钮点击后均需提供明确的“已复制”短时视觉反馈。
-  - 流式回答增量输出时，仅当用户原本处于底部附近时自动跟随滚动；若用户主动向上滚动查看历史，不得强行把滚动条拉回底部。
+### 5.2 次级三页自主设计原则（Phase 3 实施）
+> 注：`DataLens-首页默认状态.png` 仅约束首页 `/`；`/sources`、`/evaluation`、`/settings` 三个次级页面由 Agent 在 Phase 3 基于本规范自主发挥设计，不受首页参考图的像素布局限制，保持统一侧栏、Tokens、字体、按钮与表格语言。
+- **`/sources`（数据源管理）**：取消侧栏上传表单（改为顶部主 CTA `＋ 导入数据源` 触发拖拽导入弹窗）；主区释放全宽，采用顶部详情条 + 表切换胶囊 + 分段 Tab（`数据预览与结构` | `字段语义与画像` | `管理与备份`），彻底消灭 1440px 下 9 列「字段语义」表横向溢出。
+- **`/evaluation`（模型评估）**：空历史时隐藏批量操作与冗余筛选框；顶部切换 `Text-to-SQL 评估` | `SQL 安全回归` 时同步联动下方运行状态与结果空态文案；统一使用同套下拉选择器与高密度对比视图。
+- **`/settings`（系统设置）**：废除多余的 212px 锚点目录侧栏，收敛为顶部 Tab（`模型与供应商` | `默认模型与运行状态`）+ 清爽两栏 Master-Detail 供应商编辑，未设置状态使用中性 `--ink-muted` 而非主蓝。
 
 ---
 
-## 7. 四大核心模块视觉与体验准则
+## 6. 统一图标与组件规范
 
-1. **AI 数据分析（`/`）**
-   - 保持纯白对话画布或暖白底托底的居中白画布（对话内容最大宽度 `1040px–1100px`）。
-   - 用户消息采用克制的浅蓝/暖灰右对齐气泡；AI 回答取消重边框与重头像色块，采用 Notion Blue 品牌小图标 + 清晰文档流排版（Markdown 标题、列表、代码块、表格留白舒适）。
-   - 执行过程（`.execution-trace`）、数据库原始结果、SQL 查询语句均使用 `--bg-subtle`（`#f6f5f4`）+ `1px` 细线轻量折叠卡呈现；图表卡片（`.query-chart-card`）采用白底细线框与 Notion 数据色板，桌面端保持“单图居中限宽 800px、多图两列”。
-   - 底部组合输入框固定在底边，模型选择器弹窗复用 `--bg-surface`、Level 1 阴影与 `--bg-selected` 选中态。
-2. **数据源管理（`/sources`）**
-   - 左侧导入面板与「我的数据源 / 已归档」分组清晰；支持拖拽文件或点击选择文件（拖拽进入高亮 `--primary` 虚线框）。
-   - 右侧详情区采用统一 KPI 卡片 + 表列表导航 + 字段语义画像表；字段状态徽章（`自动识别`、`待确认`、`已确认`、`未识别`、`待保存`）严格对应第 2.4 节语义色。
-3. **模型评估（`/evaluation`）**
-   - 左侧历史列表与筛选工具栏保持紧凑对齐，搜索框占位符完整显示不截断。
-   - 主区严格维持 `01 评估配置` → `02 运行进度` → `03 评估结果` 的节奏；分段 Tab（Text-to-SQL / SQL 安全回归）采用 `--bg-subtle` 轨道 + `--bg-surface` 激活滑块；模型对比条形图统一采用 Notion Blue，异常/失败项明确标注并引导。
-4. **系统设置（`/settings`）**
-   - 左侧目录（`.context-nav`）ScrollSpy 须正确监听 `.settings-main` 滚动并在触底时自动激活最后可见章节，解决当前“滚到底部始终高亮第一项”的缺陷。
-   - 切换供应商或新建供应商时重置 `.settings-main` 的 `scrollTop = 0`（而非无效的 `.settings-content`）；提供清晰的未保存修改提示与表单验证反馈。
+- **统一 SVG 图标系统**：参考 **MIT Keyline Icons**，抽离至全站共享 `icons/sprite.svg`（`viewBox="0 0 24 24"`、`fill="none"`、`stroke="currentColor"`、`stroke-width="1.75"`、`stroke-linecap="round"`、`stroke-linejoin="round"`），禁止硬编码颜色与 4 页重复拷贝 `<symbol>`。
+- **按钮规范**：主按钮（`.btn-primary`）采用 `--cta-primary`（`#18181b`）白字、`8px` 圆角、`36px` 最小高；次级按钮（`.btn-secondary`）纯白底 + `--border-input`；危险按钮仅用于破坏性删除确认。
+- **全局确认弹窗**：全站统一使用无障碍 `<dialog>` 模态框（含 `/sources` 切换丢弃草稿、`/settings` 放弃修改、`/evaluation` AI 生成 SQL 确认），彻底清除残留的 `window.confirm()`。
 
 ---
 
-## 8. Do's & Don'ts（防走偏红线）
+## 7. Do's & Don'ts（2.0 红线）
 
 - **Do**：
-  - 将颜色、字号、圆角、阴影集中收敛到 `shell.css` `:root` CSS 变量中。
-  - 在任何样式或布局调整前确认不破坏桌面/平板/移动端三套现有浏览器冒烟断言的关键结构契约（如 `.app-rail` 宽 `68px` / 移动高 `60px`、`.drawer-open` 类名等；有意变更的 RGB/尺寸断言须同步更新对应测试）。
+  - 严格执行 CSS `@layer` 分层，Tokens 唯一定义在 `styles/tokens.css`；
+  - 始终保持纯 DOM 节点文本构造（`createElement` + `textContent`），绝不通过 `innerHTML` 渲染模型输出或数据库单元格；
+  - 保证 `charts.js` 在 `node --test` 与浏览器 ES Modules 中的双向兼容。
 - **Don't**：
-  - 严禁在页面 CSS（`evaluation.css` / `sources.css` / `settings.css`）末尾继续以“补丁叠罗汉”方式重复定义全局 `:root` 或覆盖壳层布局。
-  - 严禁引入 Tailwind、React、Vite 或任何第三方构建依赖；严禁在无用户授权下新增业务功能。
-  - 严禁把语义状态色（绿/橙/红）用于常规非危险按钮或全局装饰条。
+  - 严禁在对话流内重复渲染完整 SQL 卡片、完整原始数据表或维护两套同步证据 UI；
+  - 严禁将后端未流式返回的 `columns/rows` 塞入 `tool_end` 污染持久化的 `run_stats`；
+  - 严禁在任意页面再出现“框中框”三层嵌套或 4 处重复刷屏同一段冗长隐私声明。

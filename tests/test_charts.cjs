@@ -1,6 +1,9 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {buildChartSpecs, valueDomain, dateCoordinate, formatValue} = require('../src/sql_agent/static/charts.js');
+const {
+  buildChartSpecs, valueDomain, dateCoordinate, formatValue,
+  niceScale, axisScaleUnit, selectXTicks, exportSVG, palette
+} = require('../src/sql_agent/static/charts.js');
 
 function result(columns, rows, options = {}) {
   return {status: 'success', columns, rows, truncated: false, ...options};
@@ -106,8 +109,100 @@ test('formatValue does not turn missing values into zero or tiny values into zer
   assert.equal(formatValue(794173), '794,173');
 });
 
-test('downloaded SVG has no active content and uses the same values in all chart types', () => {
-  const {exportSVG} = require('../src/sql_agent/static/charts.js');
+test('niceScale and axisScaleUnit produce clean ticks and unified axis units', () => {
+  const s1 = niceScale(0, 73, 4);
+  assert.deepEqual(s1.ticks, [0, 20, 40, 60, 80]);
+  const s2 = niceScale(0, 12500, 4);
+  assert.equal(s2.low, 0);
+  assert.ok(s2.ticks.every(v => Number.isInteger(v)));
+  assert.deepEqual(axisScaleUnit(s2.ticks), {divisor: 1e4, suffix: '万'});
+  const s3 = niceScale(-12, 28, 4);
+  assert.ok(s3.ticks.includes(0));
+  assert.ok(s3.low <= -12 && s3.high >= 28);
+});
+
+test('small decimal and ultra-tiny finite time series render distinct ticks without NaN or Infinity', () => {
+  const smallSpec = buildChartSpecs([result(['month', 'rate'], [['2025-01', 0.002], ['2025-02', 0.006]])]).charts[0];
+  const smallSvg = exportSVG(smallSpec);
+  assert.match(smallSvg, />0\.002</);
+  assert.match(smallSvg, />0\.004</);
+  assert.match(smallSvg, />0\.006</);
+  assert.doesNotMatch(smallSvg, /NaN|Infinity/);
+
+  const tinySpec = buildChartSpecs([result(['month', 'eps'], [['2025-01', 1e-13], ['2025-02', 5e-13]])]).charts[0];
+  const tinySvg = exportSVG(tinySpec);
+  assert.doesNotMatch(tinySvg, /NaN|Infinity/);
+  assert.match(tinySvg, /e-13/);
+
+  const hugeSpec = buildChartSpecs([result(['month', 'huge'], [['2025-01', 1e307], ['2025-02', 1.7e308]])]).charts[0];
+  const hugeSvg = exportSVG(hugeSpec);
+  assert.doesNotMatch(hugeSvg, /NaN|Infinity/);
+  assert.match(hugeSvg, /<path d=" M /);
+
+  const crossZeroHuge = buildChartSpecs([result(['month', 'span'], [['2025-01', -1.7e308], ['2025-02', 1.7e308]])]).charts;
+  assert.equal(crossZeroHuge.length, 1);
+  const crossZeroSvg = exportSVG(crossZeroHuge[0]);
+  assert.doesNotMatch(crossZeroSvg, /NaN|Infinity/);
+  assert.match(crossZeroSvg, /<path d=" M /);
+  const crossZeroScale = niceScale(-1.7e308, 1.7e308, 4);
+  assert.deepEqual(crossZeroScale.ticks, [-1.7e308, -8.5e307, 0, 8.5e307, 1.7e308]);
+
+  const hugePositiveScale = niceScale(0, 1.7e308, 4);
+  assert.deepEqual(hugePositiveScale.ticks, [0, 4.25e307, 8.5e307, 1.275e308, 1.7e308]);
+
+  const hugeBar = buildChartSpecs([result(['city', 'span'], [['A', -1.7e308], ['B', 1.7e308]])]).charts;
+  assert.equal(hugeBar.length, 1);
+  assert.equal(hugeBar[0].kind, 'bar');
+  const hugeBarSvg = exportSVG(hugeBar[0]);
+  assert.doesNotMatch(hugeBarSvg, /NaN|Infinity/);
+  assert.match(hugeBarSvg, /<rect x="547\.5" y="92" width="237\.5" height="19" fill="#0066cc"/);
+  assert.match(hugeBarSvg, /<rect x="310" y="124" width="237\.5" height="19" fill="#71717a"/);
+
+  const subnormalLine = buildChartSpecs([result(['month', 'sub'], [['2025-01', 5e-324], ['2025-02', 1e-323]])]).charts;
+  assert.equal(subnormalLine.length, 1);
+  assert.equal(subnormalLine[0].kind, 'line');
+  const subnormalLineSvg = exportSVG(subnormalLine[0]);
+  assert.doesNotMatch(subnormalLineSvg, /NaN|Infinity/);
+  const subnormalScale = niceScale(0, 1e-323, 4);
+  assert.ok(subnormalScale.ticks.length >= 2 && subnormalScale.ticks[0] === 0 && subnormalScale.ticks[subnormalScale.ticks.length - 1] === 1e-323);
+  const subCircleYs = [...subnormalLineSvg.matchAll(/<circle cx="[^"]+" cy="([^"]+)"/g)].map(m => Number(m[1]));
+  assert.equal(subCircleYs.length, 2);
+  assert.ok(subCircleYs[0] > subCircleYs[1], JSON.stringify(subCircleYs));
+
+  const subnormalBar = buildChartSpecs([result(['city', 'sub'], [['A', 5e-324], ['B', 1e-323]])]).charts;
+  assert.equal(subnormalBar.length, 1);
+  assert.equal(subnormalBar[0].kind, 'bar');
+  const subnormalBarSvg = exportSVG(subnormalBar[0]);
+  assert.doesNotMatch(subnormalBarSvg, /NaN|Infinity/);
+  assert.match(subnormalBarSvg, /<rect x="310" y="92" width="475" height="19" fill="#0066cc"/);
+  assert.match(subnormalBarSvg, /<rect x="310" y="124" width="237\.5" height="19" fill="#0066cc"/);
+
+  const symScale = niceScale(-9e307, 8.5e307, 4);
+  assert.equal(symScale.ticks[0], -1e308);
+  assert.equal(symScale.ticks[symScale.ticks.length - 1], 1e308);
+  for (let i = 1; i < symScale.ticks.length; i++) {
+    assert.ok(symScale.ticks[i] > symScale.ticks[i - 1]);
+  }
+});
+
+test('selectXTicks thins dense time points dynamically for narrow viewports', () => {
+  const points = Array.from({length: 12}, (_, i) => ({
+    label: `2025-${String(i + 1).padStart(2, '0')}`,
+    value: i * 10,
+    x: i,
+  }));
+  const xNarrow = v => 52 + (v / 11) * (340 - 52 - 20);
+  const ticks = selectXTicks(points, xNarrow, 64);
+  assert.equal(ticks[0].index, 0);
+  assert.equal(ticks[ticks.length - 1].index, 11);
+  assert.ok(ticks.length <= 5, `expected <= 5 ticks on 340px chart, got ${ticks.length}`);
+  for (let i = 1; i < ticks.length; i++) {
+    assert.ok(xNarrow(ticks[i].point.x) - xNarrow(ticks[i - 1].point.x) >= 40);
+  }
+});
+
+test('downloaded SVG has no active content and uses DataLens 2.0 branding and palette', () => {
+  assert.equal(palette[0], '#0066cc');
   const {charts} = buildChartSpecs([
     result(['month','revenue_cny'],[['2025-01',10],['2025-02',null],['2025-04',30]]),
     result(['city','revenue_cny'],[['<script>alert(1)</script>',-5],['北京',10],['无记录',null]]),
@@ -124,12 +219,20 @@ test('downloaded SVG has no active content and uses the same values in all chart
   assert.match(donut, /广州：40%/);
   assert.match(donut, /深圳：60%/);
   for (const text of [line,bar,donut]) {
-    assert.match(text, /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
-    assert.match(text, /SQL Analyst Agent/);
+    assert.match(text, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    assert.match(text, /DataLens/);
     assert.doesNotMatch(text, /Sales Studio/);
     assert.doesNotMatch(text, /<script|<foreignObject|<image|\b(?:href|onload)=|NaN|Infinity/);
   }
   const genericSvg = exportSVG(charts[0], true);
   assert.match(genericSvg, /<title>revenue_cny<\/title>/);
   assert.doesNotMatch(genericSvg, /销售额/);
+
+  const ctrlChart = buildChartSpecs([
+    result(['city', 'revenue_cny'], [['AB', 10], ['A\u0001B', 20]])
+  ]).charts[0];
+  const ctrlSvg = exportSVG(ctrlChart);
+  assert.doesNotMatch(ctrlSvg, /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
+  assert.match(ctrlSvg, /<title>AB<\/title>/);
+  assert.match(ctrlSvg, /<title>A\uFFFDB<\/title>/);
 });

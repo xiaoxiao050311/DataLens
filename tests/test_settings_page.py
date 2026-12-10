@@ -47,8 +47,9 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
 
 
 class NavStructureParser(HTMLParser):
-    def __init__(self):
+    def __init__(self, expected_aside_class="app-rail"):
         super().__init__()
+        self.expected_aside_class = expected_aside_class
         self.rail_depth = 0
         self.current_link = None
         self.links = []
@@ -56,7 +57,7 @@ class NavStructureParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attr_map = dict(attrs)
         classes = (attr_map.get("class") or "").split()
-        if tag == "aside" and "app-rail" in classes:
+        if tag == "aside" and self.expected_aside_class in classes:
             self.rail_depth = 1
             return
         if self.rail_depth > 0:
@@ -82,20 +83,20 @@ class NavStructureParser(HTMLParser):
 
 def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
     expected_pages = {
-        '/': ('<title>AI 数据分析 · SQL Analyst Agent</title>', '#analysis'),
-        '/sources': ('<title>数据源管理 · SQL Analyst Agent</title>', '/sources'),
-        '/evaluation': ('<title>模型评估 · SQL Analyst Agent</title>', '/evaluation'),
-        '/settings': ('<title>系统设置 · SQL Analyst Agent</title>', '/settings'),
+        '/': ('<title>AI 数据分析 · DataLens</title>', '#analysis', 'app-sidebar'),
+        '/sources': ('<title>数据源管理 · SQL Analyst Agent</title>', '/sources', 'app-rail'),
+        '/evaluation': ('<title>模型评估 · SQL Analyst Agent</title>', '/evaluation', 'app-rail'),
+        '/settings': ('<title>系统设置 · SQL Analyst Agent</title>', '/settings', 'app-rail'),
     }
     with TestClient(create_app(tmp_path/'history.db'),
                     base_url='http://localhost') as client:
-        for path, (title_tag, current_href) in expected_pages.items():
+        for path, (title_tag, current_href, aside_class) in expected_pages.items():
             response = client.get(path)
             assert response.status_code == 200
             html = response.text
             assert title_tag in html
             assert 'fill="white"' not in html
-            nav = NavStructureParser()
+            nav = NavStructureParser(aside_class)
             nav.feed(html)
             settings_links = [link for link in nav.links if link['href'] == '/settings']
             assert len(settings_links) == 1, (path, nav.links)

@@ -222,27 +222,16 @@ def run():
 
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source option:checked')).to_have_text('Capital Bikeshare')
+                expect(page.locator('#topbar-source-name')).to_have_text('Capital Bikeshare')
                 expect(page.locator('#analysis-suggestions')).to_be_visible()
-                units = page.evaluate('chatState.fieldUnits')
-                assert units.get('cnt') == 'rentals', units
-                chart_title = page.evaluate("""() => {
-                    const host = document.createElement('div');
-                    host.className = 'query-charts';
-                    host.style.width = '600px';
-                    document.body.append(host);
-                    window.SalesCharts.renderCharts(host,[{
-                        status:'success',truncated:false,columns:['dteday','cnt'],
-                        rows:[['2011-01-01',100],['2011-01-02',200]]
-                    }],true,null,chatState.fieldUnits);
-                    const title = host.querySelector('.query-chart-title')?.textContent || '';
-                    host.remove();
-                    return title;
-                }""")
-                assert 'cnt（rentals）' in chart_title, chart_title
                 page.locator('#question').fill('统计总租赁量')
                 page.locator('#send').click()
                 expect(page.locator('.answer-content')).to_contain_text('总租赁量为')
-                expect(page.locator('.raw-result-details')).not_to_have_attribute('open','')
+                expect(page.locator('.raw-result-details')).to_have_count(0)
+                page.locator('.evidence-bar').get_by_role('button', name='数据结果').click()
+                expect(page.locator('#inspector-panel')).to_be_visible()
+                expect(page.locator('#inspector-panel')).to_contain_text('total')
+                page.locator('#inspector-close').click()
                 expect(page.locator('#chat-source')).to_be_disabled()
                 assert 'data_source_kind' not in calls[1]
                 assert calls[1]['semantic_context']

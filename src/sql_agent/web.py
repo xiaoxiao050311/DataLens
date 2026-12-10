@@ -9,7 +9,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import threading
 from uuid import uuid4
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from typing import Literal
 
@@ -28,7 +28,8 @@ from .agent import extract_final_text, run_agent, test_model_connection
 from .semantic_context import build_semantic_context
 from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
-from .history import HistoryBusyError, HistoryStore, SessionChanged, SessionNotFound, LEGACY_SOURCE_ID, is_sqlite_busy
+from .history import (GroupConflict, GroupError, GroupNotFound, HistoryBusyError, HistoryStore,
+                      SessionChanged, SessionNotFound, LEGACY_SOURCE_ID, _UNSET, is_sqlite_busy)
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
 from .sources import SourceStore, SourceDeleted, SourceError, SourceInUse, SourceNotFound, import_byte_limit
 from .source_backup import BACKUP_MAX_BYTES, export_backup, export_database, restore_backup
@@ -147,6 +148,15 @@ class AITableExport(BaseModel):
     rows: list[list[str]] = Field(min_length=1, max_length=500)
 
 
+class ConversationGroupBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+class ConversationMetaUpdate(BaseModel):
+    pinned: bool | None = None
+    group_id: str | None = Field(default=None, max_length=36)
+
+
 class SourceUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=80)
     archived: bool | None = None
@@ -180,8 +190,27 @@ def local_only(request: Request):
 
 def local_settings_only(request: Request):
     local_only(request)
-    if request.method in ('POST', 'PUT') and request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
+    if request.method in ('POST', 'PUT', 'PATCH') and request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
         raise HTTPException(415, '请使用 JSON 请求。')
+
+
+@contextmanager
+def conversation_action(response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        yield
+    except GroupError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except GroupNotFound:
+        raise HTTPException(404, '数据集分组不存在。') from None
+    except GroupConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except SessionNotFound:
+        raise HTTPException(404, '会话不存在，请新建会话或重新选择。') from None
+    except (HistoryBusyError, sqlite3.Error, OSError) as exc:
+        if isinstance(exc, HistoryBusyError) or (isinstance(exc, sqlite3.OperationalError) and is_sqlite_busy(exc)):
+            raise HTTPException(503, '历史记录数据库暂时繁忙，请稍后重试。') from None
+        raise HTTPException(500, '无法处理会话数据，请检查本地数据库后重试。') from None
 
 
 def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
@@ -235,6 +264,20 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
+        path = request.url.path
+        is_group_route = path == '/api/conversation-groups' or path.startswith('/api/conversation-groups/')
+        is_session_meta_patch = (
+            request.method == 'PATCH' and path.startswith('/api/conversations/') and path.count('/') == 3
+        )
+        if is_group_route or is_session_meta_patch:
+            if is_group_route and any(
+                error['loc'] == ('body', 'name') and error['type'] == 'string_too_short'
+                for error in exc.errors()
+            ):
+                return JSONResponse(status_code=400, content={'detail': '分组名称不能为空。'},
+                                    headers={'Cache-Control': 'no-store'})
+            return JSONResponse(status_code=422, content={'detail': '会话请求格式不正确，请检查输入。'},
+                                headers={'Cache-Control': 'no-store'})
         if request.url.path.startswith(('/api/model-settings', '/api/model-catalog', '/api/evaluation', '/api/sources')):
             # FastAPI otherwise includes the input value in validation errors.
             message = ('评估请求格式不正确，请检查输入。' if request.url.path.startswith('/api/evaluation')
@@ -818,6 +861,26 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         response.headers['Cache-Control'] = 'no-store'
         return store.recent()
 
+    @app.get('/api/conversation-groups', dependencies=[Depends(local_only)])
+    def conversation_groups(response: Response):
+        with conversation_action(response):
+            return {'items': store.list_groups()}
+
+    @app.post('/api/conversation-groups', status_code=201, dependencies=[Depends(local_settings_only)])
+    def create_conversation_group(body: ConversationGroupBody, response: Response):
+        with conversation_action(response):
+            return {'group': store.create_group(body.name)}
+
+    @app.patch('/api/conversation-groups/{group_id}', dependencies=[Depends(local_settings_only)])
+    def rename_conversation_group(group_id: str, body: ConversationGroupBody, response: Response):
+        with conversation_action(response):
+            return {'group': store.rename_group(group_id, body.name)}
+
+    @app.delete('/api/conversation-groups/{group_id}', dependencies=[Depends(local_settings_only)])
+    def delete_conversation_group(group_id: str, response: Response):
+        with conversation_action(response):
+            return store.delete_group(group_id)
+
     @app.get('/api/conversations', dependencies=[Depends(local_only)])
     def conversations(response: Response):
         response.headers['Cache-Control'] = 'no-store'
@@ -835,6 +898,22 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             return detail
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+
+    @app.patch('/api/conversations/{session_id}', dependencies=[Depends(local_settings_only)])
+    def update_conversation(session_id: str, body: ConversationMetaUpdate, response: Response):
+        fields = body.model_fields_set
+        if not fields.intersection({'pinned', 'group_id'}):
+            raise HTTPException(400, '请指定要更新的会话属性。')
+        if 'pinned' in fields and body.pinned is None:
+            raise HTTPException(400, 'pinned 不能为空。')
+        with conversation_action(response):
+            item = store.update_session_meta(
+                session_id,
+                pinned=body.pinned if 'pinned' in fields else _UNSET,
+                group_id=((body.group_id or '').strip() or None) if 'group_id' in fields else _UNSET,
+            )
+            item['source_deleted'] = bool(sources.deleted_meta(item.get('source_id')))
+            return item
 
     def saved_turn(session_id, turn_id):
         try:

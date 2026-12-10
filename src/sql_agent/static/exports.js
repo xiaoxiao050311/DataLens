@@ -69,18 +69,18 @@
       const style = doc.createElement('style');
       style.setAttribute('data-notion-report', 'true');
       style.textContent = [
-        'body{background:#f6f5f4;color:#31302e;font-family:Inter,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;line-height:1.7;}',
-        'main,.report,.container,article{background:#ffffff;border:1px solid #e6e6e6;border-radius:12px;color:#31302e;}',
-        'h1,h2,h3,h4{color:#1f1e1c;}',
-        'h2{border-bottom-color:#e6e6e6;}',
-        '.meta{color:#615d59;}',
-        '.note{background:#fff6ed;border:1px solid #f5d9bf;color:#9a4700;}',
-        'a{color:#0075de;}',
+        'body{background:#f7f7f8;color:#3f3f46;font-family:Inter,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;line-height:1.7;}',
+        'main,.report,.container,article{background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;color:#3f3f46;}',
+        'h1,h2,h3,h4{color:#18181b;}',
+        'h2{border-bottom-color:#e5e7eb;}',
+        '.meta{color:#71717a;}',
+        '.note{background:#fffbeb;border:1px solid #fde68a;color:#b45309;}',
+        'a{color:#0066cc;}',
         'table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;}',
-        'th,td{border:1px solid #e6e6e6;padding:8px 10px;}',
-        'th{background:#f6f5f4;color:#615d59;}',
-        'pre,code{background:#f6f5f4;color:#1f1e1c;border-color:#e6e6e6;font-family:"JetBrains Mono","Cascadia Mono",ui-monospace,Consolas,monospace;}',
-        '#report-charts svg{display:block;max-width:100%;height:auto;margin:12px 0;border:1px solid #e6e6e6;border-radius:12px;background:#ffffff;}',
+        'th,td{border:1px solid #e5e7eb;padding:8px 10px;}',
+        'th{background:#f3f4f6;color:#71717a;}',
+        'pre,code{background:#f3f4f6;color:#18181b;border-color:#e5e7eb;font-family:"JetBrains Mono","Cascadia Mono",ui-monospace,Consolas,monospace;}',
+        '#report-charts svg{display:block;max-width:100%;height:auto;margin:12px 0;border:1px solid #e5e7eb;border-radius:12px;background:#ffffff;}',
         '@media print{body{background:#ffffff;}main,.report,.container,article{border:0;}}'
       ].join('\n');
       doc.head.append(style);

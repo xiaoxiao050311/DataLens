@@ -8,7 +8,7 @@
 
 - **项目名称**：SQL Analyst Agent（当前基线版本 `1.9.0`）
 - **项目定位**：基于 LangGraph、FastMCP 与 FastAPI 的本地 AI 数据分析工作台，面向 CSV / XLSX / SQLite 数据源的自然语言问数、确定性图表渲染、结果导出与 Text-to-SQL 模型评估。
-- **当前阶段目标**：以 `main`（`d5c34d1`）为稳定产品基线，推进**阶段 3：UI/UX 与交互体验打磨**。**已冻结业务功能范围，不再新增业务功能**。
+- **当前阶段目标**：以 `feature/stage-3-product-polish`（`033e337`）为稳定功能基线，推进 **SQL Analyst Agent 2.0 全站产品重设计**（AI-native Conversation-Centric Workspace）。**业务功能范围仍冻结，不再新增业务功能**。
 
 ---
 
@@ -80,11 +80,15 @@
 
 ---
 
-## 7. UI/UX 设计约束
+## 7. UI/UX 设计约束（2.0 重设计新基线）
 
-- 遵循项目根目录 `DESIGN.md`（基于只读参考文件 `DESIGN-notion.md` 适配的 Notion 风格浅色设计系统）：浅色左侧导航栏、暖白工作区画布（`#f6f5f4`）、纯白内容表面（`#ffffff`）与克制的 Notion 蓝主色（`#0075de`）。
-- 前端采用原生 HTML / CSS / JavaScript / SVG，共享壳层位于 `src/sql_agent/static/shell.css` 与 `src/sql_agent/static/shell.js`，不引入第三方前端构建框架。
-- 严格维持固定应用壳层与明确滚动归属（右侧内容滚动时左侧导航栏始终保持固定），兼顾桌面/平板/移动端响应式布局；优化阶段以解决具体视觉/交互问题为导向，不改动既有核心交互流程或业务语义。
+> 注：原阶段 3“保留 68px `.app-rail` 固定双左侧栏与 Notion 浅色体系”的旧约束已被 2026-12-10 批准的 2.0 新基线正式取代（历史记录保留于 `docs/ai-context/DECISIONS.md`）。
+
+- **视觉规范**：遵循项目根目录 `DESIGN.md` 2.0（Refined AI Tool Aesthetic）；`DESIGN-notion.md` 保持只读历史参考，禁止覆盖。
+- **壳层与导航**：废除旧 `68px + 212px` 双侧栏，采用 `252px / 52px` 统一可折叠侧栏，移动端采用抽屉导航。右侧分析工作区展开时，优先保证对话区与分析区的可用宽度，必要时自动折叠左侧栏，绝不为了同时展示多个区域而牺牲内容可读性。
+- **前端技术栈（路线 A）**：坚持零构建原生 Web 技术栈（原生 HTML / CSS `@layer` / ES Modules `<script type="module">` / SVG），保留 `/`、`/sources`、`/evaluation`、`/settings` 四路由 MPA，不引入 Vite、React 或 Tailwind。
+- **单一权威证据容器**：对话区仅负责交流、结论和证据锚点（不重复维护完整 SQL、原始数据表格和复杂图表）；右侧可展开分析工作区负责完整 SQL、数据库原始结果、AI 整理表格和图表核查。
+- **流式与契约边界**：流式执行期间遵循现有 SSE 契约，严禁将 `columns/rows` 塞入 `tool_end`；完整保留既有业务功能、API 契约、SQL 安全策略与历史数据兼容性。
 
 ---
 
@@ -114,7 +118,8 @@
 
 1. **新会话启动必读**：每次新开 Antigravity 会话时，优先读取以下文件恢复状态：
    - `AGENTS.md`（本文件）
-   - `DESIGN.md`（阶段 3 视觉与交互设计规范；`DESIGN-notion.md` 为只读原始参考）
+   - `DESIGN.md`（2.0 视觉与交互设计规范；`DESIGN-notion.md` 为只读历史参考）
+   - `Product_Redesign_Plan.md` 与 `docs/redesign/`（2.0 重设计规划、架构设计与任务书）
    - `docs/ai-context/PROJECT_CONTEXT.md`
    - `docs/ai-context/DECISIONS.md`
    - `.agent-context/CURRENT_STATE.md`

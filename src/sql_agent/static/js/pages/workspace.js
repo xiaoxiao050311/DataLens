@@ -1,0 +1,1346 @@
+import { request } from '@core/api';
+import { cancelStreamRun, streamQuery } from '@core/sse';
+import {
+  computeLayout,
+  readSidebarPreference,
+  writeSidebarPreference,
+} from '@core/layout-state';
+import {
+  EvidenceStore,
+  runPostDeleteSync,
+  runPostSubmitSync,
+} from '@core/evidence-store';
+import { ModelCatalogStore } from '@core/model-catalog';
+import { SidebarStore } from '@core/sidebar-store';
+import { createIcon } from '@components/icons';
+import { showConfirmDialog, showPromptDialog, showSelectDialog } from '@components/confirm-dialog';
+import { openSchemaModal } from '@components/schema-popover';
+import { ModelPicker } from '@components/model-picker';
+import { SidebarView } from '@components/sidebar';
+import { createPendingTurn, liveStageLabel, renderCompletedTurn } from '@components/turn-view';
+import { InspectorPanel } from '@components/inspector-panel';
+
+const ACTIVE_SESSION_STORAGE_KEY = 'sales-studio-active-session';
+const INSPECTOR_WIDTH_STORAGE_KEY = 'datalens:v2:inspector-width';
+
+const byId = (id) => document.getElementById(id);
+
+function readInspectorWidth() {
+  try {
+    const raw = localStorage.getItem(INSPECTOR_WIDTH_STORAGE_KEY);
+    if (!raw) return null;
+    const val = Number(raw);
+    return Number.isFinite(val) && val >= 420 ? val : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writeInspectorWidth(width) {
+  try {
+    localStorage.setItem(INSPECTOR_WIDTH_STORAGE_KEY, String(Math.round(width)));
+  } catch (_) {
+    /* ignore */
+  }
+}
+
+function isNearBottom(panel, threshold = 48) {
+  if (!panel || typeof panel.clientHeight !== 'number') return true;
+  return panel.scrollHeight - panel.clientHeight - (panel.scrollTop || 0) <= threshold;
+}
+
+function scrollBottom(force = false) {
+  const panel = byId('chat-scroll');
+  if (!panel) return;
+  if (!force && !isNearBottom(panel)) return;
+  panel.scrollTop = panel.scrollHeight;
+}
+
+export class WorkspaceApp {
+  constructor() {
+    this.shell = byId('app-shell');
+    this.sources = [];
+    this.active = null;
+    this.turns = [];
+    this.total = 0;
+    this.nextBefore = null;
+    this.sourceId = '';
+    this.fieldUnits = {};
+    this.unitsSeq = 0;
+    this.busy = false;
+    this.activeRun = null;
+    this.serverSyncNeeded = false;
+
+    this.manualCollapsed = readSidebarPreference();
+    this.drawerOpen = false;
+    this.inspectorOpen = false;
+    this.desiredInspectorWidth = readInspectorWidth();
+    this.lastSheetTrigger = null;
+    this.initialRestoreDone = false;
+    this.actionNoticeText = '';
+    this.sidebarNoticeText = '';
+    this._topbarMenuEl = null;
+    this._topbarMenuCleanup = null;
+
+    this.evidenceStore = new EvidenceStore();
+    this.modelCatalogStore = new ModelCatalogStore();
+    this.sidebarStore = new SidebarStore();
+
+    this.sidebar = new SidebarView(byId('sidebar'), {
+      store: this.sidebarStore,
+      onToggleCollapse: () => this.toggleSidebarCollapse(),
+      onCloseDrawer: () => this.setDrawer(false, false),
+      onNewSession: () => this.selectSession(null),
+      onSelectSession: (id) => this.selectSession(id),
+      onRetry: () => this.retrySidebarLoad(),
+      onCreateGroup: (trigger) => this.handleCreateGroup(trigger),
+      onRenameGroup: (grp, trigger) => this.handleRenameGroup(grp, trigger),
+      onDeleteGroup: (grp, trigger) => this.handleDeleteGroup(grp, trigger),
+      onTogglePin: (session) => this.handleTogglePin(session),
+      onAssignGroup: (session, trigger) => this.handleAssignGroup(session, trigger),
+      onRemoveFromGroup: (session) => this.handleRemoveFromGroup(session),
+      onDeleteSession: (session, trigger) => this.handleDeleteSession(session, trigger),
+    });
+
+    this.inspector = new InspectorPanel(
+      byId('inspector-panel'),
+      byId('inspector-resizer'),
+      byId('inspector-backdrop'),
+      {
+        store: this.evidenceStore,
+        onClose: () => this.closeInspector(true),
+        onResize: (desired) => this.resizeInspector(desired),
+        onError: (msg) => this.setQueryMessage(msg),
+      }
+    );
+
+    this.modelPicker = new ModelPicker({
+      trigger: byId('current-model'),
+      menu: byId('model-menu'),
+      list: byId('model-menu-list'),
+      nameEl: byId('current-model-name'),
+      navStatusEl: byId('settings-nav-status'),
+      store: this.modelCatalogStore,
+      isChatBusy: () => this.busy,
+      onFocusComposer: () => byId('question')?.focus(),
+      onError: (msg) => this.setQueryMessage(msg),
+    });
+
+    this.modelCatalogStore.subscribe(() => this.syncInteractiveControls());
+    this._bindEvents();
+    this.syncLayout();
+  }
+
+  _bindEvents() {
+    window.addEventListener('resize', () => this.syncLayout());
+
+    byId('open-sidebar')?.addEventListener('click', () => this.setDrawer(true, true));
+    byId('sidebar-overlay')?.addEventListener('click', () => this.setDrawer(false, true));
+
+    byId('toggle-inspector-btn')?.addEventListener('click', (event) => {
+      if (this.inspectorOpen) {
+        this.closeInspector(true);
+      } else {
+        const currentKey = this.evidenceStore.activeKey || this.evidenceStore.order[this.evidenceStore.order.length - 1];
+        this.openInspector(currentKey, this.evidenceStore.activeTab, { trigger: event.currentTarget });
+      }
+    });
+
+    byId('chat-title-btn')?.addEventListener('click', (event) => {
+      if (!this.active) return;
+      this.openSessionActionsMenu(event.currentTarget);
+    });
+
+    byId('topbar-source-pill')?.addEventListener('click', (event) => {
+      if (!this.sourceId) return;
+      const src = this.sources.find((s) => s.id === this.sourceId);
+      const name = src?.name || this.active?.source_name || '数据源';
+      openSchemaModal(this.sourceId, name, event.currentTarget);
+    });
+
+    byId('chat-source')?.addEventListener('change', async (event) => {
+      if (this.active || this.busy) return;
+      this.sourceId = event.target.value;
+      this.setBusy(true);
+      try {
+        await this.loadSourceUnits(this.sourceId, false);
+      } finally {
+        this.setBusy(false);
+        this.renderHeader();
+      }
+    });
+
+    byId('load-earlier')?.addEventListener('click', () => this.loadEarlier());
+    byId('query-form')?.addEventListener('submit', (e) => this.submitQuestion(e));
+    byId('stop-answer')?.addEventListener('click', () => this.stopGeneration());
+
+    const input = byId('question');
+    input?.addEventListener('input', () => this.resizeComposer());
+    input?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault();
+        if (!this.busy && input.value.trim()) {
+          byId('query-form').requestSubmit();
+        }
+      }
+    });
+
+    document.querySelectorAll('[data-prompt]').forEach((button) => {
+      button.addEventListener('click', () => {
+        input.value = button.dataset.prompt || '';
+        this.resizeComposer();
+        input.focus();
+      });
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (this.drawerOpen) {
+        this.setDrawer(false, true);
+      } else if (this.inspectorOpen && this.shell.dataset.inspectorMode === 'sheet') {
+        this.closeInspector(true);
+      }
+    });
+
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted) this.modelCatalogStore.load();
+    });
+  }
+
+  _renderNotice() {
+    const text = [this.actionNoticeText, this.sidebarNoticeText].filter(Boolean).join('；');
+    const notice = byId('notice');
+    if (!notice) return;
+    notice.textContent = text;
+    notice.hidden = !text;
+  }
+
+  showNotice(text) {
+    this.actionNoticeText = text || '';
+    this._renderNotice();
+  }
+
+  setSidebarNotice(text) {
+    this.sidebarNoticeText = text || '';
+    this._renderNotice();
+  }
+
+  setQueryMessage(text) {
+    const el = byId('query-message');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = !text;
+  }
+
+  rememberSession() {
+    try {
+      if (this.active) localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, this.active.session_id);
+      else localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  resizeComposer() {
+    const input = byId('question');
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 150) + 'px';
+  }
+
+  syncLayout() {
+    const layout = computeLayout({
+      viewportWidth: window.innerWidth,
+      inspectorOpen: this.inspectorOpen,
+      manualCollapsed: this.manualCollapsed,
+      desiredInspectorWidth: this.desiredInspectorWidth,
+    });
+
+    if (!layout.isMobile) {
+      this.drawerOpen = false;
+    }
+
+    this.shell.dataset.sidebarEffective = layout.sidebarEffective;
+    this.shell.dataset.inspectorMode = layout.inspectorMode;
+    this.shell.dataset.inspectorOpen = String(this.inspectorOpen);
+    this.shell.dataset.drawerOpen = String(this.drawerOpen);
+
+    const backdrop = byId('sidebar-overlay');
+    if (backdrop) backdrop.hidden = !this.drawerOpen;
+    byId('open-sidebar')?.setAttribute('aria-expanded', String(this.drawerOpen));
+    byId('toggle-inspector-btn')?.classList.toggle('is-active', this.inspectorOpen);
+
+    this.inspector.setVisible(this.inspectorOpen, {
+      mode: layout.inspectorMode,
+      width: layout.inspectorWidth,
+    });
+  }
+
+  toggleSidebarCollapse() {
+    if (window.innerWidth <= 768) {
+      this.setDrawer(!this.drawerOpen, true);
+      return;
+    }
+    this.manualCollapsed = !this.manualCollapsed;
+    writeSidebarPreference(this.manualCollapsed);
+    this.syncLayout();
+  }
+
+  setDrawer(open, returnFocus = false) {
+    if (open && window.innerWidth <= 768 && this.inspectorOpen) {
+      // Mutual exclusion: close inspector sheet when opening drawer
+      this.inspectorOpen = false;
+    }
+    this.drawerOpen = Boolean(open);
+    this.syncLayout();
+    if (!open && returnFocus) {
+      byId('open-sidebar')?.focus();
+    }
+  }
+
+  openInspector(key, tab = 'results', options = {}) {
+    if (options.trigger) this.lastSheetTrigger = options.trigger;
+    if (window.innerWidth <= 768 && this.drawerOpen) {
+      this.drawerOpen = false;
+    }
+    if (key) {
+      this.evidenceStore.selectKey(key, tab);
+    } else if (tab) {
+      this.evidenceStore.activeTab = tab;
+    }
+    if (options.aiTableIndex) {
+      this.inspector.scrollToAiTable(options.aiTableIndex);
+    }
+    this.inspectorOpen = true;
+    this.syncLayout();
+    this.inspector.render();
+    if (this.shell.dataset.inspectorMode === 'sheet') {
+      this.inspector.focusCloseButton();
+    }
+  }
+
+  closeInspector(restoreFocus = false) {
+    const wasSheet = this.shell.dataset.inspectorMode === 'sheet';
+    this.inspectorOpen = false;
+    this.syncLayout();
+    if (restoreFocus && wasSheet && this.lastSheetTrigger?.focus) {
+      try { this.lastSheetTrigger.focus(); } catch (_) { /* ignore */ }
+    }
+  }
+
+  resizeInspector(desiredWidth) {
+    this.desiredInspectorWidth = Math.max(420, desiredWidth);
+    writeInspectorWidth(this.desiredInspectorWidth);
+    this.syncLayout();
+    if (this.evidenceStore.activeTab === 'charts') {
+      this.inspector.render();
+    }
+  }
+
+  syncInteractiveControls() {
+    const selected = this.sources.find((s) => s.id === this.sourceId);
+    const sourceUsable = this.active ? Boolean(selected) : Boolean(selected && !selected.archived);
+    const modelLocked = this.modelCatalogStore.isBusy();
+
+    const q = byId('question');
+    const send = byId('send');
+    const sourceSelect = byId('chat-source');
+    const loadEarlierBtn = byId('load-earlier');
+    const titleBtn = byId('chat-title-btn');
+
+    if (q) q.disabled = this.busy || !sourceUsable;
+    if (send) send.disabled = this.busy || modelLocked || !sourceUsable;
+    if (sourceSelect) {
+      sourceSelect.disabled = this.busy || Boolean(this.active) || !this.sources.some((s) => !s.archived);
+    }
+    if (loadEarlierBtn) loadEarlierBtn.disabled = this.busy;
+    if (titleBtn) titleBtn.disabled = this.busy || !this.active;
+    document.querySelectorAll('.turn-action, [data-prompt]').forEach((el) => {
+      el.disabled = this.busy;
+    });
+    this.modelPicker.syncDisabled();
+    this.sidebar.setState({
+      busy: this.busy,
+      activeSessionId: this.active?.session_id || null,
+      sources: this.sources,
+    });
+  }
+
+  setBusy(busy) {
+    this.busy = Boolean(busy);
+    if (this.busy) {
+      this.closeTopbarSessionMenu();
+    }
+    this.syncInteractiveControls();
+  }
+
+  async loadSourceUnits(sourceId = this.sourceId, sourceDeleted = false) {
+    const seq = ++this.unitsSeq;
+    this.fieldUnits = {};
+    this.inspector.setFieldUnits({});
+    if (!sourceId || sourceDeleted) return;
+
+    try {
+      const profile = await request('/api/sources/' + encodeURIComponent(sourceId) + '/profile');
+      if (seq !== this.unitsSeq) return;
+      const fields = new Map();
+      for (const table of profile.tables || []) {
+        for (const column of table.columns || []) {
+          if (!column || typeof column.name !== 'string' || !column.name) continue;
+          const entry = fields.get(column.name) || { count: 0, confirmed: 0, units: new Set() };
+          entry.count += 1;
+          const semantic = column.semantic || {};
+          if (semantic.status === 'confirmed' && semantic.role === 'measure'
+            && typeof semantic.unit === 'string' && semantic.unit.trim()) {
+            entry.confirmed += 1;
+            entry.units.add(semantic.unit.trim());
+          }
+          fields.set(column.name, entry);
+        }
+      }
+      const units = {};
+      for (const [name, entry] of fields) {
+        if (entry.count === entry.confirmed && entry.units.size === 1) {
+          units[name] = entry.units.values().next().value;
+        }
+      }
+      this.fieldUnits = units;
+      this.inspector.setFieldUnits(units);
+    } catch (_) {
+      if (seq !== this.unitsSeq) return;
+      this.fieldUnits = {};
+      this.inspector.setFieldUnits({});
+    }
+  }
+
+  renderSourceControls() {
+    const select = byId('chat-source');
+    let current = this.sources.find((s) => s.id === this.sourceId);
+    if (!this.active && (!current || current.archived)) {
+      current = this.sources.find((s) => !s.archived) || null;
+      this.sourceId = current?.id || '';
+    }
+
+    const available = this.sources.filter((s) => !s.archived || s.id === this.sourceId);
+    if (!current && this.active) {
+      available.push({
+        id: this.sourceId,
+        name: this.active.source_name || '原数据源',
+        archived: !this.active.source_deleted,
+        deleted: Boolean(this.active.source_deleted),
+      });
+    }
+
+    const options = available.map((s) => {
+      const opt = document.createElement('option');
+      opt.value = s.id;
+      opt.textContent = s.name + (s.deleted ? '（已永久删除）' : s.archived ? '（已归档）' : '');
+      return opt;
+    });
+    if (!options.length) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = '请先导入数据';
+      options.push(opt);
+    }
+    select.replaceChildren(...options);
+    select.value = this.sourceId;
+
+    const sourceUsable = this.active ? Boolean(current) : Boolean(current && !current.archived);
+    select.disabled = this.busy || Boolean(this.active) || !this.sources.some((s) => !s.archived);
+    select.title = this.active ? '此会话已绑定数据源，切换请新建会话' : '选择新会话使用的数据源';
+
+    // Topbar source status pill
+    const pill = byId('topbar-source-pill');
+    const pillName = byId('topbar-source-name');
+    const pillLock = byId('topbar-source-lock');
+    if (pill && pillName) {
+      const label = current
+        ? current.name + (current.deleted ? '（已删除）' : current.archived ? '（已归档）' : '')
+        : this.active?.source_name || '未选择数据源';
+      pillName.textContent = label;
+      pill.disabled = !this.sourceId || Boolean(this.active?.source_deleted);
+      pill.title = this.active
+        ? '当前会话已绑定该数据源（不可中途切换），点击查看表结构'
+        : '点击查看当前数据源表结构';
+      if (pillLock) pillLock.hidden = !this.active;
+    }
+
+    byId('analysis-suggestions').hidden = !sourceUsable;
+    byId('chat-import-cta').hidden = sourceUsable;
+
+    const desc = byId('chat-empty-description');
+    const input = byId('question');
+    if (sourceUsable) {
+      desc.textContent = '直接提出问题，DataLens 会依据当前数据源的真实结构执行只读 SQL，并返回可核查的分析结果。';
+      input.placeholder = '向当前数据源提问…';
+    } else if (this.active) {
+      desc.textContent = this.active.source_deleted
+        ? '此会话绑定的数据源已永久删除。历史内容仍可查看和导出，但无法继续查询；请导入新数据并新建会话。'
+        : '此会话绑定的数据源当前不可用。历史内容仍可查看；导入自己的数据后，请新建会话继续工作。';
+      input.placeholder = this.active.source_deleted ? '原数据源已永久删除' : '当前会话的数据源不可用';
+    } else {
+      desc.textContent = '尚未导入数据。请先导入 CSV、XLSX 或 SQLite 文件，之后即可开始分析。';
+      input.placeholder = '请先导入并选择数据源';
+    }
+    byId('source-disclosure').textContent = '问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。';
+  }
+
+  renderHeader() {
+    this.renderSourceControls();
+    byId('chat-title').textContent = this.active?.title || '新建会话';
+    byId('chat-title-chevron').hidden = !this.active;
+    byId('earlier-wrap').hidden = this.nextBefore === null;
+    this.syncInteractiveControls();
+  }
+
+  renderTranscript() {
+    byId('chat-empty').hidden = this.turns.length > 0;
+    const nodes = this.turns.map((turn) => {
+      const rec = this.evidenceStore.upsertSavedTurn(this.active?.session_id, turn);
+      return renderCompletedTurn(turn, {
+        sessionId: this.active?.session_id,
+        evidenceRecord: rec,
+        busy: this.busy,
+        onOpenInspector: (key, tab, extra) => this.openInspector(key, tab, extra),
+        onDeleteTurn: (turnId, sid, trigger) => this.deleteTurn(turnId, sid, trigger),
+        onCopyError: (msg) => this.setQueryMessage(msg),
+      });
+    });
+    byId('messages').replaceChildren(...nodes);
+    this.renderHeader();
+  }
+
+  reconcileSessionTurns(pages, cursor = null) {
+    const latest = pages?.[0];
+    if (!latest || this.active?.session_id !== latest.session_id) return;
+    const pinnedBefore = isNearBottom(byId('chat-scroll'));
+    const { turns, needsInspectorRender } = this.evidenceStore.reconcileTurnPages(latest.session_id, pages);
+    this.turns = turns;
+    this.nextBefore = cursor;
+
+    this.serverSyncNeeded = false;
+    this.total = latest.turn_count;
+    this.active.title = latest.title;
+
+    this.renderTranscript();
+    if (this.inspectorOpen) {
+      if (needsInspectorRender) {
+        this.inspector.render();
+      } else {
+        this.inspector.refreshChrome();
+      }
+    }
+    if (pinnedBefore) scrollBottom(true);
+  }
+
+  async applySession(session, scrollBehavior = 'bottom', options = {}) {
+    this.closeTopbarSessionMenu();
+    this.active = session;
+    if (session) {
+      this.sourceId = session.source_id || '';
+    } else if (!this.sources.some((s) => s.id === this.sourceId && !s.archived)) {
+      this.sourceId = this.sources.find((s) => !s.archived)?.id || '';
+    }
+
+    await this.loadSourceUnits(this.sourceId, Boolean(session?.source_deleted));
+    this.turns = session?.turns || [];
+    this.total = session?.turn_count || 0;
+    this.nextBefore = session?.next_before_id ?? null;
+    this.serverSyncNeeded = false;
+
+    this.evidenceStore.loadSessionTurns(session?.session_id, this.turns);
+    if (this.evidenceStore.order.length) {
+      this.evidenceStore.selectKey(this.evidenceStore.order[this.evidenceStore.order.length - 1]);
+    } else if (this.inspectorOpen) {
+      this.inspectorOpen = false;
+    }
+
+    if (!options?.preserveDraft) {
+      byId('question').value = '';
+      this.resizeComposer();
+    }
+    this.setQueryMessage(
+      session && session.source_deleted
+        ? '原数据源已永久删除。历史会话仍可查看和导出，但不能继续分析。'
+        : session && !this.sources.some((s) => s.id === session.source_id)
+          ? '此会话绑定的数据源已停用或不可用。历史内容仍可查看；请导入自己的数据并新建会话。'
+          : ''
+    );
+    this.rememberSession();
+
+    const pinnedBefore = scrollBehavior === 'if-near-bottom' ? isNearBottom(byId('chat-scroll')) : false;
+    this.renderTranscript();
+    this.syncLayout();
+    if (this.inspectorOpen) this.inspector.render();
+
+    if (scrollBehavior === 'bottom' || (scrollBehavior === 'if-near-bottom' && pinnedBefore)) {
+      scrollBottom(true);
+    }
+  }
+
+  async refreshSidebarLists() {
+    try {
+      const res = await this.sidebarStore.refresh();
+      if (res?.stale) return true;
+      if (this.active?.session_id) {
+        const latest = this.sidebarStore.sessions.find((s) => s.session_id === this.active.session_id);
+        if (latest) {
+          this.active.pinned = Boolean(latest.pinned);
+          this.active.pinned_at = latest.pinned_at || null;
+          this.active.group_id = latest.group_id || null;
+          this.active.group_name = latest.group_name || null;
+        }
+      }
+      this.setSidebarNotice('');
+      this.sidebar.setState({
+        busy: this.busy,
+        activeSessionId: this.active?.session_id || null,
+        sources: this.sources,
+      });
+      return true;
+    } catch (error) {
+      this.sidebarStore.listReady = false;
+      this.sidebar.renderSessions();
+      this.setSidebarNotice('会话列表加载失败：' + error.message);
+      return false;
+    }
+  }
+
+  async selectSession(id) {
+    if (this.busy) return;
+    if (id && id === this.active?.session_id) {
+      this.setDrawer(false, false);
+      scrollBottom();
+      return;
+    }
+    this.setBusy(true);
+    try {
+      const data = id ? await request('/api/conversations/' + encodeURIComponent(id)) : null;
+      await this.applySession(data);
+      this.setDrawer(false, false);
+      scrollBottom();
+    } catch (error) {
+      this.showNotice('会话加载失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async retrySidebarLoad() {
+    if (this.busy) return;
+    if (!this.initialRestoreDone) {
+      await this.initialize();
+      return;
+    }
+    this.setBusy(true);
+    try {
+      await this.refreshSidebarLists();
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async initialize() {
+    this.setBusy(true);
+    try {
+      const existingDraft = byId('question')?.value || '';
+      const params = new URLSearchParams(location.search);
+      const requested = params.get('source');
+      const prompt = params.get('prompt');
+
+      try {
+        this.sources = await request('/api/sources');
+      } catch (error) {
+        this.showNotice('数据源列表加载失败：' + error.message);
+      }
+      if (requested && this.sources.some((s) => s.id === requested && !s.archived)) {
+        this.sourceId = requested;
+      } else if (!this.sourceId || !this.sources.some((s) => s.id === this.sourceId && !s.archived)) {
+        this.sourceId = this.sources.find((s) => !s.archived)?.id || '';
+      }
+      this.renderHeader();
+      if (!existingDraft && prompt) {
+        const input = byId('question');
+        if (input) {
+          input.value = prompt;
+          this.resizeComposer();
+        }
+      }
+
+      await this.modelCatalogStore.load();
+      if (!(await this.refreshSidebarLists())) return;
+
+      const keepDraft = Boolean(byId('question')?.value);
+      if (requested) {
+        if (this.sources.some((s) => s.id === requested && !s.archived)) {
+          this.sourceId = requested;
+          await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
+          this.initialRestoreDone = true;
+          if (!existingDraft && prompt) {
+            byId('question').focus();
+          }
+          history.replaceState(null, '', location.pathname + location.hash);
+          return;
+        }
+        this.showNotice('所选数据源不可用，请在数据源管理中重新选择。');
+      } else if (prompt) {
+        await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
+        this.initialRestoreDone = true;
+        if (!existingDraft) {
+          byId('question').focus();
+        }
+        history.replaceState(null, '', location.pathname + location.hash);
+        return;
+      }
+
+      let saved = null;
+      try { saved = localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY); } catch (_) { /* ignore */ }
+      const matched = this.sidebarStore.sessions.find((s) => s.session_id === saved);
+      if (matched) {
+        await this.applySession(
+          await request('/api/conversations/' + encodeURIComponent(saved)),
+          'bottom',
+          { preserveDraft: keepDraft }
+        );
+      } else {
+        await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
+      }
+      this.initialRestoreDone = true;
+    } catch (error) {
+      this.showNotice('恢复会话失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async loadEarlier() {
+    if (this.busy || !this.active || this.nextBefore === null) return;
+    const sessionId = this.active.session_id;
+    const cursor = this.nextBefore;
+    this.setBusy(true);
+    try {
+      const data = await request('/api/conversations/' + encodeURIComponent(sessionId) + '?before_id=' + cursor);
+      if (this.active?.session_id !== sessionId) return;
+      const existing = new Set(this.turns.map((t) => t.id));
+      const older = (data.turns || []).filter((t) => !existing.has(t.id));
+      const panel = byId('chat-scroll');
+      const originalHeight = panel.scrollHeight;
+      const originalTop = panel.scrollTop;
+
+      this.evidenceStore.prependOlderTurns(sessionId, older);
+      const olderNodes = older.map((turn) => renderCompletedTurn(turn, {
+        sessionId,
+        evidenceRecord: this.evidenceStore.get(EvidenceStore.turnKey(sessionId, turn.id)),
+        busy: this.busy,
+        onOpenInspector: (key, tab, extra) => this.openInspector(key, tab, extra),
+        onDeleteTurn: (turnId, sid, trigger) => this.deleteTurn(turnId, sid, trigger),
+        onCopyError: (msg) => this.setQueryMessage(msg),
+      }));
+      byId('messages').prepend(...olderNodes);
+
+      this.turns = [...older, ...this.turns];
+      this.nextBefore = data.next_before_id ?? null;
+      if (data.turn_count !== this.total) {
+        this.serverSyncNeeded = true;
+      }
+      this.renderHeader();
+      if (this.inspectorOpen) this.inspector.refreshChrome();
+      panel.scrollTop = originalTop + panel.scrollHeight - originalHeight;
+    } catch (error) {
+      this.setQueryMessage('加载历史失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async refreshAfterDeletion(sessionId) {
+    await runPostDeleteSync({
+      sessionId,
+      fetchConversation: (sid) => request('/api/conversations/' + encodeURIComponent(sid)),
+      refreshSidebar: () => this.refreshSidebarLists(),
+      onApplySession: (session) => this.applySession(session),
+    });
+  }
+
+  async deleteTurn(turnId, sessionId, trigger = null) {
+    if (this.busy || !this.active || this.active.session_id !== sessionId) return;
+    const ok = await showConfirmDialog({
+      title: '删除问答',
+      message: '确定删除这轮问答？它也将从后续上下文中移除。',
+      confirmText: '确认删除',
+      danger: true,
+      trigger,
+    });
+    if (!ok || this.busy || this.active?.session_id !== sessionId) return;
+    this.setBusy(true);
+    try {
+      await request('/api/history/' + turnId, { method: 'DELETE' });
+      await this.refreshAfterDeletion(sessionId);
+    } catch (error) {
+      this.setQueryMessage('删除问答失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async handleDeleteSession(session, trigger = null) {
+    if (this.busy || !session) return;
+    const ok = await showConfirmDialog({
+      title: '删除整个会话',
+      message: `确定删除会话「${session.title}」及其中所有查询记录？删除后无法恢复。`,
+      confirmText: '确认删除',
+      danger: true,
+      trigger,
+    });
+    if (!ok || this.busy) return;
+    this.setBusy(true);
+    try {
+      await request('/api/conversations/' + encodeURIComponent(session.session_id), { method: 'DELETE' });
+      if (this.active?.session_id === session.session_id) {
+        await this.applySession(null);
+      }
+      await this.refreshSidebarLists();
+    } catch (error) {
+      this.setQueryMessage('删除会话失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async handleCreateGroup(trigger = null) {
+    if (this.busy) return;
+    const name = await showPromptDialog({
+      title: '新建数据集分组',
+      message: '数据集用于归类多个相关的分析会话（不影响会话绑定的底层数据源）。',
+      label: '分组名称',
+      placeholder: '例如：电商销售分析',
+      confirmText: '创建',
+      trigger,
+    });
+    if (!name) return;
+    this.setBusy(true);
+    try {
+      await this.sidebarStore.createGroup(name);
+      this.showNotice('');
+      await this.refreshSidebarLists();
+    } catch (error) {
+      this.showNotice('创建数据集分组失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async handleRenameGroup(group, trigger = null) {
+    if (this.busy || !group) return;
+    const name = await showPromptDialog({
+      title: '重命名数据集分组',
+      label: '新名称',
+      initialValue: group.name,
+      confirmText: '保存',
+      trigger,
+    });
+    if (!name || name === group.name) return;
+    this.setBusy(true);
+    try {
+      await this.sidebarStore.renameGroup(group.id, name);
+      if (this.active?.group_id === group.id) {
+        this.active.group_name = name;
+      }
+      this.showNotice('');
+      await this.refreshSidebarLists();
+    } catch (error) {
+      this.showNotice('重命名数据集分组失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async handleDeleteGroup(group, trigger = null) {
+    if (this.busy || !group) return;
+    const ok = await showConfirmDialog({
+      title: '删除数据集分组',
+      message: `确定删除数据集分组「${group.name}」？该分组下的历史会话不会被删除，仅解除归类关联。`,
+      confirmText: '确认删除',
+      danger: true,
+      trigger,
+    });
+    if (!ok) return;
+    this.setBusy(true);
+    try {
+      await this.sidebarStore.deleteGroup(group.id);
+      if (this.active?.group_id === group.id) {
+        this.active.group_id = null;
+        this.active.group_name = null;
+      }
+      this.showNotice('');
+      await this.refreshSidebarLists();
+    } catch (error) {
+      this.showNotice('删除数据集分组失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async handleTogglePin(session) {
+    if (this.busy || !session) return;
+    this.setBusy(true);
+    try {
+      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, {
+        pinned: !session.pinned,
+      });
+      if (this.active?.session_id === session.session_id) {
+        this.active.pinned = updated.pinned;
+        this.active.pinned_at = updated.pinned_at;
+      }
+      this.showNotice('');
+      await this.refreshSidebarLists();
+    } catch (error) {
+      this.showNotice('更新置顶状态失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async handleAssignGroup(session, trigger = null) {
+    if (this.busy || !session) return;
+    if (!this.sidebarStore.groups.length) {
+      const newName = await showPromptDialog({
+        title: '创建并归类到数据集',
+        message: '当前还没有自定义数据集分组，创建一个新分组并将此会话归类进去。',
+        label: '分组名称',
+        placeholder: '例如：年度经营分析',
+        confirmText: '创建并归类',
+        trigger,
+      });
+      if (!newName) return;
+      let created = null;
+      this.setBusy(true);
+      try {
+        created = await this.sidebarStore.createGroup(newName);
+        const updated = await this.sidebarStore.updateSessionMeta(session.session_id, { group_id: created.id });
+        if (this.active?.session_id === session.session_id) {
+          this.active.group_id = updated.group_id;
+          this.active.group_name = updated.group_name;
+        }
+        this.showNotice('');
+        await this.refreshSidebarLists();
+      } catch (error) {
+        if (created) {
+          this.showNotice('数据集分组已创建，但会话归类失败：' + error.message);
+          await this.refreshSidebarLists();
+        } else {
+          this.showNotice('归类会话失败：' + error.message);
+        }
+      } finally {
+        this.setBusy(false);
+      }
+      return;
+    }
+
+    const options = [
+      ...this.sidebarStore.groups.map((g) => ({ value: g.id, label: g.name })),
+      { value: '', label: '（不归类 / 移出数据集）' },
+    ];
+    const picked = await showSelectDialog({
+      title: '归类到数据集',
+      message: `为会话「${session.title}」选择目标数据集分组：`,
+      label: '目标数据集',
+      options,
+      initialValue: session.group_id || this.sidebarStore.groups[0].id,
+      confirmText: '保存归类',
+      trigger,
+    });
+    if (picked === null) return;
+    this.setBusy(true);
+    try {
+      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, {
+        group_id: picked || null,
+      });
+      if (this.active?.session_id === session.session_id) {
+        this.active.group_id = updated.group_id;
+        this.active.group_name = updated.group_name;
+      }
+      this.showNotice('');
+      await this.refreshSidebarLists();
+    } catch (error) {
+      this.showNotice('归类会话失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  async handleRemoveFromGroup(session) {
+    if (this.busy || !session) return;
+    this.setBusy(true);
+    try {
+      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, { group_id: null });
+      if (this.active?.session_id === session.session_id) {
+        this.active.group_id = updated.group_id;
+        this.active.group_name = updated.group_name;
+      }
+      this.showNotice('');
+      await this.refreshSidebarLists();
+    } catch (error) {
+      this.showNotice('移出数据集失败：' + error.message);
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
+  closeTopbarSessionMenu() {
+    if (this._topbarMenuCleanup) {
+      const cleanup = this._topbarMenuCleanup;
+      this._topbarMenuCleanup = null;
+      cleanup();
+    }
+    if (this._topbarMenuEl) {
+      this._topbarMenuEl.remove();
+      this._topbarMenuEl = null;
+    }
+  }
+
+  openSessionActionsMenu(anchorBtn) {
+    if (this._topbarMenuEl || this._topbarMenuCleanup) {
+      this.closeTopbarSessionMenu();
+      return;
+    }
+    if (this.busy || !this.active) return;
+    const session = this.active;
+    const targetSessionId = session.session_id;
+
+    const menu = document.createElement('div');
+    menu.id = 'topbar-session-menu';
+    menu.className = 'floating-menu';
+    const items = [
+      {
+        icon: 'pin',
+        label: session.pinned ? '取消置顶' : '置顶会话',
+        action: () => this.handleTogglePin(session),
+      },
+      {
+        icon: 'folder',
+        label: session.group_id ? '移动到其他数据集…' : '归类到数据集…',
+        action: () => this.handleAssignGroup(session, anchorBtn),
+      },
+      { separator: true },
+      {
+        icon: 'trash',
+        label: '删除整个会话',
+        danger: true,
+        action: () => this.handleDeleteSession(session, anchorBtn),
+      },
+    ];
+    for (const item of items) {
+      if (item.separator) {
+        const sep = document.createElement('div');
+        sep.className = 'floating-menu-sep';
+        menu.append(sep);
+        continue;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'floating-menu-item' + (item.danger ? ' is-danger' : '');
+      btn.append(createIcon(item.icon), Object.assign(document.createElement('span'), { textContent: item.label }));
+      btn.addEventListener('click', () => {
+        this.closeTopbarSessionMenu();
+        if (this.busy || this.active?.session_id !== targetSessionId) return;
+        item.action();
+      });
+      menu.append(btn);
+    }
+    this._topbarMenuEl = menu;
+    document.body.append(menu);
+    const rect = anchorBtn.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, rect.left)}px`;
+    menu.style.top = `${rect.bottom + 4}px`;
+
+    const dismiss = (event) => {
+      if (!menu.contains(event.target) && event.target !== anchorBtn) {
+        this.closeTopbarSessionMenu();
+      }
+    };
+    const timerId = setTimeout(() => document.addEventListener('pointerdown', dismiss), 0);
+    this._topbarMenuCleanup = () => {
+      clearTimeout(timerId);
+      document.removeEventListener?.('pointerdown', dismiss);
+    };
+  }
+
+  async stopGeneration() {
+    if (!this.activeRun || this.activeRun.stopping) return;
+    const run = this.activeRun;
+    run.stopping = true;
+    const stopBtn = byId('stop-answer');
+    stopBtn.disabled = true;
+    stopBtn.textContent = '正在停止…';
+    if (run.id) {
+      await this.requestStop(run);
+    }
+  }
+
+  async requestStop(run) {
+    try {
+      await cancelStreamRun(run.id);
+    } catch (error) {
+      if (this.activeRun === run) {
+        run.stopping = false;
+        const stopBtn = byId('stop-answer');
+        stopBtn.disabled = false;
+        stopBtn.textContent = '停止生成';
+        this.setQueryMessage('停止请求失败：' + error.message);
+      }
+    }
+  }
+
+  async submitQuestion(event) {
+    event.preventDefault();
+    if (this.busy || this.modelCatalogStore.isBusy()) return;
+
+    const input = byId('question');
+    const question = input.value.trim();
+    if (!question) {
+      input.focus();
+      return;
+    }
+
+    const selectedSource = this.sources.find((s) => s.id === this.sourceId);
+    const sourceUsable = this.active ? Boolean(selectedSource) : Boolean(selectedSource && !selectedSource.archived);
+    if (!sourceUsable) {
+      this.setQueryMessage('请先导入并选择一个可用的数据源，再开始分析。');
+      return;
+    }
+
+    const sessionId = this.active?.session_id || null;
+    this.setQueryMessage('');
+    byId('chat-empty').hidden = true;
+    this.setBusy(true);
+    input.value = '';
+    this.resizeComposer();
+
+    const sendBtn = byId('send');
+    const stopBtn = byId('stop-answer');
+    sendBtn.hidden = true;
+    stopBtn.hidden = false;
+    stopBtn.disabled = false;
+    stopBtn.textContent = '停止生成';
+
+    const run = { id: null, stopping: false };
+    this.activeRun = run;
+
+    const liveRec = this.evidenceStore.startLiveRun(question, sessionId);
+    // Only auto-follow the new live run when inspector is not already inspecting an older turn.
+    if (!this.inspectorOpen || !this.evidenceStore.activeKey) {
+      this.evidenceStore.activeKey = liveRec.key;
+      if (this.inspectorOpen) {
+        this.inspector.render();
+      }
+    } else {
+      this.inspector.refreshChrome();
+    }
+
+    const pending = createPendingTurn(question, () => {
+      this.openInspector(liveRec.key, 'sql', { trigger: pending.livePill });
+    });
+    byId('messages').append(pending.group);
+    scrollBottom(true);
+
+    const startTime = performance.now();
+    const timer = setInterval(() => {
+      const secs = Math.floor((performance.now() - startTime) / 1000);
+      pending.elapsed.textContent = String(Math.floor(secs / 60)).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
+    }, 250);
+
+    try {
+      const payload = {
+        question,
+        session_id: sessionId,
+        source_id: this.sourceId,
+        ...this.modelCatalogStore.getSelectedModelPayload(),
+      };
+      const result = await streamQuery(payload, {
+        onStarted: async (ev) => {
+          run.id = ev.run_id;
+          this.evidenceStore.bindServerRunId(liveRec.key, ev.run_id);
+          if (run.stopping) await this.requestStop(run);
+        },
+        onDelta: (ev) => {
+          const panel = byId('chat-scroll');
+          const wasHidden = pending.preview.hidden;
+          const pinnedBefore = wasHidden ? isNearBottom(panel) : false;
+          pending.preview.hidden = false;
+          if (wasHidden && pinnedBefore) scrollBottom(true);
+          pending.stageText.textContent = '正在生成结论';
+          pending.text += ev.text || '';
+          if (!pending.renderScheduled) {
+            pending.renderScheduled = true;
+            requestAnimationFrame(() => {
+              pending.renderScheduled = false;
+              const pinned = isNearBottom(byId('chat-scroll'));
+              if (!pending.preview.hidden) pending.updatePreview();
+              if (pinned) scrollBottom(true);
+            });
+          }
+        },
+        onEvent: (ev) => {
+          const pinned = isNearBottom(byId('chat-scroll'));
+          this.evidenceStore.recordLiveEvent(liveRec.key, ev);
+          const stage = liveStageLabel(ev);
+          if (stage) pending.stageText.textContent = stage;
+          if (ev.type === 'model_start' || ev.type === 'tool_start' || (ev.type === 'model_end' && ev.has_tools)) {
+            pending.text = '';
+            pending.preview.textContent = '';
+            pending.preview.hidden = true;
+          }
+          if (this.inspectorOpen && this.evidenceStore.activeKey === liveRec.key) {
+            this.inspector.render();
+          }
+          if (pinned) scrollBottom(true);
+        },
+      });
+
+      stopBtn.disabled = true;
+      this.active = {
+        ...this.active,
+        session_id: result.session_id,
+        source_id: this.sourceId,
+        source_name: selectedSource?.name,
+        title: this.active?.title || question.replace(/\s+/g, ' ').slice(0, 48),
+      };
+      const dupIdx = this.turns.findIndex((t) => t.id === result.id);
+      if (dupIdx !== -1) {
+        this.turns.splice(dupIdx, 1);
+        this.serverSyncNeeded = true;
+      } else {
+        this.total += 1;
+      }
+      this.turns.push(result);
+      this.rememberSession();
+
+      const { saved, wasFollowingLive, wasViewingReplaced } = this.evidenceStore.promoteLiveRun(
+        liveRec.key,
+        result.session_id,
+        result,
+        this.inspectorOpen
+      );
+
+      const pinnedOnFinish = isNearBottom(byId('chat-scroll'));
+      const completedNode = renderCompletedTurn(result, {
+        sessionId: result.session_id,
+        evidenceRecord: saved,
+        busy: false,
+        onOpenInspector: (key, tab, extra) => this.openInspector(key, tab, extra),
+        onDeleteTurn: (turnId, sid, trigger) => this.deleteTurn(turnId, sid, trigger),
+        onCopyError: (msg) => this.setQueryMessage(msg),
+      });
+      pending.group.replaceWith(completedNode);
+      if (dupIdx !== -1) {
+        this.renderTranscript();
+      } else {
+        this.renderHeader();
+      }
+      if (this.inspectorOpen) {
+        if (wasFollowingLive || wasViewingReplaced) {
+          this.inspector.render();
+        } else {
+          this.inspector.refreshChrome();
+        }
+      }
+      if (pinnedOnFinish) scrollBottom(true);
+
+      await runPostSubmitSync({
+        sessionId: result.session_id,
+        newlySavedId: result.id,
+        getState: () => ({
+          activeSessionId: this.active?.session_id || null,
+          localTurns: this.turns,
+          localTotal: this.total,
+          localNextBefore: this.nextBefore,
+          serverSyncNeeded: this.serverSyncNeeded,
+        }),
+        refreshSidebar: async () => {
+          try {
+            const res = await this.sidebarStore.refresh();
+            if (res?.stale) return null;
+            this.setSidebarNotice('');
+            this.sidebar.setState({
+              busy: this.busy,
+              activeSessionId: this.active?.session_id || null,
+              sources: this.sources,
+            });
+            return this.sidebarStore.sessions.find((s) => s.session_id === result.session_id) || null;
+          } catch (error) {
+            this.sidebarStore.listReady = false;
+            this.sidebar.renderSessions();
+            this.setSidebarNotice('会话列表加载失败：' + error.message);
+            return null;
+          }
+        },
+        fetchConversation: (sid, beforeId) =>
+          request(
+            '/api/conversations/' + encodeURIComponent(sid) + (beforeId !== null ? '?before_id=' + beforeId : '')
+          ),
+        onSidebarMeta: (current) => {
+          if (!this.active || this.active.session_id !== result.session_id) return;
+          this.active.title = current.title;
+          this.active.pinned = current.pinned;
+          this.active.pinned_at = current.pinned_at;
+          this.active.group_id = current.group_id;
+          this.active.group_name = current.group_name;
+          this.renderHeader();
+        },
+        onMatched: (refreshed) => {
+          if (!this.active || this.active.session_id !== result.session_id) return;
+          this.active.title = refreshed.title;
+          this.renderHeader();
+        },
+        onReconcile: (pages, cursor) => this.reconcileSessionTurns(pages, cursor),
+        onIncomplete: () => {
+          this.serverSyncNeeded = true;
+          this.showNotice('会话外部变更较多，请重新切换该会话以同步完整历史。');
+        },
+        onError: (err) => {
+          this.showNotice('回答已保存，但会话同步失败：' + err.message);
+        },
+      });
+    } catch (error) {
+      const pinnedOnError = isNearBottom(byId('chat-scroll'));
+      const wasViewingLive = this.evidenceStore.activeKey === liveRec.key;
+      this.evidenceStore.discardLiveRun(liveRec.key);
+      if (this.inspectorOpen) {
+        if (wasViewingLive) this.inspector.render();
+        else this.inspector.refreshChrome();
+      }
+
+      pending.group.remove();
+      byId('chat-empty').hidden = this.turns.length > 0;
+      input.value = question;
+      this.resizeComposer();
+      const detail = error.stopped
+        ? '已停止生成，未保存不完整的问答'
+        : '分析失败：' + String(error.message || '').replace(/[。.]\s*$/, '');
+      this.setQueryMessage(detail + '。输入已保留，可重试。');
+      if (error.prematureEof) {
+        await this.refreshSidebarLists();
+      }
+      if (pinnedOnError) scrollBottom(true);
+    } finally {
+      clearInterval(timer);
+      this.activeRun = null;
+      this.setBusy(false);
+      stopBtn.hidden = true;
+      sendBtn.hidden = false;
+      const activeEl = document.activeElement;
+      const focusInInspector = this.inspectorOpen && byId('inspector-panel')?.contains(activeEl);
+      const isSheetOpen = this.inspectorOpen && this.shell.dataset.inspectorMode === 'sheet';
+      if (!focusInInspector && !isSheetOpen && !this.drawerOpen) {
+        input.focus();
+      }
+    }
+  }
+}
+
+if (typeof document !== 'undefined' && typeof document.getElementById === 'function' && document.getElementById('app-shell')) {
+  const app = new WorkspaceApp();
+  app.initialize();
+}

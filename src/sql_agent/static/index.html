@@ -3,119 +3,194 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>AI 数据分析 · SQL Analyst Agent</title>
-  <link rel="stylesheet" href="/static/shell.css?v=1.9.0-notion">
-  <link rel="stylesheet" href="/static/style.css?v=1.9.0-notion">
-  <link rel="stylesheet" href="/static/chat.css?v=1.9.0-notion">
-  <link rel="stylesheet" href="/static/settings.css?v=1.9.0-notion">
-  <script defer src="/static/charts.js?v=1.9.0-notion"></script>
-  <script defer src="/static/app.js?v=1.9.0-notion"></script>
-  <script defer src="/static/exports.js?v=1.9.0-notion"></script>
-  <script defer src="/static/chat.js?v=1.9.0-notion"></script>
-  <script defer src="/static/settings.js?v=1.9.0-notion"></script>
-  <script defer src="/static/shell.js?v=1.9.0-notion"></script>
+  <title>AI 数据分析 · DataLens</title>
+  <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.0">
+  <script type="importmap">
+  {
+    "imports": {
+      "@core/api": "/static/js/core/api.js?v=2.0.0",
+      "/static/js/core/api.js": "/static/js/core/api.js?v=2.0.0",
+      "@core/sse": "/static/js/core/sse.js?v=2.0.0",
+      "@core/markdown": "/static/js/core/markdown.js?v=2.0.0",
+      "/static/js/core/markdown.js": "/static/js/core/markdown.js?v=2.0.0",
+      "@core/layout-state": "/static/js/core/layout-state.js?v=2.0.0",
+      "@core/evidence-store": "/static/js/core/evidence-store.js?v=2.0.0",
+      "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.0",
+      "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.0",
+      "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
+      "@components/icons": "/static/js/components/icons.js?v=2.0.0",
+      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.0",
+      "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
+      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.0",
+      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.0",
+      "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.0"
+    }
+  }
+  </script>
+  <script defer src="/static/charts.js?v=2.0.0"></script>
+  <script defer src="/static/exports.js?v=2.0.0"></script>
+  <script type="module" src="/static/js/pages/workspace.js?v=2.0.0"></script>
 </head>
-<body>
-  <svg xmlns="http://www.w3.org/2000/svg" class="icon-definitions" aria-hidden="true">
-    <symbol id="icon-source" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
-    <symbol id="icon-evaluation" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12l2 2 4-4M8 17h8"/></symbol>
-        <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-    <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 4v-4a3 3 0 0 1-2-3V7a3 3 0 0 1 3-3Z"/></symbol>
-    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="7.2"/><path d="m16 16 5 5"/></symbol>
-    <symbol id="icon-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M3.5 21v-1.5A6.5 6.5 0 0 1 10 13h4a6.5 6.5 0 0 1 6.5 6.5V21Z"/></symbol>
-    <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
-    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-    <symbol id="icon-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
-    <symbol id="icon-laptop" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="1"/><path d="m5 17-3 4h20l-3-4"/></symbol>
-    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></symbol>
-    <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="5"/></symbol>
-    <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
-  </svg>
-  <div class="shell">
-    <aside class="app-rail" aria-label="主导航">
-      <a class="app-rail-brand" href="#analysis" aria-label="SQL Analyst Agent">
-        <span class="app-rail-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      </a>
-      <nav class="app-rail-nav">
-        <a id="analysis-link" class="app-rail-link active" href="#analysis" title="AI 数据分析" aria-label="AI 数据分析" aria-current="page"><svg><use href="#icon-chat"></use></svg></a>
-        <a class="app-rail-link" href="/sources" title="数据源管理" aria-label="数据源管理"><svg><use href="#icon-source"></use></svg></a>
-        <a id="evaluation-link" class="app-rail-link" href="/evaluation" title="模型评估" aria-label="模型评估"><svg><use href="#icon-evaluation"></use></svg></a>
-      </nav>
-      <div class="app-rail-bottom">
-        <a id="open-model-settings" class="app-rail-button" href="/settings" title="系统设置" aria-label="系统设置">
-          <svg><use href="#icon-settings"></use></svg><span id="settings-nav-status" class="model-dot unconfigured" aria-hidden="true"></span>
+<body class="page-workspace">
+  <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-inspector-mode="docked" data-inspector-open="false" data-drawer-open="false">
+    <aside id="sidebar" class="app-sidebar" aria-label="主导航">
+      <div class="sidebar-header">
+        <a id="analysis-link" class="sidebar-brand" href="#analysis" aria-label="DataLens 首页" aria-current="page">
+          <svg class="brand-mark-svg" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-brand"></use></svg>
+          <span class="sidebar-brand-text">DataLens</span>
+        </a>
+        <div class="sidebar-header-actions">
+          <button class="icon-btn sidebar-search-trigger" type="button" title="搜索会话" aria-label="搜索会话">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-search"></use></svg>
+          </button>
+          <button id="sidebar-collapse-btn" class="icon-btn" type="button" title="折叠或展开侧栏" aria-label="折叠侧栏">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-sidebar-toggle"></use></svg>
+          </button>
+        </div>
+      </div>
+      <div class="sidebar-primary-actions">
+        <button id="new-session" class="sidebar-new-btn" type="button" title="新建会话" aria-label="新建会话">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-plus"></use></svg>
+          <span class="sidebar-nav-label">新建会话</span>
+        </button>
+        <nav class="sidebar-nav" aria-label="主要功能">
+          <a class="sidebar-nav-link" href="/sources" title="数据源" aria-label="数据源">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
+            <span class="sidebar-nav-label">数据源</span>
+          </a>
+          <a id="evaluation-link" class="sidebar-nav-link" href="/evaluation" title="模型评估" aria-label="模型评估">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-evaluation"></use></svg>
+            <span class="sidebar-nav-label">模型评估</span>
+          </a>
+        </nav>
+      </div>
+      <div id="session-list" class="sidebar-groups" aria-label="会话分组导航"></div>
+      <div class="sidebar-footer">
+        <a id="open-model-settings" class="sidebar-settings-link" href="/settings" title="系统设置" aria-label="系统设置">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-settings"></use></svg>
+          <span class="sidebar-nav-label">系统设置</span>
+          <span id="settings-nav-status" class="model-dot unconfigured" aria-hidden="true"></span>
         </a>
       </div>
     </aside>
-    <aside class="sidebar" id="sidebar" aria-label="会话导航">
-      <div class="context-top"><strong id="context-title">会话</strong><button id="close-sidebar" class="icon-button mobile-only" type="button" aria-label="关闭侧栏"><svg><use href="#icon-close"></use></svg></button></div>
-      <button type="button" id="new-session" class="new-analysis"><svg class="ui-icon"><use href="#icon-plus"></use></svg>新建分析</button>
-      <div class="history-section" id="chat-context-panel">
-        <h2>会话记录</h2>
-        <label class="session-search"><svg class="ui-icon"><use href="#icon-search"></use></svg><input id="session-search" type="search" placeholder="搜索会话" aria-label="搜索会话" autocomplete="off"></label>
-        <div class="session-list" id="session-list" aria-label="历史会话"></div>
-        <p class="session-list-empty" id="session-empty">正在加载会话…</p>
-        <button class="sidebar-retry" type="button" id="retry-sessions" hidden>重新加载会话</button>
-      </div>
-      <div class="sidebar-footer"><svg class="ui-icon"><use href="#icon-laptop"></use></svg><span>本地分析工作台</span></div>
-    </aside>
-    <button id="sidebar-overlay" class="sidebar-overlay" aria-label="关闭会话侧栏" type="button" hidden></button>
-    <main class="workspace">
-      <div id="notice" class="workspace-notice" role="status" hidden></div>
-      <section class="view chat-view" id="analysis" aria-labelledby="chat-title">
-        <header class="chat-header">
-          <button id="open-sidebar" class="icon-button mobile-only" type="button" aria-label="打开会话侧栏" aria-controls="sidebar" aria-expanded="false"><svg><use href="#icon-menu"></use></svg></button>
-          <div class="chat-heading"><h1 id="chat-title">新建分析</h1><p id="chat-context">数据分析 · 最近 4 轮上下文</p></div>
+    <button id="sidebar-overlay" class="sidebar-backdrop" type="button" aria-label="关闭导航抽屉" hidden></button>
 
-          <label class="chat-source-control"><span>数据源</span><select id="chat-source" aria-label="会话数据源"><option value="">请先导入数据</option></select></label>
-          <details id="chat-actions" class="chat-actions" hidden>
-            <summary class="icon-button" aria-label="会话操作" title="会话操作"><svg><use href="#icon-more"></use></svg></summary>
-            <div class="action-menu"><button id="delete-session" type="button"><svg class="ui-icon"><use href="#icon-trash"></use></svg>删除整个会话</button></div>
-          </details>
+    <main id="analysis" class="app-main" aria-labelledby="chat-title">
+      <section class="chat-pane">
+        <div id="notice" class="workspace-notice" role="status" hidden></div>
+
+        <header class="chat-topbar">
+          <div class="chat-topbar-left">
+            <button id="open-sidebar" class="icon-btn mobile-menu-btn" type="button" aria-label="打开导航抽屉" aria-controls="sidebar" aria-expanded="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-menu"></use></svg>
+            </button>
+            <button id="chat-title-btn" class="chat-title-btn" type="button" title="会话操作">
+              <h1 id="chat-title" class="chat-title-text">新建会话</h1>
+              <svg id="chat-title-chevron" class="ui-icon" aria-hidden="true" hidden><use href="/static/icons/sprite.svg?v=2.0.0#icon-chevron-down"></use></svg>
+            </button>
+            <button id="topbar-source-pill" class="source-status-pill" type="button" title="查看数据源表结构">
+              <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
+              <span id="topbar-source-name" class="source-status-pill-name">未选择数据源</span>
+              <svg id="topbar-source-lock" class="ui-icon" aria-hidden="true" hidden><use href="/static/icons/sprite.svg?v=2.0.0#icon-lock"></use></svg>
+            </button>
+          </div>
+          <div class="chat-topbar-right">
+            <button id="toggle-inspector-btn" class="pill-btn" type="button" aria-label="展开或收起分析面板">
+              <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-panel"></use></svg>
+              <span>分析面板</span>
+            </button>
+          </div>
         </header>
+
         <div class="chat-scroll" id="chat-scroll" tabindex="0" aria-label="对话消息">
           <div class="chat-inner">
             <div id="chat-empty" class="chat-empty">
-              <span class="empty-mark brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-              <h2>今天想分析什么？</h2>
-              <p id="chat-empty-description">直接提出问题，Agent 会依据当前数据源的真实结构执行 SQL，并返回可核查的分析结果。</p>
-              <div class="suggestion-grid" id="analysis-suggestions" hidden>
-                <button type="button" data-prompt="当前数据源有哪些表和字段？"><strong>了解数据结构</strong><span>查看可用表与字段</span></button>
-                <button type="button" data-prompt="统计每张表的记录数，并列出主要字段。"><strong>统计数据规模</strong><span>了解数据分布范围</span></button>
-                <button type="button" data-prompt="检查数据中的缺失值和可能的数据质量问题。"><strong>检查数据质量</strong><span>发现缺失值与异常</span></button>
+              <div class="chat-empty-brand" aria-hidden="true">
+                <svg class="brand-mark-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M5 20v-7M12 20V4M19 20v-11" stroke-width="2.4"/></svg>
               </div>
-              <a id="chat-import-cta" class="chat-empty-cta" href="/sources" hidden>前往数据源管理导入文件</a>
+              <h2>今天想分析什么？</h2>
+              <p id="chat-empty-description">直接提出问题，DataLens 会依据当前数据源的真实结构执行只读 SQL，并返回可核查的分析结果。</p>
+              <div class="suggestion-grid" id="analysis-suggestions" hidden>
+                <button type="button" class="suggestion-card" data-prompt="当前数据源有哪些表和字段？">
+                  <strong>了解数据结构</strong>
+                  <span>查看可用表与字段</span>
+                </button>
+                <button type="button" class="suggestion-card" data-prompt="统计每张表的记录数，并列出主要字段。">
+                  <strong>统计数据规模</strong>
+                  <span>了解数据分布范围</span>
+                </button>
+                <button type="button" class="suggestion-card" data-prompt="检查数据中的缺失值和可能的数据质量问题。">
+                  <strong>检查数据质量</strong>
+                  <span>发现缺失值与异常</span>
+                </button>
+              </div>
+              <a id="chat-import-cta" class="btn-primary" href="/sources" hidden>前往数据源管理导入文件</a>
             </div>
-            <div class="load-earlier-wrap" id="earlier-wrap" hidden><button id="load-earlier" type="button">加载更早的问答</button></div>
+
+            <div class="load-earlier-wrap" id="earlier-wrap" hidden>
+              <button id="load-earlier" class="btn-secondary" type="button">加载更早的问答</button>
+            </div>
             <div id="messages" class="messages" aria-live="polite" aria-relevant="additions text"></div>
             <div id="query-message" class="query-message" role="status" hidden></div>
           </div>
         </div>
-        <div class="composer">
-          <form id="query-form" class="composer-form">
-            <label class="sr-only" for="question">输入数据分析问题</label>
-            <textarea id="question" rows="1" maxlength="2000" required placeholder="向当前数据源提问…"></textarea>
-            <div class="composer-toolbar">
-              <span class="composer-mode"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chat"></use></svg>SQL 分析</span>
-              <div class="composer-actions">
-                <div class="model-picker">
-                  <button id="current-model" class="current-model" type="button" aria-label="选择模型" aria-expanded="false" aria-controls="model-menu" title="选择模型"><span class="model-dot" aria-hidden="true"></span><span id="current-model-name">选择模型</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg></button>
-                  <div id="model-menu" class="model-menu" hidden>
-                    <div class="model-menu-title">选择分析模型</div>
-                    <div id="model-menu-list" class="model-menu-list"></div>
-                    <a id="manage-models" href="/settings" class="model-menu-manage"><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>配置自定义模型</a>
-                  </div>
+
+        <div class="composer-area">
+          <div class="composer-wrap">
+            <form id="query-form" class="composer-box">
+              <label class="sr-only" for="question">输入数据分析问题</label>
+              <textarea id="question" class="composer-textarea" rows="1" maxlength="2000" required placeholder="向当前数据源提问…"></textarea>
+              <div class="composer-toolbar">
+                <div class="composer-left">
+                  <label class="composer-source-wrap">
+                    <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
+                    <span class="sr-only">会话数据源</span>
+                    <select id="chat-source" class="composer-source-select" aria-label="会话数据源">
+                      <option value="">请先导入数据</option>
+                    </select>
+                  </label>
                 </div>
-                <button type="submit" id="send" class="send-button">发送</button>
-                <button type="button" id="stop-answer" class="stop-answer" hidden>■ 停止生成</button>
+                <div class="composer-right">
+                  <div class="model-picker">
+                    <button id="current-model" class="current-model" type="button" aria-label="选择模型" aria-expanded="false" aria-controls="model-menu" title="选择模型">
+                      <span class="model-dot unconfigured" aria-hidden="true"></span>
+                      <span id="current-model-name">选择模型</span>
+                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-chevron-down"></use></svg>
+                    </button>
+                    <div id="model-menu" class="model-menu" hidden>
+                      <div class="model-menu-title">选择分析模型</div>
+                      <div id="model-menu-list" class="model-menu-list"></div>
+                      <a id="manage-models" href="/settings" class="model-menu-manage">
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-settings"></use></svg>
+                        <span>配置自定义模型</span>
+                      </a>
+                    </div>
+                  </div>
+                  <button type="submit" id="send" class="send-icon-btn" aria-label="发送" title="发送">
+                    <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-arrow-up"></use></svg>
+                  </button>
+                  <button type="button" id="stop-answer" class="stop-btn" hidden>停止生成</button>
+                </div>
               </div>
+            </form>
+            <div class="composer-hint">
+              <span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span>
+              <span id="source-disclosure">问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。</span>
             </div>
-          </form>
-          <div class="composer-hint"><span class="keyboard-hint">Enter 发送 · Shift + Enter 换行</span><span id="source-disclosure">问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。</span></div>
+          </div>
         </div>
       </section>
+
+      <div id="inspector-resizer" class="inspector-resizer" role="separator" aria-orientation="vertical" aria-label="调整分析面板宽度" hidden></div>
+      <div id="inspector-backdrop" class="inspector-backdrop"></div>
+      <aside id="inspector-panel" class="inspector-panel" aria-label="专业分析工作区" hidden></aside>
     </main>
   </div>
-
 </body>
 </html>
