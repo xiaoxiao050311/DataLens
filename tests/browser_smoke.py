@@ -554,7 +554,7 @@ def run():
                 assert page.locator('.chat-inner').evaluate("el=>getComputedStyle(el).justifyContent") != 'center'
                 expect(page.locator('.answer-content h2')).to_have_text('分析结论')
 
-                # Brand and reading column use the composer edge, not an invisible avatar indent.
+                # Brand icon, answer and composer share the same reading edge.
                 for width, height in [(1440,900),(1280,800),(390,844),(320,568)]:
                     page.set_viewport_size({'width':width,'height':height})
                     page.wait_for_function("""() => {
@@ -563,13 +563,14 @@ def run():
                         if(!turn||!composer)return false;
                         const x=composer.getBoundingClientRect().left;
                         const logo=turn.querySelector('.assistant-brand img');
-                        const aligned=['.assistant-brand > span','.answer-content','.evidence-bar','.turn-actions'].every(selector=>{
+                        const aligned=['.assistant-brand','.answer-content','.evidence-bar','.turn-actions'].every(selector=>{
                             const node=turn.querySelector(selector);
                             return !node||Math.abs(node.getBoundingClientRect().left-x)<=1;
                         });
-                        return aligned && logo && logo.complete && logo.naturalWidth===96 &&
-                            logo.getBoundingClientRect().left>=0 &&
-                            logo.getBoundingClientRect().right<=x;
+                        const label=turn.querySelector('.assistant-brand > span');
+                        return aligned && logo && label && logo.complete && logo.naturalWidth===96 &&
+                            Math.abs(logo.getBoundingClientRect().left-x)<=1 &&
+                            label.getBoundingClientRect().left>=logo.getBoundingClientRect().right;
                     }""")
                 page.set_viewport_size({'width':1440,'height':900})
 
@@ -616,7 +617,8 @@ def run():
                     const logo=turn.querySelector('.assistant-brand img');
                     const pill=turn.querySelector('.live-pill');
                     return brand&&pill&&logo&&logo.complete&&logo.naturalWidth===96&&
-                        Math.abs(brand.getBoundingClientRect().left-x)<=1&&
+                        Math.abs(logo.getBoundingClientRect().left-x)<=1&&
+                        brand.getBoundingClientRect().left>=logo.getBoundingClientRect().right&&
                         Math.abs(pill.getBoundingClientRect().left-x)<=1;
                 }""")
                 page.locator('#stop-answer').click()

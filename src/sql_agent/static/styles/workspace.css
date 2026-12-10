@@ -231,7 +231,6 @@
   }
 
   .assistant-brand {
-    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 8px;
@@ -241,12 +240,9 @@
   }
 
   .assistant-brand > .brand-mark-svg {
-    position: absolute;
     width: 20px;
     height: 20px;
-    inset-inline-end: calc(100% + 4px);
-    top: 50%;
-    transform: translateY(-50%);
+    flex: none;
   }
 
   .assistant-meta-actions {
