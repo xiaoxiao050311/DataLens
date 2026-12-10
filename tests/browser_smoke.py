@@ -152,7 +152,25 @@ def run():
                 base_url = f'http://127.0.0.1:{port}'
                 page.goto(base_url + '/#analysis')
 
+                def assert_sidebar_nav():
+                    nav = page.locator('#sidebar .sidebar-nav')
+                    expect(nav.locator(':scope > .sidebar-nav-link')).to_have_count(3)
+                    expect(nav.locator('#new-session use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.1#icon-compose')
+                    expect(nav.locator('#new-session')).not_to_have_attribute('aria-current', 'page')
+                    page.mouse.move(500, 40)
+                    page.wait_for_function("""() => {
+                        const rows = [...document.querySelectorAll('#sidebar .sidebar-nav > .sidebar-nav-link')];
+                        if (rows.length !== 3) return false;
+                        const props = ['height','width','paddingLeft','paddingRight','borderRadius','fontSize','gap'];
+                        const styles=rows.map(el=>getComputedStyle(el));
+                        return props.every(p=>styles.every(s=>s[p]===styles[0][p])) &&
+                            styles[0].backgroundColor === 'rgba(0, 0, 0, 0)' &&
+                            rows.every(el=>Math.abs(el.getBoundingClientRect().left-rows[0].getBoundingClientRect().left)<1) &&
+                            rows[0].querySelector('svg').getBBox().width > 0;
+                    }""")
+
                 # 1. DataLens 2.0 unified sidebar & CSS @layer tokens on homepage
+                assert_sidebar_nav()
                 sidebar_box = page.locator('#sidebar').bounding_box()
                 assert abs(sidebar_box['width'] - 252) < 1.5, sidebar_box
                 assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--chat-max-width').trim()") == '800px'
@@ -165,6 +183,7 @@ def run():
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','false')
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 52) < 1.5
+                assert_sidebar_nav()
                 page.locator('#sidebar-collapse-btn').click()
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 252) < 1.5
@@ -183,6 +202,7 @@ def run():
                     sidebar_locator = page.locator('#sidebar')
                     scroll_locator = page.locator('.page-scroll')
                     expect(sidebar_locator).to_be_visible()
+                    assert_sidebar_nav()
                     brand = sidebar_locator.locator('.sidebar-brand img.brand-mark-svg')
                     expect(brand).to_be_visible()
                     expect(brand).to_have_attribute('src','/static/icons/datalens-logo.png?v=1')

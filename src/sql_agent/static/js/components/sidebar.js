@@ -83,12 +83,12 @@ export class SidebarView {
 
     // Primary Actions: New Session + Sources + Evaluation
     const primary = el('div', 'sidebar-primary-actions');
-    this.newBtn = el('button', 'sidebar-new-btn');
+    this.newBtn = el('button', 'sidebar-nav-link sidebar-new-btn');
     this.newBtn.id = 'new-session';
     this.newBtn.type = 'button';
     this.newBtn.title = '新建会话';
     this.newBtn.setAttribute('aria-label', '新建会话');
-    this.newBtn.append(createIcon('plus'), el('span', 'sidebar-nav-label', '新建会话'));
+    this.newBtn.append(createIcon('compose'), el('span', 'sidebar-nav-label', '新建会话'));
     this.newBtn.addEventListener('click', () => this.callbacks.onNewSession?.());
 
     const nav = el('nav', 'sidebar-nav');
@@ -111,8 +111,8 @@ export class SidebarView {
     evalLink.append(createIcon('evaluation'), el('span', 'sidebar-nav-label', '模型评估'));
     this._bindNavLink(evalLink);
 
-    nav.append(sourcesLink, evalLink);
-    primary.append(this.newBtn, nav);
+    nav.append(this.newBtn, sourcesLink, evalLink);
+    primary.append(nav);
 
     // Inline Search Box
     this.searchBox = el('div', 'sidebar-search-box');

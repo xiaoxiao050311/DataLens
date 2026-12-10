@@ -1,5 +1,5 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const SPRITE_BASE = '/static/icons/sprite.svg?v=2.0.0';
+const SPRITE_BASE = '/static/icons/sprite.svg?v=2.0.1';
 
 // The approved brand mark is a full-color image, not a monochrome UI glyph.
 export function createBrandMark() {

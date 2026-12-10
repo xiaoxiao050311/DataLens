@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.5">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.6">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.4">
   <script type="importmap">
@@ -22,12 +22,12 @@
       "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
       "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
-      "@components/icons": "/static/js/components/icons.js?v=2.0.1",
-      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.1",
+      "@components/icons": "/static/js/components/icons.js?v=2.0.2",
+      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.2",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.5",
-      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.5",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.6",
+      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.6",
       "@components/page-shell": "/static/js/components/page-shell.js?v=2.0.1",
       "/static/js/components/page-shell.js": "/static/js/components/page-shell.js?v=2.0.1"
     }
@@ -46,25 +46,25 @@
         </a>
         <div class="sidebar-header-actions">
           <button class="icon-btn sidebar-search-trigger" type="button" title="搜索会话" aria-label="搜索会话">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-search"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-search"></use></svg>
           </button>
           <button id="sidebar-collapse-btn" class="icon-btn" type="button" title="折叠或展开侧栏" aria-label="折叠侧栏">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-sidebar-toggle"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-sidebar-toggle"></use></svg>
           </button>
         </div>
       </div>
       <div class="sidebar-primary-actions">
-        <button id="new-session" class="sidebar-new-btn" type="button" title="新建会话" aria-label="新建会话">
-          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-plus"></use></svg>
-          <span class="sidebar-nav-label">新建会话</span>
-        </button>
         <nav class="sidebar-nav" aria-label="主要功能">
+          <button id="new-session" class="sidebar-nav-link sidebar-new-btn" type="button" title="新建会话" aria-label="新建会话">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-compose"></use></svg>
+            <span class="sidebar-nav-label">新建会话</span>
+          </button>
           <a class="sidebar-nav-link" href="/sources" title="数据源" aria-label="数据源">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
             <span class="sidebar-nav-label">数据源</span>
           </a>
           <a id="evaluation-link" class="sidebar-nav-link" href="/evaluation" title="模型评估" aria-label="模型评估">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-evaluation"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-evaluation"></use></svg>
             <span class="sidebar-nav-label">模型评估</span>
           </a>
         </nav>
@@ -72,7 +72,7 @@
       <div id="session-list" class="sidebar-groups" aria-label="会话分组导航"></div>
       <div class="sidebar-footer">
         <a id="open-model-settings" class="sidebar-settings-link" href="/settings" title="系统设置" aria-label="系统设置" aria-current="page">
-          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-settings"></use></svg>
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-settings"></use></svg>
           <span class="sidebar-nav-label">系统设置</span>
           <span id="settings-nav-status" class="model-dot unconfigured" aria-hidden="true"></span>
         </a>
@@ -84,7 +84,7 @@
       <div class="page-mobile-bar">
         <div class="page-mobile-bar-left">
           <button id="open-sidebar" class="icon-btn mobile-menu-btn" type="button" aria-label="打开导航抽屉" aria-controls="sidebar" aria-expanded="false">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-menu"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-menu"></use></svg>
           </button>
           <span class="page-mobile-title">系统设置</span>
         </div>
@@ -114,7 +114,7 @@
                   <span id="provider-count" class="count-chip">0</span>
                 </div>
                 <button id="add-provider" class="btn-secondary provider-add-btn" type="button" disabled>
-                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-plus"></use></svg>
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-plus"></use></svg>
                   <span>添加供应商</span>
                 </button>
                 <div id="provider-list" class="provider-list"></div>
@@ -135,7 +135,7 @@
                       </div>
                     </div>
                     <details id="provider-actions" class="provider-actions" hidden><summary class="icon-btn" aria-label="供应商更多操作">···</summary><div class="provider-actions-menu"><button id="delete-provider" type="button" class="btn-secondary is-danger-text" hidden>
-                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-trash"></use></svg>
+                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-trash"></use></svg>
                       <span>删除供应商</span>
                     </button></div></details>
                     <button id="cancel-provider-create" type="button" class="icon-btn" aria-label="取消添加供应商" hidden>×</button>
@@ -197,7 +197,7 @@
                         
                       </div>
                       <button id="discover-models" class="btn-secondary" type="button">
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-refresh"></use></svg>
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-refresh"></use></svg>
                         <span>获取模型列表</span>
                       </button>
                     </div>
@@ -207,7 +207,7 @@
 
                     <div class="batch-edit-bar">
                       <button id="toggle-batch-models" type="button" class="btn-secondary compact-btn" aria-expanded="false" aria-haspopup="dialog" aria-controls="batch-model-editor">
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-plus"></use></svg>
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-plus"></use></svg>
                         <span>批量编辑</span>
                       </button>
                       
@@ -287,7 +287,7 @@
               </div>
               <p class="form-hint">目录连接状态不代表各供应商的 API 已通过测试。</p>
               <div class="privacy-callout">
-                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-laptop"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-laptop"></use></svg>
                 <p>供应商配置保存在本机，已保存的 API Key 不会回传给网页。分析时，问题、Schema 与查询结果可能发送至所选模型服务；调用服务时密钥用于身份验证。</p>
               </div>
             </section>

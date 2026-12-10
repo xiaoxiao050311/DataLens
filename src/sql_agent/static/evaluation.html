@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.5">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.6">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.6">
   <script type="importmap">
@@ -24,12 +24,12 @@
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
       "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.5",
       "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.5",
-      "@components/icons": "/static/js/components/icons.js?v=2.0.1",
-      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.1",
+      "@components/icons": "/static/js/components/icons.js?v=2.0.2",
+      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.2",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.5",
-      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.5",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.6",
+      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.6",
       "@components/page-shell": "/static/js/components/page-shell.js?v=2.0.1",
       "/static/js/components/page-shell.js": "/static/js/components/page-shell.js?v=2.0.1"
     }
@@ -48,25 +48,25 @@
         </a>
         <div class="sidebar-header-actions">
           <button class="icon-btn sidebar-search-trigger" type="button" title="搜索会话" aria-label="搜索会话">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-search"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-search"></use></svg>
           </button>
           <button id="sidebar-collapse-btn" class="icon-btn" type="button" title="折叠或展开侧栏" aria-label="折叠侧栏">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-sidebar-toggle"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-sidebar-toggle"></use></svg>
           </button>
         </div>
       </div>
       <div class="sidebar-primary-actions">
-        <button id="new-session" class="sidebar-new-btn" type="button" title="新建会话" aria-label="新建会话">
-          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-plus"></use></svg>
-          <span class="sidebar-nav-label">新建会话</span>
-        </button>
         <nav class="sidebar-nav" aria-label="主要功能">
+          <button id="new-session" class="sidebar-nav-link sidebar-new-btn" type="button" title="新建会话" aria-label="新建会话">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-compose"></use></svg>
+            <span class="sidebar-nav-label">新建会话</span>
+          </button>
           <a class="sidebar-nav-link" href="/sources" title="数据源" aria-label="数据源">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
             <span class="sidebar-nav-label">数据源</span>
           </a>
           <a id="evaluation-link" class="sidebar-nav-link" href="/evaluation" title="模型评估" aria-label="模型评估" aria-current="page">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-evaluation"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-evaluation"></use></svg>
             <span class="sidebar-nav-label">模型评估</span>
           </a>
         </nav>
@@ -74,7 +74,7 @@
       <div id="session-list" class="sidebar-groups" aria-label="会话分组导航"></div>
       <div class="sidebar-footer">
         <a id="open-model-settings" class="sidebar-settings-link" href="/settings" title="系统设置" aria-label="系统设置">
-          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-settings"></use></svg>
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-settings"></use></svg>
           <span class="sidebar-nav-label">系统设置</span>
           <span id="settings-nav-status" class="model-dot unconfigured" aria-hidden="true"></span>
         </a>
@@ -86,7 +86,7 @@
       <div class="page-mobile-bar">
         <div class="page-mobile-bar-left">
           <button id="open-sidebar" class="icon-btn mobile-menu-btn" type="button" aria-label="打开导航抽屉" aria-controls="sidebar" aria-expanded="false">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-menu"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-menu"></use></svg>
           </button>
           <span class="page-mobile-title">模型评估中心</span>
         </div>
@@ -104,16 +104,16 @@
             <div class="page-header-actions">
               <div id="eval-exports" class="export-actions" hidden>
                 <a id="eval-export-json" class="btn-secondary" href="#" download>
-                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-download"></use></svg>
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-download"></use></svg>
                   <span>JSON</span>
                 </a>
                 <a id="eval-export-md" class="btn-secondary" href="#" download>
-                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-download"></use></svg>
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-download"></use></svg>
                   <span>Markdown</span>
                 </a>
               </div>
               <button id="eval-history-toggle" class="btn-secondary" hidden type="button" aria-expanded="false" aria-controls="eval-history-drawer">
-                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-history"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-history"></use></svg>
                 <span>实验记录</span>
                 <span id="eval-history-count" class="count-chip">0</span>
               </button>
@@ -126,7 +126,7 @@
               <button id="eval-tab-safety" class="segmented-tab" type="button" role="tab" aria-selected="false" data-mode="safety">SQL 安全回归</button>
             </nav>
             <button id="eval-new" class="btn-primary" type="button">
-              <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-plus"></use></svg>
+              <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-plus"></use></svg>
               <span>新建评估</span>
             </button>
           </div>
@@ -145,7 +145,7 @@
     <div class="eval-history-drawer-head">
       <h2 class="sr-only">实验记录</h2>
       <button id="eval-history-close" class="icon-btn" hidden type="button" aria-label="关闭评估历史">
-        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-close"></use></svg>
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
       </button>
     </div>
     <div id="eval-history-toolbar" class="eval-history-toolbar" hidden>
@@ -202,7 +202,7 @@
                     <span id="eval-model-count" class="count-chip">0 / 4</span>
                   </div>
                   <button type="button" id="eval-refresh-models" class="btn-secondary compact-btn">
-                    <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-refresh"></use></svg>
+                    <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-refresh"></use></svg>
                     <span>刷新</span>
                   </button>
                 </div>
@@ -235,16 +235,16 @@
                     <select id="eval-dataset-select" class="form-select"><option value="">选择自定义测试集</option></select>
                     <div class="dataset-icon-actions">
                       <button id="eval-dataset-create" class="icon-btn" type="button" title="新建测试集" aria-label="新建测试集">
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-plus"></use></svg>
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-plus"></use></svg>
                       </button>
                       <button id="eval-dataset-rename" class="icon-btn" type="button" title="编辑测试集" aria-label="编辑测试集" disabled>
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-edit"></use></svg>
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-edit"></use></svg>
                       </button>
                       <button id="eval-dataset-duplicate" class="icon-btn" type="button" title="复制测试集" aria-label="复制测试集" disabled>
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-copy"></use></svg>
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-copy"></use></svg>
                       </button>
                       <button id="eval-dataset-delete" class="icon-btn is-danger-icon" type="button" title="删除测试集" aria-label="删除测试集" disabled>
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-trash"></use></svg>
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-trash"></use></svg>
                       </button>
                     </div>
                   </div>
@@ -271,14 +271,14 @@
 
             <div id="eval-config-footer" class="config-footer">
               <div class="cost-note">
-                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-shield"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-shield"></use></svg>
                 <div>
                   <strong id="eval-estimate">预计 0 题次</strong>
                   <small>可能消耗模型 API 额度。</small>
                 </div>
               </div>
               <button type="button" class="btn-primary" id="eval-start" disabled>
-                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-play"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-play"></use></svg>
                 <span>开始评估</span>
               </button>
             </div>
@@ -292,7 +292,7 @@
             <div class="safety-config-actions">
               <span id="eval-safety-count" class="count-chip">— 项检查</span>
               <button type="button" id="eval-safety-start" class="btn-primary">
-                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-shield"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-shield"></use></svg>
                 <span>运行安全回归</span>
               </button>
             </div>
@@ -359,7 +359,7 @@
 
             <div id="eval-empty" class="empty-state">
               <span class="empty-state-icon">
-                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-evaluation"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-evaluation"></use></svg>
               </span>
               <h3 id="eval-empty-title" class="empty-state-title">开始第一次模型评估</h3>
               <p id="eval-empty-desc" class="empty-state-desc">尚无评估结果。</p>
@@ -489,7 +489,7 @@
         <p class="form-hint">数据源：<strong id="eval-dataset-source-name"></strong></p>
       </div>
       <button type="button" class="icon-btn" data-close="eval-dataset-dialog" aria-label="关闭">
-        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-close"></use></svg>
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
       </button>
     </div>
     <div class="dialog-body">
@@ -517,7 +517,7 @@
         <p class="form-hint">预览并确认后保存参考结果。</p>
       </div>
       <button type="button" class="icon-btn" data-close="eval-case-dialog" aria-label="关闭">
-        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-close"></use></svg>
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
       </button>
     </div>
     <div class="dialog-body">
@@ -545,7 +545,7 @@
         <div class="case-sql-heading">
           <label class="form-label" for="eval-case-sql">参考 SQL</label>
           <button id="eval-case-suggest" class="btn-secondary compact-btn" type="button">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-sparkles"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-sparkles"></use></svg>
             <span>AI 生成 SQL</span>
           </button>
         </div>
@@ -589,7 +589,7 @@
     <div class="dialog-head">
       <h2 id="eval-confirm-title" class="datalens-dialog-title">确认开始模型评估</h2>
       <button type="button" class="icon-btn" data-close="eval-confirm" aria-label="关闭确认">
-        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-close"></use></svg>
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
       </button>
     </div>
     <div class="dialog-body">
@@ -610,7 +610,7 @@
         <p id="eval-detail-subtitle" class="form-hint"></p>
       </div>
       <button type="button" class="icon-btn" data-close="eval-detail" aria-label="关闭详情">
-        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-close"></use></svg>
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
       </button>
     </div>
     <div id="eval-detail-body" class="dialog-body"></div>
