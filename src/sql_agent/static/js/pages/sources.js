@@ -79,7 +79,8 @@ function syncProfileDraftControls() {
   const count = profileDrafts.size;
   const saveBtn = byId('profile-save');
   if (!saveBtn) return;
-  saveBtn.textContent = count ? `保存 ${count} 项修改` : '保存字段设置';
+  saveBtn.textContent = state.savingSemantics ? '正在保存…' : count ? `保存 ${count} 项修改` : '保存字段设置';
+  saveBtn.setAttribute('aria-busy', String(Boolean(state.savingSemantics)));
   const ready = state.selected && state.profileSourceId === state.selected
     && state.profileTable === byId('source-table').value;
   saveBtn.disabled = state.busy || count === 0 || !ready;
@@ -602,6 +603,7 @@ async function preview() {
   const id = state.selected;
   const table = byId('source-table').value;
   const ticket = ++state.serial;
+  for (const id of ['panel-preview','panel-profile','panel-semantics']) byId(id).setAttribute('aria-busy','true');
 
   state.profileData = null;
   state.profileSourceId = null;
@@ -659,7 +661,13 @@ async function preview() {
       byId('preview-empty').textContent = error.message;
     }
   }
-  if (ticket === state.serial) await loadProfile(id, table, ticket);
+  if (ticket === state.serial) {
+    byId('panel-preview').setAttribute('aria-busy','false');
+    try { await loadProfile(id, table, ticket); }
+    finally {
+      if (ticket === state.serial) for (const panelId of ['panel-profile','panel-semantics']) byId(panelId).setAttribute('aria-busy','false');
+    }
+  }
 }
 
 async function selectSource(id, trigger = null) {
@@ -705,7 +713,8 @@ async function selectSource(id, trigger = null) {
   byId('detail-empty').hidden = false;
   byId('source-analyze').hidden = true;
   byId('detail-empty-title').textContent = '正在读取数据源…';
-  byId('detail-empty-desc').textContent = '正在加载数据表结构与本地画像，请稍候。';
+  byId('detail-empty-desc').textContent = '';
+  byId('detail-empty').setAttribute('aria-busy','true');
 
   try {
     const data = await request('/api/sources/' + encodeURIComponent(id));
@@ -761,6 +770,8 @@ async function selectSource(id, trigger = null) {
       byId('detail-body').hidden = true;
       byId('detail-empty').hidden = false;
     }
+  } finally {
+    if (state.selected === id) byId('detail-empty').setAttribute('aria-busy','false');
   }
 }
 
@@ -802,6 +813,7 @@ async function saveProfileSemantics() {
   const sourceId = state.selected;
   const snapshot = [...profileDrafts.entries()];
   const updates = snapshot.map(([, v]) => v);
+  state.savingSemantics = true;
   setBusy(true);
   message('正在保存字段语义…', 'pending');
   try {
@@ -816,6 +828,7 @@ async function saveProfileSemantics() {
   } catch (error) {
     message('字段语义保存失败：' + error.message, 'error');
   } finally {
+    state.savingSemantics = false;
     setBusy(false);
   }
 }
@@ -957,6 +970,8 @@ async function runImportSubmit(confirmDiscardDrafts = false) {
   const progress = byId('source-import-progress');
   progress.textContent = restoring ? '正在校验备份并恢复数据源…' : '正在导入并识别字段类型…';
   progress.hidden = false;
+  const uploadButton = byId('source-upload-button');
+  uploadButton.setAttribute('aria-busy','true');
   setBusy(true);
 
   let importedResult = null;
@@ -988,6 +1003,7 @@ async function runImportSubmit(confirmDiscardDrafts = false) {
     if (importDialog.open) importDialog.close();
   } catch (error) {
     progress.hidden = true;
+    uploadButton.setAttribute('aria-busy','false');
     setImportDialogError((restoring ? '恢复失败：' : '导入失败：') + error.message);
     setBusy(false);
     return;
@@ -1005,7 +1021,9 @@ async function runImportSubmit(confirmDiscardDrafts = false) {
       'warning'
     );
   } finally {
+    uploadButton.setAttribute('aria-busy','false');
     setBusy(false);
+    if (!importDialog.open && document.activeElement === document.body) byId('open-import-dialog')?.focus({preventScroll:true});
   }
 }
 

@@ -17,6 +17,8 @@ export function createEvaluationController(env = {}) {
     return el;
   };
 
+  let caseTableSignature = null;
+  let detailRequestSequence = 0;
   const state = {
     catalog: null,
     selected: new Map(),
@@ -1257,12 +1259,20 @@ export function createEvaluationController(env = {}) {
 
   function renderCaseTable() {
     const body = $('eval-case-table').tBodies[0];
-    body.replaceChildren();
     const modelIndex = Number($('eval-case-model').value || '0');
     const model = state.run?.models[modelIndex];
     const rows = model?.cases || [];
     const status = $('eval-filter-status').value;
     const query = $('eval-filter-query').value.trim().toLowerCase();
+    if (workbench) {
+      const signature = JSON.stringify([state.run?.id, modelIndex, status, query, state.run?.case_ids, rows.map(item=>[item.id,item.question,item.category,item.status,item.execution_accuracy,item.answer_accuracy,item.duration_ms,item.error,item.error_hint])]);
+      if (signature === caseTableSignature) return;
+      caseTableSignature = signature;
+    }
+    const focused = workbench && body.contains(doc.activeElement) ? doc.activeElement?.dataset?.detailCase : null;
+    const dialogTrigger = workbench ? dialogTriggers.get('eval-detail') : null;
+    const dialogCase = dialogTrigger?.dataset?.detailCase;
+    body.replaceChildren();
     let count = 0;
     for (const item of rows) {
       if ((status !== 'all' && status !== item.status) || !(item.id + ' ' + item.question).toLowerCase().includes(query)) continue;
@@ -1278,6 +1288,7 @@ export function createEvaluationController(env = {}) {
       if (item.error) st.title = item.error + ' · ' + (item.error_hint || '查看详情');
       const view = make('button', '查看详情', 'text-button');
       view.type = 'button';
+      if (workbench) view.dataset.detailCase = JSON.stringify([state.run.id,modelIndex,item.id]);
       view.addEventListener('click', () => showDetail(modelIndex, item.id, view));
       action.append(view);
       row.append(
@@ -1294,6 +1305,11 @@ export function createEvaluationController(env = {}) {
     }
     $('eval-detail-count').textContent = count + ' / ' + rows.length + ' 道';
     $('eval-case-empty').hidden = Boolean(count);
+    if (workbench && (focused || dialogCase)) {
+      const buttons = Array.from(body.querySelectorAll('[data-detail-case]'));
+      if (focused) (buttons.find(button=>button.dataset.detailCase===focused) || $('eval-filter-query'))?.focus({preventScroll:true});
+      if (dialogCase) dialogTriggers.set('eval-detail', buttons.find(button=>button.dataset.detailCase===dialogCase) || $('eval-filter-query'));
+    }
   }
 
   function renderSafety(run) {
@@ -1476,6 +1492,10 @@ export function createEvaluationController(env = {}) {
     $('eval-status').className = 'status-pill ' + status;
     $('eval-cancel').hidden = !active() || !run || run.id !== state.activeRun?.id || run.phase === 'saving';
     $('eval-cancel').disabled = state.busy || state.activeRun?.status === 'cancelling';
+    if (workbench) {
+      $('eval-cancel').textContent = status === 'cancelling' ? '正在停止…' : '停止评估';
+      $('eval-cancel').setAttribute('aria-busy', String(status === 'cancelling'));
+    }
     $('eval-exports').hidden = !run?.report_available;
     if (run?.report_available) {
       const root = '/api/evaluation/run/' + encodeURIComponent(run.id) + '/report/';
@@ -1584,16 +1604,18 @@ export function createEvaluationController(env = {}) {
     const runId = state.run?.id;
     if (!runId) return;
     const dialog = $('eval-detail');
+    const sequence = ++detailRequestSequence;
     const target = $('eval-detail-body');
     $('eval-detail-title').textContent = '第 ' + (state.run.case_ids.indexOf(caseId) + 1) + ' 题 · 测试详情';
     $('eval-detail-subtitle').textContent = state.run.models[modelIndex].model;
     target.replaceChildren(make('p', '正在加载查询证据…', 'hint'));
+    if (workbench) target.setAttribute('aria-busy','true');
     openDialogWithTrigger('eval-detail', trigger);
     try {
       const item = await api(
         '/api/evaluation/run/' + encodeURIComponent(runId) + '/cases/' + modelIndex + '/' + encodeURIComponent(caseId)
       );
-      if (!dialog.open || state.run?.id !== runId) return;
+      if (!dialog.open || state.run?.id !== runId || sequence !== detailRequestSequence) return;
       const meta = make('div', null, 'detail-meta');
       meta.append(statusBadge(item.status), make('span', (item.duration_ms / 1000).toFixed(2) + ' s', 'count-chip'));
       if (item.error) meta.append(statusBadge('error', item.error));
@@ -1637,7 +1659,9 @@ export function createEvaluationController(env = {}) {
       target.replaceChildren(make('p', item.question, 'detail-question'), meta, grading, grid, answer);
       if (item.error_hint) meta.after(make('p', item.error_hint, 'notice'));
     } catch (error) {
-      target.replaceChildren(make('p', error.message, 'notice'));
+      if (dialog.open && state.run?.id === runId && sequence === detailRequestSequence) target.replaceChildren(make('p', error.message, 'notice'));
+    } finally {
+      if (workbench && sequence === detailRequestSequence) target.setAttribute('aria-busy','false');
     }
   }
 
@@ -1949,6 +1973,8 @@ export function createEvaluationController(env = {}) {
     applyMode(mode);
     state.busy = true;
     state.generation += 1;
+    const startButton = $(mode === 'safety' ? 'eval-safety-start' : 'eval-start');
+    if (workbench) startButton.setAttribute('aria-busy','true');
     updateConfig();
     notice('');
     try {
@@ -1970,6 +1996,7 @@ export function createEvaluationController(env = {}) {
       notice(error.message);
     } finally {
       state.busy = false;
+      if (workbench) startButton.setAttribute('aria-busy','false');
       updateConfig();
       refreshStatus();
     }
@@ -1980,6 +2007,7 @@ export function createEvaluationController(env = {}) {
     state.busy = true;
     state.generation += 1;
     $('eval-cancel').disabled = true;
+    if (workbench) { $('eval-cancel').textContent = '正在停止…'; $('eval-cancel').setAttribute('aria-busy','true'); }
     try {
       state.activeRun = (await api('/api/evaluation/run/' + encodeURIComponent(state.activeRun.id) + '/cancel', {})).run;
       render(state.activeRun);
@@ -1988,6 +2016,7 @@ export function createEvaluationController(env = {}) {
     } finally {
       state.busy = false;
       $('eval-cancel').disabled = state.activeRun?.status === 'cancelling';
+      if (workbench) { const stopping = state.activeRun?.status === 'cancelling'; $('eval-cancel').textContent = stopping ? '正在停止…' : '停止评估'; $('eval-cancel').setAttribute('aria-busy',String(stopping)); }
       refreshStatus();
     }
   }

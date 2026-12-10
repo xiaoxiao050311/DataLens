@@ -24,6 +24,7 @@ const catalogStore = new ModelCatalogStore();
 const state = {
   editing: null,
   working: false,
+  workingButton: null,
   dirty: false,
   discovered: [],
   selectedDiscovered: new Set(),
@@ -211,10 +212,13 @@ function renderModelRows() {
     remove.append(createIcon('close'));
     remove.addEventListener('click', () => {
       if (state.working) return;
+      const position = ids.indexOf(id);
       modelsInput.value = parseModels().filter((value) => value !== id).join('\n');
       state.dirty = true;
       showEditorMessage('');
       updateFields();
+      const buttons = list.querySelectorAll('.remove-configured-model');
+      (buttons[Math.min(position, buttons.length - 1)] || byId('toggle-batch-models'))?.focus({preventScroll:true});
     });
 
     row.append(remove);
@@ -446,8 +450,11 @@ async function cancelProviderCreate(trigger) {
   } finally { state.closingCreate = false; }
 }
 
-function setWorking(value) {
+function setWorking(value, action = null) {
+  if (state.workingButton) byId(state.workingButton)?.setAttribute('aria-busy','false');
   state.working = Boolean(value);
+  state.workingButton = state.working ? action : null;
+  if (state.workingButton) byId(state.workingButton)?.setAttribute('aria-busy','true');
   pageShell.setBusy(state.working);
   for (const id of [
     'provider-name', 'model-provider', 'model-base-url', 'model-id', 'model-api-key',
@@ -508,7 +515,7 @@ async function saveProvider() {
   if (body.models.length > 500) { showEditorMessage('每个供应商最多保存 500 个模型。','error'); return; }
   const wasCreating = byId('provider-create-dialog').open;
   const previousIds = new Set(getCatalog().providers.map((p) => p.id));
-  setWorking(true);
+  setWorking(true, 'save-model-settings');
   showEditorMessage('正在保存供应商…', 'pending');
   try {
     const data = await jsonRequest('/api/model-catalog/provider', 'PUT', body);
@@ -516,7 +523,7 @@ async function saveProvider() {
     applyWriteCatalog(data);
     edit(id);
     if (wasCreating) finishProviderCreate();
-    showEditorMessage('供应商已保存，可以在对话与评估中选用其中的模型。', 'success');
+    showEditorMessage('供应商已保存。', 'success');
   } catch (error) {
     showEditorMessage(error.message, 'error');
   } finally {
@@ -560,6 +567,7 @@ function renderDiscovery() {
     check.checked = already || state.selectedDiscovered.has(id);
     check.disabled = state.working || already;
     check.dataset.configured = String(already);
+    check.value = id;
     check.setAttribute('aria-label', '导入 ' + id);
     check.addEventListener('change', () => {
       if (check.checked) state.selectedDiscovered.add(id);
@@ -642,7 +650,7 @@ activateDefaultBtn.addEventListener('click', async () => {
   const provider = getCatalog().providers.find((p) => p.id === defaultProviderSelect.value);
   const model = defaultModelSelect.value;
   if (!provider || !model) return;
-  setWorking(true);
+  setWorking(true, 'activate-default-model');
   showDefaultMessage('正在更新默认模型…', 'pending');
   try {
     const data = await jsonRequest('/api/model-catalog/active', 'PUT', {
@@ -694,7 +702,7 @@ byId('test-model-settings').addEventListener('click', async () => {
     showEditorMessage('请先添加模型 ID。', 'error');
     return;
   }
-  setWorking(true);
+  setWorking(true, 'test-model-settings');
   showEditorMessage(`正在测试 ${body.models[0]} 的连接和工具调用能力…`, 'pending');
   try {
     const result = await jsonRequest('/api/model-catalog/test', 'POST', body);
@@ -713,7 +721,7 @@ byId('test-model-settings').addEventListener('click', async () => {
 
 byId('discover-models').addEventListener('click', async () => {
   if (!state.initialized || state.working || !form.reportValidity()) return;
-  setWorking(true);
+  setWorking(true, 'discover-models');
   showEditorMessage('正在获取供应商模型列表…', 'pending');
   try {
     const data = await jsonRequest('/api/model-catalog/discover', 'POST', payload());
@@ -744,7 +752,10 @@ byId('select-discovered').addEventListener('click', () => {
     if (remove) state.selectedDiscovered.delete(id);
     else state.selectedDiscovered.add(id);
   }
-  renderDiscovery();
+  for (const check of byId('discovery-list').querySelectorAll('input[type="checkbox"]')) {
+    if (check.dataset.configured !== 'true') check.checked = state.selectedDiscovered.has(check.value);
+  }
+  updateDiscoveryButtons();
 });
 
 for (const id of ['cancel-discovery','close-discovery']) byId(id).addEventListener('click',()=>{if(!state.working)closeDiscovery();});
@@ -763,7 +774,7 @@ byId('import-discovered').addEventListener('click', () => {
   state.dirty = true;
   closeDiscovery();
   updateFields();
-  showEditorMessage(`已添加 ${count} 个选中模型，请点击保存供应商。`, 'info');
+  showEditorMessage(`已添加 ${count} 个模型，尚未保存。`, 'info');
 });
 
 catalogStore.subscribe(() => {
