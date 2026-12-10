@@ -195,6 +195,27 @@ def run():
                 expect(page.get_by_role('option', name='OpenAI 兼容')).to_have_attribute('aria-selected','true')
                 provider_picker.press('Escape')
                 expect(provider_picker).to_have_attribute('aria-expanded','false')
+                # F4.1: motion never owns selection or modal state.
+                page.emulate_media(reduced_motion='no-preference')
+                for _ in range(3):
+                    provider_picker.click()
+                    menu = page.locator('.dl-select-menu')
+                    expect(menu).to_be_visible()
+                    assert menu.evaluate("(el)=>getComputedStyle(el).animationName") == 'dl-menu-enter'
+                    assert menu.get_attribute('data-placement') in ('above','below')
+                    provider_picker.press('Escape')
+                    expect(menu).to_have_count(0)
+                    expect(provider_picker).to_be_focused()
+                page.emulate_media(reduced_motion='reduce')
+                provider_picker.click()
+                menu = page.locator('.dl-select-menu')
+                expect(menu).to_be_visible()
+                assert menu.evaluate("(el)=>getComputedStyle(el).animationName") == 'none'
+                assert page.locator('#provider-create-dialog').evaluate("(el)=>getComputedStyle(el).animationName") == 'none'
+                provider_picker.press('Escape')
+                expect(menu).to_have_count(0)
+                expect(page.locator('#provider-create-dialog')).to_be_visible()
+                page.emulate_media(reduced_motion='no-preference')
                 page.locator('#model-provider').select_option('openai')
                 page.locator('#model-base-url').fill('http://127.0.0.1:3425/v1')
                 page.locator('#model-api-key').fill('fake-browser-test-key')
