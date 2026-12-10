@@ -7,9 +7,9 @@
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.0">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.0">
-  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.2">
   <script type="importmap">
   {
     "imports": {
@@ -21,13 +21,13 @@
       "@core/layout-state": "/static/js/core/layout-state.js?v=2.0.0",
       "@core/evidence-store": "/static/js/core/evidence-store.js?v=2.0.0",
       "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.0",
-      "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.0",
+      "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
       "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
       "@components/icons": "/static/js/components/icons.js?v=2.0.0",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.0",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.2",
       "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
-      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.0",
+      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.1",
       "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.0",
       "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.0"
     }
@@ -35,7 +35,7 @@
   </script>
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.0"></script>
-  <script type="module" src="/static/js/pages/workspace.js?v=2.0.0"></script>
+  <script type="module" src="/static/js/pages/workspace.js?v=2.0.2"></script>
 </head>
 <body class="page-workspace">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-inspector-mode="docked" data-inspector-open="false" data-drawer-open="false">
@@ -90,14 +90,9 @@
             <button id="open-sidebar" class="icon-btn mobile-menu-btn" type="button" aria-label="打开导航抽屉" aria-controls="sidebar" aria-expanded="false">
               <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-menu"></use></svg>
             </button>
-            <button id="chat-title-btn" class="chat-title-btn" type="button" title="会话操作">
+            <button id="chat-title-btn" class="chat-title-btn" type="button" title="会话操作" hidden>
               <h1 id="chat-title" class="chat-title-text">新建会话</h1>
-              <svg id="chat-title-chevron" class="ui-icon" aria-hidden="true" hidden><use href="/static/icons/sprite.svg?v=2.0.0#icon-chevron-down"></use></svg>
-            </button>
-            <button id="topbar-source-pill" class="source-status-pill" type="button" title="查看数据源表结构">
-              <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
-              <span id="topbar-source-name" class="source-status-pill-name">未选择数据源</span>
-              <svg id="topbar-source-lock" class="ui-icon" aria-hidden="true" hidden><use href="/static/icons/sprite.svg?v=2.0.0#icon-lock"></use></svg>
+              <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-chevron-down"></use></svg>
             </button>
           </div>
           <div class="chat-topbar-right">
@@ -148,25 +143,36 @@
               <textarea id="question" class="composer-textarea" rows="1" maxlength="2000" required placeholder="向当前数据源提问…"></textarea>
               <div class="composer-toolbar">
                 <div class="composer-left">
-                  <label class="composer-source-wrap">
-                    <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
-                    <span class="sr-only">会话数据源</span>
-                    <select id="chat-source" class="composer-source-select" aria-label="会话数据源">
-                      <option value="">请先导入数据</option>
-                    </select>
-                  </label>
+                  <div class="composer-picker source-picker">
+                    <button id="chat-source" class="composer-picker-trigger" type="button" aria-labelledby="chat-source-label chat-source-name" aria-expanded="false" aria-controls="source-menu" disabled>
+                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
+                      <span id="chat-source-label" class="sr-only">会话数据源</span>
+                      <span id="chat-source-name" class="composer-picker-label">请先导入数据</span>
+                      <span id="chat-source-chevron" class="ui-icon" aria-hidden="true" hidden>
+                        <svg class="ui-icon"><use href="/static/icons/sprite.svg?v=2.0.0#icon-chevron-down"></use></svg>
+                      </span>
+                    </button>
+                    <div id="source-menu" class="composer-picker-menu" hidden>
+                      <div class="composer-picker-title">选择会话数据源</div>
+                      <div id="source-menu-list"></div>
+                      <button id="source-menu-schema" class="composer-picker-manage" type="button">
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
+                        查看表结构
+                      </button>
+                    </div>
+                  </div>
                 </div>
                 <div class="composer-right">
-                  <div class="model-picker">
-                    <button id="current-model" class="current-model" type="button" aria-label="选择模型" aria-expanded="false" aria-controls="model-menu" title="选择模型">
+                  <div class="composer-picker">
+                    <button id="current-model" class="composer-picker-trigger" type="button" aria-label="选择模型" aria-expanded="false" aria-controls="model-menu" title="选择模型">
                       <span class="model-dot unconfigured" aria-hidden="true"></span>
-                      <span id="current-model-name">选择模型</span>
+                      <span id="current-model-name" class="composer-picker-label">选择模型</span>
                       <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-chevron-down"></use></svg>
                     </button>
-                    <div id="model-menu" class="model-menu" hidden>
-                      <div class="model-menu-title">选择分析模型</div>
+                    <div id="model-menu" class="composer-picker-menu" hidden>
+                      <div class="composer-picker-title">选择分析模型</div>
                       <div id="model-menu-list" class="model-menu-list"></div>
-                      <a id="manage-models" href="/settings" class="model-menu-manage">
+                      <a id="manage-models" href="/settings" class="composer-picker-manage">
                         <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-settings"></use></svg>
                         <span>配置自定义模型</span>
                       </a>

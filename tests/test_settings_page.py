@@ -25,7 +25,7 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         response = client.get('/settings')
         assert response.status_code == 200
         html = response.text
-        assert '<title>系统设置 · SQL Analyst Agent</title>' in html
+        assert '<title>系统设置 · DataLens</title>' in html
         assert 'id="model-settings-form"' in html
         assert 'id="provider-list"' in html
         assert 'id="default-provider-select"' in html
@@ -36,7 +36,7 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'model-settings-dialog' not in html
         parser = ScriptReferences()
         parser.feed(html)
-        for path in ('/static/settings-page.js', '/static/settings.js'):
+        for path in ('/static/js/pages/settings.js',):
             references = [src for src in parser.sources if urlsplit(src).path == path]
             assert len(references) == 1
             assert urlsplit(references[0]).query.startswith('v=')
@@ -84,9 +84,9 @@ class NavStructureParser(HTMLParser):
 def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
     expected_pages = {
         '/': ('<title>AI 数据分析 · DataLens</title>', '#analysis', 'app-sidebar'),
-        '/sources': ('<title>数据源管理 · SQL Analyst Agent</title>', '/sources', 'app-rail'),
-        '/evaluation': ('<title>模型评估 · SQL Analyst Agent</title>', '/evaluation', 'app-rail'),
-        '/settings': ('<title>系统设置 · SQL Analyst Agent</title>', '/settings', 'app-rail'),
+        '/sources': ('<title>数据源管理 · DataLens</title>', '/sources', 'app-sidebar'),
+        '/evaluation': ('<title>模型评估 · DataLens</title>', '/evaluation', 'app-sidebar'),
+        '/settings': ('<title>系统设置 · DataLens</title>', '/settings', 'app-sidebar'),
     }
     with TestClient(create_app(tmp_path/'history.db'),
                     base_url='http://localhost') as client:

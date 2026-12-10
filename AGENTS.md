@@ -14,6 +14,8 @@
 
 ## 2. 双 Agent 角色与职责（`balanced + auto`）
 
+> 后续 DataLens 2.0 视觉迭代由 ChatGPT 负责产品与视觉设计，Codex 负责代码实现、浏览器交互打磨与回归验证。下文 Antigravity 双 Agent 流程继续适用于明确采用该协作方式的任务。
+
 当前协作策略为 **`balanced`** + **`auto`**，MCP 桥梁为 `antigravity-codex-mcp`（当前版本 `2.4.0`）：
 
 - **Antigravity（统筹 / 前端 / 验收）**：

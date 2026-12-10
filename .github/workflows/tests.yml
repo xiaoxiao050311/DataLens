@@ -42,7 +42,7 @@ jobs:
           python -m sql_agent.evaluation --guardrails-only
 
       - name: Test visualization data model
-        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs
 
       - name: Browser smoke test
         run: |
@@ -72,7 +72,7 @@ jobs:
       - name: Full Python test suite
         run: python -m pytest -ra
       - name: Test visualization data model
-        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs
       - name: Windows CLI safety regression
         run: |
           python -m sql_agent.evaluation --guardrails-only
@@ -98,7 +98,7 @@ jobs:
         shell: pwsh
         run: '& ".\.venv\Scripts\python.exe" -m pytest -ra'
       - name: Test visualization data model
-        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs
       - name: Windows CLI safety regression
         shell: pwsh
         run: '& ".\.venv\Scripts\python.exe" -m sql_agent.evaluation --guardrails-only'

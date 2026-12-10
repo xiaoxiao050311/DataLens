@@ -165,7 +165,7 @@ export class SidebarStore {
         return String(a.session_id).localeCompare(String(b.session_id));
       });
 
-    const recent = filtered;
+    const recent = filtered.filter((session) => !session.pinned);
 
     return {
       datasets,

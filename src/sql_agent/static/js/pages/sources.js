@@ -1,0 +1,1223 @@
+import { ApiError, jsonRequest, request } from '@core/api';
+import { showConfirmDialog } from '@components/confirm-dialog';
+import { mountPageShell } from '@components/page-shell';
+
+const byId = (id) => document.getElementById(id);
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  return node;
+}
+
+const fmt = (n) => Number(n).toLocaleString('zh-CN');
+
+const TYPE_LABELS = {
+  csv: 'CSV',
+  xlsx: 'XLSX',
+  db: 'SQLite',
+  sqlite: 'SQLite',
+  sqlite3: 'SQLite',
+};
+
+const SEMANTIC_ROLES = {
+  time: '时间维度',
+  dimension: '分类维度',
+  measure: '数值指标',
+  identifier: '标识符',
+  status: '状态字段',
+  geo: '地理维度',
+  text: '文本字段',
+  boolean: '布尔字段',
+  unknown: '未分类',
+};
+
+const AGGREGATIONS = {
+  none: '不设置',
+  sum: '求和',
+  avg: '平均值',
+  min: '最小值',
+  max: '最大值',
+  count: '计数',
+  count_distinct: '去重计数',
+};
+
+const MESSAGE_STATES = new Set(['info', 'pending', 'success', 'warning', 'error']);
+
+const state = {
+  sources: [],
+  selected: null,
+  detail: null,
+  serial: 0,
+  refreshSeq: 0,
+  busy: false,
+  deleteCanProceed: false,
+  pendingDeleteTarget: null,
+  profileData: null,
+  profileSourceId: null,
+  profileTable: null,
+  activeTab: 'semantics',
+  droppedFile: null,
+};
+
+const profileDrafts = new Map();
+
+const pageShell = mountPageShell({
+  activePage: 'sources',
+  hasUnsavedChanges: () => profileDrafts.size > 0,
+  unsavedMessage: '当前数据源有未保存的字段语义修改，离开页面将丢失这些修改。确定离开吗？',
+});
+
+let messageTimer = null;
+
+function message(text, tone = 'info') {
+  const node = byId('source-message');
+  if (!node) return;
+  if (messageTimer) {
+    window.clearTimeout(messageTimer);
+    messageTimer = null;
+  }
+  node.textContent = text || '';
+  node.hidden = !text;
+  node.className = 'page-notice';
+  if (!text) return;
+  const resolved = MESSAGE_STATES.has(tone) ? tone : 'info';
+  node.classList.add(`is-${resolved}`, resolved);
+  if (resolved === 'success') {
+    messageTimer = window.setTimeout(() => {
+      if (node.textContent === text) {
+        node.hidden = true;
+        node.textContent = '';
+        node.className = 'page-notice';
+      }
+    }, 3200);
+  }
+}
+
+function syncProfileDraftControls() {
+  const count = profileDrafts.size;
+  const saveBtn = byId('profile-save');
+  if (!saveBtn) return;
+  saveBtn.textContent = count ? `保存 ${count} 项修改` : '保存字段设置';
+  saveBtn.disabled = state.busy || count === 0;
+  saveBtn.className = count > 0 ? 'btn-primary' : 'btn-secondary';
+}
+
+function syncProfileDraftSummary(pending = 0, unclassified = 0) {
+  const labels = [
+    pending ? `${pending} 个待确认` : '',
+    unclassified ? `${unclassified} 个未识别` : '',
+    profileDrafts.size ? `${profileDrafts.size} 项待保存` : '',
+  ].filter(Boolean);
+  const pendingEl = byId('profile-pending');
+  if (pendingEl) pendingEl.textContent = labels.join(' · ');
+  syncProfileDraftControls();
+}
+
+function setActiveTab(tab) {
+  state.activeTab = ['semantics', 'preview', 'manage'].includes(tab) ? tab : 'semantics';
+  const tabs = [
+    ['semantics', 'sources-tab-semantics', 'panel-semantics'],
+    ['preview', 'sources-tab-preview', 'panel-preview'],
+    ['manage', 'sources-tab-manage', 'panel-manage'],
+  ];
+  for (const [key, btnId, panelId] of tabs) {
+    const active = state.activeTab === key;
+    const btn = byId(btnId);
+    const panel = byId(panelId);
+    btn?.setAttribute('aria-selected', String(active));
+    btn?.classList.toggle('is-active', active);
+    if (panel) panel.hidden = !active;
+  }
+}
+
+function setBusy(value) {
+  state.busy = Boolean(value);
+  pageShell.setBusy(state.busy);
+
+  byId('open-import-dialog').disabled = state.busy;
+  byId('source-upload-button').disabled = state.busy;
+  byId('source-import-cancel').disabled = state.busy;
+  byId('source-import-close').disabled = state.busy;
+  byId('source-refresh').disabled = state.busy;
+  byId('source-table').disabled = state.busy;
+  byId('source-archive').disabled = state.busy;
+  byId('source-export').disabled = state.busy;
+  byId('source-delete').disabled = state.busy;
+  byId('manage-archive-btn').disabled = state.busy;
+  byId('manage-export-btn').disabled = state.busy;
+  byId('manage-delete-btn').disabled = state.busy;
+  byId('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy', state.busy);
+
+  for (const button of byId('source-edit').querySelectorAll('button')) {
+    button.disabled = state.busy;
+  }
+  byId('source-delete-confirm').disabled = state.busy || !state.deleteCanProceed;
+  for (const button of document.querySelectorAll('#source-list button, #source-archived-list button, #source-table-list button')) {
+    button.disabled = state.busy;
+  }
+  for (const control of byId('profile-fields').querySelectorAll('input, select, button')) {
+    control.disabled = state.busy ? true : control.dataset.semanticDisabled === '1';
+  }
+  syncProfileDraftControls();
+}
+
+function sourceMatches(source, query) {
+  return !query || [source.name, source.filename, source.kind]
+    .filter(Boolean)
+    .join(' ')
+    .toLocaleLowerCase()
+    .includes(query);
+}
+
+function renderSourceItems(target, items) {
+  target.replaceChildren(
+    ...items.map((s) => {
+      const button = el('button', 'source-item');
+      button.type = 'button';
+      button.title = s.name;
+      button.disabled = state.busy;
+      if (s.id === state.selected) button.setAttribute('aria-current', 'true');
+
+      const label = el('span', 'source-item-text');
+      label.append(
+        el('strong', '', s.name),
+        el('small', '', `${fmt(s.table_count)} 张表 · ${fmt(s.row_count)} 行`)
+      );
+      button.append(el('span', 'source-kind', TYPE_LABELS[s.kind] || s.kind), label);
+      if (s.archived) {
+        button.append(el('span', 'status-badge is-warning', '已归档'));
+      }
+      button.addEventListener('click', () => {
+        void selectSource(s.id, button);
+      });
+      return button;
+    })
+  );
+}
+
+function renderList() {
+  const query = byId('source-search').value.trim().toLocaleLowerCase();
+  const active = state.sources.filter((s) => !s.archived && sourceMatches(s, query));
+  const archived = state.sources.filter((s) => s.archived && sourceMatches(s, query));
+  const totalArchived = state.sources.filter((s) => s.archived).length;
+
+  byId('source-count').textContent = totalArchived
+    ? `${fmt(state.sources.length)} 个数据源 · ${fmt(totalArchived)} 个已归档`
+    : `${fmt(state.sources.length)} 个数据源`;
+  byId('source-active-count').textContent = fmt(active.length);
+  byId('source-archived-count').textContent = fmt(archived.length);
+
+  renderSourceItems(byId('source-list'), active);
+  renderSourceItems(byId('source-archived-list'), archived);
+  byId('archived-source-group').hidden = totalArchived === 0 && archived.length === 0;
+
+  const emptyEl = byId('source-empty');
+  emptyEl.hidden = active.length + archived.length > 0;
+  emptyEl.textContent = query ? '没有匹配的数据源。' : '暂无数据源，点击右上角「导入数据源」开始。';
+}
+
+function renderTableList(tables, active) {
+  const target = byId('source-table-list');
+  target.replaceChildren(
+    ...tables.map((table) => {
+      const button = el('button', 'source-table-item', table.name);
+      button.type = 'button';
+      button.title = table.original_name || table.name;
+      button.disabled = state.busy;
+      if (table.name === active) button.setAttribute('aria-current', 'true');
+      button.addEventListener('click', () => {
+        byId('source-table').value = table.name;
+        void preview();
+      });
+      return button;
+    })
+  );
+}
+
+function profileMetric(label, value, detail) {
+  const item = el('div', 'kpi-item');
+  item.append(
+    el('span', 'kpi-label', label),
+    el('strong', 'kpi-value', value),
+    el('small', 'kpi-note', detail || '')
+  );
+  return item;
+}
+
+function profilePendingCounts(fields, tableName) {
+  let pending = 0;
+  let unclassified = 0;
+  for (const field of fields) {
+    const draft = profileDrafts.get(JSON.stringify([tableName, field.name]));
+    const roleDraft = draft?.role !== undefined && draft?.role !== null;
+    if (roleDraft) continue;
+    if (field.semantic?.status === 'needs_confirmation') pending += 1;
+    if (field.semantic?.status === 'unclassified') unclassified += 1;
+  }
+  return { pending, unclassified };
+}
+
+function renderProfile(profile, tableName) {
+  state.profileData = profile;
+  state.profileSourceId = state.selected;
+  state.profileTable = tableName;
+  syncProfileDraftControls();
+
+  const table = (profile.tables || []).find((item) => item.name === tableName);
+  const body = byId('profile-fields').querySelector('tbody');
+  body.replaceChildren();
+
+  if (!table) {
+    byId('profile-summary').textContent = '当前数据表暂无可用画像。';
+    byId('profile-metrics').replaceChildren();
+    syncProfileDraftSummary();
+    byId('profile-empty').hidden = false;
+    byId('profile-empty').textContent = '当前数据表没有可分析字段。';
+    return;
+  }
+
+  const fields = table.columns || [];
+  const { pending, unclassified } = profilePendingCounts(fields, tableName);
+  const confirmed = fields.filter((field) => field.semantic?.status === 'confirmed').length;
+  byId('profile-summary').textContent = `${fmt(table.row_count)} 行 · ${fields.length} 个字段 · ${confirmed} 个已确认`;
+  syncProfileDraftSummary(pending, unclassified);
+
+  const nullPercent = table.null_ratio === null || table.null_ratio === undefined
+    ? '—'
+    : `${(table.null_ratio * 100).toFixed(1)}%`;
+  const completePercent = table.null_ratio === null || table.null_ratio === undefined
+    ? '—'
+    : `${((1 - table.null_ratio) * 100).toFixed(1)}%`;
+
+  byId('profile-metrics').replaceChildren(
+    profileMetric('记录数', fmt(table.row_count), '当前数据表'),
+    profileMetric('字段数', fmt(table.column_count), 'Schema 字段'),
+    profileMetric('空值单元格', fmt(table.null_cells), `缺失比例 ${nullPercent}`),
+    profileMetric('完整率', completePercent, '按字段单元格计算')
+  );
+
+  byId('profile-empty').hidden = fields.length > 0;
+  if (!fields.length) return;
+
+  for (const field of fields) {
+    const semantic = field.semantic || {};
+    const row = el('tr');
+
+    const nameCell = el('td', 'profile-field-name');
+    const nameText = el('strong', '', field.name);
+    nameText.title = field.original_name || field.name;
+    nameCell.append(nameText);
+    if (field.original_name && field.original_name !== field.name) {
+      const origEl = el('small', 'profile-original-name', `原始名：${field.original_name}`);
+      origEl.title = field.original_name;
+      nameCell.append(origEl);
+    }
+
+    const typeCell = el('td', 'profile-type');
+    typeCell.append(el('span', '', field.storage_type || '—'));
+    if (field.date_parse_ratio !== null && field.date_parse_ratio !== undefined && field.date_parse_ratio > 0) {
+      typeCell.append(el('small', 'profile-date-rate', `日期解析 ${(field.date_parse_ratio * 100).toFixed(0)}%`));
+    }
+    if (field.minimum !== null && field.minimum !== undefined && field.maximum !== null && field.maximum !== undefined) {
+      const min = Number(field.minimum).toLocaleString('zh-CN', { maximumFractionDigits: 4 });
+      const max = Number(field.maximum).toLocaleString('zh-CN', { maximumFractionDigits: 4 });
+      typeCell.append(el('small', 'profile-range', `${min} – ${max}`));
+    }
+
+    const nonNullCell = el(
+      'td',
+      'profile-number profile-non-null',
+      field.non_null_count === undefined ? '—' : fmt(field.non_null_count)
+    );
+
+    const missingCell = el('td', 'profile-number profile-null-count');
+    missingCell.append(el('span', '', field.null_count === undefined ? '—' : fmt(field.null_count)));
+    if (field.null_ratio !== null && field.null_ratio !== undefined) {
+      missingCell.append(el('small', 'profile-subvalue', `${(field.null_ratio * 100).toFixed(1)}% 缺失率`));
+    }
+
+    const distinct = field.distinct_count === undefined ? '—' : fmt(field.distinct_count);
+    const distinctCell = el('td', 'profile-number');
+    distinctCell.append(el('span', '', distinct));
+    if (field.distinct_ratio !== null && field.distinct_ratio !== undefined) {
+      distinctCell.append(el('small', 'profile-subvalue', `唯一率 ${(field.distinct_ratio * 100).toFixed(1)}%`));
+    }
+
+    const roleCell = el('td');
+    const roleSelect = el('select', 'profile-role');
+    roleSelect.setAttribute('aria-label', `${field.name} 字段角色`);
+    for (const [value, label] of Object.entries(SEMANTIC_ROLES)) {
+      const option = el('option', '', label);
+      option.value = value;
+      roleSelect.append(option);
+    }
+
+    const draftKey = JSON.stringify([tableName, field.name]);
+    const draft = profileDrafts.get(draftKey);
+    let roleConfirmed = (draft?.role !== undefined && draft?.role !== null)
+      || (semantic.role !== undefined && semantic.role !== null);
+    let roleEdited = draft?.role !== undefined && draft?.role !== null;
+    let aggregationEdited = draft?.aggregation !== undefined && draft?.aggregation !== null;
+    roleSelect.value = draft?.role || semantic.role || semantic.suggested_role || 'unknown';
+    roleCell.append(roleSelect);
+
+    const confidenceCell = el('td', 'profile-confidence');
+    const status = semantic.status || 'unclassified';
+    const displayStatus = draft ? 'draft' : status;
+    const statusLabels = {
+      auto: '自动识别',
+      needs_confirmation: '待确认',
+      confirmed: '已确认',
+      unclassified: '未识别',
+      draft: '待保存',
+    };
+    const confLine = el('div', 'profile-confidence-line');
+    const statusNode = el('span', `profile-status ${displayStatus}`, statusLabels[displayStatus] || '未识别');
+    statusNode.title = draft
+      ? '当前字段修改尚未保存'
+      : ((semantic.evidence || []).join('；') || '暂无可用识别依据');
+    const confidenceNode = el('small', '', `${Math.round((semantic.confidence || 0) * 100)}%`);
+    confidenceNode.title = '规则识别评分，不代表业务语义的统计概率';
+    confLine.append(statusNode, confidenceNode);
+    confidenceCell.append(confLine);
+
+    let confirmButton = null;
+    if (!roleConfirmed && ((status === 'needs_confirmation' && semantic.suggested_role) || status === 'unclassified')) {
+      confirmButton = el('button', 'profile-confirm', status === 'unclassified' ? '确认未分类' : '采用建议');
+      confirmButton.type = 'button';
+      confirmButton.addEventListener('click', () => {
+        if (state.busy || state.profileSourceId !== state.selected || state.profileTable !== tableName) return;
+        roleSelect.value = semantic.suggested_role || 'unknown';
+        roleConfirmed = true;
+        roleEdited = true;
+        const aggDisabled = !roleConfirmed || roleSelect.value !== 'measure';
+        aggregation.disabled = aggDisabled;
+        aggregation.dataset.semanticDisabled = aggDisabled ? '1' : '0';
+        if (aggregation.disabled) aggregation.value = 'none';
+        else if (semantic.recommended_aggregation) aggregation.value = semantic.recommended_aggregation;
+        markDirty();
+        confirmButton.textContent = '待保存';
+        confirmButton.disabled = true;
+        confirmButton.dataset.semanticDisabled = '1';
+      });
+      confidenceCell.append(confirmButton);
+    }
+
+    const unitCell = el('td');
+    const unit = el('input', 'profile-unit');
+    unit.type = 'text';
+    unit.maxLength = 32;
+    unit.setAttribute('aria-label', `${field.name} 字段单位`);
+    unit.value = draft?.unit ?? semantic.unit ?? '';
+    unit.placeholder = semantic.inferred_unit ? `建议 ${semantic.inferred_unit}` : '—';
+    unit.disabled = state.busy;
+    unitCell.append(unit);
+
+    const aggregationCell = el('td');
+    const aggregation = el('select', 'profile-aggregation');
+    aggregation.setAttribute('aria-label', `${field.name} 聚合方式`);
+    for (const [value, label] of Object.entries(AGGREGATIONS)) {
+      const option = el('option', '', label);
+      option.value = value;
+      aggregation.append(option);
+    }
+    aggregation.value = draft?.aggregation ?? semantic.aggregation ?? 'none';
+    aggregation.title = semantic.recommended_aggregation
+      ? `系统建议：${AGGREGATIONS[semantic.recommended_aggregation] || semantic.recommended_aggregation}`
+      : '';
+    const aggDisabledInit = !roleConfirmed || roleSelect.value !== 'measure';
+    aggregation.dataset.semanticDisabled = aggDisabledInit ? '1' : '0';
+    aggregation.disabled = state.busy || aggDisabledInit;
+    aggregationCell.append(aggregation);
+
+    const markDirty = () => {
+      if (state.busy || state.profileSourceId !== state.selected || state.profileTable !== tableName) return;
+      const update = { table: tableName, column: field.name, unit: unit.value };
+      if (roleEdited) {
+        update.role = roleSelect.value;
+        if (roleSelect.value === 'measure') update.aggregation = aggregation.value;
+      } else if (roleSelect.value === 'measure' && aggregationEdited) {
+        update.aggregation = aggregation.value;
+      }
+      profileDrafts.set(draftKey, update);
+      const counts = profilePendingCounts(fields, tableName);
+      syncProfileDraftSummary(counts.pending, counts.unclassified);
+      statusNode.textContent = '待保存';
+      statusNode.className = 'profile-status draft';
+      statusNode.title = '当前字段修改尚未保存';
+      if (confirmButton && roleConfirmed) {
+        confirmButton.textContent = '待保存';
+        confirmButton.disabled = true;
+        confirmButton.dataset.semanticDisabled = '1';
+      }
+    };
+
+    roleSelect.disabled = state.busy;
+    roleSelect.addEventListener('change', () => {
+      if (state.busy || state.profileSourceId !== state.selected || state.profileTable !== tableName) return;
+      roleConfirmed = true;
+      roleEdited = true;
+      const aggDisabled = roleSelect.value !== 'measure';
+      aggregation.disabled = aggDisabled;
+      aggregation.dataset.semanticDisabled = aggDisabled ? '1' : '0';
+      if (aggregation.disabled) aggregation.value = 'none';
+      markDirty();
+    });
+    aggregation.addEventListener('change', () => {
+      if (state.busy || state.profileSourceId !== state.selected || state.profileTable !== tableName) return;
+      aggregationEdited = true;
+      markDirty();
+    });
+    unit.addEventListener('input', markDirty);
+
+    row.append(
+      nameCell,
+      typeCell,
+      nonNullCell,
+      missingCell,
+      distinctCell,
+      roleCell,
+      confidenceCell,
+      unitCell,
+      aggregationCell
+    );
+    body.append(row);
+  }
+}
+
+async function loadProfile(id, tableName, ticket) {
+  try {
+    const profile = await request('/api/sources/' + encodeURIComponent(id) + '/profile');
+    if (ticket !== state.serial) return;
+    renderProfile(profile, tableName);
+  } catch (error) {
+    if (ticket !== state.serial) return;
+    byId('profile-summary').textContent = '数据画像读取失败';
+    byId('profile-metrics').replaceChildren();
+    byId('profile-fields').querySelector('tbody').replaceChildren();
+    byId('profile-pending').textContent = '';
+    byId('profile-empty').hidden = false;
+    byId('profile-empty').textContent = error.message;
+  }
+}
+
+async function preview() {
+  const id = state.selected;
+  const table = byId('source-table').value;
+  const ticket = ++state.serial;
+
+  state.profileData = null;
+  state.profileSourceId = null;
+  state.profileTable = null;
+  byId('profile-fields').querySelector('tbody').replaceChildren();
+  byId('profile-metrics').replaceChildren();
+  byId('profile-summary').textContent = '正在分析字段特征…';
+  byId('profile-pending').textContent = '';
+  byId('profile-empty').hidden = true;
+  byId('source-preview').querySelector('thead').replaceChildren();
+  byId('source-preview').querySelector('tbody').replaceChildren();
+  byId('source-schema').replaceChildren();
+  byId('table-row-count').textContent = '读取中…';
+  byId('preview-empty').hidden = true;
+
+  try {
+    const p = await request(`/api/sources/${encodeURIComponent(id)}/preview?table=${encodeURIComponent(table)}`);
+    if (ticket !== state.serial) return;
+    byId('table-row-count').textContent = `${fmt(p.row_count)} 行 · ${fmt(p.columns.length)} 列`;
+    if (state.detail) renderTableList(state.detail.tables, table);
+
+    byId('source-schema').replaceChildren(
+      ...p.columns.map((c) => {
+        const chip = el('span', 'schema-chip');
+        chip.title = `原始列名：${c.original_name}${c.primary_key ? ' · 主键' : ''}`;
+        chip.append(
+          el('span', '', c.name),
+          el('small', '', (c.declared_type || c.type || '未知类型') + (c.primary_key ? ' · PK' : ''))
+        );
+        return chip;
+      })
+    );
+
+    const headRow = el('tr');
+    headRow.append(...p.columns.map((c) => el('th', '', c.name)));
+    byId('source-preview').querySelector('thead').append(headRow);
+    byId('source-preview').querySelector('tbody').replaceChildren(
+      ...p.rows.map((r) => {
+        const tr = el('tr');
+        tr.append(
+          ...r.map((value) => {
+            const td = el('td', value === null ? 'cell-null' : '', value === null ? 'NULL' : String(value));
+            td.title = td.textContent;
+            return td;
+          })
+        );
+        return tr;
+      })
+    );
+    byId('preview-empty').hidden = p.rows.length > 0;
+    byId('preview-empty').textContent = '此表没有记录。';
+  } catch (error) {
+    if (ticket === state.serial) {
+      byId('table-row-count').textContent = '读取失败';
+      byId('preview-empty').hidden = false;
+      byId('preview-empty').textContent = error.message;
+    }
+  }
+  await loadProfile(id, table, ticket);
+}
+
+async function selectSource(id, trigger = null) {
+  if (state.selected !== id && profileDrafts.size > 0) {
+    const proceed = await showConfirmDialog({
+      title: '放弃未保存的语义修改？',
+      message: '当前数据源有未保存的字段语义修改，切换数据源将丢弃这些修改。仍要切换吗？',
+      confirmText: '放弃修改并切换',
+      danger: true,
+      trigger,
+    });
+    if (!proceed || state.busy) return;
+  }
+
+  if (state.selected !== id) {
+    profileDrafts.clear();
+    state.profileData = null;
+    state.profileSourceId = null;
+    state.profileTable = null;
+  }
+  state.selected = id;
+  state.detail = null;
+  const ticket = ++state.serial;
+  renderList();
+
+  byId('profile-fields').querySelector('tbody').replaceChildren();
+  byId('profile-metrics').replaceChildren();
+  byId('profile-summary').textContent = '正在分析字段特征…';
+  byId('profile-pending').textContent = '';
+  byId('profile-empty').hidden = true;
+  byId('source-schema').replaceChildren();
+  byId('source-preview').querySelector('thead').replaceChildren();
+  byId('source-preview').querySelector('tbody').replaceChildren();
+  syncProfileDraftControls();
+
+  byId('detail-body').hidden = true;
+  byId('detail-empty').hidden = false;
+  byId('source-analyze').hidden = true;
+  byId('detail-empty-title').textContent = '正在读取数据源…';
+  byId('detail-empty-desc').textContent = '正在加载数据表结构与本地画像，请稍候。';
+
+  try {
+    const data = await request('/api/sources/' + encodeURIComponent(id));
+    if (ticket !== state.serial) return;
+    state.detail = data;
+
+    byId('detail-title').textContent = data.name;
+    byId('detail-subtitle').textContent = data.filename || '—';
+    const stateBadge = byId('detail-state');
+    stateBadge.textContent = data.archived ? '已归档' : '可使用';
+    stateBadge.className = 'status-badge ' + (data.archived ? 'is-warning' : 'is-success');
+
+    byId('detail-tables').textContent = fmt(data.table_count);
+    byId('detail-rows').textContent = fmt(data.row_count);
+
+    const metadata = [
+      ['类型', TYPE_LABELS[data.kind] || String(data.kind || '').toUpperCase()],
+      ['导入时间', data.created_at ? new Date(data.created_at).toLocaleString('zh-CN') : '—'],
+    ];
+    byId('source-meta').replaceChildren(
+      ...metadata.map(([label, value]) => {
+        const item = el('span', 'source-meta-item');
+        item.append(el('span', '', label), el('strong', '', value));
+        return item;
+      })
+    );
+
+    byId('source-analyze').hidden = data.archived;
+    byId('source-analyze').href = '/?source=' + encodeURIComponent(id) + '#analysis';
+    byId('source-edit').hidden = false;
+    byId('edit-name').value = data.name;
+    const archiveText = data.archived ? '恢复' : '归档';
+    byId('source-archive').textContent = archiveText;
+    byId('manage-archive-btn').textContent = archiveText;
+
+    byId('source-table').replaceChildren(
+      ...data.tables.map((t) => {
+        const opt = el('option', '', t.name);
+        opt.value = t.name;
+        return opt;
+      })
+    );
+    renderTableList(data.tables, data.tables[0]?.name);
+    byId('detail-body').hidden = false;
+    byId('detail-empty').hidden = true;
+    await preview();
+  } catch (error) {
+    if (ticket === state.serial) {
+      byId('detail-empty-title').textContent = '数据源读取失败';
+      byId('detail-empty-desc').textContent = error.message;
+      byId('detail-body').hidden = true;
+      byId('detail-empty').hidden = false;
+    }
+  }
+}
+
+async function refresh(id = state.selected) {
+  const initialSelected = state.selected;
+  const seq = ++state.refreshSeq;
+  const nextSources = await request('/api/sources');
+  if (seq !== state.refreshSeq) return;
+  state.sources = nextSources;
+  renderList();
+  const wantedId = state.selected && state.selected !== initialSelected ? state.selected : id;
+  const source = state.sources.find((s) => s.id === wantedId)
+    || state.sources.find((s) => !s.archived)
+    || state.sources[0];
+  if (source) {
+    await selectSource(source.id);
+  } else {
+    state.selected = null;
+    state.detail = null;
+    state.serial += 1;
+    state.profileData = null;
+    state.profileSourceId = null;
+    state.profileTable = null;
+    profileDrafts.clear();
+    byId('detail-title').textContent = '数据详情';
+    byId('detail-body').hidden = true;
+    byId('detail-empty').hidden = false;
+    byId('source-analyze').hidden = true;
+    byId('detail-empty-title').textContent = '选择一个数据源';
+    byId('detail-empty-desc').textContent = '从左侧选择已导入的数据源查看字段画像、确认分析语义或浏览表数据；尚未导入时可点击「导入数据源」。';
+    syncProfileDraftControls();
+  }
+}
+
+async function saveProfileSemantics() {
+  if (state.busy || !state.selected || state.profileSourceId !== state.selected || profileDrafts.size === 0) return;
+  const sourceId = state.selected;
+  const snapshot = [...profileDrafts.entries()];
+  const updates = snapshot.map(([, v]) => v);
+  setBusy(true);
+  message('正在保存字段语义…', 'pending');
+  try {
+    const profile = await jsonRequest(`/api/sources/${encodeURIComponent(sourceId)}/semantics`, 'PUT', { updates });
+    if (state.selected === sourceId) {
+      for (const [k, v] of snapshot) {
+        if (profileDrafts.get(k) === v) profileDrafts.delete(k);
+      }
+      renderProfile(profile, byId('source-table').value);
+      message('字段语义已保存。', 'success');
+    }
+  } catch (error) {
+    message('字段语义保存失败：' + error.message, 'error');
+  } finally {
+    setBusy(false);
+  }
+}
+
+// Import Modal Logic
+const importDialog = byId('source-import-dialog');
+const sourceFileInput = byId('source-file');
+const sourceFileName = byId('source-file-name');
+const importDropzone = byId('source-dropzone');
+
+function getActiveImportFile() {
+  return state.droppedFile || sourceFileInput.files?.[0] || null;
+}
+
+function syncImportFileDisplay() {
+  const file = getActiveImportFile();
+  sourceFileName.textContent = file?.name || '未选择文件';
+  const restoring = Boolean(file?.name.toLowerCase().endsWith('.zip'));
+  byId('source-upload-button').textContent = restoring ? '恢复备份' : '导入数据';
+  byId('source-name').placeholder = restoring ? '默认使用备份中的名称' : '默认使用文件名';
+}
+
+function setImportDialogError(text) {
+  const errEl = byId('source-import-error');
+  errEl.textContent = text || '';
+  errEl.hidden = !text;
+}
+
+function hideImportDraftConfirm() {
+  const bar = byId('source-import-draft-confirm');
+  if (bar) bar.hidden = true;
+}
+
+function openImportDialog() {
+  if (state.busy) return;
+  state.droppedFile = null;
+  byId('source-upload').reset();
+  syncImportFileDisplay();
+  setImportDialogError('');
+  hideImportDraftConfirm();
+  byId('source-import-progress').hidden = true;
+  importDialog.showModal();
+  sourceFileInput.focus();
+}
+
+function closeImportDialog(discard = true) {
+  if (state.busy) return;
+  hideImportDraftConfirm();
+  if (discard) {
+    state.droppedFile = null;
+    byId('source-upload').reset();
+    syncImportFileDisplay();
+    setImportDialogError('');
+  }
+  if (importDialog.open) importDialog.close();
+}
+
+sourceFileInput.addEventListener('change', () => {
+  state.droppedFile = null;
+  syncImportFileDisplay();
+  setImportDialogError('');
+  hideImportDraftConfirm();
+});
+
+importDropzone.addEventListener('dragover', (event) => {
+  event.preventDefault();
+  importDropzone.classList.add('is-dragover');
+});
+
+importDropzone.addEventListener('dragleave', () => {
+  importDropzone.classList.remove('is-dragover');
+});
+
+importDropzone.addEventListener('drop', (event) => {
+  event.preventDefault();
+  importDropzone.classList.remove('is-dragover');
+  const file = event.dataTransfer?.files?.[0];
+  if (file) {
+    state.droppedFile = file;
+    syncImportFileDisplay();
+    setImportDialogError('');
+    hideImportDraftConfirm();
+  }
+});
+
+byId('open-import-dialog').addEventListener('click', openImportDialog);
+byId('source-import-close').addEventListener('click', () => closeImportDialog(true));
+byId('source-import-cancel').addEventListener('click', () => closeImportDialog(true));
+byId('source-import-draft-cancel').addEventListener('click', () => {
+  hideImportDraftConfirm();
+  byId('source-upload-button')?.focus();
+});
+byId('source-import-draft-proceed').addEventListener('click', () => {
+  void runImportSubmit(true);
+});
+importDialog.addEventListener('cancel', (event) => {
+  if (state.busy) {
+    event.preventDefault();
+    return;
+  }
+  closeImportDialog(true);
+});
+importDialog.addEventListener('click', (event) => {
+  if (!state.busy && event.target === importDialog) closeImportDialog(true);
+});
+importDialog.addEventListener('close', () => {
+  hideImportDraftConfirm();
+  if (!state.busy) byId('open-import-dialog')?.focus();
+});
+
+async function runImportSubmit(confirmDiscardDrafts = false) {
+  if (state.busy) return;
+  const file = getActiveImportFile();
+  if (!file) {
+    setImportDialogError('请选择要导入的数据文件。');
+    return;
+  }
+  const suffix = file.name.split('.').pop().toLowerCase();
+  if (!['csv', 'xlsx', 'db', 'sqlite', 'sqlite3', 'zip'].includes(suffix)) {
+    setImportDialogError('请选择 CSV、XLSX、SQLite 或数据源备份 ZIP 文件。');
+    return;
+  }
+  const restoring = suffix === 'zip';
+  const maxMiB = restoring ? 72 : ['db', 'sqlite', 'sqlite3'].includes(suffix) ? 50 : 10;
+  if (file.size === 0 || file.size > maxMiB * 1024 * 1024) {
+    setImportDialogError(`请选择不超过 ${maxMiB} MiB 的非空文件。`);
+    return;
+  }
+
+  if (profileDrafts.size > 0 && !confirmDiscardDrafts) {
+    setImportDialogError('');
+    byId('source-import-draft-confirm').hidden = false;
+    byId('source-import-draft-proceed')?.focus();
+    return;
+  }
+
+  hideImportDraftConfirm();
+  setImportDialogError('');
+  const progress = byId('source-import-progress');
+  progress.textContent = restoring ? '正在校验备份并恢复数据源…' : '正在导入并识别字段类型…';
+  progress.hidden = false;
+  setBusy(true);
+
+  let importedResult = null;
+  try {
+    const q = new URLSearchParams({ filename: file.name });
+    const customName = byId('source-name').value.trim();
+    if (customName) q.set('name', customName);
+
+    importedResult = await request('/api/sources/import?' + q.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
+
+    state.droppedFile = null;
+    byId('source-upload').reset();
+    syncImportFileDisplay();
+    progress.hidden = true;
+    profileDrafts.clear();
+    state.profileData = null;
+    state.profileSourceId = null;
+    state.profileTable = null;
+    byId('profile-fields').querySelector('tbody').replaceChildren();
+    byId('profile-metrics').replaceChildren();
+    byId('profile-summary').textContent = '导入完成，正在刷新数据源列表…';
+    byId('profile-pending').textContent = '';
+    byId('profile-empty').hidden = true;
+    syncProfileDraftControls();
+    if (importDialog.open) importDialog.close();
+  } catch (error) {
+    progress.hidden = true;
+    setImportDialogError((restoring ? '恢复失败：' : '导入失败：') + error.message);
+    setBusy(false);
+    return;
+  }
+
+  try {
+    await refresh(importedResult.id);
+    message(
+      `${restoring ? '恢复成功：' : '导入成功：'}${importedResult.name}，${fmt(importedResult.row_count)} 行数据。`,
+      'success'
+    );
+  } catch (refreshError) {
+    message(
+      `${restoring ? '恢复成功：' : '导入成功：'}${importedResult.name}，但列表刷新失败：${refreshError.message}`,
+      'warning'
+    );
+  } finally {
+    setBusy(false);
+  }
+}
+
+byId('source-upload').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void runImportSubmit(false);
+});
+
+// Update / Archive / Rename
+async function updateSource(changes) {
+  if (state.busy || !state.detail) return;
+  const id = state.detail.id;
+  setBusy(true);
+  message('');
+  let updated = null;
+  try {
+    updated = await jsonRequest('/api/sources/' + encodeURIComponent(id), 'PUT', changes);
+  } catch (error) {
+    message('更新失败：' + error.message, 'error');
+    setBusy(false);
+    return;
+  }
+
+  const nextName = updated?.name ?? changes.name ?? state.detail.name;
+  const nextArchived = updated?.archived ?? (changes.archived !== undefined ? Boolean(changes.archived) : state.detail.archived);
+  state.detail = { ...state.detail, name: nextName, archived: nextArchived };
+  state.sources = state.sources.map((s) => (s.id === id ? { ...s, name: nextName, archived: nextArchived } : s));
+  byId('detail-title').textContent = nextName;
+  const stateBadge = byId('detail-state');
+  stateBadge.textContent = nextArchived ? '已归档' : '可使用';
+  stateBadge.className = 'status-badge ' + (nextArchived ? 'is-warning' : 'is-success');
+  byId('source-analyze').hidden = nextArchived;
+  byId('edit-name').value = nextName;
+  const archiveText = nextArchived ? '恢复' : '归档';
+  byId('source-archive').textContent = archiveText;
+  byId('manage-archive-btn').textContent = archiveText;
+  renderList();
+
+  try {
+    await refresh(id);
+    message('数据源已更新。', 'success');
+  } catch (refreshError) {
+    message('数据源更改已保存，但刷新列表失败：' + refreshError.message, 'warning');
+  } finally {
+    setBusy(false);
+  }
+}
+
+byId('source-edit').addEventListener('submit', (event) => {
+  event.preventDefault();
+  void updateSource({ name: byId('edit-name').value.trim() });
+});
+
+const handleArchiveToggle = () => {
+  if (state.detail) void updateSource({ archived: !state.detail.archived });
+};
+byId('source-archive').addEventListener('click', handleArchiveToggle);
+byId('manage-archive-btn').addEventListener('click', handleArchiveToggle);
+
+// Delete Dialog
+function deleteStat(label, value, detailText = '') {
+  const item = el('div', 'source-delete-stat');
+  item.append(el('span', '', label), el('strong', '', value));
+  if (detailText) item.append(el('small', '', detailText));
+  return item;
+}
+
+async function openDeleteDialog(trigger = byId('source-delete')) {
+  if (state.busy || !state.detail) return;
+  const sourceId = state.detail.id;
+  const sourceNameSnapshot = state.detail.name;
+  setBusy(true);
+  message('正在检查关联资源…', 'pending');
+  state.deleteCanProceed = false;
+  state.pendingDeleteTarget = null;
+
+  try {
+    const data = await request(`/api/sources/${encodeURIComponent(sourceId)}/dependencies`);
+    if (state.selected !== sourceId) return;
+
+    const refs = data.references || {};
+    const conversations = refs.conversations || {};
+    const datasets = refs.evaluation_datasets || {};
+    const reports = refs.evaluation_reports || {};
+    const active = data.active || {};
+
+    byId('source-delete-source').textContent =
+      `${data.source?.name || state.detail.name} · ${data.source?.filename || state.detail.filename || ''}`;
+
+    const otherActiveCount = Object.entries(active)
+      .filter(([key]) => !['analysis', 'evaluation'].includes(key))
+      .reduce((n, [, v]) => n + Number(v || 0), 0);
+
+    byId('source-delete-summary').replaceChildren(
+      deleteStat('关联会话', `${fmt(conversations.conversations || 0)} 个`, `${fmt(conversations.turns || 0)} 轮历史记录`),
+      deleteStat('自定义测试集', `${fmt(datasets.count || 0)} 个`, (datasets.names || []).slice(0, 3).join('、')),
+      deleteStat('评估报告', `${fmt(reports.count || 0)} 份`),
+      deleteStat('运行中分析', `${fmt(active.analysis || 0)} 个`),
+      deleteStat('运行中评估', `${fmt(active.evaluation || 0)} 个`),
+      deleteStat('其他数据源任务', `${fmt(otherActiveCount)} 个`)
+    );
+
+    const blocked = Number(data.active_total || 0) > 0;
+    const activeAlert = byId('source-delete-active');
+    activeAlert.hidden = false;
+    activeAlert.className = 'page-notice ' + (blocked ? 'is-warning' : 'is-success');
+    activeAlert.textContent = blocked
+      ? '当前有任务正在使用此数据源。请等待分析或评估结束后再删除。'
+      : '当前没有运行中的任务，可以安全删除。';
+
+    state.deleteCanProceed = !blocked;
+    state.pendingDeleteTarget = blocked ? null : { id: sourceId, name: data.source?.name || sourceNameSnapshot };
+    byId('source-delete-confirm').textContent = blocked ? '任务运行中，暂不可删除' : '永久删除数据源';
+    byId('source-delete-confirm').disabled = blocked;
+    byId('source-delete-progress').hidden = true;
+    byId('source-delete-dialog').showModal();
+    byId('source-delete-cancel').focus();
+    message('');
+  } catch (error) {
+    message('无法检查数据源关联：' + error.message, 'error');
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function confirmDeleteSource() {
+  const target = state.pendingDeleteTarget;
+  if (state.busy || !target || !state.deleteCanProceed) return;
+  if (state.selected !== target.id || state.detail?.id !== target.id) {
+    byId('source-delete-dialog').close();
+    message('当前选中数据源已变化，已取消删除操作。', 'warning');
+    return;
+  }
+  const sourceId = target.id;
+  const sourceName = target.name;
+  setBusy(true);
+  byId('source-delete-confirm').disabled = true;
+  const controls = [byId('source-delete-cancel'), byId('source-delete-close')];
+  controls.forEach((btn) => { btn.disabled = true; });
+  byId('source-delete-progress').textContent = '正在删除数据源…';
+  byId('source-delete-progress').hidden = false;
+  message('正在永久删除数据源…', 'pending');
+
+  try {
+    await jsonRequest('/api/sources/' + encodeURIComponent(sourceId), 'DELETE', { confirmed: true });
+    byId('source-delete-dialog').close();
+    state.deleteCanProceed = false;
+    state.pendingDeleteTarget = null;
+    profileDrafts.clear();
+    state.profileData = null;
+    state.profileSourceId = null;
+    state.selected = null;
+    state.detail = null;
+    state.serial += 1;
+
+    try {
+      await refresh('');
+      message(`已永久删除 ${sourceName}。历史会话、测试集和评估报告已保留。`, 'success');
+    } catch (_) {
+      byId('detail-body').hidden = true;
+      byId('source-edit').hidden = true;
+      byId('source-analyze').hidden = true;
+      byId('detail-empty').hidden = false;
+      byId('detail-empty-title').textContent = '请刷新数据源列表';
+      byId('detail-empty-desc').textContent = '数据源已删除，但列表刷新失败。';
+      message('数据源已删除，但列表刷新失败，请手动刷新。', 'warning');
+    }
+  } catch (error) {
+    message('删除失败：' + error.message, 'error');
+    const activeEl = byId('source-delete-active');
+    activeEl.hidden = false;
+    activeEl.className = 'page-notice is-error';
+    activeEl.textContent = error.message;
+    if (error.message.includes('运行中的任务')) state.deleteCanProceed = false;
+  } finally {
+    byId('source-delete-progress').hidden = true;
+    controls.forEach((btn) => { btn.disabled = false; });
+    setBusy(false);
+    if (byId('source-delete-dialog').open) byId('source-delete-cancel').focus();
+  }
+}
+
+// Export Dialog
+const exportDialog = byId('source-export-dialog');
+let lastExportTrigger = byId('source-export');
+
+function openExportDialog(trigger) {
+  if (state.busy || !state.detail) return;
+  lastExportTrigger = trigger || byId('source-export');
+  byId('source-export-name').textContent = state.detail.name;
+  byId('source-export-error').hidden = true;
+  byId('source-export-progress').hidden = true;
+  exportDialog.showModal();
+  byId('source-export-db').focus();
+}
+
+function closeExportDialog() {
+  if (!state.busy && exportDialog.open) exportDialog.close();
+}
+
+byId('source-export').addEventListener('click', (e) => openExportDialog(e.currentTarget));
+byId('manage-export-btn').addEventListener('click', (e) => openExportDialog(e.currentTarget));
+byId('source-export-close').addEventListener('click', closeExportDialog);
+byId('source-export-cancel').addEventListener('click', closeExportDialog);
+exportDialog.addEventListener('cancel', (event) => {
+  if (state.busy) event.preventDefault();
+});
+exportDialog.addEventListener('close', () => {
+  if (!state.busy) lastExportTrigger?.focus();
+});
+exportDialog.addEventListener('click', (event) => {
+  if (event.target === exportDialog) closeExportDialog();
+});
+
+async function downloadSource(fmtExt) {
+  if (state.busy || !state.detail) return;
+  const errorNode = byId('source-export-error');
+  errorNode.hidden = true;
+  if (fmtExt === 'zip' && profileDrafts.size) {
+    errorNode.textContent = '请先保存字段语义修改，再创建完整备份。';
+    errorNode.hidden = false;
+    return;
+  }
+  const id = state.detail.id;
+  const name = state.detail.name.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'source';
+  setBusy(true);
+  const buttons = [
+    byId('source-export-db'),
+    byId('source-export-zip'),
+    byId('source-export-close'),
+    byId('source-export-cancel'),
+  ];
+  buttons.forEach((btn) => { btn.disabled = true; });
+  const progress = byId('source-export-progress');
+  progress.textContent = fmtExt === 'zip' ? '正在生成备份…' : '正在导出数据库…';
+  progress.hidden = false;
+  message(fmtExt === 'zip' ? '正在生成完整数据源备份…' : '正在导出数据库…', 'pending');
+
+  let objectUrl = null;
+  try {
+    const response = await fetch(`/api/sources/${encodeURIComponent(id)}/export/${fmtExt}`, { cache: 'no-store' });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.detail || '导出请求失败');
+    }
+    const blob = await response.blob();
+    objectUrl = URL.createObjectURL(blob);
+    const link = el('a');
+    link.href = objectUrl;
+    link.download = name + (fmtExt === 'zip' ? '-backup.zip' : '.db');
+    document.body.append(link);
+    link.click();
+    link.remove();
+    const urlToRevoke = objectUrl;
+    window.setTimeout(() => URL.revokeObjectURL(urlToRevoke), 1000);
+    objectUrl = null;
+    exportDialog.close();
+    message(fmtExt === 'zip' ? '备份生成成功，已开始下载。' : '数据库导出成功，已开始下载。', 'success');
+  } catch (error) {
+    errorNode.textContent = error.message;
+    errorNode.hidden = false;
+    message('导出失败：' + error.message, 'error');
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    progress.hidden = true;
+    buttons.forEach((btn) => { btn.disabled = false; });
+    setBusy(false);
+    if (exportDialog.open) byId('source-export-cancel').focus();
+    else lastExportTrigger?.focus();
+  }
+}
+
+byId('source-export-db').addEventListener('click', () => void downloadSource('db'));
+byId('source-export-zip').addEventListener('click', () => void downloadSource('zip'));
+
+let lastDeleteTrigger = byId('source-delete');
+byId('source-delete').addEventListener('click', (e) => {
+  lastDeleteTrigger = e.currentTarget;
+  void openDeleteDialog(lastDeleteTrigger);
+});
+byId('manage-delete-btn').addEventListener('click', (e) => {
+  lastDeleteTrigger = e.currentTarget;
+  void openDeleteDialog(lastDeleteTrigger);
+});
+byId('source-delete-confirm').addEventListener('click', () => void confirmDeleteSource());
+byId('source-delete-cancel').addEventListener('click', () => {
+  if (!state.busy) byId('source-delete-dialog').close();
+});
+byId('source-delete-close').addEventListener('click', () => {
+  if (!state.busy) byId('source-delete-dialog').close();
+});
+byId('source-delete-dialog').addEventListener('click', (event) => {
+  if (!state.busy && event.target === byId('source-delete-dialog')) byId('source-delete-dialog').close();
+});
+byId('source-delete-dialog').addEventListener('cancel', (event) => {
+  if (state.busy) event.preventDefault();
+});
+byId('source-delete-dialog').addEventListener('close', () => {
+  state.deleteCanProceed = false;
+  state.pendingDeleteTarget = null;
+  byId('source-delete-confirm').disabled = true;
+  if (!state.busy && state.detail) lastDeleteTrigger?.focus();
+});
+
+byId('sources-tab-semantics').addEventListener('click', () => setActiveTab('semantics'));
+byId('sources-tab-preview').addEventListener('click', () => setActiveTab('preview'));
+byId('sources-tab-manage').addEventListener('click', () => setActiveTab('manage'));
+
+byId('source-table').addEventListener('change', () => void preview());
+byId('profile-save').addEventListener('click', () => void saveProfileSemantics());
+byId('source-refresh').addEventListener('click', () => {
+  void refresh().catch((e) => message('刷新失败：' + e.message, 'error'));
+});
+byId('source-search').addEventListener('input', renderList);
+
+// Ensure ApiError doesn't cause unused warning if needed
+void ApiError;
+
+refresh().catch((e) => message('加载失败：' + e.message, 'error'));

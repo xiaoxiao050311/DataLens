@@ -12,14 +12,30 @@ export class SidebarView {
     this.root = rootEl;
     this.store = options.store;
     this.callbacks = options;
+    this.activePage = options.activePage || 'workspace';
+    this.allowSessionMutations = options.allowSessionMutations !== false;
     this.busy = false;
     this.activeSessionId = null;
     this.sources = [];
     this.searchVisible = false;
     this.openMenuEl = null;
+    this._destroyed = false;
+    this._onDocPointerDown = null;
+    this._onDocKeyDown = null;
 
     this._buildShell();
     this._bindGlobalDismiss();
+  }
+
+  _bindNavLink(link) {
+    link.addEventListener('click', (event) => {
+      if (this._destroyed) return;
+      if (this.callbacks.onNavigate) {
+        this.callbacks.onNavigate(link.getAttribute('href'), event, link);
+      } else {
+        this.callbacks.onCloseDrawer?.();
+      }
+    });
   }
 
   _buildShell() {
@@ -29,11 +45,13 @@ export class SidebarView {
     const header = el('div', 'sidebar-header');
     const brand = el('a', 'sidebar-brand');
     brand.id = 'analysis-link';
-    brand.href = '#analysis';
+    brand.href = this.activePage === 'workspace' ? '#analysis' : '/#analysis';
     brand.setAttribute('aria-label', 'DataLens 首页');
-    brand.setAttribute('aria-current', 'page');
+    if (this.activePage === 'workspace') {
+      brand.setAttribute('aria-current', 'page');
+    }
     brand.append(createIcon('brand', 'brand-mark-svg'), el('span', 'sidebar-brand-text', 'DataLens'));
-    brand.addEventListener('click', () => this.callbacks.onCloseDrawer?.());
+    this._bindNavLink(brand);
 
     const headerActions = el('div', 'sidebar-header-actions');
     this.searchBtn = el('button', 'icon-btn sidebar-search-trigger');
@@ -80,14 +98,18 @@ export class SidebarView {
     sourcesLink.href = '/sources';
     sourcesLink.title = '数据源';
     sourcesLink.setAttribute('aria-label', '数据源');
+    if (this.activePage === 'sources') sourcesLink.setAttribute('aria-current', 'page');
     sourcesLink.append(createIcon('source'), el('span', 'sidebar-nav-label', '数据源'));
+    this._bindNavLink(sourcesLink);
 
     const evalLink = el('a', 'sidebar-nav-link');
     evalLink.id = 'evaluation-link';
     evalLink.href = '/evaluation';
     evalLink.title = '模型评估';
     evalLink.setAttribute('aria-label', '模型评估');
+    if (this.activePage === 'evaluation') evalLink.setAttribute('aria-current', 'page');
     evalLink.append(createIcon('evaluation'), el('span', 'sidebar-nav-label', '模型评估'));
+    this._bindNavLink(evalLink);
 
     nav.append(sourcesLink, evalLink);
     primary.append(this.newBtn, nav);
@@ -131,6 +153,7 @@ export class SidebarView {
     this.settingsLink.href = '/settings';
     this.settingsLink.title = '系统设置';
     this.settingsLink.setAttribute('aria-label', '系统设置');
+    if (this.activePage === 'settings') this.settingsLink.setAttribute('aria-current', 'page');
     this.navStatusDot = el('span', 'model-dot unconfigured');
     this.navStatusDot.id = 'settings-nav-status';
     this.navStatusDot.setAttribute('aria-hidden', 'true');
@@ -139,6 +162,7 @@ export class SidebarView {
       el('span', 'sidebar-nav-label', '系统设置'),
       this.navStatusDot
     );
+    this._bindNavLink(this.settingsLink);
     footer.append(this.settingsLink);
 
     this.root.append(header, primary, this.searchBox, this.groupsContainer, footer);
@@ -150,16 +174,33 @@ export class SidebarView {
   }
 
   _bindGlobalDismiss() {
-    document.addEventListener('pointerdown', (event) => {
-      if (this.openMenuEl && !this.openMenuEl.contains(event.target) && !event.target.closest('.session-row-more, .folder-row-more')) {
+    this._onDocPointerDown = (event) => {
+      if (this.openMenuEl && !this.openMenuEl.contains(event.target) && !event.target.closest?.('.session-row-more, .folder-row-more')) {
         this._closeMenu();
       }
-    });
-    document.addEventListener('keydown', (event) => {
+    };
+    this._onDocKeyDown = (event) => {
       if (event.key === 'Escape' && this.openMenuEl) {
         this._closeMenu();
       }
-    });
+    };
+    document.addEventListener('pointerdown', this._onDocPointerDown);
+    document.addEventListener('keydown', this._onDocKeyDown);
+  }
+
+  destroy() {
+    if (this._destroyed) return;
+    this._destroyed = true;
+    this._closeMenu();
+    if (this._onDocPointerDown) {
+      document.removeEventListener?.('pointerdown', this._onDocPointerDown);
+      this._onDocPointerDown = null;
+    }
+    if (this._onDocKeyDown) {
+      document.removeEventListener?.('keydown', this._onDocKeyDown);
+      this._onDocKeyDown = null;
+    }
+    this.root.replaceChildren();
   }
 
   _closeMenu() {
@@ -215,46 +256,49 @@ export class SidebarView {
     btn.append(createIcon('chat'), el('span', 'session-title', session.title));
     btn.addEventListener('click', () => this.callbacks.onSelectSession?.(session.session_id));
 
-    const moreBtn = el('button', 'session-row-more');
-    moreBtn.type = 'button';
-    moreBtn.disabled = this.busy;
-    moreBtn.title = '会话操作';
-    moreBtn.setAttribute('aria-label', `会话操作：${session.title}`);
-    moreBtn.append(createIcon('more'));
-    moreBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      const menuItems = [
-        {
-          icon: 'pin',
-          label: session.pinned ? '取消置顶' : '置顶会话',
-          action: () => this.callbacks.onTogglePin?.(session),
-        },
-        {
-          icon: 'folder',
-          label: session.group_id ? '移动到其他数据集…' : '归类到数据集…',
-          action: () => this.callbacks.onAssignGroup?.(session, moreBtn),
-        },
-      ];
-      if (session.group_id) {
-        menuItems.push({
-          icon: 'close',
-          label: '移出当前数据集',
-          action: () => this.callbacks.onRemoveFromGroup?.(session),
-        });
-      }
-      menuItems.push(
-        { separator: true },
-        {
-          icon: 'trash',
-          label: '删除会话',
-          danger: true,
-          action: () => this.callbacks.onDeleteSession?.(session, moreBtn),
+    if (this.allowSessionMutations) {
+      const moreBtn = el('button', 'session-row-more');
+      moreBtn.type = 'button';
+      moreBtn.disabled = this.busy;
+      moreBtn.title = '会话操作';
+      moreBtn.setAttribute('aria-label', `会话操作：${session.title}`);
+      moreBtn.append(createIcon('more'));
+      moreBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const menuItems = [
+          {
+            icon: 'pin',
+            label: session.pinned ? '取消置顶' : '置顶会话',
+            action: () => this.callbacks.onTogglePin?.(session),
+          },
+          {
+            icon: 'folder',
+            label: session.group_id ? '移动到其他数据集…' : '归类到数据集…',
+            action: () => this.callbacks.onAssignGroup?.(session, moreBtn),
+          },
+        ];
+        if (session.group_id) {
+          menuItems.push({
+            icon: 'close',
+            label: '移出当前数据集',
+            action: () => this.callbacks.onRemoveFromGroup?.(session),
+          });
         }
-      );
-      this._openContextMenu(moreBtn, menuItems);
-    });
-
-    row.append(btn, moreBtn);
+        menuItems.push(
+          { separator: true },
+          {
+            icon: 'trash',
+            label: '删除会话',
+            danger: true,
+            action: () => this.callbacks.onDeleteSession?.(session, moreBtn),
+          }
+        );
+        this._openContextMenu(moreBtn, menuItems);
+      });
+      row.append(btn, moreBtn);
+    } else {
+      row.append(btn);
+    }
     return row;
   }
 
@@ -285,31 +329,34 @@ export class SidebarView {
       this.store.setFolderCollapsed(group.id, next);
     });
 
-    const moreBtn = el('button', 'folder-row-more');
-    moreBtn.type = 'button';
-    moreBtn.disabled = this.busy;
-    moreBtn.title = '分组操作';
-    moreBtn.setAttribute('aria-label', `数据集分组操作：${group.name}`);
-    moreBtn.append(createIcon('more'));
-    moreBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      this._openContextMenu(moreBtn, [
-        {
-          icon: 'edit',
-          label: '重命名数据集',
-          action: () => this.callbacks.onRenameGroup?.(group, moreBtn),
-        },
-        { separator: true },
-        {
-          icon: 'trash',
-          label: '删除数据集分组',
-          danger: true,
-          action: () => this.callbacks.onDeleteGroup?.(group, moreBtn),
-        },
-      ]);
-    });
-
-    row.append(toggle, moreBtn);
+    if (this.allowSessionMutations) {
+      const moreBtn = el('button', 'folder-row-more');
+      moreBtn.type = 'button';
+      moreBtn.disabled = this.busy;
+      moreBtn.title = '分组操作';
+      moreBtn.setAttribute('aria-label', `数据集分组操作：${group.name}`);
+      moreBtn.append(createIcon('more'));
+      moreBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this._openContextMenu(moreBtn, [
+          {
+            icon: 'edit',
+            label: '重命名数据集',
+            action: () => this.callbacks.onRenameGroup?.(group, moreBtn),
+          },
+          { separator: true },
+          {
+            icon: 'trash',
+            label: '删除数据集分组',
+            danger: true,
+            action: () => this.callbacks.onDeleteGroup?.(group, moreBtn),
+          },
+        ]);
+      });
+      row.append(toggle, moreBtn);
+    } else {
+      row.append(toggle);
+    }
     folder.append(row);
 
     const list = el('div', 'sidebar-folder-sessions');
@@ -354,6 +401,7 @@ export class SidebarView {
   }
 
   setState({ busy, activeSessionId, sources }) {
+    if (this._destroyed) return;
     if (busy !== undefined) this.busy = Boolean(busy);
     if (activeSessionId !== undefined) this.activeSessionId = activeSessionId;
     if (sources !== undefined) this.sources = sources;
@@ -362,25 +410,29 @@ export class SidebarView {
   }
 
   renderSessions() {
+    if (this._destroyed) return;
     this._closeMenu();
     this._syncSearchVisibility();
     const view = this.store.buildView(this.sources);
     this.groupsContainer.replaceChildren();
 
     // 1. 数据集（用户自定义会话归类容器）
-    const createGroupBtn = el('button', 'icon-btn');
-    createGroupBtn.id = 'create-group-btn';
-    createGroupBtn.type = 'button';
-    createGroupBtn.style.width = '24px';
-    createGroupBtn.style.height = '24px';
-    createGroupBtn.disabled = this.busy;
-    createGroupBtn.title = '新建数据集分组';
-    createGroupBtn.setAttribute('aria-label', '新建数据集分组');
-    createGroupBtn.append(createIcon('plus'));
-    createGroupBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      this.callbacks.onCreateGroup?.(createGroupBtn);
-    });
+    let createGroupBtn = null;
+    if (this.allowSessionMutations) {
+      createGroupBtn = el('button', 'icon-btn');
+      createGroupBtn.id = 'create-group-btn';
+      createGroupBtn.type = 'button';
+      createGroupBtn.style.width = '24px';
+      createGroupBtn.style.height = '24px';
+      createGroupBtn.disabled = this.busy;
+      createGroupBtn.title = '新建数据集分组';
+      createGroupBtn.setAttribute('aria-label', '新建数据集分组');
+      createGroupBtn.append(createIcon('plus'));
+      createGroupBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.callbacks.onCreateGroup?.(createGroupBtn);
+      });
+    }
 
     this.groupsContainer.append(
       this._renderSection('datasets', '数据集', (body) => {
@@ -389,7 +441,13 @@ export class SidebarView {
           return;
         }
         if (!view.datasets.length) {
-          body.append(el('p', 'sidebar-empty-hint', view.hasFilter ? '无匹配数据集分组' : '暂无数据集分组，点 ＋ 新建'));
+          body.append(
+            el(
+              'p',
+              'sidebar-empty-hint',
+              view.hasFilter ? '无匹配数据集分组' : (this.allowSessionMutations ? '暂无数据集分组，点 ＋ 新建' : '暂无数据集分组')
+            )
+          );
           return;
         }
         for (const grp of view.datasets) {
@@ -415,9 +473,9 @@ export class SidebarView {
       })
     );
 
-    // 3. 最近
+    // 3. 会话列表
     this.groupsContainer.append(
-      this._renderSection('recent', '最近', (body) => {
+      this._renderSection('recent', '会话列表', (body) => {
         if (!this.store.listReady) {
           if (!this.store.loadError) {
             body.append(el('p', 'sidebar-empty-hint', '正在加载…'));
@@ -434,7 +492,7 @@ export class SidebarView {
           return;
         }
         if (!view.recent.length) {
-          body.append(el('p', 'sidebar-empty-hint', view.hasFilter ? '没有匹配的会话。' : '暂无会话，开始一次分析吧。'));
+          body.append(el('p', 'sidebar-empty-hint', view.hasFilter ? '没有匹配的会话。' : '暂无未置顶会话'));
           return;
         }
         for (const session of view.recent) {

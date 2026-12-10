@@ -1,6 +1,6 @@
 # PHASE2_SLICE_BRIEF.md — Phase 2 首页 `/` 纵切实施任务书（已定稿 · 待新会话启动）
 
-> **前置门禁状态**：**Phase 1 已正式收尾交接；Phase 1.5 已取消（不再需要额外 AI 生图）**。本任务书**必须在全新独立会话中启动执行**，严禁在 Phase 1 会话提前编码。Phase 2 **只负责首页 `/` 纵切重构**，首页视觉风格以根目录 `DataLens-首页默认状态.png` 与 `DESIGN.md`（v2.0）为权威基线（产品名称统一使用 **DataLens**，仓库/包名/模块名保留不变）；`/sources`、`/evaluation`、`/settings` 保持完好，留待 **Phase 3** 由 Agent 自主发挥设计（不受首页参考图布局限制）；**Phase 4** 为交互优化和全面验收。
+> **前置门禁与路线校准状态（2026-12-10）**：原规划 Phase 1 与 Phase 2 合并为现行 **Phase 1**（已完成），原额外 Phase 1.5 已取消。本任务书对应的 **Phase 2（原规划 Phase 3，仅负责首页 `/` 纵切重构）**已实施完成；**Phase 3（原规划 Phase 4，次级三页 `/sources`、`/evaluation`、`/settings` 重构）**已开发完成等待人工验收；**Phase 4（全站交互体验与视觉细节打磨）**与 **Phase 5（最终质量验收与版本收束）**为两个严格独立的后续阶段，不得合并（映射详见 `Product_Redesign_Plan.md` §7）。
 
 ---
 

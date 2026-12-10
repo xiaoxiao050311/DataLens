@@ -1,6 +1,6 @@
 # TECHNICAL_ASSESSMENT.md — DataLens（2.0）技术实现路径、架构对撞与风险评估
 
-> **Phase 1 收尾状态说明（2026-12-10）**：用户可见产品名称定为 **DataLens**（内部包名/模块名 `sql-analyst-agent` / `sql_agent` 不变）。§6.2 所列前置决策已全部获批写入 `AGENTS.md` §7 与 `docs/ai-context/DECISIONS.md` §6；前端模块架构已定稿于 `docs/redesign/FRONTEND_ARCHITECTURE.md`。**阶段边界**：Phase 1 完成、Phase 1.5 取消、**Phase 2（新会话）只负责首页 `/` 纵切**、Phase 3 次级三页由 Agent 自主设计、Phase 4 为交互优化与全面验收。**导航能力边界**：左侧`数据集`（按库归类会话）与`最近`分组由现有 `GET /api/conversations` 支撑；`置顶`分组及扩展归类元数据属于待实现持久化能力，将在后续实施中补全而不从需求中删除。
+> **路线状态说明（2026-12-10 校准）**：用户可见产品名称定为 **DataLens**（内部包名/模块名 `sql-analyst-agent` / `sql_agent` 不变）。§6.2 所列前置决策已全部获批写入 `AGENTS.md` §7 与 `docs/ai-context/DECISIONS.md` §6；前端模块架构已定稿于 `docs/redesign/FRONTEND_ARCHITECTURE.md`。**统一路线边界（Phase 0–5，映射见 `Product_Redesign_Plan.md` §7）**：Phase 0（审计）与 Phase 1（架构+视觉合并，原 Phase 1.5 取消）已完成、**Phase 2**（原规划 Phase 3，仅首页 `/` 纵切）已完成、**Phase 3**（原规划 Phase 4，次级三页自主重设计）开发完成等待人工验收、**Phase 4**（原规划 Phase 5，全站交互体验与视觉细节打磨）与 **Phase 5**（原规划 Phase 6，最终质量验收与版本收束）**严格分立，不得合并**。**导航能力边界**：左侧`数据集`（按库归类会话）与`最近`分组由现有 `GET /api/conversations` 支撑；`置顶`分组及扩展归类元数据已按规划落地。
 
 **整合来源**：Antigravity 技术审计 + Codex 只读架构对撞（`model: gpt-6.2-sol`、`reasoning_effort: medium`、`thread_id: 01a25caa-ad36-71d3-9b04-0ae73e8505ca`）  
 **基线参考**：`feature/stage-3-product-polish`（`033e337`）
@@ -87,11 +87,13 @@
 
 ## 6. 建议实施路线（采纳纵切验证调整）与前置决策清单
 
-### 6.1 推荐演进路线（最终阶段边界）
-1. **Phase 1（已完成并交接）**：信息架构、规则同步、`DESIGN.md` 2.0 定稿、前端模块架构设计（Phase 1.5 已正式取消）。
-2. **Phase 2（新会话启动 · 仅首页 `/` 纵切）**：只负责首页 `/` 完整闭环——统一 `252px/52px` 侧栏（含 DataLens 品牌/搜索/折叠、新建会话/数据源/模型评估、可折叠 `数据集` 会话归类容器/`置顶`/`最近`、底部系统设置）+ 对话控制面 + 右侧可展开工作区（`数据结果 | 图表视图 | SQL 与执行`）+ `charts.js` 升级 + 首页与打包验收（同步区分并妥善处理 `置顶` 等待实现持久化能力）。
-3. **Phase 3（次级三页自主重设计）**：`/sources`、`/evaluation`、`/settings` 三个次级页面由 Agent 基于 `DESIGN.md` 2.0 自主发挥设计，不受首页参考图的像素布局限制。
-4. **Phase 4（交互优化和全面验收）**：交互精细化打磨、全站多视口真实浏览器验收、全量测试 + SQL 安全回归 + wheel 打包验收 + Codex 独立 Review。
+### 6.1 推荐演进路线（统一 Phase 0–5 阶段边界，对应原规划 Phase 0–6）
+1. **Phase 0（已完成）**：产品与技术审计（对应原规划 Phase 0）。
+2. **Phase 1（已完成）**：产品架构、视觉设计与组件体系（合并原规划 Phase 1 + Phase 2，取消原额外 Phase 1.5 生图）。
+3. **Phase 2（已完成 · 仅首页 `/` 纵切）**：对应原规划 Phase 3，负责首页 `/` 完整闭环——统一 `252px/52px` 侧栏、对话控制面、右侧可展开工作区（`数据结果 | 图表视图 | SQL 与执行`）、`charts.js` 升级与打包验收。
+4. **Phase 3（开发完成 · 等待人工验收）**：对应原规划 Phase 4，`/sources`、`/evaluation`、`/settings` 三个次级页面基于 `DESIGN.md` 2.0 自主重设计并融入共享架构。
+5. **Phase 4（独立阶段 · 未启动，严禁与 Phase 5 合并）**：对应原规划 Phase 5，负责全站视觉、布局、排版、交互、动画、滚动、图表体验、信息密度、响应式布局及可访问性细节打磨。
+6. **Phase 5（独立阶段 · 未启动，严禁与 Phase 4 合并）**：对应原规划 Phase 6，负责最终全量业务回归、22 项 SQL 安全验证、多视口真实浏览器与正式冒烟测试、部署与打包测试、Codex 独立 Review、废弃资源清查、README 更新、版本冻结与 2.0 稳定版交付。
 
 ### 6.2 已批准的规则与架构决策（2026-12-10 最终校准）
 1. **产品名称定为 DataLens**：用户可见品牌与文档使用 **DataLens**；仓库名、Python 包名与内部模块名保留不变。

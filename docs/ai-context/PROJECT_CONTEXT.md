@@ -82,11 +82,11 @@ FastAPI Web API (src/sql_agent/web.py)
 ### 5.2 前端目录（`src/sql_agent/static/`）
 
 4 个核心页面对应后端页面路由：
-- `/` → `index.html`（`app.js`, `chat.js`, `charts.js`, `exports.js`, `chat.css`, `style.css`）
-- `/sources` → `sources.html`（`sources.js`, `sources.css`）
-- `/evaluation` → `evaluation.html`（`evaluation.js`, `evaluation.css`）
-- `/settings` → `settings.html`（`settings-page.js`, `settings.js`, `settings-page.css`, `settings.css`）
-- **共享壳层**：`shell.css`（包含 `.app-rail` 左侧深海蓝功能导航栏、`.sidebar`、`.context-sidebar` 等布局定义）与 `shell.js`
+- `/` → `index.html`，入口为 `js/pages/workspace.js`，页面样式为 `styles/workspace.css`，图表与导出共用 `charts.js`、`exports.js`。
+- `/sources` → `sources.html`，入口与样式为 `js/pages/sources.js`、`styles/sources.css`。
+- `/evaluation` → `evaluation.html`，入口与样式为 `js/pages/evaluation.js`、`styles/evaluation.css`，运行状态由 `js/core/evaluation-controller.js` 协调。
+- `/settings` → `settings.html`，入口与样式为 `js/pages/settings.js`、`styles/settings.css`。
+- **共享壳层**：`styles/shell.css`、`js/components/sidebar.js` 与次级页共用的 `js/components/page-shell.js`。四页共用 CSS 分层和 SVG Sprite。
 
 ---
 

@@ -15,7 +15,7 @@ import { SidebarStore } from '@core/sidebar-store';
 import { createIcon } from '@components/icons';
 import { showConfirmDialog, showPromptDialog, showSelectDialog } from '@components/confirm-dialog';
 import { openSchemaModal } from '@components/schema-popover';
-import { ModelPicker } from '@components/model-picker';
+import { bindComposerPicker, ModelPicker } from '@components/model-picker';
 import { SidebarView } from '@components/sidebar';
 import { createPendingTurn, liveStageLabel, renderCompletedTurn } from '@components/turn-view';
 import { InspectorPanel } from '@components/inspector-panel';
@@ -132,6 +132,8 @@ export class WorkspaceApp {
   }
 
   _bindEvents() {
+    const sourceTrigger = byId('chat-source');
+    this.setSourcePickerOpen = bindComposerPicker(sourceTrigger, byId('source-menu'));
     window.addEventListener('resize', () => this.syncLayout());
 
     byId('open-sidebar')?.addEventListener('click', () => this.setDrawer(true, true));
@@ -151,23 +153,11 @@ export class WorkspaceApp {
       this.openSessionActionsMenu(event.currentTarget);
     });
 
-    byId('topbar-source-pill')?.addEventListener('click', (event) => {
-      if (!this.sourceId) return;
-      const src = this.sources.find((s) => s.id === this.sourceId);
-      const name = src?.name || this.active?.source_name || '数据源';
-      openSchemaModal(this.sourceId, name, event.currentTarget);
-    });
-
-    byId('chat-source')?.addEventListener('change', async (event) => {
-      if (this.active || this.busy) return;
-      this.sourceId = event.target.value;
-      this.setBusy(true);
-      try {
-        await this.loadSourceUnits(this.sourceId, false);
-      } finally {
-        this.setBusy(false);
-        this.renderHeader();
-      }
+    byId('source-menu-schema').addEventListener('click', () => {
+      const source = this.sources.find((item) => item.id === this.sourceId);
+      if (!source || sourceTrigger.disabled) return;
+      this.setSourcePickerOpen(false);
+      openSchemaModal(source.id, source.name, sourceTrigger);
     });
 
     byId('load-earlier')?.addEventListener('click', () => this.loadEarlier());
@@ -344,14 +334,15 @@ export class WorkspaceApp {
 
     const q = byId('question');
     const send = byId('send');
-    const sourceSelect = byId('chat-source');
+    const sourceTrigger = byId('chat-source');
     const loadEarlierBtn = byId('load-earlier');
     const titleBtn = byId('chat-title-btn');
 
     if (q) q.disabled = this.busy || !sourceUsable;
     if (send) send.disabled = this.busy || modelLocked || !sourceUsable;
-    if (sourceSelect) {
-      sourceSelect.disabled = this.busy || Boolean(this.active) || !this.sources.some((s) => !s.archived);
+    if (sourceTrigger) {
+      sourceTrigger.disabled = this.busy || Boolean(this.active) || !sourceUsable;
+      if (sourceTrigger.disabled && !byId('source-menu').hidden) this.setSourcePickerOpen(false);
     }
     if (loadEarlierBtn) loadEarlierBtn.disabled = this.busy;
     if (titleBtn) titleBtn.disabled = this.busy || !this.active;
@@ -413,58 +404,52 @@ export class WorkspaceApp {
     }
   }
 
+  async selectSource(sourceId) {
+    if (this.active || this.busy) return;
+    this.setSourcePickerOpen(false);
+    if (this.sourceId !== sourceId) {
+      this.sourceId = sourceId;
+      this.setBusy(true);
+      try {
+        await this.loadSourceUnits(sourceId);
+      } finally {
+        this.setBusy(false);
+        this.renderHeader();
+      }
+    }
+    byId('question').focus();
+  }
+
   renderSourceControls() {
-    const select = byId('chat-source');
     let current = this.sources.find((s) => s.id === this.sourceId);
     if (!this.active && (!current || current.archived)) {
       current = this.sources.find((s) => !s.archived) || null;
       this.sourceId = current?.id || '';
     }
 
-    const available = this.sources.filter((s) => !s.archived || s.id === this.sourceId);
-    if (!current && this.active) {
-      available.push({
-        id: this.sourceId,
-        name: this.active.source_name || '原数据源',
-        archived: !this.active.source_deleted,
-        deleted: Boolean(this.active.source_deleted),
-      });
-    }
-
-    const options = available.map((s) => {
-      const opt = document.createElement('option');
-      opt.value = s.id;
-      opt.textContent = s.name + (s.deleted ? '（已永久删除）' : s.archived ? '（已归档）' : '');
-      return opt;
-    });
-    if (!options.length) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.textContent = '请先导入数据';
-      options.push(opt);
-    }
-    select.replaceChildren(...options);
-    select.value = this.sourceId;
-
     const sourceUsable = this.active ? Boolean(current) : Boolean(current && !current.archived);
-    select.disabled = this.busy || Boolean(this.active) || !this.sources.some((s) => !s.archived);
-    select.title = this.active ? '此会话已绑定数据源，切换请新建会话' : '选择新会话使用的数据源';
+    const sourceName = current?.name || this.active?.source_name || '原数据源';
+    const sourceStatus = this.active?.source_deleted ? '（已永久删除）' : current?.archived || (!current && this.active) ? '（已归档）' : '';
+    byId('chat-source-name').textContent = current || this.active ? sourceName + sourceStatus : '请先导入数据';
+    byId('chat-source').title = this.active ? '此会话已绑定数据源，切换请新建会话' : '选择新会话使用的数据源';
+    byId('chat-source-chevron').hidden = Boolean(this.active) || !sourceUsable;
 
-    // Topbar source status pill
-    const pill = byId('topbar-source-pill');
-    const pillName = byId('topbar-source-name');
-    const pillLock = byId('topbar-source-lock');
-    if (pill && pillName) {
-      const label = current
-        ? current.name + (current.deleted ? '（已删除）' : current.archived ? '（已归档）' : '')
-        : this.active?.source_name || '未选择数据源';
-      pillName.textContent = label;
-      pill.disabled = !this.sourceId || Boolean(this.active?.source_deleted);
-      pill.title = this.active
-        ? '当前会话已绑定该数据源（不可中途切换），点击查看表结构'
-        : '点击查看当前数据源表结构';
-      if (pillLock) pillLock.hidden = !this.active;
-    }
+    const options = this.active ? [] : this.sources.filter((source) => !source.archived).map((source) => {
+      const selected = source.id === this.sourceId;
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'composer-picker-item' + (selected ? ' selected' : '');
+      option.title = source.name;
+      option.setAttribute('aria-pressed', String(selected));
+      const label = document.createElement('span');
+      label.className = 'composer-picker-label';
+      label.textContent = source.name;
+      option.append(label);
+      if (selected) option.append(createIcon('check'));
+      option.addEventListener('click', () => this.selectSource(source.id));
+      return option;
+    });
+    byId('source-menu-list').replaceChildren(...options);
 
     byId('analysis-suggestions').hidden = !sourceUsable;
     byId('chat-import-cta').hidden = sourceUsable;
@@ -488,8 +473,8 @@ export class WorkspaceApp {
 
   renderHeader() {
     this.renderSourceControls();
+    byId('chat-title-btn').hidden = !this.active;
     byId('chat-title').textContent = this.active?.title || '新建会话';
-    byId('chat-title-chevron').hidden = !this.active;
     byId('earlier-wrap').hidden = this.nextBefore === null;
     this.syncInteractiveControls();
   }
@@ -609,15 +594,16 @@ export class WorkspaceApp {
 
   async selectSession(id) {
     if (this.busy) return;
-    if (id && id === this.active?.session_id) {
+    if (id && id === this.active?.session_id && !this.serverSyncNeeded) {
       this.setDrawer(false, false);
       scrollBottom();
       return;
     }
+    const preserveDraft = Boolean(id && id === this.active?.session_id && this.serverSyncNeeded);
     this.setBusy(true);
     try {
       const data = id ? await request('/api/conversations/' + encodeURIComponent(id)) : null;
-      await this.applySession(data);
+      await this.applySession(data, 'bottom', { preserveDraft });
       this.setDrawer(false, false);
       scrollBottom();
     } catch (error) {
@@ -646,7 +632,9 @@ export class WorkspaceApp {
     try {
       const existingDraft = byId('question')?.value || '';
       const params = new URLSearchParams(location.search);
+      const forceNew = params.get('new') === '1';
       const requested = params.get('source');
+      const requestedSession = params.get('session');
       const prompt = params.get('prompt');
 
       try {
@@ -672,6 +660,16 @@ export class WorkspaceApp {
       if (!(await this.refreshSidebarLists())) return;
 
       const keepDraft = Boolean(byId('question')?.value);
+      if (forceNew) {
+        await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
+        this.initialRestoreDone = true;
+        if (!existingDraft && prompt) {
+          byId('question')?.focus();
+        }
+        history.replaceState(null, '', location.pathname + location.hash);
+        return;
+      }
+
       if (requested) {
         if (this.sources.some((s) => s.id === requested && !s.archived)) {
           this.sourceId = requested;
@@ -684,6 +682,24 @@ export class WorkspaceApp {
           return;
         }
         this.showNotice('所选数据源不可用，请在数据源管理中重新选择。');
+      } else if (requestedSession) {
+        try {
+          const targetSession = await request('/api/conversations/' + encodeURIComponent(requestedSession));
+          await this.applySession(targetSession, 'bottom', { preserveDraft: keepDraft });
+          this.initialRestoreDone = true;
+          history.replaceState(null, '', location.pathname + location.hash);
+        } catch (error) {
+          if (error?.status === 404) {
+            this.showNotice('指定会话不存在或已被删除，已为您开启新会话。');
+            await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
+            this.initialRestoreDone = true;
+            history.replaceState(null, '', location.pathname + location.hash);
+          } else {
+            this.showNotice('加载指定会话失败：' + error.message);
+            await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
+          }
+        }
+        return;
       } else if (prompt) {
         await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
         this.initialRestoreDone = true;
@@ -818,7 +834,7 @@ export class WorkspaceApp {
       confirmText: '创建',
       trigger,
     });
-    if (!name) return;
+    if (!name || this.busy) return;
     this.setBusy(true);
     try {
       await this.sidebarStore.createGroup(name);
@@ -840,7 +856,7 @@ export class WorkspaceApp {
       confirmText: '保存',
       trigger,
     });
-    if (!name || name === group.name) return;
+    if (!name || name === group.name || this.busy) return;
     this.setBusy(true);
     try {
       await this.sidebarStore.renameGroup(group.id, name);
@@ -865,7 +881,7 @@ export class WorkspaceApp {
       danger: true,
       trigger,
     });
-    if (!ok) return;
+    if (!ok || this.busy) return;
     this.setBusy(true);
     try {
       await this.sidebarStore.deleteGroup(group.id);
@@ -913,7 +929,7 @@ export class WorkspaceApp {
         confirmText: '创建并归类',
         trigger,
       });
-      if (!newName) return;
+      if (!newName || this.busy) return;
       let created = null;
       this.setBusy(true);
       try {
@@ -951,7 +967,7 @@ export class WorkspaceApp {
       confirmText: '保存归类',
       trigger,
     });
-    if (picked === null) return;
+    if (picked === null || this.busy) return;
     this.setBusy(true);
     try {
       const updated = await this.sidebarStore.updateSessionMeta(session.session_id, {
@@ -988,7 +1004,8 @@ export class WorkspaceApp {
     }
   }
 
-  closeTopbarSessionMenu() {
+  closeTopbarSessionMenu(expectedMenu = null) {
+    if (expectedMenu && this._topbarMenuEl !== expectedMenu) return;
     if (this._topbarMenuCleanup) {
       const cleanup = this._topbarMenuCleanup;
       this._topbarMenuCleanup = null;
@@ -1008,6 +1025,7 @@ export class WorkspaceApp {
     if (this.busy || !this.active) return;
     const session = this.active;
     const targetSessionId = session.session_id;
+    const source = this.sources.find((item) => item.id === session.source_id);
 
     const menu = document.createElement('div');
     menu.id = 'topbar-session-menu';
@@ -1031,6 +1049,13 @@ export class WorkspaceApp {
         action: () => this.handleDeleteSession(session, anchorBtn),
       },
     ];
+    if (source && !session.source_deleted) {
+      items.unshift({
+        icon: 'source',
+        label: '查看表结构',
+        action: () => openSchemaModal(source.id, source.name, anchorBtn),
+      });
+    }
     for (const item of items) {
       if (item.separator) {
         const sep = document.createElement('div');
@@ -1043,7 +1068,8 @@ export class WorkspaceApp {
       btn.className = 'floating-menu-item' + (item.danger ? ' is-danger' : '');
       btn.append(createIcon(item.icon), Object.assign(document.createElement('span'), { textContent: item.label }));
       btn.addEventListener('click', () => {
-        this.closeTopbarSessionMenu();
+        if (this._topbarMenuEl !== menu) return;
+        this.closeTopbarSessionMenu(menu);
         if (this.busy || this.active?.session_id !== targetSessionId) return;
         item.action();
       });
@@ -1056,8 +1082,9 @@ export class WorkspaceApp {
     menu.style.top = `${rect.bottom + 4}px`;
 
     const dismiss = (event) => {
-      if (!menu.contains(event.target) && event.target !== anchorBtn) {
-        this.closeTopbarSessionMenu();
+      if (this._topbarMenuEl !== menu) return;
+      if (!menu.contains(event.target) && !anchorBtn.contains(event.target)) {
+        this.closeTopbarSessionMenu(menu);
       }
     };
     const timerId = setTimeout(() => document.addEventListener('pointerdown', dismiss), 0);

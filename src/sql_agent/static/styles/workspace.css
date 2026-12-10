@@ -41,8 +41,8 @@
     padding: 4px 8px;
     margin-left: -8px;
     border-radius: var(--radius-sm);
-    font-size: 15px;
-    font-weight: 600;
+    font-size: 16px;
+    font-weight: 650;
     color: var(--ink-primary);
   }
 
@@ -51,31 +51,8 @@
   }
 
   .chat-title-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .source-status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 10px;
-    border-radius: var(--radius-full);
-    background: var(--bg-page);
-    border: 1px solid var(--border-hairline);
-    font-size: 12.5px;
-    color: var(--ink-secondary);
-    max-width: 260px;
-  }
-
-  .source-status-pill:hover:not(:disabled) {
-    background: var(--bg-subtle);
-    border-color: var(--border-input);
-  }
-
-  .source-status-pill-name {
+    font: inherit;
+    line-height: 1.3;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -536,36 +513,6 @@
     min-width: 0;
   }
 
-  .composer-source-wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 10px;
-    border-radius: var(--radius-full);
-    background: var(--bg-page);
-    border: 1px solid var(--border-hairline);
-    color: var(--ink-secondary);
-    font-size: 12.5px;
-    max-width: 240px;
-  }
-
-  .composer-source-select {
-    border: 0;
-    background: transparent;
-    font-size: 12.5px;
-    font-weight: 500;
-    color: var(--ink-primary);
-    max-width: 175px;
-    outline: none;
-    cursor: pointer;
-  }
-
-  .composer-source-select:disabled {
-    cursor: default;
-    color: var(--ink-secondary);
-  }
-
   .composer-right {
     display: inline-flex;
     align-items: center;
@@ -573,11 +520,12 @@
     margin-left: auto;
   }
 
-  .model-picker {
+  .composer-picker {
     position: relative;
+    min-width: 0;
   }
 
-  .current-model {
+  .composer-picker-trigger {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -592,24 +540,25 @@
     max-width: 210px;
   }
 
-  .current-model:hover:not(:disabled) {
+  .composer-picker-trigger:hover:not(:disabled),
+  .composer-picker-trigger[aria-expanded="true"] {
     background: var(--bg-subtle);
     color: var(--ink-primary);
   }
 
-  #current-model-name {
+  .composer-picker-label {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .model-menu {
+  .composer-picker-menu {
     position: absolute;
     right: 0;
     bottom: calc(100% + 8px);
     z-index: 50;
-    width: 270px;
-    max-height: 320px;
+    width: min(270px, calc(100vw - 52px));
+    max-height: min(320px, 55vh);
     overflow-y: auto;
     padding: 8px;
     border-radius: var(--radius-lg);
@@ -621,7 +570,11 @@
     gap: 6px;
   }
 
-  .model-menu-title {
+  .source-picker .composer-picker-menu {
+    inset-inline: 0 auto;
+  }
+
+  .composer-picker-title {
     padding: 2px 6px;
     font-size: 11.5px;
     font-weight: 600;
@@ -635,10 +588,11 @@
     color: var(--ink-faint);
   }
 
-  .model-menu-item {
+  .composer-picker-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     width: 100%;
     padding: 6px 8px;
     border-radius: var(--radius-sm);
@@ -647,18 +601,18 @@
     text-align: left;
   }
 
-  .model-menu-item:hover:not(:disabled) {
+  .composer-picker-item:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--ink-primary);
   }
 
-  .model-menu-item.selected {
+  .composer-picker-item.selected {
     background: var(--bg-selected-accent);
     color: var(--accent);
     font-weight: 500;
   }
 
-  .model-menu-manage {
+  .composer-picker-manage {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -669,7 +623,7 @@
     color: var(--ink-muted);
   }
 
-  .model-menu-manage:hover {
+  .composer-picker-manage:hover {
     color: var(--ink-primary);
   }
 

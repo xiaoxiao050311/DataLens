@@ -1039,6 +1039,9 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
             }),
           };
         }
+        if (u === '/api/conversations/missing') {
+          return {ok: false, status: 404, json: async () => ({detail: 'Not Found'})};
+        }
         return {ok: true, status: 200, json: async () => ({})};
       };
 
@@ -1221,6 +1224,35 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
 
         stalePinBtn.handlers.click();
         assert.equal(fetchLog.some((entry) => entry.startsWith('PATCH /api/conversations/s2')), false, 'stale menu click must never PATCH previous session');
+
+        // 7. serverSyncNeeded allows re-fetching active session while preserving draft
+        freshApp.serverSyncNeeded = true;
+        getEl('question').value = 'keep draft during resync';
+        fetchLog.length = 0;
+        await freshApp.selectSession('s3');
+        assert.equal(fetchLog.includes('GET /api/conversations/s3'), true, 'serverSyncNeeded must re-fetch active session');
+        assert.equal(freshApp.serverSyncNeeded, false);
+        assert.equal(getEl('question').value, 'keep draft during resync');
+
+        // 8. ?session=s3 and ?new=1 deep links + missing ?session=missing fallback
+        elements.clear();
+        const urlApp = new WorkspaceApp();
+        globalThis.location = {search: '?session=s3', pathname: '/', hash: '#analysis'};
+        await urlApp.initialize();
+        assert.equal(urlApp.active?.session_id, 's3');
+
+        elements.clear();
+        const missingApp = new WorkspaceApp();
+        globalThis.location = {search: '?session=missing', pathname: '/', hash: '#analysis'};
+        await missingApp.initialize();
+        assert.equal(missingApp.active, null);
+        assert.match(getEl('notice').textContent, /指定会话不存在/);
+
+        elements.clear();
+        const newApp = new WorkspaceApp();
+        globalThis.location = {search: '?new=1', pathname: '/', hash: '#analysis'};
+        await newApp.initialize();
+        assert.equal(newApp.active, null);
       } finally {
         mockDocument.body.append = prevBodyAppend;
       }
@@ -1234,4 +1266,213 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
     globalThis.getComputedStyle = prevGetComputedStyle;
     hook.deregister();
   }
+});
+
+test('SidebarView supports read-only secondary mode and idempotent destroy()', async () => {
+  const Module = require('node:module');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {pathToFileURL} = require('node:url');
+  const staticRoot = path.resolve(__dirname, '../src/sql_agent/static/js');
+  const aliasMap = {
+    '@core/api': path.join(staticRoot, 'core/api.js'),
+    '@core/sidebar-store': path.join(staticRoot, 'core/sidebar-store.js'),
+    '@components/icons': path.join(staticRoot, 'components/icons.js'),
+    '@components/sidebar': path.join(staticRoot, 'components/sidebar.js'),
+  };
+  const hook = Module.registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const [base, query] = specifier.split('?');
+      if (aliasMap[base]) {
+        const href = pathToFileURL(aliasMap[base]).href + (query ? `?${query}` : '');
+        return {url: href, shortCircuit: true};
+      }
+      return nextResolve(specifier, context);
+    },
+    load(url, context, nextLoad) {
+      if (url.startsWith('file://') && url.endsWith('.js')) {
+        return {format: 'module', source: fs.readFileSync(new URL(url), 'utf8'), shortCircuit: true};
+      }
+      return nextLoad(url, context);
+    },
+  });
+  const docListeners = [];
+  const prevDocAdd = mockDocument.addEventListener;
+  const prevDocRemove = mockDocument.removeEventListener;
+  mockDocument.addEventListener = (type, fn) => { docListeners.push({type, fn}); };
+  mockDocument.removeEventListener = (type, fn) => {
+    const idx = docListeners.findIndex((item) => item.type === type && item.fn === fn);
+    if (idx !== -1) docListeners.splice(idx, 1);
+  };
+  try {
+    await withDOMAsync(async () => {
+      const {SidebarStore} = await import(`@core/sidebar-store?test=${Date.now()}`);
+      const {SidebarView} = await import(`@components/sidebar?test=${Date.now()}`);
+      const store = new SidebarStore();
+      store.groups = [{id: 'g1', name: '分组一'}];
+      store.sessions = [{session_id: 's1', title: '测试会话', group_id: 'g1', pinned: true, turn_count: 1}];
+      store.listReady = true;
+      const root = new Element('aside');
+      const view = new SidebarView(root, {
+        store,
+        activePage: 'sources',
+        allowSessionMutations: false,
+      });
+      view.renderSessions();
+      assert.equal(descendants(root).some((n) => n.id === 'create-group-btn'), false);
+      assert.equal(byClass(root, 'session-row-more').length, 0);
+      assert.equal(byClass(root, 'folder-row-more').length, 0);
+      const currentLinks = descendants(root).filter((n) => n.attributes['aria-current'] === 'page');
+      assert.equal(currentLinks.length, 1);
+      assert.equal(currentLinks[0].href, '/sources');
+      assert.equal(docListeners.length, 2);
+      view.destroy();
+      view.destroy();
+      assert.equal(docListeners.length, 0);
+      assert.equal(root.children.length, 0);
+      view.setState({busy: true});
+      view.renderSessions();
+      assert.equal(root.children.length, 0);
+    });
+  } finally {
+    mockDocument.addEventListener = prevDocAdd;
+    mockDocument.removeEventListener = prevDocRemove;
+    hook.deregister();
+  }
+});
+
+test('evaluation-controller unlocks AI suggest buttons when dialogGeneration changes mid-flight', async () => {
+  const path = require('node:path');
+  const {pathToFileURL} = require('node:url');
+  const {createEvaluationController} = await import(
+    pathToFileURL(path.resolve(__dirname, '../src/sql_agent/static/js/core/evaluation-controller.js')).href
+  );
+  const byId = new Map();
+  const makeFakeEl = (tag, id) => {
+    const node = new Element(tag);
+    node.id = id;
+    node.tBodies = [new Element('tbody')];
+    node.options = node.children;
+    node.querySelectorAll = () => [];
+    node.querySelector = () => null;
+    node.closest = () => null;
+    return node;
+  };
+  const ensure = (id) => {
+    if (!byId.has(id)) {
+      const tag = id.includes('table') || id === 'eval-comparison' ? 'table' : 'div';
+      byId.set(id, makeFakeEl(tag, id));
+    }
+    return byId.get(id);
+  };
+  const doc = {
+    createElement: (t) => makeFakeEl(t, null),
+    getElementById: ensure,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  let resolveSuggest;
+  let resolveSecondSuggest;
+  let resolveThirdSuggest;
+  let suggestCalls = 0;
+  let rejectPreview;
+  let previewCalls = 0;
+  const firstSuggestPending = new Promise((r) => { resolveSuggest = r; });
+  const secondSuggestPending = new Promise((r) => { resolveSecondSuggest = r; });
+  const thirdSuggestPending = new Promise((r) => { resolveThirdSuggest = r; });
+  const previewPending = new Promise((_, rej) => { rejectPreview = rej; });
+  const ok = (payload) => ({ok: true, status: 200, json: async () => payload});
+  const fetchFn = async (url) => {
+    if (url.endsWith('/cases/suggest-sql')) {
+      suggestCalls += 1;
+      if (suggestCalls === 1) {
+        await firstSuggestPending;
+        return ok({sql: 'SELECT 1'});
+      }
+      if (suggestCalls === 2) {
+        await secondSuggestPending;
+        return ok({sql: 'SELECT 2'});
+      }
+      await thirdSuggestPending;
+      return ok({sql: 'SELECT 3'});
+    }
+    if (url.endsWith('/cases/preview')) {
+      previewCalls += 1;
+      await previewPending;
+    }
+    if (url === '/api/model-catalog') return ok({providers: [], active: null});
+    if (url === '/api/sources') return ok([{id: 's1', name: 'S1', archived: false}]);
+    if (url === '/api/evaluation/datasets') return ok({items: [{id: 'ds1', source_id: 's1', name: 'D1'}]});
+    if (url === '/api/evaluation/datasets/ds1') {
+      return ok({dataset: {id: 'ds1', source_id: 's1', name: 'D1', cases: [], source_available: true}});
+    }
+    if (url.startsWith('/api/evaluation/history')) return ok({items: []});
+    if (url === '/api/evaluation/cases') return ok({safety_cases: [], safety_count: 22, max_models: 4});
+    if (url === '/api/evaluation/run') return ok({run: null});
+    return ok({});
+  };
+  const ctrl = createEvaluationController({
+    document: doc,
+    window: {},
+    fetch: fetchFn,
+    showConfirmDialog: async () => true,
+    setInterval: () => 1,
+    clearInterval: () => {},
+  });
+  await ctrl.ready;
+
+  ensure('eval-case-dialog').open = true;
+  ensure('eval-case-question').value = 'original question';
+  await ensure('eval-case-suggest').handlers.click();
+  assert.equal(ensure('eval-suggest-confirm-bar').hidden, false);
+
+  const inFlight = ensure('eval-case-suggest-confirm').handlers.click();
+  assert.equal(ensure('eval-case-suggest').disabled, true);
+  assert.equal(ensure('eval-case-suggest-confirm').disabled, true);
+
+  // Edit question mid-flight -> bumps dialogGeneration and immediately unlocks buttons
+  ensure('eval-case-question').value = 'edited question';
+  await ensure('eval-case-question').handlers.input();
+  assert.equal(ensure('eval-case-suggest').disabled, false);
+  assert.equal(ensure('eval-case-suggest-confirm').disabled, false);
+
+  // Trigger second suggest while first is still in flight; then resolve first -> second stays locked
+  await ensure('eval-case-suggest').handlers.click();
+  const secondFlight = ensure('eval-case-suggest-confirm').handlers.click();
+  assert.equal(ensure('eval-case-suggest').disabled, true);
+  assert.equal(ensure('eval-case-suggest-confirm').disabled, true);
+
+  resolveSuggest();
+  await inFlight;
+  await flush();
+  assert.equal(ensure('eval-case-sql').value, '');
+  assert.equal(ensure('eval-case-suggest').disabled, true);
+  assert.equal(ensure('eval-case-suggest-confirm').disabled, true);
+
+  resolveSecondSuggest();
+  await secondFlight;
+  await flush();
+  assert.equal(ensure('eval-case-sql').value, 'SELECT 2');
+  assert.equal(ensure('eval-case-suggest').disabled, false);
+  assert.equal(ensure('eval-case-suggest-confirm').disabled, false);
+
+  // Stale preview failure settling BEFORE newer suggest succeeds must NOT discard newer AI SQL
+  ensure('eval-case-sql').value = 'SELECT old_preview';
+  const previewFlight = ensure('eval-case-preview').handlers.click();
+  assert.equal(previewCalls, 1);
+  ensure('eval-case-question').value = 'third question';
+  await ensure('eval-case-question').handlers.input();
+  await ensure('eval-case-suggest').handlers.click();
+  const thirdSuggestPromise = ensure('eval-case-suggest-confirm').handlers.click();
+  rejectPreview(new Error('stale preview timeout'));
+  await previewFlight;
+  await flush();
+  resolveThirdSuggest();
+  await thirdSuggestPromise;
+  await flush();
+  assert.equal(ensure('eval-case-sql').value, 'SELECT 3');
+  assert.equal(ensure('eval-case-preview').disabled, false);
+  ctrl.destroy();
 });

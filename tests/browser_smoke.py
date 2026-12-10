@@ -10,6 +10,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
@@ -35,7 +36,7 @@ def register_sqlite_fixture(source_root, database_path):
     database = directory / 'data.db'
     shutil.copy2(database_path, database)
     tables = []
-    with sqlite3.connect(database) as db:
+    with closing(sqlite3.connect(database)) as db:
         names = [row[0] for row in db.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
         )]
@@ -67,7 +68,7 @@ def fixture_answer(question, path):
         answer = '广州销售额最高，为 ¥124,281.00。'
         if question == '哪个城市的销售额最高？':
             answer += '\n\n| 月份 | **客单价** | 环比变化 |\n|---|---|---|\n| 2025-02 | ¥500.61 | +20.8% |'
-    with sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True) as db:
+    with closing(sqlite3.connect(f'{path.resolve().as_uri()}?mode=ro', uri=True)) as db:
         cur = db.execute(sql)
         columns = [x[0] for x in cur.description]
         rows = [list(row) for row in cur.fetchall()]
@@ -163,19 +164,19 @@ def run():
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 252) < 1.5
 
-                # 2. Verify untouched secondary pages still work properly
+                # 2. Verify migrated secondary pages share DataLens 2.0 unified shell & single-scroll layout
                 page.set_viewport_size({'width': 1536, 'height': 600})
                 for route in ('/settings', '/sources', '/evaluation'):
                     page.goto(base_url + route)
-                    rail_locator = page.locator('.app-rail')
-                    main_locator = page.locator('.eval-main')
-                    context_locator = page.locator('.context-sidebar')
-                    expect(rail_locator).to_be_visible()
-                    main_locator.evaluate('(el) => el.scrollTop=el.scrollHeight')
+                    sidebar_locator = page.locator('#sidebar')
+                    scroll_locator = page.locator('.page-scroll')
+                    expect(sidebar_locator).to_be_visible()
+                    scroll_locator.evaluate('(el) => el.scrollTop = el.scrollHeight')
                     page.wait_for_timeout(40)
-                    assert abs(rail_locator.bounding_box()['y']) < 1
-                    assert abs(context_locator.bounding_box()['y']) < 1
-                    assert main_locator.evaluate('(el) => el.scrollTop > 0'), route
+                    assert abs(sidebar_locator.bounding_box()['y']) < 1
+                    assert abs(sidebar_locator.bounding_box()['width'] - 252) < 1.5
+                    assert scroll_locator.evaluate('(el) => el.scrollTop > 0'), route
+                    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
 
                 # 3. Settings configuration & persistence roundtrip back to DataLens homepage
                 page.set_viewport_size({'width': 1440, 'height': 900})
@@ -205,7 +206,7 @@ def run():
                 page.get_by_role('button', name='保存供应商', exact=True).click()
                 expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
 
-                page.get_by_role('link', name='AI 数据分析', exact=True).click()
+                page.get_by_role('link', name='DataLens 首页', exact=True).click()
                 expect(page.locator('#analysis')).to_be_visible()
                 page.get_by_role('button', name='选择模型', exact=True).click()
                 page.get_by_role('button', name='Local Lab：demo-custom-model', exact=True).click()
@@ -221,11 +222,19 @@ def run():
 
                 # Assign & pin session via sidebar menu
                 recent_group = page.locator('.sidebar-group[data-group-key="recent"]')
+                pinned_group = page.locator('.sidebar-group[data-group-key="pinned"]')
+                pinned_title = recent_group.locator('.session-title').first.inner_text()
                 recent_group.locator('.session-row-more').first.click()
                 page.get_by_role('menuitem', name='置顶会话').click()
-                expect(page.locator('.sidebar-group[data-group-key="pinned"] .session-link')).to_have_count(1)
+                expect(pinned_group.get_by_role('button', name=pinned_title, exact=True)).to_be_visible()
+                expect(recent_group.get_by_role('button', name=pinned_title, exact=True)).to_have_count(0)
+                recent_toggle = recent_group.get_by_role('button', name='会话列表', exact=True)
+                recent_toggle.click()
+                expect(recent_toggle).to_have_attribute('aria-expanded', 'false')
+                recent_toggle.click()
+                expect(recent_toggle).to_have_attribute('aria-expanded', 'true')
 
-                recent_group.locator('.session-row-more').first.click()
+                pinned_group.locator('.session-row-more').click()
                 page.get_by_role('menuitem', name='归类到数据集…').click()
                 page.locator('.datalens-dialog button[type="submit"]').click()
                 expect(page.locator('.sidebar-group[data-group-key="datasets"] .sidebar-folder .session-link')).to_have_count(1)
@@ -233,12 +242,18 @@ def run():
                 page.reload()
                 expect(page.locator('.sidebar-group[data-group-key="pinned"] .session-link')).to_have_count(1)
                 expect(page.locator('.sidebar-group[data-group-key="datasets"] .sidebar-folder .session-link')).to_have_count(1)
+                expect(recent_group.get_by_role('button', name=pinned_title, exact=True)).to_have_count(0)
 
                 # Delete group must NOT delete the conversation
                 page.locator('.folder-row-more').first.click()
                 page.get_by_role('menuitem', name='删除数据集分组').click()
                 page.locator('.datalens-dialog button[type="submit"]').click()
                 expect(page.locator('.sidebar-folder')).to_have_count(0)
+                expect(recent_group.locator('.session-link')).to_have_count(3)
+                pinned_group.locator('.session-row-more').click()
+                page.get_by_role('menuitem', name='取消置顶').click()
+                expect(pinned_group.locator('.session-link')).to_have_count(0)
+                expect(recent_group.get_by_role('button', name=pinned_title, exact=True)).to_be_visible()
                 expect(recent_group.locator('.session-link')).to_have_count(4)
 
                 # 5. Single Authoritative Evidence Container + Right 3-Tab Inspector + 6 Exports
@@ -318,14 +333,17 @@ def run():
                     assert attrs['ox'] <= 0, (w, attrs)
 
                 # Mutual exclusion on 390x844 mobile
+                expect(page.locator('#inspector-panel')).to_be_visible()
+                page.locator('#inspector-close').click()
+                expect(page.locator('#inspector-panel')).to_be_hidden()
                 page.locator('#open-sidebar').click()
                 expect(page.locator('#app-shell')).to_have_attribute('data-drawer-open', 'true')
                 expect(page.locator('#inspector-panel')).to_be_hidden()
-                page.locator('#sidebar-overlay').click()
+                page.locator('#sidebar-overlay').click(position={'x': page.viewport_size['width'] - 16, 'y': 40})
+                expect(page.locator('#sidebar-overlay')).to_be_hidden()
 
-                # Restore desktop & close inspector; confirm auto-collapse restored manual expanded
+                # Restore desktop and confirm the manual sidebar preference survived the sheet.
                 page.set_viewport_size({'width': 1440, 'height': 900})
-                page.locator('#inspector-close').click()
                 expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'expanded')
 
                 # 7. Streaming, multi-turn, stop generation & anti-focus-stealing check

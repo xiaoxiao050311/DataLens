@@ -1,6 +1,6 @@
 # DESIGN_DIRECTION.md — DataLens（2.0）视觉方向、标杆研究与开源组件评估
 
-> **Phase 1 收尾状态说明（2026-12-10）**：用户可见产品名称正式定为 **DataLens**（仓库名与包名保留 `SQL Analyst Agent` / `sql_agent`）。第 4 节视觉建议已正式吸收并定稿至根目录 `DESIGN.md`（2.0 正式基线）。**Phase 1.5 已正式取消，不再需要额外 AI 生图**；`DataLens-首页默认状态.png` 仅约束首页 `/`，左侧导航包含可折叠的 `数据集`（会话归类容器）、`置顶`、`最近` 三分组与顶部 `DataLens` 品牌/搜索/折叠、底部 `系统设置`（无用户/账户管理）；Phase 2 仅负责首页纵切，`/sources`、`/evaluation`、`/settings` 留待 Phase 3 由 Agent 自主发挥设计。
+> **路线状态说明（2026-12-10 校准）**：用户可见产品名称正式定为 **DataLens**（仓库名与包名保留 `SQL Analyst Agent` / `sql_agent`）。第 4 节视觉建议已正式吸收并定稿至根目录 `DESIGN.md`（2.0 正式基线）。**Phase 1.5 已正式取消，不再需要额外 AI 生图**；`DataLens-首页默认状态.png` 仅约束首页 `/`，左侧导航包含可折叠的 `数据集`（会话归类容器）、`置顶`、`最近` 三分组与顶部 `DataLens` 品牌/搜索/折叠、底部 `系统设置`（无用户/账户管理）；统一路线（映射见 `Product_Redesign_Plan.md` §7）为：Phase 0–2（审计、架构+视觉体系、首页 `/` 重构）已完成；Phase 3（`/sources`、`/evaluation`、`/settings` 自主设计重构）开发完成等待人工验收；**Phase 4** 为全站交互体验与视觉细节打磨；**Phase 5** 为最终质量验收与版本收束（Phase 4 与 Phase 5 严格独立，不得合并）。
 
 **目标**：建立超越“Notion 文档换肤”的成熟 AI 数据分析产品视觉语言，吸收一线 AI Workspace 与开源生态的设计精华，同时严格恪守开源许可证与轻量原生交付边界。
 

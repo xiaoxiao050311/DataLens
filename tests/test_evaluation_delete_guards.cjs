@@ -1,8 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const {pathToFileURL} = require('node:url');
 
 function deferred() {
   let resolve, reject;
@@ -142,7 +141,7 @@ function matches(el, selector) {
   return false;
 }
 
-function makeHarness({datasets, casesByDataset, initialRun = null, fetchHandler = null}) {
+async function makeHarness({datasets, casesByDataset, initialRun = null, fetchHandler = null}) {
   const byId = new Map();
   const root = new FakeEl('body');
   const selectIds = new Set([
@@ -277,28 +276,29 @@ function makeHarness({datasets, casesByDataset, initialRun = null, fetchHandler 
     }
   };
 
-  const scope = {
+  const controllerUrl = pathToFileURL(
+    path.join(__dirname, '../src/sql_agent/static/js/core/evaluation-controller.js')
+  ).href;
+  const {createEvaluationController} = await import(controllerUrl);
+  const controller = createEvaluationController({
     document,
     window: windowObj,
     fetch: defaultFetch,
-    console,
-    encodeURIComponent,
+    showConfirmDialog: windowObj.showConfirmDialog,
     setInterval: (fn, ms) => { intervals.push({fn, ms}); return intervals.length; },
     clearInterval: () => {},
-    Promise, Map, Set, Array, Object, Number, String, Boolean, JSON, Date, Math, Error
-  };
-  vm.createContext(scope);
-  const code = fs.readFileSync(path.join(__dirname, '../src/sql_agent/static/evaluation.js'), 'utf8');
-  vm.runInContext(code, scope);
+  });
 
   return {
     el: ensureEl,
     calls,
     confirmQueue,
     intervals,
+    controller,
     setRun: next => { runState = next; },
     pollNow: () => intervals[0].fn(),
     flush: async () => {
+      await controller.ready.catch(() => {});
       for (let i = 0; i < 4; i++) {
         await new Promise(resolve => setImmediate(resolve));
       }
@@ -334,7 +334,7 @@ async function startSourceSwitch(h, sourceId) {
 
 test('normal deleteCase and deleteDataset issue single DELETE and clear UI', async () => {
   const {datasets, casesByDataset} = baseFixture();
-  const h = makeHarness({datasets, casesByDataset});
+  const h = await makeHarness({datasets, casesByDataset});
   await h.flush();
 
   const caseDeleteBtn = h.el('eval-case-list').querySelector('[data-case-delete]');
@@ -361,7 +361,7 @@ test('normal deleteCase and deleteDataset issue single DELETE and clear UI', asy
 for (const status of ['running', 'cancelling']) {
   test(`blocks deleteDataset and deleteCase when another tab starts eval (${status}) during open confirm`, async () => {
     const {datasets, casesByDataset} = baseFixture();
-    const h = makeHarness({datasets, casesByDataset});
+    const h = await makeHarness({datasets, casesByDataset});
     await h.flush();
 
     const dsDialog = deferred();
@@ -420,7 +420,7 @@ for (const targetKind of ['dataset', 'case']) {
     const stalePoll = deferred();
     let runGetCount = 0;
 
-    const h = makeHarness({
+    const h = await makeHarness({
       datasets,
       casesByDataset,
       fetchHandler: async ({method, url}) => {
@@ -482,7 +482,7 @@ for (const targetKind of ['dataset', 'case']) {
 test('blocks deletion while page is locally busy starting an evaluation', async () => {
   const {datasets, casesByDataset} = baseFixture();
   const postRun = deferred();
-  const h = makeHarness({
+  const h = await makeHarness({
     datasets,
     casesByDataset,
     fetchHandler: async ({method, url}) => {
@@ -522,7 +522,7 @@ for (const targetKind of ['dataset', 'case']) {
   test(`blocks ${targetKind} deletion when switching source before confirm or while confirm dialog is open`, async () => {
     const {datasets, casesByDataset} = baseFixture();
     let pendingDs3 = deferred();
-    const h = makeHarness({
+    const h = await makeHarness({
       datasets,
       casesByDataset,
       fetchHandler: async ({method, url}) => {
@@ -607,7 +607,7 @@ for (const targetKind of ['dataset', 'case']) {
   test(`blocks ${targetKind} deletion when dataset selector switches within same source during confirm`, async () => {
     const {datasets, casesByDataset} = baseFixture();
     const pendingDs2 = deferred();
-    const h = makeHarness({
+    const h = await makeHarness({
       datasets,
       casesByDataset,
       fetchHandler: async ({method, url}) => {
@@ -658,7 +658,7 @@ for (const targetKind of ['dataset', 'case']) {
     const postRun = deferred();
     let runGetCount = 0;
 
-    const h = makeHarness({
+    const h = await makeHarness({
       datasets,
       casesByDataset,
       fetchHandler: async ({method, url}) => {
@@ -752,7 +752,7 @@ for (const targetKind of ['dataset', 'case']) {
       ]);
     }
     const deleteGate = deferred();
-    const h = makeHarness({
+    const h = await makeHarness({
       datasets,
       casesByDataset,
       fetchHandler: async ({method, url}) => {

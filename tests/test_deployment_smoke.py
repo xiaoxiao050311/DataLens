@@ -141,15 +141,16 @@ def test_pyproject_package_data_covers_static_assets():
             _matches_package_data_pattern(rel_path, pattern) for pattern in patterns
         ), f"pyproject.toml package-data 漏掉静态文件: {rel_path}"
 
-    index_html = (static_root / "index.html").read_text(encoding="utf-8")
-    referenced = sorted(set(re.findall(r'["\'](/static/[^"\'?#]+)', index_html)))
-    assert referenced
-    for asset_url in referenced:
-        rel_path = asset_url.lstrip("/")
-        assert (package_root / rel_path).is_file(), f"index.html 引用缺失文件: {asset_url}"
-        assert any(
-            _matches_package_data_pattern(rel_path, pattern) for pattern in patterns
-        ), f"index.html 引用未被 package-data 覆盖: {asset_url}"
+    for html_name in ("index.html", "sources.html", "evaluation.html", "settings.html"):
+        html_text = (static_root / html_name).read_text(encoding="utf-8")
+        referenced = sorted(set(re.findall(r'["\'](/static/[^"\'?#]+)', html_text)))
+        assert referenced, f"{html_name} 未引用任何静态资源"
+        for asset_url in referenced:
+            rel_path = asset_url.lstrip("/")
+            assert (package_root / rel_path).is_file(), f"{html_name} 引用缺失文件: {asset_url}"
+            assert any(
+                _matches_package_data_pattern(rel_path, pattern) for pattern in patterns
+            ), f"{html_name} 引用未被 package-data 覆盖: {asset_url}"
 
 
 def test_wheel_artifact_serves_all_static_assets(tmp_path):

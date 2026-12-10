@@ -5,6 +5,27 @@ function el(tag, className, text) {
   return node;
 }
 
+export function bindComposerPicker(trigger, menu, onOpen) {
+  const setOpen = (open) => {
+    menu.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open) onOpen?.();
+  };
+  const dismissOutside = (event) => {
+    if (!menu.hidden && !trigger.parentElement.contains(event.target)) setOpen(false);
+  };
+  trigger.addEventListener('click', () => setOpen(menu.hidden));
+  document.addEventListener('pointerdown', dismissOutside);
+  document.addEventListener('focusin', dismissOutside);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !menu.hidden) {
+      setOpen(false);
+      trigger.focus();
+    }
+  });
+  return setOpen;
+}
+
 export class ModelPicker {
   constructor({ trigger, menu, list, nameEl, navStatusEl, store, isChatBusy, onFocusComposer, onError }) {
     this.trigger = trigger;
@@ -17,39 +38,18 @@ export class ModelPicker {
     this.onFocusComposer = onFocusComposer;
     this.onError = onError;
 
-    this._bindEvents();
+    this.setOpen = bindComposerPicker(trigger, menu, () => {
+      const snapshot = this.store.snapshot();
+      this.render(snapshot);
+      if (snapshot.loadError) this.store.load();
+    });
     this.store.subscribe((snapshot) => this.render(snapshot));
-  }
-
-  _bindEvents() {
-    this.trigger.addEventListener('click', () => this.setOpen(this.menu.hidden));
-    document.addEventListener('pointerdown', (event) => {
-      if (!this.menu.hidden && !event.target.closest('.model-picker')) {
-        this.setOpen(false);
-      }
-    });
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !this.menu.hidden) {
-        this.setOpen(false);
-        this.trigger.focus();
-      }
-    });
-  }
-
-  setOpen(open) {
-    this.menu.hidden = !open;
-    this.trigger.setAttribute('aria-expanded', String(open));
-    if (open) {
-      const snap = this.store.snapshot();
-      this.render(snap);
-      if (snap.loadError) this.store.load();
-    }
   }
 
   syncDisabled() {
     const locked = Boolean(this.isChatBusy() || this.store.isBusy());
     this.trigger.disabled = locked;
-    this.menu.querySelectorAll('.model-menu-item').forEach((btn) => {
+    this.menu.querySelectorAll('.composer-picker-item').forEach((btn) => {
       btn.disabled = locked;
     });
   }
@@ -85,7 +85,7 @@ export class ModelPicker {
 
       for (const model of provider.models) {
         const selected = activeModel?.provider_id === provider.id && activeModel?.model === model;
-        const button = el('button', 'model-menu-item' + (selected ? ' selected' : ''));
+        const button = el('button', 'composer-picker-item' + (selected ? ' selected' : ''));
         button.type = 'button';
         button.title = `${provider.name} · ${model}`;
         button.setAttribute('aria-label', `${provider.name}：${model}`);
