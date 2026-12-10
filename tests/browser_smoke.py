@@ -397,10 +397,27 @@ def run():
                 # 7. Streaming, multi-turn, stop generation & anti-focus-stealing check
                 page.locator('#new-session').click()
                 expect(page.locator('#chat-empty')).to_be_visible()
+                expect(page.locator('#chat-empty-description')).to_be_hidden()
+                expect(page.locator('#analysis-suggestions .suggestion-card')).to_have_count(3)
+                expect(page.locator('#analysis-suggestions .suggestion-card > svg')).to_have_count(3)
+                for width, height in [(1440,900),(1280,800),(390,844)]:
+                    page.set_viewport_size({'width':width,'height':height})
+                    bounds=page.evaluate("""() => {
+                        const scroll=document.querySelector('#chat-scroll').getBoundingClientRect();
+                        const empty=document.querySelector('#chat-empty').getBoundingClientRect();
+                        return {offset:Math.abs((empty.top+empty.bottom-scroll.top-scroll.bottom)/2),
+                            available:scroll.height, inside:empty.top>=scroll.top && empty.bottom<=scroll.bottom,
+                            overflow:document.documentElement.scrollWidth>innerWidth+1};
+                    }""")
+                    assert bounds['inside'] and not bounds['overflow'], bounds
+                    assert bounds['offset'] <= max(40,bounds['available']*0.12), bounds
+                page.set_viewport_size({'width':1440,'height':900})
                 page.locator('#question').fill('哪个城市的销售额最高？')
                 page.locator('#question').press('Enter')
                 expect(page.locator('.live-pill')).to_be_visible()
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(1)
+                expect(page.locator('#chat-empty')).to_be_hidden()
+                assert page.locator('.chat-inner').evaluate("el=>getComputedStyle(el).justifyContent") != 'center'
                 expect(page.locator('.answer-content h2')).to_have_text('分析结论')
 
                 # Switch model & send follow-up while inspecting turn 1 -> no focus stealing
