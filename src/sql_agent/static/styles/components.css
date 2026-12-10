@@ -750,3 +750,25 @@
   .dl-select-menu { overscroll-behavior:contain; }
   .segmented-tabs { max-width:100%; min-width:0; }
 }
+
+/* Shared press feedback for switching controls. Utilities follow page styles
+   so existing page-specific transition shorthands cannot drop scale motion. */
+@layer utilities {
+  :is(.composer-picker-trigger,.source-switch-button,.segmented-tab,.inspector-tab,.source-library-tabs button,.eval-line-tabs button,#eval-result-tabs button,.provider-item) {
+    transition: background-color var(--motion-control) var(--ease-standard),
+      border-color var(--motion-control) var(--ease-standard),
+      color var(--motion-control) var(--ease-standard),
+      scale var(--motion-press) var(--ease-standard);
+  }
+  :is(.composer-picker-trigger,.source-switch-button,.segmented-tab,.inspector-tab,.source-library-tabs button,.eval-line-tabs button,#eval-result-tabs button,.provider-item):active:not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]) {
+    scale: .98;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :is(.composer-picker-trigger,.source-switch-button,.segmented-tab,.inspector-tab,.source-library-tabs button,.eval-line-tabs button,#eval-result-tabs button,.provider-item) {
+      transition: none;
+    }
+    :is(.composer-picker-trigger,.source-switch-button,.segmented-tab,.inspector-tab,.source-library-tabs button,.eval-line-tabs button,#eval-result-tabs button,.provider-item):active:not(:disabled) {
+      scale: 1;
+    }
+  }
+}

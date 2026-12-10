@@ -115,7 +115,11 @@ def run():
                 expect(page.locator("#eval-config-panel")).to_be_hidden()
                 expect(page.locator("#eval-run-panel")).to_be_hidden()
                 # The mode indicator moves without changing the tab semantics.
-                page.locator("#eval-tab-safety").click()
+                page.emulate_media(reduced_motion="no-preference")
+                page.locator("#eval-tab-safety").hover()
+                page.mouse.down()
+                page.wait_for_function("""() => Math.abs(parseFloat(getComputedStyle(document.querySelector('#eval-tab-safety')).scale)-.98)<.001""")
+                page.mouse.up()
                 expect(page.locator("#eval-tab-safety")).to_have_attribute("aria-selected", "true")
                 page.wait_for_function("""() => {
                     const s=getComputedStyle(document.querySelector('.eval-mode-segment'),'::before');
