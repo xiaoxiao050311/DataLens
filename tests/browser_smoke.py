@@ -196,6 +196,15 @@ def run():
                     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--control-height').trim()") == '36px'
                     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--menu-row-height').trim()") == '32px'
 
+                # F4.6: secondary pages at narrow and short viewport sizes.
+                for width, height in [(320, 568), (390, 844), (844, 390), (768, 600)]:
+                    page.set_viewport_size({'width': width, 'height': height})
+                    for route in ('/settings', '/sources', '/evaluation'):
+                        page.goto(base_url + route)
+                        inner = page.locator('.page-inner')
+                        expect(inner).to_be_visible()
+                        assert inner.evaluate('(el)=>el.scrollWidth <= el.clientWidth + 1'), (route, width, height)
+                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (route, width, height)
                 # 3. Settings configuration & persistence roundtrip back to DataLens homepage
                 page.set_viewport_size({'width': 1440, 'height': 900})
                 page.goto(base_url + '/#analysis')
@@ -469,6 +478,20 @@ def run():
                 page.locator('#sidebar-overlay').click(position={'x': page.viewport_size['width'] - 16, 'y': 40})
                 expect(page.locator('#sidebar-overlay')).to_be_hidden()
 
+                # Long model labels must not push the composer outside the viewport.
+                for width, height in [(320,568),(390,844),(844,390)]:
+                    page.set_viewport_size({'width':width,'height':height})
+                    page.locator('#current-model-name').evaluate("el=>el.textContent='provider/'+'long-model-id-'.repeat(20)")
+                    assert page.locator('.composer-toolbar').evaluate('(el)=>el.scrollWidth<=el.clientWidth+1')
+                    page.locator('#current-model').click()
+                    menu=page.locator('#model-menu')
+                    expect(menu).to_be_visible()
+                    page.wait_for_timeout(220)
+                    rect=menu.bounding_box()
+                    assert rect and rect['x']>=0 and rect['y']>=0 and rect['x']+rect['width']<=width+1 and rect['y']+rect['height']<=height+1, (width,height,rect)
+                    page.keyboard.press('Escape')
+                    expect(menu).to_be_hidden()
+                    expect(page.locator('#current-model')).to_be_focused()
                 # Restore desktop and confirm the manual sidebar preference survived the sheet.
                 page.set_viewport_size({'width': 1440, 'height': 900})
                 expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'expanded')
