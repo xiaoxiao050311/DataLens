@@ -1295,3 +1295,10 @@
     .live-pulse { animation:none!important; }
   }
 }
+
+@layer pages {
+  .composer-picker-menu { padding:var(--menu-padding); gap:var(--menu-gap); border-radius:var(--radius-lg); box-shadow:var(--shadow-2); }
+  .composer-picker-item { min-height:var(--menu-row-height); padding:var(--menu-row-padding); border-radius:var(--radius-sm); font-size:var(--text-menu); }
+  .composer-picker-item.selected:hover:not(:disabled) { background:var(--bg-selected-accent); }
+  .model-group-name { color:var(--ink-muted); }
+}
