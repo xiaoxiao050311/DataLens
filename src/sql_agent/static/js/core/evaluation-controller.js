@@ -109,9 +109,10 @@ export function createEvaluationController(env = {}) {
     return data;
   }
 
-  function notice(message) {
+  function notice(message,tone='warning') {
     const el = $('eval-notice');
     if (!el) return;
+    if (env.showFeedback) { env.showFeedback(el,message,tone); return; }
     el.textContent = message || '';
     el.hidden = !message;
   }
@@ -713,7 +714,8 @@ export function createEvaluationController(env = {}) {
       notice(
         data.dataset.needs_confirmation_count
           ? '测试集已复制。数据源版本变化，原参考结果需要逐题重新确认。'
-          : '测试集已复制。'
+          : '测试集已复制。',
+        data.dataset.needs_confirmation_count ? 'warning' : 'success'
       );
     } catch (error) {
       notice(error.message);

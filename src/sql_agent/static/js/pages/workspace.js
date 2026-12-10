@@ -1,3 +1,4 @@
+import { showFeedback } from '../components/feedback.js?v=2.0.0';
 import { request } from '@core/api';
 import { cancelStreamRun, streamQuery } from '@core/sse';
 import {
@@ -201,8 +202,7 @@ export class WorkspaceApp {
     const text = [this.actionNoticeText, this.sidebarNoticeText].filter(Boolean).join('；');
     const notice = byId('notice');
     if (!notice) return;
-    notice.textContent = text;
-    notice.hidden = !text;
+    showFeedback(notice,text,'warning',{onDismiss:()=>{this.actionNoticeText='';this.sidebarNoticeText='';}});
   }
 
   showNotice(text) {
@@ -218,8 +218,7 @@ export class WorkspaceApp {
   setQueryMessage(text) {
     const el = byId('query-message');
     if (!el) return;
-    el.textContent = text;
-    el.hidden = !text;
+    showFeedback(el,text,'error');
   }
 
   rememberSession() {
