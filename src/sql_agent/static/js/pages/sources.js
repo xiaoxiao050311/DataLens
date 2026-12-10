@@ -102,7 +102,9 @@ function syncProfileDraftControls() {
   const saveBtn = byId('profile-save');
   if (!saveBtn) return;
   saveBtn.textContent = count ? `保存 ${count} 项修改` : '保存字段设置';
-  saveBtn.disabled = state.busy || count === 0;
+  const ready = state.selected && state.profileSourceId === state.selected
+    && state.profileTable === byId('source-table').value;
+  saveBtn.disabled = state.busy || count === 0 || !ready;
   saveBtn.className = count > 0 ? 'btn-primary' : 'btn-secondary';
   saveBtn.closest('.source-draft-controls').hidden = state.activeTab !== 'semantics' && count === 0;
 }
@@ -159,6 +161,10 @@ function setBusy(value) {
     button.disabled = state.busy;
   }
   byId('source-delete-confirm').disabled = state.busy || !state.deleteCanProceed;
+  byId('source-analyze').setAttribute('aria-disabled', String(state.busy));
+  for (const link of document.querySelectorAll('.source-row-menu a')) {
+    link.setAttribute('aria-disabled', String(state.busy));
+  }
   for (const button of document.querySelectorAll('#source-list button, #source-archived-list button, .source-row-menu button')) {
     button.disabled = state.busy;
   }
@@ -205,6 +211,8 @@ function renderSourceItems(target, items) {
     if (!s.archived) {
       const link = el('a', 'btn-secondary', '开始分析 ↗');
       link.href = '/?source=' + encodeURIComponent(s.id) + '#analysis';
+      link.setAttribute('aria-disabled', String(state.busy));
+      link.addEventListener('click', event => { if (state.busy) event.preventDefault(); });
       actions.append(link);
     }
     for (const [id, labelText] of [['sources-tab-manage','重命名'],['source-export','导出 / 备份'],['source-archive',s.archived?'恢复':'归档'],['source-delete','永久删除']]) {
@@ -602,7 +610,7 @@ async function loadProfile(id, tableName, ticket) {
     byId('profile-quality-status').textContent = error.message;
     byId('profile-metrics').replaceChildren();
     byId('profile-fields').querySelector('tbody').replaceChildren();
-    byId('profile-pending').textContent = '';
+    syncProfileDraftSummary();
     byId('profile-empty').hidden = false;
     byId('profile-empty').textContent = error.message;
   }
@@ -622,7 +630,7 @@ async function preview() {
   byId('profile-fields').querySelector('tbody').replaceChildren();
   byId('profile-metrics').replaceChildren();
   byId('profile-summary').textContent = '正在分析字段特征…';
-  byId('profile-pending').textContent = '';
+  syncProfileDraftSummary();
   byId('profile-empty').hidden = true;
   byId('source-preview').querySelector('thead').replaceChildren();
   byId('source-preview').querySelector('tbody').replaceChildren();
@@ -672,10 +680,12 @@ async function preview() {
       byId('preview-empty').textContent = error.message;
     }
   }
-  await loadProfile(id, table, ticket);
+  if (ticket === state.serial) await loadProfile(id, table, ticket);
 }
 
 async function selectSource(id, trigger = null) {
+  if (!id) return;
+  const previousTable = state.selected === id ? byId('source-table').value : null;
   if (state.selected !== id && profileDrafts.size > 0) {
     const proceed = await showConfirmDialog({
       title: '放弃未保存的语义修改？',
@@ -759,6 +769,9 @@ async function selectSource(id, trigger = null) {
         return opt;
       })
     );
+    if (previousTable && data.tables.some(t => t.name === previousTable)) {
+      byId('source-table').value = previousTable;
+    }
     byId('detail-body').hidden = false;
     byId('detail-empty').hidden = true;
     await preview();
@@ -805,7 +818,8 @@ async function refresh(id = state.selected) {
 }
 
 async function saveProfileSemantics() {
-  if (state.busy || !state.selected || state.profileSourceId !== state.selected || profileDrafts.size === 0) return;
+  if (state.busy || !state.selected || state.profileSourceId !== state.selected
+    || state.profileTable !== byId('source-table').value || profileDrafts.size === 0) return;
   const sourceId = state.selected;
   const snapshot = [...profileDrafts.entries()];
   const updates = snapshot.map(([, v]) => v);
@@ -1351,13 +1365,19 @@ document.addEventListener('keydown', event => {
 
 byId('source-table').addEventListener('change', () => void preview());
 byId('profile-save').addEventListener('click', () => void saveProfileSemantics());
-byId('source-refresh').addEventListener('click', () => {
-  void refresh().catch((e) => message('刷新失败：' + e.message, 'error'));
-});
+byId('source-analyze').addEventListener('click', event => { if (state.busy) event.preventDefault(); });
+async function refreshWithLock(errorPrefix) {
+  if (state.busy) return;
+  setBusy(true);
+  try { await refresh(); }
+  catch (error) { message(errorPrefix + error.message, 'error'); }
+  finally { setBusy(false); }
+}
+byId('source-refresh').addEventListener('click', () => void refreshWithLock('刷新失败：'));
 byId('source-search').addEventListener('input', renderList);
 
 // Ensure ApiError doesn't cause unused warning if needed
 void ApiError;
 
 setActiveTab('preview');
-refresh().catch((e) => message('加载失败：' + e.message, 'error'));
+void refreshWithLock('加载失败：');
