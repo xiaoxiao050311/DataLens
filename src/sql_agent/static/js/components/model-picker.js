@@ -18,7 +18,8 @@ export function bindComposerPicker(trigger, menu, onOpen) {
   document.addEventListener('pointerdown', dismissOutside);
   document.addEventListener('focusin', dismissOutside);
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !menu.hidden) {
+    if (event.key === 'Escape' && !menu.hidden && !event.defaultPrevented) {
+      event.preventDefault();
       setOpen(false);
       trigger.focus();
     }

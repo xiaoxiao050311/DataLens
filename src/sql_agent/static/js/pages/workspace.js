@@ -169,7 +169,6 @@ export class WorkspaceApp {
     const jump = byId('jump-latest');
     chatScroll?.addEventListener('scroll', () => this.syncJumpLatest(), {passive:true});
     jump?.addEventListener('click', () => {
-      chatScroll?.setAttribute('tabindex','-1');
       chatScroll?.focus({preventScroll:true});
       scrollBottom(true);
       this.syncJumpLatest();
@@ -252,7 +251,6 @@ export class WorkspaceApp {
     const hidden = isNearBottom(byId('chat-scroll'), 120);
     if (hidden && document.activeElement === jump) {
       const panel = byId('chat-scroll');
-      panel?.setAttribute('tabindex','-1');
       panel?.focus({preventScroll:true});
     }
     jump.hidden = hidden;

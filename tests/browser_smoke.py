@@ -105,6 +105,8 @@ def run():
             chosen_models.append(kwargs['model_settings'].model)
             a, sql, results = fixture_answer(question, data)
             a = '## 分析结论\n' + a + '\n### 依据\n数据库实际结果。'
+            if question == '这个城市每个月的销售额是多少？':
+                a += '\n\n' + '\n\n'.join('第 %d 项：这是用于验证长回答滚动的测试内容。' % n for n in range(1, 18))
             emit = kwargs['event_sink']
             emit({'type': 'model_start'})
             emit({'type': 'tool_start', 'tool': 'run_sql', 'sql': sql[0]})
@@ -472,7 +474,11 @@ def run():
                     assert bounds['inside'] and not bounds['overflow'], bounds
                     assert bounds['offset'] <= max(40,bounds['available']*0.12), bounds
                 page.set_viewport_size({'width':1440,'height':900})
+                expect(page.locator('#send')).to_be_disabled()
+                page.locator('#question').fill('   ')
+                expect(page.locator('#send')).to_be_disabled()
                 page.locator('#question').fill('哪个城市的销售额最高？')
+                expect(page.locator('#send')).to_be_enabled()
                 page.locator('#question').press('Enter')
                 expect(page.locator('.live-pill')).to_be_visible()
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(1)
@@ -494,12 +500,31 @@ def run():
                 assert calls[0] == [] and '广州' in calls[1][1]['content']
                 assert chosen_models == ['demo-custom-model', 'cloud-b'], chosen_models
 
+                # A long transcript exposes a return-to-latest affordance without affecting the inspector.
+                transcript = page.locator('#chat-scroll')
+                transcript.evaluate('(el)=>el.scrollTop=0')
+                expect(page.locator('#jump-latest')).to_be_visible()
+                page.locator('#jump-latest').click()
+                expect(page.locator('#jump-latest')).to_be_hidden()
+                expect(transcript).to_be_focused()
+                assert transcript.evaluate('(el)=>el.scrollHeight-el.clientHeight-el.scrollTop<=2')
+                expect(page.locator('#inspector-turn-label')).to_have_text('第 1 / 2 轮')
+
                 # Stop generation preserves input & does not persist aborted turn
                 page.locator('#question').fill('停止生成测试')
+                send_size = page.locator('#send').bounding_box()
                 page.locator('#send').click()
                 expect(page.locator('.live-pill')).to_be_visible()
+                expect(page.locator('#send')).to_be_hidden()
+                expect(page.locator('#stop-answer')).to_have_attribute('aria-label','停止生成')
+                stop_size = page.locator('#stop-answer').bounding_box()
+                assert abs(send_size['width']-stop_size['width'])<1 and abs(send_size['height']-stop_size['height'])<1
+                expect(page.locator('#stop-answer svg')).to_have_count(1)
                 page.locator('#stop-answer').click()
                 expect(page.locator('#question')).to_have_value('停止生成测试')
+                expect(page.locator('#stop-answer')).to_be_hidden()
+                expect(page.locator('#send')).to_be_enabled()
+                expect(page.locator('.pending-turn')).to_have_count(0)
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(2)
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(2)
