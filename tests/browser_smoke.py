@@ -156,7 +156,6 @@ def run():
                     nav = page.locator('#sidebar .sidebar-nav')
                     expect(nav.locator(':scope > .sidebar-nav-link')).to_have_count(3)
                     expect(nav.locator('#new-session use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.1#icon-compose')
-                    expect(nav.locator('#new-session')).not_to_have_attribute('aria-current', 'page')
                     page.mouse.move(500, 40)
                     page.wait_for_function("""() => {
                         const rows = [...document.querySelectorAll('#sidebar .sidebar-nav > .sidebar-nav-link')];
@@ -164,7 +163,7 @@ def run():
                         const props = ['height','width','paddingLeft','paddingRight','borderRadius','fontSize','gap'];
                         const styles=rows.map(el=>getComputedStyle(el));
                         return props.every(p=>styles.every(s=>s[p]===styles[0][p])) &&
-                            styles[0].backgroundColor === 'rgba(0, 0, 0, 0)' &&
+                            (styles[0].backgroundColor !== 'rgba(0, 0, 0, 0)') === (rows[0].getAttribute('aria-current') === 'page') &&
                             rows.every(el=>Math.abs(el.getBoundingClientRect().left-rows[0].getBoundingClientRect().left)<1) &&
                             rows[0].querySelector('svg').getBBox().width > 0;
                     }""")
@@ -203,6 +202,7 @@ def run():
                     scroll_locator = page.locator('.page-scroll')
                     expect(sidebar_locator).to_be_visible()
                     assert_sidebar_nav()
+                    expect(page.locator('#new-session')).not_to_have_attribute('aria-current', 'page')
                     brand = sidebar_locator.locator('.sidebar-brand img.brand-mark-svg')
                     expect(brand).to_be_visible()
                     expect(brand).to_have_attribute('src','/static/icons/datalens-logo.png?v=1')
@@ -523,6 +523,8 @@ def run():
                 # 7. Streaming, multi-turn, stop generation & anti-focus-stealing check
                 page.locator('#new-session').click()
                 expect(page.locator('#chat-empty')).to_be_visible()
+                expect(page.locator('#new-session')).to_have_attribute('aria-current', 'page')
+                expect(page.locator('.session-link[aria-current="true"]')).to_have_count(0)
                 expect(page.locator('#chat-empty-description')).to_be_hidden()
                 expect(page.locator('#analysis-suggestions .suggestion-card')).to_have_count(3)
                 expect(page.locator('#analysis-suggestions .suggestion-card > svg')).to_have_count(3)
@@ -547,6 +549,8 @@ def run():
                 expect(page.locator('.live-pill')).to_be_visible()
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(1)
                 expect(page.locator('#chat-empty')).to_be_hidden()
+                expect(page.locator('#new-session')).not_to_have_attribute('aria-current', 'page')
+                expect(page.locator('.session-link[aria-current="true"]')).to_have_count(1)
                 assert page.locator('.chat-inner').evaluate("el=>getComputedStyle(el).justifyContent") != 'center'
                 expect(page.locator('.answer-content h2')).to_have_text('分析结论')
 

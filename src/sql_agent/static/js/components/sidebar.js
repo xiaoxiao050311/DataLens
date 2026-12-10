@@ -88,6 +88,7 @@ export class SidebarView {
     this.newBtn.type = 'button';
     this.newBtn.title = '新建会话';
     this.newBtn.setAttribute('aria-label', '新建会话');
+    this._syncNewSessionCurrent();
     this.newBtn.append(createIcon('compose'), el('span', 'sidebar-nav-label', '新建会话'));
     this.newBtn.addEventListener('click', () => this.callbacks.onNewSession?.());
 
@@ -429,12 +430,21 @@ export class SidebarView {
     return section;
   }
 
+  _syncNewSessionCurrent() {
+    if (this.activePage === 'workspace' && this.activeSessionId === null) {
+      this.newBtn.setAttribute('aria-current', 'page');
+    } else {
+      this.newBtn.removeAttribute('aria-current');
+    }
+  }
+
   setState({ busy, activeSessionId, sources }) {
     if (this._destroyed) return;
     if (busy !== undefined) this.busy = Boolean(busy);
     if (activeSessionId !== undefined) this.activeSessionId = activeSessionId;
     if (sources !== undefined) this.sources = sources;
     this.newBtn.disabled = this.busy;
+    this._syncNewSessionCurrent();
     this.renderSessions();
   }
 
