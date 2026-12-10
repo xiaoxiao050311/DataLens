@@ -34,6 +34,10 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'id="settings-runtime-status"' in html
         assert 'id="settings-nav-status"' in html
         assert 'model-settings-dialog' not in html
+        assert '<dialog id="provider-create-dialog"' in html
+        assert '<dialog id="discovery-panel"' in html
+        assert '<dialog id="batch-model-editor"' in html
+        assert 'id="batch-model-input"' in html
         parser = ScriptReferences()
         parser.feed(html)
         for path in ('/static/js/pages/settings.js',):

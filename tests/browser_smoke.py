@@ -175,7 +175,8 @@ def run():
                     page.wait_for_timeout(40)
                     assert abs(sidebar_locator.bounding_box()['y']) < 1
                     assert abs(sidebar_locator.bounding_box()['width'] - 252) < 1.5
-                    assert scroll_locator.evaluate('(el) => el.scrollTop > 0'), route
+                    # Empty library states need not overflow; long states must scroll without moving the sidebar.
+                    assert scroll_locator.evaluate('(el) => el.scrollHeight <= el.clientHeight + 1 || el.scrollTop > 0'), route
                     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
 
                 # 3. Settings configuration & persistence roundtrip back to DataLens homepage
@@ -187,24 +188,53 @@ def run():
                 expect(page.get_by_role('heading', name='系统设置', exact=True)).to_be_visible()
 
                 page.get_by_role('button', name='添加供应商', exact=True).click()
+                expect(page.locator('#provider-create-dialog')).to_be_visible()
                 page.locator('#provider-name').fill('Local Lab')
                 page.locator('#model-provider').select_option('openai')
                 page.locator('#model-base-url').fill('http://127.0.0.1:3425/v1')
                 page.locator('#model-api-key').fill('fake-browser-test-key')
                 page.get_by_role('button', name='获取模型列表', exact=True).click()
+                expect(page.locator('#discovery-panel')).to_be_visible()
                 page.get_by_role('checkbox', name='导入 demo-custom-model', exact=True).check()
                 page.get_by_role('checkbox', name='导入 demo-second-model', exact=True).check()
                 page.get_by_role('button', name='导入所选模型（2）', exact=True).click()
+                expect(page.locator('#discovery-panel')).not_to_be_visible()
+                expect(page.locator('#provider-create-dialog')).to_be_visible()
                 page.get_by_role('button', name='保存供应商', exact=True).click()
+                expect(page.locator('#provider-create-dialog')).not_to_be_visible()
                 expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
 
                 page.get_by_role('button', name='添加供应商', exact=True).click()
                 page.locator('#provider-name').fill('Cloud Lab')
                 page.locator('#model-base-url').fill('https://example.test/v1')
                 page.locator('#model-api-key').fill('fake-cloud-key')
-                page.locator('#model-id').fill('cloud-a, cloud-b')
+                page.locator('#toggle-batch-models').click()
+                expect(page.locator('#batch-model-editor')).to_be_visible()
+                page.locator('#batch-model-input').fill('cloud-a, cloud-b, cloud-a')
+                expect(page.locator('#batch-model-count')).to_have_text('2 个模型')
+                page.locator('#apply-batch').click()
+                expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
                 page.get_by_role('button', name='保存供应商', exact=True).click()
                 expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
+                page.locator('#toggle-batch-models').click()
+                page.locator('#batch-model-input').fill('discard-this')
+                page.locator('#cancel-batch').click()
+                expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
+                expect(page.locator('#configured-model-list')).not_to_contain_text('discard-this')
+                page.locator('#add-provider').click()
+                page.locator('#provider-name').fill('Discard me')
+                page.locator('#cancel-provider-create-footer').click()
+                confirm = page.get_by_role('dialog').filter(has_text='放弃未保存的修改？')
+                confirm.get_by_role('button', name='取消', exact=True).click()
+                expect(page.locator('#provider-create-dialog')).to_be_visible()
+                page.locator('#cancel-provider-create-footer').click()
+                confirm.get_by_role('button', name='放弃修改', exact=True).click()
+                expect(page.locator('#provider-create-dialog')).not_to_be_visible()
+                expect(page.locator('#provider-name')).to_have_value('Cloud Lab')
+                page.locator('#settings-tab-defaults').click()
+                expect(page.locator('#settings-runtime-status')).to_have_text('已连接')
+                expect(page.locator('#settings-model-total')).to_have_text('4')
+                assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth') == '1180px'
 
                 page.get_by_role('link', name='DataLens 首页', exact=True).click()
                 expect(page.locator('#analysis')).to_be_visible()

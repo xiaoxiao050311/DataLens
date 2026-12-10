@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.0">
-  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.1">
   <script type="importmap">
   {
     "imports": {
@@ -32,7 +32,7 @@
     }
   }
   </script>
-  <script type="module" src="/static/js/pages/settings.js?v=2.0.0"></script>
+  <script type="module" src="/static/js/pages/settings.js?v=2.0.1"></script>
 </head>
 <body class="page-settings">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -94,26 +94,24 @@
             <div class="page-header-text">
               <div class="page-header-title-row">
                 <h1>系统设置</h1>
-                <span class="status-badge is-neutral">本机配置</span>
+                
               </div>
-              <p class="page-header-subtitle">管理多供应商模型接口、默认分析模型与本地服务状态。</p>
-            </div>
-            <div class="page-header-actions">
-              <div class="segmented-tabs" role="tablist" aria-label="系统设置视图">
-                <button id="settings-tab-providers" class="segmented-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="providers-section">模型与供应商</button>
-                <button id="settings-tab-defaults" class="segmented-tab" type="button" role="tab" aria-selected="false" aria-controls="defaults-runtime-panel">默认模型与运行状态</button>
-              </div>
+              
             </div>
           </header>
+          <nav class="settings-line-tabs" role="tablist" aria-label="系统设置视图">
+                <button id="settings-tab-providers" class="segmented-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="providers-section">模型与供应商</button>
+                <button id="settings-tab-defaults" class="segmented-tab" type="button" role="tab" aria-selected="false" aria-controls="defaults-runtime-panel">默认模型与运行状态</button>
+          </nav>
 
           <section id="providers-section" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-providers">
-            <div class="settings-master-detail">
+            <div id="settings-master-detail" class="settings-master-detail">
               <aside class="provider-rail" aria-label="模型供应商">
                 <div class="provider-rail-head">
                   <h2>供应商</h2>
                   <span id="provider-count" class="count-chip">0</span>
                 </div>
-                <button id="add-provider" class="btn-secondary provider-add-btn" type="button">
+                <button id="add-provider" class="btn-secondary provider-add-btn" type="button" disabled>
                   <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-plus"></use></svg>
                   <span>添加供应商</span>
                 </button>
@@ -121,7 +119,7 @@
                 <p id="provider-empty" class="provider-empty">尚未添加供应商。添加一个接口即可导入模型。</p>
               </aside>
 
-              <div class="settings-editor-pane">
+              <div id="settings-editor-pane" class="settings-editor-pane">
                 <form id="model-settings-form" class="settings-form" autocomplete="off">
                   <div class="settings-editor-head">
                     <div class="provider-editor-identity">
@@ -129,24 +127,25 @@
                       <div class="provider-editor-title-wrap">
                         <div class="provider-title-line">
                           <h2 id="provider-editor-title">添加供应商</h2>
-                          <span id="provider-active-badge" class="status-badge is-success" hidden>使用中</span>
+                          <span id="provider-active-badge" class="status-badge is-success" hidden>默认供应商</span>
                         </div>
-                        <p id="provider-editor-subtitle" class="form-hint">配置接口并添加可用模型。</p>
+                        <p id="provider-editor-subtitle" class="sr-only">配置接口并添加可用模型。</p>
                       </div>
                     </div>
-                    <button id="delete-provider" type="button" class="btn-secondary is-danger-text" hidden>
+                    <details id="provider-actions" class="provider-actions" hidden><summary class="icon-btn" aria-label="供应商更多操作">···</summary><div class="provider-actions-menu"><button id="delete-provider" type="button" class="btn-secondary is-danger-text" hidden>
                       <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-trash"></use></svg>
                       <span>删除供应商</span>
-                    </button>
+                    </button></div></details>
+                    <button id="cancel-provider-create" type="button" class="icon-btn" aria-label="取消添加供应商" hidden>×</button>
                   </div>
 
                   <section class="settings-section" aria-labelledby="connection-title">
                     <div class="settings-section-head">
                       <div>
                         <h3 id="connection-title">接口连接</h3>
-                        <p class="form-hint">同一供应商的模型共用下列连接参数。</p>
+                        
                       </div>
-                      <span class="status-badge is-neutral">API</span>
+                      
                     </div>
 
                     <div class="provider-grid">
@@ -193,7 +192,7 @@
                           <h3 id="models-section-title">可用模型</h3>
                           <span id="model-count" class="count-chip">0 个</span>
                         </div>
-                        <p class="form-hint">保存后可直接在对话窗口与评估中心选用。</p>
+                        
                       </div>
                       <button id="discover-models" class="btn-secondary" type="button">
                         <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-refresh"></use></svg>
@@ -205,30 +204,14 @@
                     <p id="configured-model-empty" class="configured-model-empty">暂无模型，可从供应商自动获取或展开下方批量填写。</p>
 
                     <div class="batch-edit-bar">
-                      <button id="toggle-batch-models" type="button" class="btn-secondary compact-btn" aria-expanded="false" aria-controls="batch-model-editor">
+                      <button id="toggle-batch-models" type="button" class="btn-secondary compact-btn" aria-expanded="false" aria-haspopup="dialog" aria-controls="batch-model-editor">
                         <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-plus"></use></svg>
                         <span>批量编辑</span>
                       </button>
-                      <span class="form-hint">支持每行或逗号分隔粘贴多个模型 ID</span>
+                      
                     </div>
 
-                    <div id="batch-model-editor" class="form-field" hidden>
-                      <label class="form-label" for="model-id">批量模型 ID</label>
-                      <textarea id="model-id" class="form-textarea mono" rows="4" spellcheck="false" placeholder="每行填写一个模型 ID&#10;例如 deepseek-chat&#10;deepseek-reasoner"></textarea>
-                      <p class="form-hint">每行一个 ID，或使用逗号分隔，保存时自动去重。</p>
-                    </div>
-
-                    <section id="discovery-panel" class="discovery-panel" hidden aria-label="导入发现的模型">
-                      <div class="discovery-toolbar">
-                        <input id="discovery-search" class="form-input" type="search" placeholder="搜索可导入模型" aria-label="搜索可导入模型">
-                        <button id="select-discovered" class="btn-secondary" type="button">全选可见</button>
-                      </div>
-                      <div id="discovery-list" class="discovery-list"></div>
-                      <div class="discovery-footer">
-                        <button id="cancel-discovery" type="button" class="btn-secondary">取消</button>
-                        <button id="import-discovered" type="button" class="btn-primary">导入所选模型</button>
-                      </div>
-                    </section>
+                    <textarea id="model-id" hidden aria-label="已配置模型 ID"></textarea>
                   </section>
                 </form>
 
@@ -240,6 +223,7 @@
                     <span id="settings-save-status" class="form-hint">保存后即生效，无需重启</span>
                   </div>
                   <div class="settings-action-buttons">
+                    <button id="cancel-provider-create-footer" type="button" class="btn-secondary" hidden>取消</button>
                     <button id="test-model-settings" class="btn-secondary" type="button">测试首个模型</button>
                     <button id="save-model-settings" class="btn-primary" type="submit" form="model-settings-form">保存供应商</button>
                   </div>
@@ -255,8 +239,9 @@
                   <h2 id="default-model-title">默认模型</h2>
                   <p class="form-hint">新建对话与评估默认选用的主力模型。</p>
                 </div>
-                <span id="default-model-current" class="default-current-label">未设置</span>
+                
               </div>
+              <div class="settings-current-row"><span>当前默认模型</span><strong id="default-model-current" class="default-current-label">未设置</strong></div>
               <div class="settings-default-grid">
                 <div class="form-field">
                   <label class="form-label" for="default-provider-select">默认供应商</label>
@@ -277,30 +262,31 @@
               <div class="settings-section-head">
                 <div>
                   <h2 id="runtime-title">运行状态</h2>
-                  <p class="form-hint">本地模型目录与服务连通概况。</p>
+
                 </div>
               </div>
-              <div class="kpi-strip">
-                <div class="kpi-item">
-                  <span class="kpi-label">本地服务</span>
-                  <strong id="settings-runtime-status" class="kpi-value">连接中</strong>
+              <div class="settings-runtime-list">
+                <div class="settings-runtime-row">
+                  <span class="settings-runtime-label">本地模型目录</span>
+                  <strong id="settings-runtime-status" class="settings-runtime-value">连接中</strong>
                 </div>
-                <div class="kpi-item">
-                  <span class="kpi-label">供应商</span>
-                  <strong id="settings-provider-total" class="kpi-value">0</strong>
+                <div class="settings-runtime-row">
+                  <span class="settings-runtime-label">供应商</span>
+                  <strong id="settings-provider-total" class="settings-runtime-value">0</strong>
                 </div>
-                <div class="kpi-item">
-                  <span class="kpi-label">已配置模型</span>
-                  <strong id="settings-model-total" class="kpi-value">0</strong>
+                <div class="settings-runtime-row">
+                  <span class="settings-runtime-label">已配置模型</span>
+                  <strong id="settings-model-total" class="settings-runtime-value">0</strong>
                 </div>
-                <div class="kpi-item">
-                  <span class="kpi-label">当前默认模型</span>
-                  <strong id="settings-active-model" class="kpi-value">未设置</strong>
+                <div class="settings-runtime-row">
+                  <span class="settings-runtime-label">当前默认模型</span>
+                  <strong id="settings-active-model" class="settings-runtime-value">未设置</strong>
                 </div>
               </div>
+              <p class="form-hint">目录连接状态不代表各供应商的 API 已通过测试。</p>
               <div class="privacy-callout">
                 <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-laptop"></use></svg>
-                <p>供应商配置与 API Key 仅保存于本机，不会返回网页或提交至仓库；分析时仅将问题、Schema 及查询结果发送至所选模型服务。</p>
+                <p>供应商配置保存在本机，已保存的 API Key 不会回传给网页。分析时，问题、Schema 与查询结果可能发送至所选模型服务；调用服务时密钥用于身份验证。</p>
               </div>
             </section>
           </section>
@@ -308,5 +294,23 @@
       </div>
     </main>
   </div>
+  <dialog id="provider-create-dialog" class="datalens-dialog is-wide settings-create-dialog" aria-label="添加供应商">
+    <div id="provider-create-slot"></div>
+  </dialog>
+  <dialog id="discovery-panel" class="datalens-dialog is-wide settings-discovery-dialog" aria-labelledby="discovery-title">
+    <div class="settings-modal-head"><div><h2 id="discovery-title" class="datalens-dialog-title">获取模型列表</h2><p id="discovery-provider-label" class="form-hint"></p></div><button id="close-discovery" type="button" class="icon-btn" aria-label="关闭模型导入">×</button></div>
+    <div class="settings-modal-body">
+      <div class="discovery-toolbar"><input id="discovery-search" class="form-input" type="search" placeholder="搜索模型 ID…" aria-label="搜索可导入模型"><button id="select-discovered" class="btn-secondary" type="button">全选可见</button></div>
+      <div class="discovery-list-head"><span>模型 ID</span><span>状态</span></div>
+      <div id="discovery-list" class="discovery-list"></div>
+      <p id="discovery-error" class="page-notice is-error" role="alert" hidden></p>
+    </div>
+    <div class="settings-modal-foot"><span id="discovery-selection-count" class="form-hint" role="status"></span><div class="settings-action-buttons"><button id="cancel-discovery" type="button" class="btn-secondary">取消</button><button id="import-discovered" type="button" class="btn-primary">导入所选模型</button></div></div>
+  </dialog>
+  <dialog id="batch-model-editor" class="datalens-dialog is-medium settings-batch-dialog" aria-labelledby="batch-title">
+    <div class="settings-modal-head"><h2 id="batch-title" class="datalens-dialog-title">批量编辑模型</h2><button id="close-batch" class="icon-btn" type="button" aria-label="关闭批量编辑">×</button></div>
+    <div class="settings-modal-body"><label class="form-label" for="batch-model-input">模型 ID</label><textarea id="batch-model-input" class="form-textarea mono" rows="9" spellcheck="false" placeholder="每行一个模型 ID"></textarea><p class="form-hint">每行一个 ID，或使用逗号分隔，自动去重。</p><p id="batch-model-error" class="page-notice is-error" role="alert" hidden></p></div>
+    <div class="settings-modal-foot"><span id="batch-model-count" class="form-hint" role="status"></span><div class="settings-action-buttons"><button id="cancel-batch" class="btn-secondary" type="button">取消</button><button id="apply-batch" class="btn-primary" type="button">应用修改</button></div></div>
+  </dialog>
 </body>
 </html>
