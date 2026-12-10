@@ -1240,3 +1240,14 @@
     #eval-kpis[data-safety="true"] { grid-template-columns:minmax(0,1fr); }
   }
 }
+
+/* F4.4: real progress and unobtrusive table focus. */
+@layer pages {
+  #eval-cancel { min-inline-size: 96px; }
+  .page-evaluation button[aria-busy="true"] { cursor:progress; }
+  #eval-case-table tbody tr:focus-within { background:var(--bg-selected-accent); }
+  #eval-detail-body[aria-busy="true"] { min-block-size: 100px; }
+  @media (hover:hover) {
+    #eval-case-table tbody tr:hover, #eval-dataset-rows tr:hover { background:var(--bg-hover); }
+  }
+}

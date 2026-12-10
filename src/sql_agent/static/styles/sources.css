@@ -951,3 +951,17 @@
   #panel-manage .manage-row-control .form-input { flex:1; width:auto; min-width:0; }
   #source-search { min-width:0; }
 }
+
+/* F4.4: stable local loading and readable field interactions. */
+@layer pages {
+  #profile-save { min-inline-size: 112px; }
+  .page-sources button[aria-busy="true"] { cursor: progress; }
+  #panel-preview[aria-busy="true"] #table-row-count { color:var(--ink-muted); }
+  #panel-semantics[aria-busy="true"] #profile-summary,
+  #panel-profile[aria-busy="true"] #profile-quality-status { color:var(--ink-muted); }
+  #profile-fields tbody tr:focus-within { background:var(--bg-selected-accent); }
+  @media (hover:hover) {
+    #profile-fields tbody tr:not(.field-selected):hover { background:var(--bg-hover); }
+    #source-preview tbody tr:hover { background:var(--bg-hover); }
+  }
+}

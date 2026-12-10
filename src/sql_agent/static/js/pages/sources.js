@@ -762,6 +762,7 @@ async function selectSource(id, trigger = null) {
     }
     byId('detail-body').hidden = false;
     byId('detail-empty').hidden = true;
+    byId('detail-empty').setAttribute('aria-busy','false');
     await preview();
   } catch (error) {
     if (ticket === state.serial) {
@@ -769,9 +770,8 @@ async function selectSource(id, trigger = null) {
       byId('detail-empty-desc').textContent = error.message;
       byId('detail-body').hidden = true;
       byId('detail-empty').hidden = false;
+      byId('detail-empty').setAttribute('aria-busy','false');
     }
-  } finally {
-    if (state.selected === id) byId('detail-empty').setAttribute('aria-busy','false');
   }
 }
 

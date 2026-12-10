@@ -592,3 +592,16 @@
     .settings-current-row,.settings-runtime-row { gap:8px; }
   }
 }
+
+/* F4.4: preserve checkbox geometry and emphasize real selection. */
+@layer pages {
+  .page-settings button[aria-busy="true"],
+  .settings-create-dialog button[aria-busy="true"] { cursor:progress; }
+  .discovery-option:has(input:checked:not(:disabled)), .discovery-option:focus-within { background:var(--bg-selected-accent); }
+  .configured-model-row:focus-within { background:var(--bg-hover); }
+  .settings-dirty-indicator:has(.dirty-dot.unsaved) { color:var(--status-warning-fg); }
+  @media (hover:hover) {
+    .discovery-option:has(input:not(:disabled):not(:checked)):hover,
+    .configured-model-row:hover { background:var(--bg-hover); }
+  }
+}
