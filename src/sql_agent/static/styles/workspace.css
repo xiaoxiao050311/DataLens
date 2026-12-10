@@ -82,9 +82,20 @@
     gap: 24px;
   }
 
-  /* Empty / Cold Start */
+  /* Center only the cold-start state within the space above the composer. */
+  .chat-inner:has(> .chat-empty:not([hidden])) {
+    min-height: 100%;
+    justify-content: center;
+  }
+
+  .chat-inner:has(> .chat-empty:not([hidden])) > .messages:empty {
+    display: none;
+  }
+
   .chat-empty {
-    margin: 48px auto 16px;
+    container-type: inline-size;
+    margin: 20px auto;
+    width: min(100%, 600px);
     max-width: 600px;
     text-align: center;
     display: flex;
@@ -127,9 +138,12 @@
 
   .suggestion-card {
     display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 12px 14px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 12px 10px;
     border-radius: var(--radius-lg);
     border: 1px solid var(--border-hairline);
     background: var(--bg-canvas);
@@ -147,9 +161,20 @@
     color: var(--ink-primary);
   }
 
-  .suggestion-card span {
-    font-size: 12px;
+  .suggestion-card > .ui-icon {
+    flex: none;
     color: var(--ink-muted);
+    width: 16px;
+    height: 16px;
+  }
+
+  .suggestion-card strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  @container (max-width: 460px) {
+    .suggestion-grid { grid-template-columns: 1fr; }
   }
 
   .load-earlier-wrap {

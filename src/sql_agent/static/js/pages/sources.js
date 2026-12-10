@@ -224,7 +224,7 @@ function renderList() {
   byId('archived-source-group').hidden = state.libraryFilter !== 'archived';
   const shown = state.libraryFilter === 'active' ? active : archived;
   byId('source-empty').hidden = shown.length > 0;
-  byId('source-empty').textContent = query ? '没有匹配的数据源。' : state.libraryFilter === 'archived' ? '暂无已归档数据源。' : '暂无数据源，点击「导入数据源」开始。';
+  byId('source-empty').textContent = query ? '没有匹配的数据源。' : state.libraryFilter === 'archived' ? '暂无已归档数据源。' : '暂无数据源';
   const picker = byId('source-switch');
   picker.replaceChildren(...state.sources.map(s => {
     const opt = el('option', '', s.name + (s.archived ? '（已归档）' : ''));
@@ -790,7 +790,7 @@ async function refresh(id = state.selected) {
     byId('detail-empty').hidden = false;
     byId('source-analyze').hidden = true;
     byId('detail-empty-title').textContent = '选择一个数据源';
-    byId('detail-empty-desc').textContent = '从左侧选择已导入的数据源查看字段画像、确认分析语义或浏览表数据；尚未导入时可点击「导入数据源」。';
+    byId('detail-empty-desc').textContent = '暂无选中的数据源。';
     syncProfileDraftControls();
     renderList();
   }

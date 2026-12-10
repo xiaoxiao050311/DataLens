@@ -33,7 +33,7 @@
   }
   </script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.0"></script>
-  <script type="module" src="/static/js/pages/sources.js?v=2.0.6"></script>
+  <script type="module" src="/static/js/pages/sources.js?v=2.0.7"></script>
 </head>
 <body class="page-sources">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -131,7 +131,7 @@
                 <div id="source-archived-list" class="sources-list"></div>
               </div>
 
-              <p id="source-empty" class="sources-empty-hint" hidden>暂无数据源，点击右上角「导入数据源」开始。</p>
+              <p id="source-empty" class="sources-empty-hint" hidden>暂无数据源</p>
             </section>
 
             <section id="source-detail-pane" class="sources-detail-pane" aria-label="数据准备工作区" hidden>
@@ -141,7 +141,7 @@
                   <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
                 </span>
                 <h2 id="detail-empty-title" class="empty-state-title">选择一个数据源</h2>
-                <p id="detail-empty-desc" class="empty-state-desc">从左侧选择已导入的数据源查看字段画像、确认分析语义或浏览表数据；尚未导入时可点击「导入数据源」。</p>
+                <p id="detail-empty-desc" class="empty-state-desc">暂无选中的数据源。</p>
               </div>
 
               <div id="detail-body" class="source-detail-body" hidden>
@@ -261,7 +261,7 @@
                     <form id="source-edit" class="manage-row" hidden>
                       <div class="manage-row-info" hidden>
                         <h3 class="sr-only">数据源名称</h3>
-                        <p class="form-hint">仅更新工作台展示名称，不影响底层数据表与字段。</p>
+                        <p class="form-hint">仅修改展示名称。</p>
                       </div>
                       <div class="manage-row-control">
                         <label class="sr-only" for="edit-name">数据源名称</label>

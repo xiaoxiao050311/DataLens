@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.1">
-  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.2">
+  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.3">
   <script type="importmap">
   {
     "imports": {
@@ -36,7 +36,7 @@
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.0"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.0"></script>
-  <script type="module" src="/static/js/pages/workspace.js?v=2.0.3"></script>
+  <script type="module" src="/static/js/pages/workspace.js?v=2.0.4"></script>
 </head>
 <body class="page-workspace">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-inspector-mode="docked" data-inspector-open="false" data-drawer-open="false">
@@ -111,22 +111,22 @@
                 <svg class="brand-mark-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M5 20v-7M12 20V4M19 20v-11" stroke-width="2.4"/></svg>
               </div>
               <h2>今天想分析什么？</h2>
-              <p id="chat-empty-description">直接提出问题，DataLens 会依据当前数据源的真实结构执行只读 SQL，并返回可核查的分析结果。</p>
+              <p id="chat-empty-description" hidden></p>
               <div class="suggestion-grid" id="analysis-suggestions" hidden>
                 <button type="button" class="suggestion-card" data-prompt="当前数据源有哪些表和字段？">
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-table"></use></svg>
                   <strong>了解数据结构</strong>
-                  <span>查看可用表与字段</span>
                 </button>
                 <button type="button" class="suggestion-card" data-prompt="统计每张表的记录数，并列出主要字段。">
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-chart"></use></svg>
                   <strong>统计数据规模</strong>
-                  <span>了解数据分布范围</span>
                 </button>
                 <button type="button" class="suggestion-card" data-prompt="检查数据中的缺失值和可能的数据质量问题。">
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-shield"></use></svg>
                   <strong>检查数据质量</strong>
-                  <span>发现缺失值与异常</span>
                 </button>
               </div>
-              <a id="chat-import-cta" class="btn-primary" href="/sources" hidden>前往数据源管理导入文件</a>
+              <a id="chat-import-cta" class="btn-primary" href="/sources" hidden>导入数据源</a>
             </div>
 
             <div class="load-earlier-wrap" id="earlier-wrap" hidden>

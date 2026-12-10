@@ -455,16 +455,17 @@ export class WorkspaceApp {
 
     const desc = byId('chat-empty-description');
     const input = byId('question');
+    desc.hidden = sourceUsable;
     if (sourceUsable) {
-      desc.textContent = '直接提出问题，DataLens 会依据当前数据源的真实结构执行只读 SQL，并返回可核查的分析结果。';
+      desc.textContent = '';
       input.placeholder = '向当前数据源提问…';
     } else if (this.active) {
       desc.textContent = this.active.source_deleted
-        ? '此会话绑定的数据源已永久删除。历史内容仍可查看和导出，但无法继续查询；请导入新数据并新建会话。'
-        : '此会话绑定的数据源当前不可用。历史内容仍可查看；导入自己的数据后，请新建会话继续工作。';
+        ? '原数据源已删除。历史内容仍可查看和导出，请新建会话继续分析。'
+        : '原数据源不可用。请导入数据并新建会话。';
       input.placeholder = this.active.source_deleted ? '原数据源已永久删除' : '当前会话的数据源不可用';
     } else {
-      desc.textContent = '尚未导入数据。请先导入 CSV、XLSX 或 SQLite 文件，之后即可开始分析。';
+      desc.textContent = '尚无可用数据源。';
       input.placeholder = '请先导入并选择数据源';
     }
     byId('source-disclosure').textContent = '问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。';
