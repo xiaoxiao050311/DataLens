@@ -116,6 +116,8 @@ function providerInitial(name) {
 }
 
 function setActiveTab(tab) {
+  if (state.working) return;
+  hideKey();
   state.activeTab = tab === 'defaults' ? 'defaults' : 'providers';
   const isProviders = state.activeTab === 'providers';
   byId('settings-tab-providers').setAttribute('aria-selected', String(isProviders));
@@ -196,7 +198,7 @@ function renderModelRows() {
     const row = el('div', 'configured-model-row');
     const name = el('span', 'configured-model-name', id);
     name.title = id;
-    const modelIcon = createIcon('database'); modelIcon.setAttribute('aria-hidden','true');
+    const modelIcon = createIcon('code'); modelIcon.setAttribute('aria-hidden','true');
     row.append(modelIcon, name);
 
     if (catalog.active?.provider_id === state.editing && catalog.active?.model === id) {
@@ -453,7 +455,7 @@ function setWorking(value) {
     'provider-name', 'model-provider', 'model-base-url', 'model-id', 'model-api-key',
     'toggle-model-key', 'add-provider', 'delete-provider', 'discover-models',
     'save-model-settings', 'toggle-batch-models', 'default-provider-select',
-    'default-model-select', 'activate-default-model', 'cancel-provider-create', 'cancel-provider-create-footer', 'close-discovery',
+    'default-model-select', 'activate-default-model', 'settings-tab-providers', 'settings-tab-defaults', 'cancel-provider-create', 'cancel-provider-create-footer', 'close-discovery',
   ]) {
     const control = byId(id);
     if (control) control.disabled = state.working;
@@ -498,7 +500,7 @@ function payload() {
 }
 
 async function saveProvider() {
-  if (state.working || !form.reportValidity()) return;
+  if (!state.initialized || state.working || !form.reportValidity()) return;
   const body = payload();
   if (!body.models.length) {
     showEditorMessage('至少添加一个模型 ID。', 'error');
@@ -686,7 +688,7 @@ byId('delete-provider').addEventListener('click', async () => {
 });
 
 byId('test-model-settings').addEventListener('click', async () => {
-  if (state.working || !form.reportValidity()) return;
+  if (!state.initialized || state.working || !form.reportValidity()) return;
   const body = payload();
   if (!body.models.length) {
     showEditorMessage('请先添加模型 ID。', 'error');
@@ -710,7 +712,7 @@ byId('test-model-settings').addEventListener('click', async () => {
 });
 
 byId('discover-models').addEventListener('click', async () => {
-  if (state.working || !form.reportValidity()) return;
+  if (!state.initialized || state.working || !form.reportValidity()) return;
   setWorking(true);
   showEditorMessage('正在获取供应商模型列表…', 'pending');
   try {
@@ -722,7 +724,6 @@ byId('discover-models').addEventListener('click', async () => {
     byId('discovery-error').hidden = true;
     renderDiscovery();
     byId('discovery-panel').showModal();
-    byId('discovery-search').focus();
     showEditorMessage(
       state.discovered.length
         ? `获取到 ${state.discovered.length} 个模型，请勾选需要导入的模型。`
@@ -734,6 +735,7 @@ byId('discover-models').addEventListener('click', async () => {
     showEditorMessage(error.message, 'error');
   } finally {
     setWorking(false);
+    if (byId('discovery-panel').open) byId('discovery-search').focus();
   }
 });
 
