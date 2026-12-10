@@ -165,13 +165,28 @@ export class WorkspaceApp {
     byId('load-earlier')?.addEventListener('click', () => this.loadEarlier());
     byId('query-form')?.addEventListener('submit', (e) => this.submitQuestion(e));
     byId('stop-answer')?.addEventListener('click', () => this.stopGeneration());
+    const chatScroll = byId('chat-scroll');
+    const jump = byId('jump-latest');
+    chatScroll?.addEventListener('scroll', () => this.syncJumpLatest(), {passive:true});
+    jump?.addEventListener('click', () => {
+      chatScroll?.setAttribute('tabindex','-1');
+      chatScroll?.focus({preventScroll:true});
+      scrollBottom(true);
+      this.syncJumpLatest();
+    });
+    if (typeof ResizeObserver === 'function' && chatScroll) {
+      this.chatSizeObserver = new ResizeObserver(() => this.syncJumpLatest());
+      this.chatSizeObserver.observe(chatScroll);
+      const inner = chatScroll.querySelector('.chat-inner');
+      if (inner) this.chatSizeObserver.observe(inner);
+    }
 
     const input = byId('question');
     input?.addEventListener('input', () => this.resizeComposer());
     input?.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
-        if (!this.busy && input.value.trim()) {
+        if (!byId('send')?.disabled && input.value.trim()) {
           byId('query-form').requestSubmit();
         }
       }
@@ -186,7 +201,7 @@ export class WorkspaceApp {
     });
 
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       if (this.drawerOpen) {
         this.setDrawer(false, true);
       } else if (this.inspectorOpen && this.shell.dataset.inspectorMode === 'sheet') {
@@ -231,11 +246,33 @@ export class WorkspaceApp {
     }
   }
 
+  syncJumpLatest() {
+    const jump = byId('jump-latest');
+    if (!jump) return;
+    const hidden = isNearBottom(byId('chat-scroll'), 120);
+    if (hidden && document.activeElement === jump) {
+      const panel = byId('chat-scroll');
+      panel?.setAttribute('tabindex','-1');
+      panel?.focus({preventScroll:true});
+    }
+    jump.hidden = hidden;
+  }
+
+  syncSendAvailability() {
+    const input = byId('question');
+    const send = byId('send');
+    if (input && send) send.disabled = Boolean(input.disabled || this.busy || this.modelCatalogStore.isBusy() || !input.value.trim());
+  }
+
   resizeComposer() {
     const input = byId('question');
     if (!input) return;
     input.style.height = 'auto';
-    input.style.height = Math.min(input.scrollHeight, 150) + 'px';
+    const height = input.scrollHeight;
+    input.style.height = Math.min(height, 150) + 'px';
+    input.style.overflowY = height > 150 ? 'auto' : 'hidden';
+    this.syncSendAvailability();
+    this.syncJumpLatest();
   }
 
   syncLayout() {
@@ -343,16 +380,13 @@ export class WorkspaceApp {
   syncInteractiveControls() {
     const selected = this.sources.find((s) => s.id === this.sourceId);
     const sourceUsable = this.active ? Boolean(selected) : Boolean(selected && !selected.archived);
-    const modelLocked = this.modelCatalogStore.isBusy();
-
     const q = byId('question');
-    const send = byId('send');
     const sourceTrigger = byId('chat-source');
     const loadEarlierBtn = byId('load-earlier');
     const titleBtn = byId('chat-title-btn');
 
     if (q) q.disabled = this.busy || !sourceUsable;
-    if (send) send.disabled = this.busy || modelLocked || !sourceUsable;
+    this.syncSendAvailability();
     if (sourceTrigger) {
       sourceTrigger.disabled = this.busy || Boolean(this.active) || !sourceUsable;
       if (sourceTrigger.disabled && !byId('source-menu').hidden) this.setSourcePickerOpen(false);
@@ -1108,13 +1142,20 @@ export class WorkspaceApp {
     };
   }
 
+  setStopState(stopping) {
+    const button = byId('stop-answer');
+    const label = stopping ? '正在停止…' : '停止生成';
+    button.disabled = stopping;
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    byId('stop-answer-label').textContent = label;
+  }
+
   async stopGeneration() {
     if (!this.activeRun || this.activeRun.stopping) return;
     const run = this.activeRun;
     run.stopping = true;
-    const stopBtn = byId('stop-answer');
-    stopBtn.disabled = true;
-    stopBtn.textContent = '正在停止…';
+    this.setStopState(true);
     if (run.id) {
       await this.requestStop(run);
     }
@@ -1126,9 +1167,7 @@ export class WorkspaceApp {
     } catch (error) {
       if (this.activeRun === run) {
         run.stopping = false;
-        const stopBtn = byId('stop-answer');
-        stopBtn.disabled = false;
-        stopBtn.textContent = '停止生成';
+        this.setStopState(false);
         this.setQueryMessage('停止请求失败：' + error.message);
       }
     }
@@ -1163,8 +1202,7 @@ export class WorkspaceApp {
     const stopBtn = byId('stop-answer');
     sendBtn.hidden = true;
     stopBtn.hidden = false;
-    stopBtn.disabled = false;
-    stopBtn.textContent = '停止生成';
+    this.setStopState(false);
 
     const run = { id: null, stopping: false };
     this.activeRun = run;
@@ -1189,8 +1227,15 @@ export class WorkspaceApp {
     const startTime = performance.now();
     const timer = setInterval(() => {
       const secs = Math.floor((performance.now() - startTime) / 1000);
-      pending.elapsed.textContent = String(Math.floor(secs / 60)).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
-    }, 250);
+      const label = String(Math.floor(secs / 60)).padStart(2, '0') + ':' + String(secs % 60).padStart(2, '0');
+      if (pending.elapsed.textContent !== label) pending.elapsed.textContent = label;
+    }, 1000);
+    const finishPending = () => {
+      clearInterval(timer);
+      if (pending.renderFrame !== null) cancelAnimationFrame(pending.renderFrame);
+      pending.renderFrame = null;
+      pending.renderScheduled = false;
+    };
 
     try {
       const payload = {
@@ -1211,15 +1256,18 @@ export class WorkspaceApp {
           const pinnedBefore = wasHidden ? isNearBottom(panel) : false;
           pending.preview.hidden = false;
           if (wasHidden && pinnedBefore) scrollBottom(true);
-          pending.stageText.textContent = '正在生成结论';
+          pending.setStage('正在生成结论');
           pending.text += ev.text || '';
           if (!pending.renderScheduled) {
             pending.renderScheduled = true;
-            requestAnimationFrame(() => {
+            pending.renderFrame = requestAnimationFrame(() => {
+              pending.renderFrame = null;
               pending.renderScheduled = false;
+              if (!pending.group.isConnected || this.activeRun !== run) return;
               const pinned = isNearBottom(byId('chat-scroll'));
               if (!pending.preview.hidden) pending.updatePreview();
               if (pinned) scrollBottom(true);
+              this.syncJumpLatest();
             });
           }
         },
@@ -1227,7 +1275,7 @@ export class WorkspaceApp {
           const pinned = isNearBottom(byId('chat-scroll'));
           this.evidenceStore.recordLiveEvent(liveRec.key, ev);
           const stage = liveStageLabel(ev);
-          if (stage) pending.stageText.textContent = stage;
+          if (stage) pending.setStage(stage);
           if (ev.type === 'model_start' || ev.type === 'tool_start' || (ev.type === 'model_end' && ev.has_tools)) {
             pending.text = '';
             pending.preview.textContent = '';
@@ -1240,6 +1288,7 @@ export class WorkspaceApp {
         },
       });
 
+      finishPending();
       stopBtn.disabled = true;
       this.active = {
         ...this.active,
@@ -1345,6 +1394,7 @@ export class WorkspaceApp {
         },
       });
     } catch (error) {
+      finishPending();
       const pinnedOnError = isNearBottom(byId('chat-scroll'));
       const wasViewingLive = this.evidenceStore.activeKey === liveRec.key;
       this.evidenceStore.discardLiveRun(liveRec.key);
@@ -1366,16 +1416,18 @@ export class WorkspaceApp {
       }
       if (pinnedOnError) scrollBottom(true);
     } finally {
-      clearInterval(timer);
+      finishPending();
+      const activeEl = document.activeElement;
+      const restoreComposerFocus = !activeEl || activeEl === document.body || activeEl === input || activeEl === stopBtn || activeEl === sendBtn;
       this.activeRun = null;
       this.setBusy(false);
       stopBtn.hidden = true;
       sendBtn.hidden = false;
-      const activeEl = document.activeElement;
+      this.syncJumpLatest();
       const focusInInspector = this.inspectorOpen && byId('inspector-panel')?.contains(activeEl);
       const isSheetOpen = this.inspectorOpen && this.shell.dataset.inspectorMode === 'sheet';
-      if (!focusInInspector && !isSheetOpen && !this.drawerOpen) {
-        input.focus();
+      if (restoreComposerFocus && !focusInInspector && !isSheetOpen && !this.drawerOpen) {
+        input.focus({preventScroll:true});
       }
     }
   }

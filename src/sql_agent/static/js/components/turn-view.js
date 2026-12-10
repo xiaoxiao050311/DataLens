@@ -192,18 +192,21 @@ export function createPendingTurn(question, onOpenLiveSql) {
   const brand = el('div', 'assistant-brand');
   brand.append(createIcon('brand', 'brand-mark-svg'), el('span', '', 'DataLens'));
   const elapsed = el('span', 'turn-time', '00:00');
+  elapsed.setAttribute('aria-live','off');
   heading.append(brand, elapsed);
 
   const livePill = el('button', 'live-pill');
   livePill.type = 'button';
   livePill.title = '查看实时 SQL 与执行详情';
   const pulse = el('span', 'live-pulse');
+  pulse.setAttribute('aria-hidden','true');
   const stageText = el('span', '', '正在连接分析服务');
   livePill.append(pulse, stageText, createIcon('chevron-right'));
   livePill.addEventListener('click', () => onOpenLiveSql?.());
 
   const preview = el('div', 'answer-content stream-preview');
   preview.hidden = true;
+  preview.setAttribute('aria-live','off');
 
   assistant.append(heading, livePill, preview);
   group.append(renderUserBubble(question), assistant);
@@ -216,6 +219,10 @@ export function createPendingTurn(question, onOpenLiveSql) {
     preview,
     text: '',
     renderScheduled: false,
+    renderFrame: null,
+    setStage(label) {
+      if (stageText.textContent !== label) stageText.textContent = label;
+    },
     updatePreview() {
       renderMarkdownAnswer(preview, this.text, { collapseTablesAsAnchors: true });
     },

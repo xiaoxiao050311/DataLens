@@ -1266,3 +1266,32 @@
     .inspector-panel:not([hidden]),.app-shell[data-inspector-mode="sheet"][data-inspector-open="true"] .inspector-backdrop { animation: none !important; }
   }
 }
+
+/* F4.3 — stable composer controls and deliberate transcript navigation. */
+@layer pages {
+  .composer-area { position: relative; }
+  .jump-latest-btn {
+    position:absolute; left:50%; bottom:100%; translate:-50% 0;
+    width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center;
+    border:1px solid var(--border-hairline); border-radius:50%;
+    background:var(--bg-canvas); color:var(--ink-secondary); box-shadow:var(--shadow-1); z-index:3;
+    transition:background-color var(--motion-control) var(--ease-standard);
+  }
+  .jump-latest-btn:hover { background:var(--bg-hover); color:var(--ink-primary); }
+  .jump-latest-btn .ui-icon { transform:rotate(180deg); }
+  .composer-textarea { overflow-y:hidden; }
+  .stop-btn {
+    flex:none; width:34px; height:34px; padding:0; justify-content:center;
+    background:var(--cta-primary); color:var(--cta-primary-fg); border:1px solid transparent;
+  }
+  .send-icon-btn { flex:none; }
+  .stop-btn:hover:not(:disabled) { background:var(--cta-primary-hover); }
+  .stop-btn:disabled { opacity:.55; cursor:wait; }
+  :is(.send-icon-btn,.stop-btn,.jump-latest-btn) { transition:background-color var(--motion-control) var(--ease-standard),opacity var(--motion-control) var(--ease-standard),scale var(--motion-press) var(--ease-standard); }
+  :is(.send-icon-btn,.stop-btn,.jump-latest-btn):active:not(:disabled) { scale:.98; }
+  .live-pulse { animation-delay:300ms; }
+  @media(prefers-reduced-motion:reduce) {
+    :is(.send-icon-btn,.stop-btn,.jump-latest-btn):active:not(:disabled) { scale:1; }
+    .live-pulse { animation:none!important; }
+  }
+}
