@@ -1,5 +1,5 @@
 import { renderMarkdownAnswer, stripModelGeneratedSvg } from '@core/markdown';
-import { copyTextSafe, createIcon } from '@components/icons';
+import { copyTextSafe, createIcon, createBrandMark } from '@components/icons';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -99,7 +99,7 @@ export function renderCompletedTurn(turn, options = {}) {
   const assistant = el('div', 'assistant-message');
   const heading = el('div', 'assistant-heading');
   const brand = el('div', 'assistant-brand');
-  brand.append(createIcon('brand', 'brand-mark-svg'), el('span', '', 'DataLens'));
+  brand.append(createBrandMark(), el('span', '', 'DataLens'));
   heading.append(brand, el('time', 'turn-time', formatTime(turn.created_at)));
 
   const answerEl = el('div', 'answer-content');
@@ -190,7 +190,7 @@ export function createPendingTurn(question, onOpenLiveSql) {
 
   const heading = el('div', 'assistant-heading');
   const brand = el('div', 'assistant-brand');
-  brand.append(createIcon('brand', 'brand-mark-svg'), el('span', '', 'DataLens'));
+  brand.append(createBrandMark(), el('span', '', 'DataLens'));
   const elapsed = el('span', 'turn-time', '00:00');
   elapsed.setAttribute('aria-live','off');
   heading.append(brand, elapsed);

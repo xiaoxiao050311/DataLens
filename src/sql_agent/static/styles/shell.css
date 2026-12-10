@@ -61,9 +61,10 @@
   }
 
   .brand-mark-svg {
+    display: block;
     width: 20px;
     height: 20px;
-    color: var(--accent);
+    object-fit: contain;
     flex: none;
   }
 

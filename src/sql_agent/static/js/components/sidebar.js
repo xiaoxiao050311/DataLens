@@ -1,4 +1,4 @@
-import { createIcon } from '@components/icons';
+import { createIcon, createBrandMark } from '@components/icons';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -50,7 +50,7 @@ export class SidebarView {
     if (this.activePage === 'workspace') {
       brand.setAttribute('aria-current', 'page');
     }
-    brand.append(createIcon('brand', 'brand-mark-svg'), el('span', 'sidebar-brand-text', 'DataLens'));
+    brand.append(createBrandMark(), el('span', 'sidebar-brand-text', 'DataLens'));
     this._bindNavLink(brand);
 
     const headerActions = el('div', 'sidebar-header-actions');

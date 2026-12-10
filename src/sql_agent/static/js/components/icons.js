@@ -1,6 +1,18 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SPRITE_BASE = '/static/icons/sprite.svg?v=2.0.0';
 
+// The approved brand mark is a full-color image, not a monochrome UI glyph.
+export function createBrandMark() {
+  const img = document.createElement('img');
+  img.className = 'brand-mark-svg';
+  img.src = '/static/icons/datalens-logo.png?v=1';
+  img.alt = '';
+  img.setAttribute('aria-hidden', 'true');
+  img.width = 20;
+  img.height = 20;
+  return img;
+}
+
 export function createIcon(name, className = 'ui-icon') {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', className);
