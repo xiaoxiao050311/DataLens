@@ -639,3 +639,28 @@
     }
   }
 }
+
+/* F4.2 — navigation: only user-triggered expansion animates, never list refresh. */
+@layer shell {
+  .sidebar-folder-chevron { transition: transform var(--motion-control) var(--ease-standard); }
+  .sidebar-folder[data-collapsed="true"] .sidebar-folder-chevron { transform: rotate(-90deg); }
+  .sidebar-group.is-user-expanded:not([data-collapsed="true"]) > .sidebar-group-body,
+  .sidebar-folder.is-user-expanded:not([data-collapsed="true"]) > .sidebar-folder-sessions {
+    animation: dl-nav-expand var(--motion-menu) var(--motion-enter-ease) both;
+  }
+  @keyframes dl-nav-expand {
+    from { opacity: 0; translate: 0 -3px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  @media (max-width: 768px) {
+    .app-sidebar { width: min(280px,100vw) !important; }
+    .app-shell[data-drawer-open="true"] .sidebar-backdrop {
+      animation: dl-opacity-enter var(--motion-feedback) var(--ease-standard) both;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar-group.is-user-expanded > .sidebar-group-body,
+    .sidebar-folder.is-user-expanded > .sidebar-folder-sessions,
+    .app-shell[data-drawer-open="true"] .sidebar-backdrop { animation: none !important; }
+  }
+}

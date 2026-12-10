@@ -302,6 +302,12 @@ export class SidebarView {
     return row;
   }
 
+  syncCollapseState(effective, drawerOpen = false) {
+    const expanded = effective === 'drawer' ? drawerOpen : effective !== 'collapsed';
+    this.collapseBtn?.setAttribute('aria-expanded', String(expanded));
+    this.collapseBtn?.setAttribute('aria-label', expanded ? '折叠侧栏' : '展开侧栏');
+  }
+
   _renderFolder(group) {
     const folder = el('div', 'sidebar-folder');
     folder.dataset.groupId = group.id;
@@ -313,7 +319,7 @@ export class SidebarView {
     toggle.setAttribute('aria-expanded', String(!group.collapsed));
     toggle.title = group.name;
     toggle.append(
-      createIcon(group.collapsed ? 'chevron-right' : 'chevron-down'),
+      createIcon('chevron-down', 'ui-icon sidebar-folder-chevron'),
       createIcon('folder'),
       el('span', 'sidebar-folder-name', group.name),
       el('span', 'sidebar-folder-count', String(group.sessions.length))
@@ -322,10 +328,8 @@ export class SidebarView {
       const next = folder.dataset.collapsed !== 'true';
       folder.dataset.collapsed = String(next);
       toggle.setAttribute('aria-expanded', String(!next));
-      const firstIconUse = toggle.querySelector('use');
-      if (firstIconUse) {
-        firstIconUse.setAttribute('href', `/static/icons/sprite.svg?v=2.0.0#icon-${next ? 'chevron-right' : 'chevron-down'}`);
-      }
+      if (!next) folder.classList.add('is-user-expanded');
+      else folder.classList.remove('is-user-expanded');
       this.store.setFolderCollapsed(group.id, next);
     });
 
@@ -389,6 +393,7 @@ export class SidebarView {
       const next = this.store.toggleSection(key);
       section.dataset.collapsed = String(next);
       toggle.setAttribute('aria-expanded', String(!next));
+      section.classList.toggle('is-user-expanded', !next);
     });
     header.append(toggle);
     if (extraAction) header.append(extraAction);

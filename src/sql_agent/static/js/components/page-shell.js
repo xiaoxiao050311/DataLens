@@ -50,6 +50,7 @@ export function mountPageShell({
     shellEl.dataset.drawerOpen = String(drawerOpen);
     if (overlayEl) overlayEl.hidden = !drawerOpen;
     openBtn?.setAttribute('aria-expanded', String(drawerOpen));
+    sidebar.syncCollapseState(shellEl.dataset.sidebarEffective, drawerOpen);
   };
 
   const setDrawer = (open, returnFocus = false) => {

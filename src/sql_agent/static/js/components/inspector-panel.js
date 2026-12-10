@@ -182,28 +182,72 @@ export class InspectorPanel {
       }
     });
 
-    // Drag splitter
-    let dragging = false;
-    this.resizer?.addEventListener('pointerdown', (event) => {
-      dragging = true;
-      this.resizer.classList.add('is-dragging');
-      this.resizer.setPointerCapture?.(event.pointerId);
+    // A captured pointer owns the resize. At most one layout update per frame.
+    const splitter = this.resizer;
+    let pointerId = null;
+    let frame = null;
+    let pendingWidth = null;
+    const flush = () => {
+      frame = null;
+      if (pendingWidth === null) return;
+      const width = pendingWidth;
+      pendingWidth = null;
+      this.callbacks.onResize?.(width);
+    };
+    const finish = (commit = true) => {
+      if (pointerId === null) return;
+      const id = pointerId;
+      pointerId = null;
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      if (commit) flush();
+      pendingWidth = null;
+      splitter.classList.remove('is-dragging');
+      if (splitter.hasPointerCapture?.(id)) splitter.releasePointerCapture(id);
+      this.callbacks.onResizeEnd?.();
+    };
+    this.stopResize = () => finish(false);
+    splitter?.addEventListener('pointerdown', (event) => {
+      if (pointerId !== null || event.button !== 0 || splitter.hidden) return;
+      pointerId = event.pointerId;
+      splitter.classList.add('is-dragging');
+      splitter.setPointerCapture?.(pointerId);
+      splitter.focus({preventScroll:true});
       event.preventDefault();
     });
     window.addEventListener('pointermove', (event) => {
-      if (!dragging) return;
-      const desired = window.innerWidth - event.clientX;
-      this.callbacks.onResize?.(desired);
+      if (pointerId !== event.pointerId) return;
+      pendingWidth = window.innerWidth - event.clientX;
+      if (frame === null) frame = requestAnimationFrame(flush);
     });
-    window.addEventListener('pointerup', () => {
-      if (!dragging) return;
-      dragging = false;
-      this.resizer?.classList.remove('is-dragging');
+    window.addEventListener('pointerup', (event) => {
+      if (pointerId !== event.pointerId) return;
+      pendingWidth = window.innerWidth - event.clientX;
+      finish();
+    });
+    window.addEventListener('pointercancel', (event) => {
+      if (pointerId === event.pointerId) finish(false);
+    });
+    splitter?.addEventListener('lostpointercapture', (event) => {
+      if (pointerId === event.pointerId) finish(false);
+    });
+    window.addEventListener('blur', () => finish(false));
+    splitter?.addEventListener('keydown', (event) => {
+      if (splitter.hidden || pointerId !== null) return;
+      const current = Number(splitter.getAttribute('aria-valuenow'));
+      const min = Number(splitter.getAttribute('aria-valuemin'));
+      const max = Number(splitter.getAttribute('aria-valuemax'));
+      const step = event.shiftKey ? 48 : 16;
+      const target = {ArrowLeft:current+step,ArrowRight:current-step,Home:min,End:max}[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      this.callbacks.onResize?.(Math.max(min,Math.min(max,target)));
+      this.callbacks.onResizeEnd?.();
     });
 
     if (typeof ResizeObserver === 'function') {
       this.chartResizeObserver = new ResizeObserver((entries) => {
-        if (this.panel.hidden || this.store.activeTab !== 'charts') return;
+        if (this.panel.hidden || this.store.activeTab !== 'charts' || this.resizer?.classList.contains('is-dragging')) return;
         const w = Math.round(entries[0]?.contentRect?.width || 0);
         if (w <= 0) return;
         if (this.lastObservedWidth === 0) {
@@ -260,10 +304,16 @@ export class InspectorPanel {
     this.fieldUnits = units || {};
   }
 
-  setVisible(open, { mode = 'docked', width = 520 } = {}) {
+  setVisible(open, { mode = 'docked', width = 520, maxWidth = width } = {}) {
     this.panel.hidden = !open;
+    if (!open || mode === 'sheet') this.stopResize?.();
     if (this.resizer) {
       this.resizer.hidden = !open || mode === 'sheet';
+      this.resizer.tabIndex = this.resizer.hidden ? -1 : 0;
+      this.resizer.setAttribute('aria-controls', this.panel.id);
+      this.resizer.setAttribute('aria-valuemin', '420');
+      this.resizer.setAttribute('aria-valuemax', String(Math.round(maxWidth)));
+      this.resizer.setAttribute('aria-valuenow', String(Math.round(width)));
     }
     if (open && mode === 'docked') {
       this.panel.style.width = `${width}px`;

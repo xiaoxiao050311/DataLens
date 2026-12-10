@@ -111,6 +111,7 @@ export class WorkspaceApp {
         store: this.evidenceStore,
         onClose: () => this.closeInspector(true),
         onResize: (desired) => this.resizeInspector(desired),
+        onResizeEnd: () => this.finishInspectorResize(),
         onError: (msg) => this.setQueryMessage(msg),
       }
     );
@@ -258,10 +259,14 @@ export class WorkspaceApp {
     if (backdrop) backdrop.hidden = !this.drawerOpen;
     byId('open-sidebar')?.setAttribute('aria-expanded', String(this.drawerOpen));
     byId('toggle-inspector-btn')?.classList.toggle('is-active', this.inspectorOpen);
+    byId('toggle-inspector-btn')?.setAttribute('aria-expanded', String(this.inspectorOpen));
+    byId('toggle-inspector-btn')?.setAttribute('aria-controls', 'inspector-panel');
+    this.sidebar.syncCollapseState(layout.sidebarEffective, this.drawerOpen);
 
     this.inspector.setVisible(this.inspectorOpen, {
       mode: layout.inspectorMode,
       width: layout.inspectorWidth,
+      maxWidth: layout.inspectorMode === 'docked' ? computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredInspectorWidth:window.innerWidth}).inspectorWidth : layout.inspectorWidth,
     });
   }
 
@@ -282,7 +287,9 @@ export class WorkspaceApp {
     }
     this.drawerOpen = Boolean(open);
     this.syncLayout();
-    if (!open && returnFocus) {
+    if (open) {
+      this.sidebar.collapseBtn?.focus({preventScroll:true});
+    } else if (returnFocus) {
       byId('open-sidebar')?.focus();
     }
   }
@@ -312,16 +319,23 @@ export class WorkspaceApp {
     const wasSheet = this.shell.dataset.inspectorMode === 'sheet';
     this.inspectorOpen = false;
     this.syncLayout();
-    if (restoreFocus && wasSheet && this.lastSheetTrigger?.focus) {
-      try { this.lastSheetTrigger.focus(); } catch (_) { /* ignore */ }
+    if (restoreFocus && (wasSheet || this.lastSheetTrigger)) {
+      const target = this.lastSheetTrigger?.isConnected ? this.lastSheetTrigger : byId('toggle-inspector-btn');
+      target?.focus({preventScroll:true});
     }
   }
 
   resizeInspector(desiredWidth) {
-    this.desiredInspectorWidth = Math.max(420, desiredWidth);
-    writeInspectorWidth(this.desiredInspectorWidth);
+    if (!this.inspectorOpen || this.shell.dataset.inspectorMode !== 'docked') return;
+    const maximum = computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredInspectorWidth:window.innerWidth}).inspectorWidth;
+    this.desiredInspectorWidth = Math.round(Math.max(420, Math.min(maximum, desiredWidth)));
     this.syncLayout();
-    if (this.evidenceStore.activeTab === 'charts') {
+  }
+
+  finishInspectorResize() {
+    if (this.desiredInspectorWidth !== null) writeInspectorWidth(this.desiredInspectorWidth);
+    if (this.inspectorOpen && this.evidenceStore.activeTab === 'charts') {
+      this.inspector.lastObservedWidth = Math.round(this.inspector.panel.clientWidth);
       this.inspector.render();
     }
   }
