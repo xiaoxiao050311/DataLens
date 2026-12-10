@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.0">
-  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.3">
   <script type="importmap">
   {
     "imports": {
@@ -32,7 +32,7 @@
     }
   }
   </script>
-  <script type="module" src="/static/js/pages/sources.js?v=2.0.0"></script>
+  <script type="module" src="/static/js/pages/sources.js?v=2.0.3"></script>
 </head>
 <body class="page-sources">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -93,10 +93,10 @@
           <header class="page-header">
             <div class="page-header-text">
               <div class="page-header-title-row">
-                <h1>数据源管理</h1>
+                <h1 id="sources-heading">数据源</h1>
                 <span id="source-count" class="count-chip">0 个数据源</span>
               </div>
-              <p class="page-header-subtitle">本地导入 CSV、XLSX 或 SQLite 数据源，管理表结构、本地画像与分析语义。</p>
+              
             </div>
             <div class="page-header-actions">
               <button id="source-refresh" class="btn-secondary" type="button" aria-label="刷新数据源">
@@ -112,33 +112,29 @@
 
           <div id="source-message" class="page-notice" role="status" aria-live="polite" hidden></div>
 
-          <div class="sources-workspace">
-            <aside class="sources-browser-pane" aria-label="数据源列表">
+          <div id="sources-workspace" class="sources-workspace" data-view="library">
+            <section id="source-library" class="sources-browser-pane" aria-label="数据源列表">
+              <div class="source-library-tabs" aria-label="数据源分类"><button id="library-active" type="button" aria-pressed="true">可用 <span id="source-active-count">0</span></button><button id="library-archived" type="button" aria-pressed="false">已归档 <span id="source-archived-count">0</span></button></div>
               <label class="sources-search-wrap">
                 <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-search"></use></svg>
                 <input id="source-search" type="search" placeholder="搜索数据源名称或类型…" aria-label="搜索数据源" autocomplete="off">
               </label>
 
-              <div class="sources-group">
-                <div class="sources-group-head">
-                  <span>我的数据源</span>
-                  <span id="source-active-count" class="count-chip">0</span>
-                </div>
+              <div id="active-source-group" class="sources-group">
+                <div class="source-list-header" aria-hidden="true"><span>名称</span><span>类型</span><span>数据表</span><span>记录数</span><span>导入时间</span><span></span></div>
                 <div id="source-list" class="sources-list"></div>
               </div>
 
-              <div class="sources-group" id="archived-source-group">
-                <div class="sources-group-head">
-                  <span>已归档</span>
-                  <span id="source-archived-count" class="count-chip">0</span>
-                </div>
+              <div class="sources-group" id="archived-source-group" hidden>
+                <div class="source-list-header" aria-hidden="true"><span>名称</span><span>类型</span><span>数据表</span><span>记录数</span><span>导入时间</span><span></span></div>
                 <div id="source-archived-list" class="sources-list"></div>
               </div>
 
               <p id="source-empty" class="sources-empty-hint" hidden>暂无数据源，点击右上角「导入数据源」开始。</p>
-            </aside>
+            </section>
 
-            <section class="sources-detail-pane" aria-labelledby="detail-title">
+            <section id="source-detail-pane" class="sources-detail-pane" aria-labelledby="detail-title" hidden>
+              <div class="source-context-bar"><button id="source-back" class="btn-secondary" type="button">‹ 数据源</button><label class="sr-only" for="source-switch">切换数据源</label><select id="source-switch" class="form-select" aria-label="切换数据源"></select></div>
               <div id="detail-empty" class="empty-state">
                 <span class="empty-state-icon">
                   <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-source"></use></svg>
@@ -163,17 +159,18 @@
                   </div>
                   <div class="source-summary-actions">
                     <a id="source-analyze" class="btn-primary" hidden>使用此数据源分析 ↗</a>
+                    <details id="source-actions-menu" class="source-actions-menu"><summary class="btn-secondary" aria-label="管理数据源">···</summary><div class="source-action-list"><button id="sources-tab-manage" class="btn-secondary" type="button">重命名</button>
                     <button id="source-export" class="btn-secondary" type="button">
                       <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-download"></use></svg>
                       <span>导出 / 备份</span>
                     </button>
                     <button id="source-archive" class="btn-secondary" type="button">归档</button>
-                    <button id="source-delete" class="btn-secondary is-danger-text" type="button">永久删除</button>
+                    <button id="source-delete" class="btn-secondary is-danger-text" type="button">永久删除</button></div></details>
                   </div>
                 </div>
 
                 <div class="source-table-bar">
-                  <div class="source-table-pills-wrap">
+                  <div class="source-table-pills-wrap" hidden>
                     <nav id="source-table-list" class="source-table-list" aria-label="数据表列表"></nav>
                   </div>
                   <div class="source-table-meta">
@@ -185,9 +182,9 @@
 
                 <div class="source-tabs-bar">
                   <div class="segmented-tabs" role="tablist" aria-label="数据源工作区视图">
-                    <button id="sources-tab-semantics" class="segmented-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-semantics">字段语义与画像</button>
-                    <button id="sources-tab-preview" class="segmented-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-preview">数据预览与结构</button>
-                    <button id="sources-tab-manage" class="segmented-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-manage">管理与备份</button>
+                    <button id="sources-tab-preview" class="segmented-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-preview">数据预览</button>
+                    <button id="sources-tab-profile" class="segmented-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-profile">数据画像</button>
+                    <button id="sources-tab-semantics" class="segmented-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-semantics">字段语义</button>
                   </div>
                   <div class="source-draft-controls">
                     <span id="profile-pending" class="form-hint"></span>
@@ -195,15 +192,18 @@
                   </div>
                 </div>
 
-                <section id="panel-semantics" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-semantics">
+                <section id="panel-profile" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-profile" hidden>
+                  <div id="profile-metrics" class="kpi-strip"></div><p id="profile-quality-status" class="form-hint" role="status"></p>
+                  <div class="table-scroll profile-table-scroll"><table id="quality-fields" class="data-table"><thead><tr><th>字段</th><th>类型 / 范围</th><th>非空</th><th>空值 / 缺失率</th><th>唯一值 / 唯一率</th></tr></thead><tbody></tbody></table></div>
+                </section>
+                <section id="panel-semantics" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-semantics" hidden>
                   <div class="panel-subhead">
                     <div>
-                      <h3 id="profile-title">数据画像与字段语义</h3>
+                      <h3 id="profile-title" class="sr-only">字段语义</h3>
                       <p id="profile-summary" class="form-hint">正在分析字段特征…</p>
                     </div>
                   </div>
-                  <div id="profile-metrics" class="kpi-strip"></div>
-                  <div class="table-scroll profile-table-scroll">
+                  <div class="field-workspace"><div class="table-scroll profile-table-scroll">
                     <table id="profile-fields" class="data-table profile-fields-table">
                       <thead>
                         <tr>
@@ -215,16 +215,17 @@
                           <th scope="col">识别角色</th>
                           <th scope="col">置信度</th>
                           <th scope="col">单位</th>
-                          <th scope="col">聚合</th>
+                          <th scope="col">聚合</th><th scope="col"><span class="sr-only">字段详情</span></th>
                         </tr>
                       </thead>
                       <tbody></tbody>
                     </table>
                   </div>
+                  <aside id="field-inspector" class="field-inspector" aria-labelledby="field-inspector-title" hidden><div class="field-inspector-head"><h3 id="field-inspector-title">字段详情</h3><button id="field-inspector-close" type="button" class="icon-btn" aria-label="关闭字段详情">×</button></div><div id="field-inspector-content"></div></aside></div>
                   <p id="profile-empty" class="form-hint" hidden>当前数据表没有可分析字段。</p>
                 </section>
 
-                <section id="panel-preview" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-preview" hidden>
+                <section id="panel-preview" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-preview">
                   <div class="schema-block">
                     <div class="panel-subhead">
                       <h3>字段结构</h3>
@@ -247,11 +248,11 @@
                   </div>
                 </section>
 
-                <section id="panel-manage" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-manage" hidden>
+                <dialog id="panel-manage" class="datalens-dialog is-medium" aria-labelledby="rename-title"><div class="dialog-head"><h2 id="rename-title" class="datalens-dialog-title">重命名数据源</h2><button id="rename-close" class="icon-btn" type="button" aria-label="关闭">×</button></div><div class="dialog-body">
                   <div class="manage-stack">
                     <form id="source-edit" class="manage-row" hidden>
-                      <div class="manage-row-info">
-                        <h3>重命名数据源</h3>
+                      <div class="manage-row-info" hidden>
+                        <h3 class="sr-only">数据源名称</h3>
                         <p class="form-hint">仅更新工作台展示名称，不影响底层数据表与字段。</p>
                       </div>
                       <div class="manage-row-control">
@@ -261,37 +262,8 @@
                       </div>
                     </form>
 
-                    <div class="manage-row">
-                      <div class="manage-row-info">
-                        <h3>归档与恢复</h3>
-                        <p class="form-hint">归档后无法用于新会话或新评估，但不会删除数据文件或历史记录。</p>
-                      </div>
-                      <div class="manage-row-control">
-                        <button id="manage-archive-btn" class="btn-secondary" type="button">归档</button>
-                      </div>
-                    </div>
-
-                    <div class="manage-row">
-                      <div class="manage-row-info">
-                        <h3>导出与完整备份</h3>
-                        <p class="form-hint">支持导出原始 SQLite 数据库（.db）或含画像与语义的完整备份（.zip）。</p>
-                      </div>
-                      <div class="manage-row-control">
-                        <button id="manage-export-btn" class="btn-secondary" type="button">导出 / 备份</button>
-                      </div>
-                    </div>
-
-                    <div class="manage-row is-danger-row">
-                      <div class="manage-row-info">
-                        <h3>永久删除数据源</h3>
-                        <p class="form-hint">将移除本地数据文件、Schema 与画像；历史会话、测试集和评估报告仍会保留。</p>
-                      </div>
-                      <div class="manage-row-control">
-                        <button id="manage-delete-btn" class="btn-secondary is-danger-text" type="button">永久删除</button>
-                      </div>
-                    </div>
-                  </div>
-                </section>
+                  </div></div>
+                </dialog>
               </div>
             </section>
           </div>
@@ -326,6 +298,7 @@
           <input id="source-file" class="sr-only" type="file" accept=".csv,.xlsx,.db,.sqlite,.sqlite3,.zip">
         </div>
 
+        <div class="source-format-list" aria-label="支持的文件格式"><span>CSV</span><span>XLSX</span><span>SQLite</span><span>ZIP 备份</span></div>
         <div class="form-field">
           <label class="form-label" for="source-name">数据源名称 <span class="form-hint">（可选）</span></label>
           <input id="source-name" class="form-input" maxlength="80" placeholder="默认使用文件名">

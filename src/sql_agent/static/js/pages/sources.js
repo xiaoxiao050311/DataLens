@@ -57,7 +57,9 @@ const state = {
   profileData: null,
   profileSourceId: null,
   profileTable: null,
-  activeTab: 'semantics',
+  activeTab: 'preview',
+  libraryFilter: 'active',
+  inspector: null,
   droppedFile: null,
 };
 
@@ -102,6 +104,7 @@ function syncProfileDraftControls() {
   saveBtn.textContent = count ? `保存 ${count} 项修改` : '保存字段设置';
   saveBtn.disabled = state.busy || count === 0;
   saveBtn.className = count > 0 ? 'btn-primary' : 'btn-secondary';
+  saveBtn.closest('.source-draft-controls').hidden = state.activeTab !== 'semantics' && count === 0;
 }
 
 function syncProfileDraftSummary(pending = 0, unclassified = 0) {
@@ -116,11 +119,12 @@ function syncProfileDraftSummary(pending = 0, unclassified = 0) {
 }
 
 function setActiveTab(tab) {
-  state.activeTab = ['semantics', 'preview', 'manage'].includes(tab) ? tab : 'semantics';
+  state.activeTab = ['semantics', 'preview', 'profile'].includes(tab) ? tab : 'preview';
+  if (state.activeTab !== 'semantics') closeFieldInspector();
   const tabs = [
     ['semantics', 'sources-tab-semantics', 'panel-semantics'],
     ['preview', 'sources-tab-preview', 'panel-preview'],
-    ['manage', 'sources-tab-manage', 'panel-manage'],
+    ['profile', 'sources-tab-profile', 'panel-profile'],
   ];
   for (const [key, btnId, panelId] of tabs) {
     const active = state.activeTab === key;
@@ -130,6 +134,7 @@ function setActiveTab(tab) {
     btn?.classList.toggle('is-active', active);
     if (panel) panel.hidden = !active;
   }
+  syncProfileDraftControls();
 }
 
 function setBusy(value) {
@@ -145,21 +150,20 @@ function setBusy(value) {
   byId('source-archive').disabled = state.busy;
   byId('source-export').disabled = state.busy;
   byId('source-delete').disabled = state.busy;
-  byId('manage-archive-btn').disabled = state.busy;
-  byId('manage-export-btn').disabled = state.busy;
-  byId('manage-delete-btn').disabled = state.busy;
+  for (const id of ['source-back','source-switch','library-active','library-archived','sources-tab-manage']) byId(id).disabled = state.busy;
   byId('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy', state.busy);
 
   for (const button of byId('source-edit').querySelectorAll('button')) {
     button.disabled = state.busy;
   }
   byId('source-delete-confirm').disabled = state.busy || !state.deleteCanProceed;
-  for (const button of document.querySelectorAll('#source-list button, #source-archived-list button, #source-table-list button')) {
+  for (const button of document.querySelectorAll('#source-list button, #source-archived-list button, #source-table-list button, .source-row-menu button')) {
     button.disabled = state.busy;
   }
   for (const control of byId('profile-fields').querySelectorAll('input, select, button')) {
     control.disabled = state.busy ? true : control.dataset.semanticDisabled === '1';
   }
+  syncFieldInspector();
   syncProfileDraftControls();
 }
 
@@ -171,51 +175,149 @@ function sourceMatches(source, query) {
     .includes(query);
 }
 
-function renderSourceItems(target, items) {
-  target.replaceChildren(
-    ...items.map((s) => {
-      const button = el('button', 'source-item');
-      button.type = 'button';
-      button.title = s.name;
-      button.disabled = state.busy;
-      if (s.id === state.selected) button.setAttribute('aria-current', 'true');
+function setLibraryFilter(filter) {
+  state.libraryFilter = filter;
+  byId('library-active').setAttribute('aria-pressed', String(filter === 'active'));
+  byId('library-archived').setAttribute('aria-pressed', String(filter === 'archived'));
+  renderList();
+}
 
-      const label = el('span', 'source-item-text');
-      label.append(
-        el('strong', '', s.name),
-        el('small', '', `${fmt(s.table_count)} 张表 · ${fmt(s.row_count)} 行`)
-      );
-      button.append(el('span', 'source-kind', TYPE_LABELS[s.kind] || s.kind), label);
-      if (s.archived) {
-        button.append(el('span', 'status-badge is-warning', '已归档'));
-      }
-      button.addEventListener('click', () => {
-        void selectSource(s.id, button);
+function renderSourceItems(target, items) {
+  target.replaceChildren(...items.map((s) => {
+    const row = el('div', 'source-library-row');
+    const button = el('button', 'source-item');
+    button.type = 'button';
+    button.title = s.name;
+    button.disabled = state.busy;
+    if (s.id === state.selected) button.setAttribute('aria-current', 'true');
+    const label = el('span', 'source-item-text');
+    label.append(el('strong', '', s.name), el('small', '', s.filename || '—'));
+    button.append(label, el('span', 'source-kind', TYPE_LABELS[s.kind] || s.kind),
+      el('span', 'source-list-number', fmt(s.table_count)), el('span', 'source-list-number', fmt(s.row_count)),
+      el('span', 'source-list-date', s.created_at ? new Date(s.created_at).toLocaleString('zh-CN') : '—'));
+    button.addEventListener('click', () => void selectSource(s.id, button));
+    const menu = el('details', 'source-row-menu');
+    const summary = el('summary', 'icon-btn', '···');
+    summary.setAttribute('aria-label', s.name + ' 更多操作');
+    const actions = el('div', 'source-action-list');
+    if (!s.archived) {
+      const link = el('a', 'btn-secondary', '开始分析 ↗');
+      link.href = '/?source=' + encodeURIComponent(s.id) + '#analysis';
+      actions.append(link);
+    }
+    for (const [id, labelText] of [['sources-tab-manage','重命名'],['source-export','导出 / 备份'],['source-archive',s.archived?'恢复':'归档'],['source-delete','永久删除']]) {
+      const action = el('button', 'btn-secondary' + (id==='source-delete'?' is-danger-text':''), labelText);
+      action.type = 'button'; action.disabled = state.busy;
+      action.addEventListener('click', async () => {
+        if (state.busy) return;
+        await selectSource(s.id, button);
+        if (state.selected !== s.id || state.detail?.id !== s.id || state.busy) return;
+        byId('source-actions-menu').open = true;
+        byId(id).click();
       });
-      return button;
-    })
-  );
+      actions.append(action);
+    }
+    menu.append(summary, actions); row.append(button, menu); return row;
+  }));
 }
 
 function renderList() {
   const query = byId('source-search').value.trim().toLocaleLowerCase();
-  const active = state.sources.filter((s) => !s.archived && sourceMatches(s, query));
-  const archived = state.sources.filter((s) => s.archived && sourceMatches(s, query));
-  const totalArchived = state.sources.filter((s) => s.archived).length;
-
-  byId('source-count').textContent = totalArchived
-    ? `${fmt(state.sources.length)} 个数据源 · ${fmt(totalArchived)} 个已归档`
-    : `${fmt(state.sources.length)} 个数据源`;
-  byId('source-active-count').textContent = fmt(active.length);
-  byId('source-archived-count').textContent = fmt(archived.length);
-
+  const active = state.sources.filter(s => !s.archived && sourceMatches(s, query));
+  const archived = state.sources.filter(s => s.archived && sourceMatches(s, query));
+  const totalArchived = state.sources.filter(s => s.archived).length;
+  byId('source-count').textContent = fmt(state.sources.length) + ' 个数据源';
+  byId('source-active-count').textContent = fmt(state.sources.length - totalArchived);
+  byId('source-archived-count').textContent = fmt(totalArchived);
   renderSourceItems(byId('source-list'), active);
   renderSourceItems(byId('source-archived-list'), archived);
-  byId('archived-source-group').hidden = totalArchived === 0 && archived.length === 0;
+  byId('active-source-group').hidden = state.libraryFilter !== 'active';
+  byId('archived-source-group').hidden = state.libraryFilter !== 'archived';
+  const shown = state.libraryFilter === 'active' ? active : archived;
+  byId('source-empty').hidden = shown.length > 0;
+  byId('source-empty').textContent = query ? '没有匹配的数据源。' : state.libraryFilter === 'archived' ? '暂无已归档数据源。' : '暂无数据源，点击「导入数据源」开始。';
+  const picker = byId('source-switch');
+  picker.replaceChildren(...state.sources.map(s => {
+    const opt = el('option', '', s.name + (s.archived ? '（已归档）' : ''));
+    opt.value = s.id; return opt;
+  }));
+  picker.value = state.selected || '';
+}
 
-  const emptyEl = byId('source-empty');
-  emptyEl.hidden = active.length + archived.length > 0;
-  emptyEl.textContent = query ? '没有匹配的数据源。' : '暂无数据源，点击右上角「导入数据源」开始。';
+function setWorkspaceView(view) {
+  byId('sources-workspace').dataset.view = view;
+  byId('source-library').hidden = view !== 'library';
+  byId('source-detail-pane').hidden = view !== 'detail';
+  byId('source-count').hidden = view !== 'library';
+  byId('sources-heading').textContent = view === 'library' ? '数据源' : '数据准备';
+}
+
+async function returnToLibrary() {
+  if (state.busy) return;
+  if (profileDrafts.size && !await showConfirmDialog({
+    title:'放弃未保存的语义修改？', message:'返回数据源列表将丢弃未保存的修改。', confirmText:'放弃修改并返回', danger:true, trigger:byId('source-back'),
+  })) return;
+  state.serial += 1; state.selected = null; state.detail = null;
+  state.profileData = null; state.profileSourceId = null; state.profileTable = null;
+  profileDrafts.clear(); closeFieldInspector(); syncProfileDraftControls();
+  setWorkspaceView('library'); renderList(); byId('source-search').focus();
+}
+
+function closeFieldInspector() {
+  state.inspector = null;
+  byId('field-inspector').hidden = true;
+  byId('field-inspector-content').replaceChildren();
+}
+
+function syncFieldInspector() {
+  if (!state.inspector) return;
+  const { row, copies, status } = state.inspector;
+  if (!row.isConnected) { closeFieldInspector(); return; }
+  for (const [original, copy] of copies) {
+    if (copy.value !== original.value) copy.value = original.value;
+    copy.disabled = original.disabled || state.busy;
+  }
+  status.textContent = row.querySelector('.profile-status').textContent + ' · ' + row.querySelector('.profile-confidence-line small').textContent;
+}
+
+function openFieldInspector(row, field) {
+  if (state.busy || !row.isConnected) return;
+  const content = byId('field-inspector-content');
+  const heading = el('h2','',field.name);
+  const type = el('p','form-hint',field.storage_type || '—');
+  const status = el('p','field-inspector-status');
+  content.replaceChildren(heading,type,status);
+  const copies = [];
+  for (const [selector, labelText] of [['.profile-role','字段角色'],['.profile-unit','单位'],['.profile-aggregation','聚合方式']]) {
+    const original = row.querySelector(selector);
+    const copy = original.cloneNode(true);
+    const wrapper = el('label','field-editor-control');
+    wrapper.append(el('span','',labelText),copy);
+    copy.value = original.value;
+    copy.addEventListener(selector === '.profile-unit' ? 'input' : 'change', () => {
+      if (state.busy || !row.isConnected) return;
+      original.value = copy.value;
+      original.dispatchEvent(new Event(selector === '.profile-unit' ? 'input' : 'change', {bubbles:true}));
+      syncFieldInspector();
+    });
+    content.append(wrapper); copies.push([original,copy]);
+  }
+  const evidence = field.semantic?.evidence || [];
+  if (evidence.length) {
+    content.append(el('h3','','规则识别依据'));
+    const list = el('ul','field-evidence');
+    evidence.forEach(value => list.append(el('li','',value)));
+    content.append(list);
+  }
+  const quality = el('dl','field-quality-details');
+  for (const [labelText,value] of [['非空',field.non_null_count],['空值',field.null_count],['唯一值',field.distinct_count]]) {
+    if (value !== undefined && value !== null) quality.append(el('dt','',labelText),el('dd','',fmt(value)));
+  }
+  content.append(quality);
+  state.inspector = {row,copies,status};
+  byId('field-inspector').hidden = false;
+  syncFieldInspector();
+  byId('field-inspector-close').focus();
 }
 
 function renderTableList(tables, active) {
@@ -266,11 +368,15 @@ function renderProfile(profile, tableName) {
   syncProfileDraftControls();
 
   const table = (profile.tables || []).find((item) => item.name === tableName);
+  closeFieldInspector();
   const body = byId('profile-fields').querySelector('tbody');
-  body.replaceChildren();
+  const qualityBody = byId('quality-fields').querySelector('tbody');
+  body.replaceChildren(); qualityBody.replaceChildren();
+  byId('profile-quality-status').textContent = '';
 
   if (!table) {
     byId('profile-summary').textContent = '当前数据表暂无可用画像。';
+    byId('profile-quality-status').textContent = '当前数据表暂无可用画像。';
     byId('profile-metrics').replaceChildren();
     syncProfileDraftSummary();
     byId('profile-empty').hidden = false;
@@ -299,6 +405,7 @@ function renderProfile(profile, tableName) {
   );
 
   byId('profile-empty').hidden = fields.length > 0;
+  if (!fields.length) byId('profile-quality-status').textContent = '当前数据表没有可分析字段。';
   if (!fields.length) return;
 
   for (const field of fields) {
@@ -345,6 +452,9 @@ function renderProfile(profile, tableName) {
       distinctCell.append(el('small', 'profile-subvalue', `唯一率 ${(field.distinct_ratio * 100).toFixed(1)}%`));
     }
 
+    const qualityRow = el('tr');
+    qualityRow.append(...[nameCell,typeCell,nonNullCell,missingCell,distinctCell].map(cell=>cell.cloneNode(true)));
+    qualityBody.append(qualityRow);
     const roleCell = el('td');
     const roleSelect = el('select', 'profile-role');
     roleSelect.setAttribute('aria-label', `${field.name} 字段角色`);
@@ -447,6 +557,7 @@ function renderProfile(profile, tableName) {
       statusNode.textContent = '待保存';
       statusNode.className = 'profile-status draft';
       statusNode.title = '当前字段修改尚未保存';
+      syncFieldInspector();
       if (confirmButton && roleConfirmed) {
         confirmButton.textContent = '待保存';
         confirmButton.disabled = true;
@@ -472,6 +583,11 @@ function renderProfile(profile, tableName) {
     });
     unit.addEventListener('input', markDirty);
 
+    const detailCell = el('td');
+    const detailButton = el('button','field-open icon-btn','›');
+    detailButton.type = 'button'; detailButton.setAttribute('aria-label', field.name+' 字段详情');
+    detailButton.addEventListener('click',()=>openFieldInspector(row,field));
+    detailCell.append(detailButton);
     row.append(
       nameCell,
       typeCell,
@@ -481,7 +597,7 @@ function renderProfile(profile, tableName) {
       roleCell,
       confidenceCell,
       unitCell,
-      aggregationCell
+      aggregationCell, detailCell
     );
     body.append(row);
   }
@@ -495,6 +611,7 @@ async function loadProfile(id, tableName, ticket) {
   } catch (error) {
     if (ticket !== state.serial) return;
     byId('profile-summary').textContent = '数据画像读取失败';
+    byId('profile-quality-status').textContent = error.message;
     byId('profile-metrics').replaceChildren();
     byId('profile-fields').querySelector('tbody').replaceChildren();
     byId('profile-pending').textContent = '';
@@ -504,6 +621,9 @@ async function loadProfile(id, tableName, ticket) {
 }
 
 async function preview() {
+  closeFieldInspector();
+  byId('quality-fields').querySelector('tbody').replaceChildren();
+  byId('profile-quality-status').textContent = '正在读取画像…';
   const id = state.selected;
   const table = byId('source-table').value;
   const ticket = ++state.serial;
@@ -541,7 +661,7 @@ async function preview() {
     );
 
     const headRow = el('tr');
-    headRow.append(...p.columns.map((c) => el('th', '', c.name)));
+    headRow.append(...p.columns.map(c => { const th = el('th',''); th.append(el('span','',c.name),el('small','preview-column-type',c.declared_type || c.type || '未知类型')); return th; }));
     byId('source-preview').querySelector('thead').append(headRow);
     byId('source-preview').querySelector('tbody').replaceChildren(
       ...p.rows.map((r) => {
@@ -577,15 +697,19 @@ async function selectSource(id, trigger = null) {
       danger: true,
       trigger,
     });
-    if (!proceed || state.busy) return;
+    if (!proceed || state.busy) { byId('source-switch').value = state.selected || ''; return; }
   }
 
   if (state.selected !== id) {
+    setActiveTab('preview');
     profileDrafts.clear();
     state.profileData = null;
     state.profileSourceId = null;
     state.profileTable = null;
   }
+  closeFieldInspector();
+  byId('source-actions-menu').open = false;
+  setWorkspaceView('detail');
   state.selected = id;
   state.detail = null;
   const ticket = ++state.serial;
@@ -639,7 +763,7 @@ async function selectSource(id, trigger = null) {
     byId('edit-name').value = data.name;
     const archiveText = data.archived ? '恢复' : '归档';
     byId('source-archive').textContent = archiveText;
-    byId('manage-archive-btn').textContent = archiveText;
+
 
     byId('source-table').replaceChildren(
       ...data.tables.map((t) => {
@@ -671,11 +795,11 @@ async function refresh(id = state.selected) {
   renderList();
   const wantedId = state.selected && state.selected !== initialSelected ? state.selected : id;
   const source = state.sources.find((s) => s.id === wantedId)
-    || state.sources.find((s) => !s.archived)
-    || state.sources[0];
+    ;
   if (source) {
     await selectSource(source.id);
   } else {
+    setWorkspaceView('library');
     state.selected = null;
     state.detail = null;
     state.serial += 1;
@@ -690,6 +814,7 @@ async function refresh(id = state.selected) {
     byId('detail-empty-title').textContent = '选择一个数据源';
     byId('detail-empty-desc').textContent = '从左侧选择已导入的数据源查看字段画像、确认分析语义或浏览表数据；尚未导入时可点击「导入数据源」。';
     syncProfileDraftControls();
+    renderList();
   }
 }
 
@@ -937,7 +1062,7 @@ async function updateSource(changes) {
   byId('edit-name').value = nextName;
   const archiveText = nextArchived ? '恢复' : '归档';
   byId('source-archive').textContent = archiveText;
-  byId('manage-archive-btn').textContent = archiveText;
+
   renderList();
 
   try {
@@ -952,14 +1077,14 @@ async function updateSource(changes) {
 
 byId('source-edit').addEventListener('submit', (event) => {
   event.preventDefault();
-  void updateSource({ name: byId('edit-name').value.trim() });
+  void updateSource({ name: byId('edit-name').value.trim() }).then(()=>{ if (state.detail?.name === byId('edit-name').value.trim()) byId('panel-manage').close(); });
 });
 
 const handleArchiveToggle = () => {
   if (state.detail) void updateSource({ archived: !state.detail.archived });
 };
 byId('source-archive').addEventListener('click', handleArchiveToggle);
-byId('manage-archive-btn').addEventListener('click', handleArchiveToggle);
+
 
 // Delete Dialog
 function deleteStat(label, value, detailText = '') {
@@ -1056,6 +1181,7 @@ async function confirmDeleteSource() {
     state.selected = null;
     state.detail = null;
     state.serial += 1;
+    setWorkspaceView('library');
 
     try {
       await refresh('');
@@ -1103,7 +1229,7 @@ function closeExportDialog() {
 }
 
 byId('source-export').addEventListener('click', (e) => openExportDialog(e.currentTarget));
-byId('manage-export-btn').addEventListener('click', (e) => openExportDialog(e.currentTarget));
+
 byId('source-export-close').addEventListener('click', closeExportDialog);
 byId('source-export-cancel').addEventListener('click', closeExportDialog);
 exportDialog.addEventListener('cancel', (event) => {
@@ -1182,10 +1308,7 @@ byId('source-delete').addEventListener('click', (e) => {
   lastDeleteTrigger = e.currentTarget;
   void openDeleteDialog(lastDeleteTrigger);
 });
-byId('manage-delete-btn').addEventListener('click', (e) => {
-  lastDeleteTrigger = e.currentTarget;
-  void openDeleteDialog(lastDeleteTrigger);
-});
+
 byId('source-delete-confirm').addEventListener('click', () => void confirmDeleteSource());
 byId('source-delete-cancel').addEventListener('click', () => {
   if (!state.busy) byId('source-delete-dialog').close();
@@ -1208,7 +1331,33 @@ byId('source-delete-dialog').addEventListener('close', () => {
 
 byId('sources-tab-semantics').addEventListener('click', () => setActiveTab('semantics'));
 byId('sources-tab-preview').addEventListener('click', () => setActiveTab('preview'));
-byId('sources-tab-manage').addEventListener('click', () => setActiveTab('manage'));
+byId('sources-tab-profile').addEventListener('click', () => setActiveTab('profile'));
+byId('sources-tab-manage').addEventListener('click', () => {
+  if (!state.busy && state.detail) byId('panel-manage').showModal();
+});
+byId('rename-close').addEventListener('click', () => { if (!state.busy) byId('panel-manage').close(); });
+byId('panel-manage').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
+byId('field-inspector-close').addEventListener('click', () => {
+  const button = state.inspector?.row.querySelector('.field-open');
+  closeFieldInspector(); button?.focus();
+});
+byId('source-back').addEventListener('click', () => void returnToLibrary());
+byId('source-switch').addEventListener('change', () => {
+  if (!state.busy) void selectSource(byId('source-switch').value, byId('source-switch'));
+});
+byId('library-active').addEventListener('click', () => setLibraryFilter('active'));
+byId('library-archived').addEventListener('click', () => setLibraryFilter('archived'));
+document.addEventListener('click', event => {
+  for (const menu of document.querySelectorAll('.source-row-menu[open], #source-actions-menu[open]')) {
+    if (!menu.contains(event.target) && !document.querySelector('dialog[open]')) menu.open = false;
+  }
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  for (const menu of document.querySelectorAll('.source-row-menu[open], #source-actions-menu[open]')) {
+    menu.open = false; menu.querySelector('summary')?.focus();
+  }
+});
 
 byId('source-table').addEventListener('change', () => void preview());
 byId('profile-save').addEventListener('click', () => void saveProfileSemantics());
@@ -1220,4 +1369,5 @@ byId('source-search').addEventListener('input', renderList);
 // Ensure ApiError doesn't cause unused warning if needed
 void ApiError;
 
+setActiveTab('preview');
 refresh().catch((e) => message('加载失败：' + e.message, 'error'));
