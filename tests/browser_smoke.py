@@ -1,3 +1,4 @@
+import re
 """Exercise the real browser + FastAPI/SQLite with a deterministic model stub."""
 import base64
 import io
@@ -157,12 +158,21 @@ def run():
                 expect(page.locator('.session-link')).to_have_count(4)
 
                 # Collapse & expand sidebar
+                expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
                 page.locator('#sidebar-collapse-btn').click()
+                expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','false')
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 52) < 1.5
                 page.locator('#sidebar-collapse-btn').click()
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 252) < 1.5
+                expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
+                group = page.locator('.sidebar-group[data-group-key="datasets"]')
+                toggle = group.locator('.sidebar-group-toggle')
+                for _ in range(2):
+                    before = toggle.get_attribute('aria-expanded')
+                    toggle.click()
+                    expect(toggle).to_have_attribute('aria-expanded', 'false' if before == 'true' else 'true')
 
                 # 2. Verify migrated secondary pages share DataLens 2.0 unified shell & single-scroll layout
                 page.set_viewport_size({'width': 1536, 'height': 600})
@@ -400,6 +410,35 @@ def run():
                     assert attrs['sidebar'] == expected_sidebar, (w, attrs)
                     assert attrs['mode'] == expected_mode, (w, attrs)
                     assert attrs['ox'] <= 0, (w, attrs)
+
+                # F4.2: docked splitter supports keyboard and captured pointer; only final width persists.
+                page.set_viewport_size({'width': 1440, 'height': 900})
+                splitter = page.locator('#inspector-resizer')
+                expect(splitter).to_be_visible()
+                expect(page.locator('#toggle-inspector-btn')).to_have_attribute('aria-expanded','true')
+                original_width = int(splitter.get_attribute('aria-valuenow'))
+                original_pref = page.evaluate("localStorage.getItem('datalens:v2:inspector-width')")
+                splitter.focus()
+                splitter.press('Home')
+                expect(splitter).to_have_attribute('aria-valuenow','420')
+                splitter.press('ArrowLeft')
+                expect(splitter).to_have_attribute('aria-valuenow','436')
+                assert page.evaluate("localStorage.getItem('datalens:v2:inspector-width')") == '436'
+                page.wait_for_timeout(250)
+                rect = splitter.bounding_box()
+                x, y = rect['x']+rect['width']/2, rect['y']+rect['height']/2
+                page.mouse.move(x,y)
+                page.mouse.down()
+                page.mouse.move(x-48,y,steps=5)
+                expect(splitter).to_have_class(re.compile('is-dragging'))
+                assert page.evaluate("localStorage.getItem('datalens:v2:inspector-width')") == '436'
+                page.mouse.up()
+                expect(splitter).not_to_have_class(re.compile('is-dragging'))
+                assert int(page.evaluate("localStorage.getItem('datalens:v2:inspector-width')")) > 436
+                page.evaluate("([w,p])=>{if(p===null)localStorage.removeItem('datalens:v2:inspector-width');else localStorage.setItem('datalens:v2:inspector-width',p)}", [original_width,original_pref])
+                # Return to the mobile sheet for the existing mutual-exclusion checks.
+                page.set_viewport_size({'width':390,'height':844})
+                expect(splitter).to_be_hidden()
 
                 # Mutual exclusion on 390x844 mobile
                 expect(page.locator('#inspector-panel')).to_be_visible()

@@ -207,3 +207,11 @@ scope: DataLens / SQL Analyst Agent 2.0 Full-Site Redesign (No-build Native ES M
 - 公共动效 token：按压 100ms（scale .98）、小控件 140ms、菜单 170ms、反馈 180ms、弹窗 210ms。保留原侧栏与面板 180ms 基线。
 - 菜单按上下方锚点进入，最大位移 4px；弹窗最大位移 6px。提示仅淡入，不改变现有两秒关闭语义。菜单和弹窗退出即时执行，不阻塞焦点恢复与业务操作。
 - 不给表格行、流式输出和页面主体添加入场动画；减少动效时取消移动和入场，保留可读状态、焦点轮廓及颜色反馈。
+
+### F4.2 导航与空间过渡
+
+参考 Kites Motion Page Transitions 和 [Sidebar that collapses when you drag it](https://kitesmotion.com/a/sidebar-that-collapses-when-you-drag-it-319896) 的空间关系、跟手与可中断原则，不引入拖拽折叠左侧栏、弹簧吸附或全页转场。
+- 左侧栏保留原宽度规则、固定壳层及持久化偏好；折叠按钮语义随实际状态同步。数据集及会话分组只在主动展开时短距离淡入，刷新列表不重复播放。
+- 分析面板入场 210ms / 8px；关闭即时。窄屏抽屉与分析面板仍互斥，移动端遮罩轻量淡入。
+- 分析面板分隔器每帧至多一次拖动更新，结束时持久化；取消、失去捕获、窗口失焦或切换 sheet 时结束拖动。拖动期间暂停图表观察器的重绘，结束后刷新图表。
+- 分隔器可键盘操作：左右方向键 16px，Shift 加速 48px，Home/End 到达允许边界。ARIA 数值反映当前有效宽度。减少动效时取消新增入场效果，不影响操作。
