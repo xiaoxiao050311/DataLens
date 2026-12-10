@@ -648,3 +648,18 @@
     .app-shell[data-drawer-open="true"] .sidebar-backdrop { animation: none !important; }
   }
 }
+
+/* Phase 4 — same-origin document navigation, without changing the MPA lifecycle. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  :is(.app-main, .page-main) { view-transition-name: dl-page-content; }
+  ::view-transition-group(*) {
+    animation-duration: 140ms;
+    animation-timing-function: ease-out;
+  }
+  ::view-transition-group(root), ::view-transition-new(root) { animation: none; }
+  ::view-transition-old(root) { display: none; }
+  @media (min-width: 769px) {
+    .app-sidebar { view-transition-name: dl-page-sidebar; }
+  }
+}

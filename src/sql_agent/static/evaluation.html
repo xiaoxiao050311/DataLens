@@ -8,9 +8,10 @@
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.6">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.7">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.7">
   <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.7">
+  <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
     "imports": {
@@ -40,6 +41,7 @@
 </head>
 <body class="page-evaluation">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
+    <script src="/static/js/core/navigation-init.js?v=2.0.0"></script>
     <aside id="sidebar" class="app-sidebar" aria-label="主导航">
       <div class="sidebar-header">
         <a id="analysis-link" class="sidebar-brand" href="/#analysis" aria-label="DataLens 首页">
