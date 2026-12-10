@@ -450,6 +450,7 @@ def run():
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source-name')).to_have_text('SQLite 关联数据')
                 page.goto(url+'/evaluation')
+                page.locator('#eval-new').click()
                 assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth')=='1180px'
                 page.locator('#eval-source-switch').click()
                 expect(page.locator('#eval-source-menu')).to_contain_text('SQLite 关联数据')
@@ -486,6 +487,7 @@ def run():
                 expect(page.locator('.answer-content')).to_contain_text('总量为 11')
                 expect(page.locator('#question')).to_be_disabled()
                 page.goto(url+'/evaluation')
+                page.locator('#eval-new').click()
                 page.locator('#eval-source-switch').click()
                 page.locator('#eval-source-menu button').filter(has_text='库存表（已永久删除）').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('原数据源已永久删除')
@@ -525,6 +527,7 @@ def run():
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source-name')).to_have_text('恢复质量数据')
                 page.goto(url+'/evaluation')
+                page.locator('#eval-new').click()
                 page.locator('#eval-source-switch').click()
                 expect(page.locator('#eval-source-menu')).to_contain_text('恢复质量数据')
                 # E9: archive preserves access to existing test sets without enabling a run.
@@ -537,6 +540,7 @@ def run():
                 assert created.ok,created.text()
                 assert page.request.put(url+'/api/sources/'+recovered_id,data={'archived':True}).ok
                 page.reload()
+                page.locator('#eval-new').click()
                 page.locator('#eval-source-switch').click()
                 page.locator('#eval-source-menu button').filter(has_text='恢复质量数据（已归档）').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('数据源已归档')
@@ -547,6 +551,7 @@ def run():
                 expect(page.locator('#eval-dataset-delete')).to_be_enabled()
                 assert page.request.put(url+'/api/sources/'+recovered_id,data={'archived':False}).ok
                 page.reload()
+                page.locator('#eval-new').click()
                 page.locator('#eval-source-switch').click()
                 page.locator('#eval-source-menu button').filter(has_text='恢复质量数据').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('恢复质量数据')

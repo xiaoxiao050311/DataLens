@@ -9,6 +9,7 @@ const pageShell = mountPageShell({
 createEvaluationController({
   document,
   window,
+  workbench: true,
   fetch: (...args) => fetch(...args),
   showConfirmDialog,
   setInterval: (...args) => setInterval(...args),
