@@ -81,6 +81,14 @@ def run():
                 page.goto(url+'/sources')
                 expect(page.locator('#source-library')).to_be_visible()
                 expect(page.locator('#source-detail-pane')).to_be_hidden()
+                # Asset library is centered at desktop sizes and remains within the viewport.
+                for width,height in [(1920,1080),(1440,900),(1280,800),(390,844)]:
+                    page.set_viewport_size({'width':width,'height':height})
+                    frame=page.locator('.page-inner')
+                    assert frame.evaluate("(el)=>getComputedStyle(el).maxWidth")=='1180px'
+                    assert frame.evaluate("(el)=>{const r=el.getBoundingClientRect(),p=el.parentElement;const left=r.left-p.getBoundingClientRect().left-p.clientLeft;return Math.abs(left-(p.clientWidth-r.width-left))<=2}")
+                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+                page.set_viewport_size({'width':1440,'height':900})
                 expect(page.locator('#source-empty')).to_be_visible()
                 expect(page.locator('#source-list .source-item')).to_have_count(0)
                 page.locator('#open-import-dialog').click()
@@ -165,6 +173,7 @@ def run():
                 expect(page.locator('#source-library')).to_be_hidden()
                 expect(page.locator('#panel-preview')).to_be_visible()
                 expect(page.locator('#sources-tab-preview')).to_have_attribute('aria-selected','true')
+                assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth')=='none'
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source-name')).to_have_text('库存表')
                 expect(page.locator('#analysis-suggestions')).to_be_visible()
@@ -368,6 +377,21 @@ def run():
                 expect(page.locator('#profile-pending')).not_to_contain_text('1 个待确认')
                 expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
                 expect(page.locator('#profile-save')).to_have_text('保存 1 项修改')
+                # Returning to the library or switching sources must not silently discard drafts.
+                page.locator('#source-back').click()
+                confirm=page.locator('dialog[open]')
+                expect(confirm).to_contain_text('放弃未保存的语义修改')
+                confirm.get_by_role('button',name='取消',exact=True).click()
+                expect(page.locator('#source-detail-pane')).to_be_visible()
+                expect(segment_row.locator('.profile-status')).to_have_text('待保存')
+                current_source=page.locator('#source-switch').input_value()
+                page.locator('#source-switch').select_option(label='库存表')
+                confirm=page.locator('dialog[open]')
+                expect(confirm).to_contain_text('放弃未保存的语义修改')
+                confirm.get_by_role('button',name='取消',exact=True).click()
+                expect(page.locator('#source-switch')).to_have_value(current_source)
+                expect(segment_row.locator('.profile-role')).to_have_value('dimension')
+                expect(page.locator('#profile-save')).to_be_enabled()
                 dialogs=[]
                 def dismiss_beforeunload(dialog):
                     dialogs.append(dialog.type)
@@ -381,6 +405,20 @@ def run():
                 expect(page.locator('#source-preview tbody tr')).to_have_count(1)
                 expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
                 expect(page.locator('#profile-save')).to_have_text('保存 1 项修改')
+                expect(page.locator('#profile-save')).to_be_enabled()
+                # Profile errors must preserve drafts but prevent saving against an unloaded table.
+                profile_route='**/api/sources/*/profile'
+                page.route(profile_route, lambda route: route.abort())
+                page.locator('#source-refresh').click()
+                expect(page.locator('#profile-summary')).to_have_text('数据画像读取失败')
+                expect(page.locator('#profile-save')).to_be_disabled()
+                expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
+                expect(page.locator('#source-table')).to_have_value('Summary')
+                page.unroute(profile_route)
+                page.locator('#source-refresh').click()
+                expect(page.locator('#profile-save')).to_be_enabled()
+                expect(page.locator('#source-table')).to_have_value('Summary')
+                expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
                 page.locator('#source-table').select_option('Event_Log')
                 segment_row=page.locator('#profile-fields tbody tr').filter(has_text='segment')
                 expect(segment_row.locator('.profile-role')).to_have_value('dimension')
@@ -412,6 +450,7 @@ def run():
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source-name')).to_have_text('SQLite 关联数据')
                 page.goto(url+'/evaluation')
+                assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth')=='1180px'
                 page.locator('#eval-source-switch').click()
                 expect(page.locator('#eval-source-menu')).to_contain_text('SQLite 关联数据')
                 # E7: delete only the managed inventory source; retained conversation and test set remain readable.
