@@ -70,7 +70,8 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 12px 24px 20px;
+    padding: 12px var(--chat-inline-padding, 24px) 20px;
+    scrollbar-gutter: stable both-edges;
   }
 
   .chat-inner {
@@ -108,11 +109,15 @@
     width: 44px;
     height: 44px;
     border-radius: var(--radius-lg);
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: transparent;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .chat-empty-brand > .brand-mark-svg {
+    width: 42px;
+    height: 42px;
   }
 
   .chat-empty h2 {
@@ -226,12 +231,22 @@
   }
 
   .assistant-brand {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 8px;
     font-size: 14px;
     font-weight: 650;
     color: var(--ink-primary);
+  }
+
+  .assistant-brand > .brand-mark-svg {
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    inset-inline-end: calc(100% + 4px);
+    top: 50%;
+    transform: translateY(-50%);
   }
 
   .assistant-meta-actions {
@@ -283,7 +298,7 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    padding-left: 28px;
+    padding-left: 0;
     font-size: 15px;
     line-height: 1.68;
     color: var(--ink-secondary);
@@ -394,7 +409,7 @@
 
   /* Inline Evidence Artifact Bar */
   .evidence-bar {
-    margin-left: 28px;
+    margin-left: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -427,7 +442,7 @@
   }
 
   .turn-actions {
-    margin-left: 28px;
+    margin-left: 0;
     display: flex;
     align-items: center;
     gap: 4px;
@@ -472,7 +487,7 @@
   /* Floating Composer */
   .composer-area {
     flex: none;
-    padding: 8px 24px 16px;
+    padding: 8px calc(var(--chat-inline-padding, 24px) + var(--chat-scroll-gutter, 0px)) 16px;
     background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, #ffffff 22%);
   }
 
@@ -1217,11 +1232,18 @@
     }
 
     .chat-scroll {
-      padding: 12px 14px 16px;
+      --chat-inline-padding: 20px;
+      padding: 12px var(--chat-inline-padding) 16px;
     }
 
     .composer-area {
-      padding: 8px 14px 12px;
+      --chat-inline-padding: 20px;
+      padding: 8px calc(var(--chat-inline-padding) + var(--chat-scroll-gutter, 0px)) 12px;
+    }
+
+    .assistant-brand > .brand-mark-svg {
+      width: 16px;
+      height: 16px;
     }
 
     .suggestion-grid {

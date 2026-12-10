@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>AI 数据分析 · DataLens</title>
+  <link rel="icon" type="image/png" href="/static/icons/datalens-logo.png?v=1">
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.4">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.5">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.4">
-  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.7">
+  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.8">
   <script type="importmap">
   {
     "imports": {
@@ -23,12 +24,12 @@
       "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.0",
       "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
       "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
-      "@components/icons": "/static/js/components/icons.js?v=2.0.0",
+      "@components/icons": "/static/js/components/icons.js?v=2.0.1",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.4",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.5",
       "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
       "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.4",
-      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.4",
+      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.5",
       "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.1"
     }
   }
@@ -36,14 +37,14 @@
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.0"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.2"></script>
-  <script type="module" src="/static/js/pages/workspace.js?v=2.0.8"></script>
+  <script type="module" src="/static/js/pages/workspace.js?v=2.0.9"></script>
 </head>
 <body class="page-workspace">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-inspector-mode="docked" data-inspector-open="false" data-drawer-open="false">
     <aside id="sidebar" class="app-sidebar" aria-label="主导航">
       <div class="sidebar-header">
         <a id="analysis-link" class="sidebar-brand" href="#analysis" aria-label="DataLens 首页" aria-current="page">
-          <svg class="brand-mark-svg" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.0#icon-brand"></use></svg>
+          <img class="brand-mark-svg" src="/static/icons/datalens-logo.png?v=1" alt="" aria-hidden="true" width="20" height="20">
           <span class="sidebar-brand-text">DataLens</span>
         </a>
         <div class="sidebar-header-actions">
@@ -108,7 +109,7 @@
           <div class="chat-inner">
             <div id="chat-empty" class="chat-empty">
               <div class="chat-empty-brand" aria-hidden="true">
-                <svg class="brand-mark-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round"><path d="M5 20v-7M12 20V4M19 20v-11" stroke-width="2.4"/></svg>
+                <img class="brand-mark-svg" src="/static/icons/datalens-logo.png?v=1" alt="" aria-hidden="true" width="42" height="42">
               </div>
               <h2>今天想分析什么？</h2>
               <p id="chat-empty-description" hidden></p>

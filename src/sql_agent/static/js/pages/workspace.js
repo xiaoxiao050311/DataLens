@@ -174,7 +174,7 @@ export class WorkspaceApp {
       this.syncJumpLatest();
     });
     if (typeof ResizeObserver === 'function' && chatScroll) {
-      this.chatSizeObserver = new ResizeObserver(() => this.syncJumpLatest());
+      this.chatSizeObserver = new ResizeObserver(() => { this.syncComposerGutter(); this.syncJumpLatest(); });
       this.chatSizeObserver.observe(chatScroll);
       const inner = chatScroll.querySelector('.chat-inner');
       if (inner) this.chatSizeObserver.observe(inner);
@@ -262,7 +262,17 @@ export class WorkspaceApp {
     if (input && send) send.disabled = Boolean(input.disabled || this.busy || this.modelCatalogStore.isBusy() || !input.value.trim());
   }
 
+  syncComposerGutter() {
+    const scroll = byId('chat-scroll');
+    const composer = document.querySelector('.composer-area');
+    if (!scroll || !composer) return;
+    const gutter = CSS.supports('scrollbar-gutter', 'stable both-edges') ? Math.max(0, (scroll.offsetWidth - scroll.clientWidth) / 2) : 0;
+    const value = `${gutter}px`;
+    if (composer.style.getPropertyValue('--chat-scroll-gutter') !== value) composer.style.setProperty('--chat-scroll-gutter', value);
+  }
+
   resizeComposer() {
+    this.syncComposerGutter();
     const input = byId('question');
     if (!input) return;
     input.style.height = 'auto';
