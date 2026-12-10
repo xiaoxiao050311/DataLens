@@ -14,13 +14,17 @@ export function bindComposerPicker(trigger, menu, onOpen) {
       const viewport=window.visualViewport;
       const left=(viewport?.offsetLeft||0)+8, right=(viewport?.offsetLeft||0)+(viewport?.width||window.innerWidth)-8;
       const top=(viewport?.offsetTop||0)+8;
-      const rect=trigger.getBoundingClientRect();
+      const rect=trigger.getBoundingClientRect(),parent=menu.offsetParent.getBoundingClientRect();
+      const bottom=(viewport?.offsetTop||0)+(viewport?.height||window.innerHeight)-8;
+      const overlay=rect.top-top-8<64;
       menu.style.maxWidth=Math.max(0,right-left)+'px';
-      menu.style.maxHeight=Math.max(0,Math.min(320,rect.top-top-8))+'px';
-      menu.style.translate='none';
-      const bounds=menu.getBoundingClientRect();
-      const dx=Math.max(left,Math.min(bounds.left,right-bounds.width))-bounds.left;
-      if(dx)menu.style.translate=dx+'px 0';
+      menu.style.maxHeight=Math.max(0,Math.min(320,overlay?bottom-top:rect.top-top-8))+'px';
+      menu.style.right='auto';
+      const width=menu.offsetWidth;
+      const preferred=trigger.closest('.source-picker')?rect.left:rect.right-width;
+      menu.style.left=(Math.max(left,Math.min(preferred,right-width))-parent.left)+'px';
+      menu.style.bottom=overlay?'auto':'';
+      menu.style.top=overlay?(top-parent.top)+'px':'';
     }
   };
   const dismissOutside = (event) => {

@@ -73,7 +73,8 @@ function enhance(select){
     // Extremely short visual viewports use a bounded overlay instead of a clipped menu.
     const overlay=available<48;
     const maxHeight=Math.max(0,Math.min(280,overlay?bottomEdge-topEdge:available));
-    Object.assign(menu.style,{width:width+'px',left:Math.max(leftEdge,Math.min(rect.left,rightEdge-width))+'px',maxHeight:maxHeight+'px',top:(overlay?topEdge:upward?Math.max(topEdge,rect.top-5-Math.min(menu.scrollHeight,maxHeight)):Math.max(topEdge,rect.bottom+5))+'px',bottom:'auto'});
+    Object.assign(menu.style,{width:width+'px',left:Math.max(leftEdge,Math.min(rect.left,rightEdge-width))+'px',maxHeight:maxHeight+'px',bottom:'auto'});
+    menu.style.top=(overlay?topEdge:upward?Math.max(topEdge,rect.top-5-menu.offsetHeight):Math.max(topEdge,rect.bottom+5))+'px';
     menu.dataset.placement=upward?'above':'below';
     current={button,menu,items,index:-1};
     button.setAttribute('aria-expanded','true');button.setAttribute('aria-controls',menu.id);

@@ -1263,3 +1263,16 @@
   :is(.status-pill,.mini-status,.timeline-status) { font-size:var(--text-status); }
   @media(max-width:768px) { .eval-line-tabs { gap:var(--tab-gap-compact); overflow-x:auto; } }
 }
+
+@layer pages {
+  .eval-line-tabs button { flex:none; }
+  .eval-library-toolbar,.eval-history-filters,.filter-row,.case-option-main { min-width:0; }
+  .case-option-main strong { white-space:normal; overflow-wrap:anywhere; }
+  .eval-history-table-wrap,.detail-evidence-grid .table-scroll { max-width:100%; overscroll-behavior-inline:contain; }
+  @media(max-width:480px) {
+    .eval-library-toolbar > .dl-select,.eval-history-filters > .dl-select { max-width:100%; }
+    .eval-library-toolbar input { width:100%; }
+    .eval-attack-select { grid-template-columns:minmax(0,1fr) auto; }
+    .eval-attack-time { grid-column:1/-1; }
+  }
+}

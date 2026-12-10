@@ -619,3 +619,21 @@
   .settings-modal-foot { padding:var(--dialog-foot-padding); }
   @media(max-width:768px) { .settings-line-tabs { gap:var(--tab-gap-compact); } }
 }
+
+@layer pages {
+  .provider-title-line h2,.settings-runtime-value,.configured-model-name { overflow-wrap:anywhere; min-width:0; }
+  .settings-line-tabs .segmented-tab { flex:none; }
+  .settings-action-buttons,.discovery-toolbar { min-width:0; max-width:100%; }
+  .discovery-toolbar .form-input { flex:1; min-width:0; }
+  .discovery-option { min-width:0; }
+  .settings-modal-foot > .form-hint { overflow-wrap:anywhere; }
+  @media(max-width:640px) {
+    .settings-editor-head,.settings-section,.settings-action-bar,.settings-card-section { padding-inline:0; }
+    .settings-create-dialog .settings-action-bar { padding-inline:var(--dialog-inline); }
+    #model-settings-feedback { margin-inline:0; }
+    .settings-create-dialog #model-settings-feedback { margin-inline:var(--dialog-inline); }
+    .discovery-toolbar { flex-wrap:wrap; }
+    .discovery-toolbar .form-input { flex-basis:100%; }
+    .settings-action-buttons > button { white-space:normal; }
+  }
+}

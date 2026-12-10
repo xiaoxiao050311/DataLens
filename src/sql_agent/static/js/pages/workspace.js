@@ -136,7 +136,7 @@ export class WorkspaceApp {
   _bindEvents() {
     const sourceTrigger = byId('chat-source');
     this.setSourcePickerOpen = bindComposerPicker(sourceTrigger, byId('source-menu'));
-    window.addEventListener('resize', () => this.syncLayout());
+    window.addEventListener('resize', () => { this.syncLayout(); this.resizeComposer(); });
 
     byId('open-sidebar')?.addEventListener('click', () => this.setDrawer(true, true));
     byId('sidebar-overlay')?.addEventListener('click', () => this.setDrawer(false, true));
@@ -267,8 +267,9 @@ export class WorkspaceApp {
     if (!input) return;
     input.style.height = 'auto';
     const height = input.scrollHeight;
-    input.style.height = Math.min(height, 150) + 'px';
-    input.style.overflowY = height > 150 ? 'auto' : 'hidden';
+    const maxHeight = Math.min(150, window.innerHeight <= 420 ? Math.min(100, window.innerHeight * .25) : 150);
+    input.style.height = Math.min(height, maxHeight) + 'px';
+    input.style.overflowY = height > maxHeight ? 'auto' : 'hidden';
     this.syncSendAvailability();
     this.syncJumpLatest();
   }

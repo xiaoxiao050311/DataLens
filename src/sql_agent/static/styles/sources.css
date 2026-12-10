@@ -976,3 +976,17 @@
   .profile-status { font-size:var(--text-status); }
   @media(max-width:768px) { .source-library-tabs,.source-tabs-bar .segmented-tabs { gap:var(--tab-gap-compact); } }
 }
+
+@layer pages {
+  .source-context-bar > .dl-select { max-width:100%; min-width:0; }
+  .source-summary-info,.source-summary-title-row,.source-summary-title-row h2 { min-width:0; overflow-wrap:anywhere; }
+  .source-table-meta { flex-wrap:wrap; min-width:0; max-width:100%; }
+  .source-tabs-bar .segmented-tabs { overflow-x:auto; }
+  .source-tabs-bar .segmented-tab { flex:none; }
+  .source-preview-wrap,.profile-table-scroll { max-width:100%; overscroll-behavior-inline:contain; }
+  @media(max-width:640px) {
+    .source-summary-stats { flex-wrap:wrap; }
+    .source-summary-actions > * { max-width:100%; }
+    .source-action-list { max-width:calc(100vw - 32px); }
+  }
+}
