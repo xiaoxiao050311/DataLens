@@ -1203,8 +1203,8 @@
   #eval-results .eval-result-content > .eval-surface { border:0; padding:0; background:transparent; }
   #eval-kpis { border:0; border-bottom:1px solid var(--border-hairline); border-radius:0; }
   #eval-kpis[data-safety="false"] { grid-template-columns:repeat(3,minmax(0,1fr)); }
-  #eval-kpis[data-safety="true"] { grid-template-columns:minmax(0,1fr); }
-  #eval-kpis[data-safety="true"] > .kpi-item:not(#eval-safety-kpi) { display:none; }
+  #eval-kpis[data-safety="true"] { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #eval-kpis[data-safety="true"] > .kpi-item:nth-child(-n+3) { display:none; }
   #eval-results .chart-grid { gap:16px; }
   .eval-history-library .eval-history-empty { padding:56px 12px; }
   @media (max-width:760px) {
@@ -1217,5 +1217,26 @@
     .eval-history-library .eval-history-row > .status-pill { grid-column:2; justify-self:start; }
     #eval-kpis[data-safety="false"] { grid-template-columns:minmax(0,1fr); }
     #eval-config-panel[data-workbench-view="dataset"] .case-option { grid-template-columns:minmax(0,1fr); }
+  }
+}
+
+@layer pages {
+  .eval-safety-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(260px,1fr); gap:20px; min-width:0; align-items:start; }
+  .eval-attack-navigation { display:flex; flex-direction:column; min-width:0; }
+  .eval-attack-select { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:10px; align-items:center; text-align:left; padding:11px 8px; border-bottom:1px solid var(--border-hairline); min-width:0; }
+  .eval-attack-select[aria-pressed="true"] { background:var(--bg-selected-accent); }
+  .eval-attack-name { font-weight:500; overflow-wrap:anywhere; }
+  .eval-attack-time { color:var(--ink-muted); font-size:12px; font-variant-numeric:tabular-nums; }
+  #eval-attack-list { border-left:1px solid var(--border-hairline); padding-left:18px; min-width:0; }
+  #eval-attack-list .attack-item { border:0; padding:0; }
+  #eval-attack-list code { white-space:pre-wrap; overflow-wrap:anywhere; }
+  #eval-case-dialog .form-textarea.mono { background:var(--bg-subtle); min-height:105px; }
+  #eval-detail .detail-evidence-grid { gap:20px; }
+  #eval-detail .detail-evidence-grid .evidence { padding:14px; border:1px solid var(--border-hairline); border-radius:var(--radius-md); }
+  #eval-detail .detail-meta { gap:6px; }
+  @media(max-width:760px) {
+    .eval-safety-workspace { grid-template-columns:minmax(0,1fr); }
+    #eval-attack-list { border-left:0; border-top:1px solid var(--border-hairline); padding:16px 0 0; }
+    #eval-kpis[data-safety="true"] { grid-template-columns:minmax(0,1fr); }
   }
 }

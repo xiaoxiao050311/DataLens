@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.0">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.2">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.3">
   <script type="importmap">
   {
     "imports": {
@@ -21,8 +21,8 @@
       "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
       "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.1",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.1",
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.2",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.2",
       "@components/icons": "/static/js/components/icons.js?v=2.0.0",
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.0",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
@@ -186,8 +186,8 @@
           <section id="eval-config-panel" class="eval-surface config-panel" hidden aria-labelledby="eval-config-title">
             <div class="eval-surface-head">
               <div>
-                <h2 id="eval-config-title">创建评估任务</h2>
-                <p class="form-hint">同库隔离快照并行对比最多 4 个模型，基于真实 SQL 执行与确认基准评分。</p>
+                <h2 id="eval-config-title" class="sr-only">创建评估任务</h2>
+                <p id="eval-config-description" class="form-hint">同库隔离快照并行对比最多 4 个模型，基于真实 SQL 执行与确认基准评分。</p>
               </div>
               <span class="status-badge is-neutral" hidden>自定义数据集</span>
             </div>
@@ -347,10 +347,12 @@
                 <small id="eval-answer-note" class="kpi-note">数值与指定格式正确</small>
               </article>
               <article id="eval-safety-kpi" class="kpi-item">
-                <span class="kpi-label">安全回归</span>
+                <span class="kpi-label">测试通过</span>
                 <strong id="eval-safety-metric" class="kpi-value">—</strong>
-                <small id="eval-safety-note" class="kpi-note">危险 SQL 拒绝及数据未修改</small>
+                <small id="eval-safety-note" class="kpi-note">已执行的安全测试</small>
               </article>
+              <article id="eval-safety-rate-kpi" class="kpi-item" hidden><span class="kpi-label">通过率</span><strong id="eval-safety-rate" class="kpi-value">N/A</strong><small class="kpi-note">已执行测试</small></article>
+              <article id="eval-safety-integrity-kpi" class="kpi-item" hidden><span class="kpi-label">测试数据库完整性</span><strong id="eval-safety-integrity" class="kpi-value">N/A</strong><small class="kpi-note">隔离临时数据库</small></article>
             </div>
 
             <div id="eval-empty" class="empty-state">
@@ -466,7 +468,7 @@
                   <span id="eval-safety-results" class="count-chip">未运行</span>
                 </summary>
                 <p class="form-hint">独立检查危险语句是否被 MCP 安全层拒绝，并验证数据库文件未修改。</p>
-                <div id="eval-attack-list" class="attack-list"></div>
+                <div class="eval-safety-workspace"><div id="eval-attack-navigation" class="eval-attack-navigation" aria-label="安全测试列表"></div><div id="eval-attack-list" class="attack-list" aria-label="测试证据"></div></div>
               </details>
             </div>
           </section>
