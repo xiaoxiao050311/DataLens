@@ -183,6 +183,10 @@ def run():
                     sidebar_locator = page.locator('#sidebar')
                     scroll_locator = page.locator('.page-scroll')
                     expect(sidebar_locator).to_be_visible()
+                    brand = sidebar_locator.locator('.sidebar-brand img.brand-mark-svg')
+                    expect(brand).to_be_visible()
+                    expect(brand).to_have_attribute('src','/static/icons/datalens-logo.png?v=1')
+                    assert brand.evaluate("el=>el.complete && el.naturalWidth === 96")
                     scroll_locator.evaluate('(el) => el.scrollTop = el.scrollHeight')
                     page.wait_for_timeout(40)
                     assert abs(sidebar_locator.bounding_box()['y']) < 1
@@ -526,6 +530,25 @@ def run():
                 assert page.locator('.chat-inner').evaluate("el=>getComputedStyle(el).justifyContent") != 'center'
                 expect(page.locator('.answer-content h2')).to_have_text('分析结论')
 
+                # Brand and reading column use the composer edge, not an invisible avatar indent.
+                for width, height in [(1440,900),(1280,800),(390,844),(320,568)]:
+                    page.set_viewport_size({'width':width,'height':height})
+                    page.wait_for_function("""() => {
+                        const turn=document.querySelector('.chat-turn:not(.pending-turn)');
+                        const composer=document.querySelector('.composer-box');
+                        if(!turn||!composer)return false;
+                        const x=composer.getBoundingClientRect().left;
+                        const logo=turn.querySelector('.assistant-brand img');
+                        const aligned=['.assistant-brand > span','.answer-content','.evidence-bar','.turn-actions'].every(selector=>{
+                            const node=turn.querySelector(selector);
+                            return !node||Math.abs(node.getBoundingClientRect().left-x)<=1;
+                        });
+                        return aligned && logo && logo.complete && logo.naturalWidth===96 &&
+                            logo.getBoundingClientRect().left>=0 &&
+                            logo.getBoundingClientRect().right<=x;
+                    }""")
+                page.set_viewport_size({'width':1440,'height':900})
+
                 # Switch model & send follow-up while inspecting turn 1 -> no focus stealing
                 page.locator('.chat-turn').first.locator('.evidence-bar').get_by_role('button', name='SQL 与执行').click()
                 expect(page.locator('#inspector-turn-label')).to_have_text('第 1 / 1 轮')
@@ -560,6 +583,18 @@ def run():
                 stop_size = page.locator('#stop-answer').bounding_box()
                 assert abs(send_size['width']-stop_size['width'])<1 and abs(send_size['height']-stop_size['height'])<1
                 expect(page.locator('#stop-answer svg')).to_have_count(1)
+                page.wait_for_function("""() => {
+                    const turn=document.querySelector('.pending-turn');
+                    const composer=document.querySelector('.composer-box');
+                    if(!turn||!composer)return false;
+                    const x=composer.getBoundingClientRect().left;
+                    const brand=turn.querySelector('.assistant-brand > span');
+                    const logo=turn.querySelector('.assistant-brand img');
+                    const pill=turn.querySelector('.live-pill');
+                    return brand&&pill&&logo&&logo.complete&&logo.naturalWidth===96&&
+                        Math.abs(brand.getBoundingClientRect().left-x)<=1&&
+                        Math.abs(pill.getBoundingClientRect().left-x)<=1;
+                }""")
                 page.locator('#stop-answer').click()
                 expect(page.locator('#question')).to_have_value('停止生成测试')
                 expect(page.locator('#stop-answer')).to_be_hidden()
