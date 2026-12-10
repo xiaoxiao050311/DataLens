@@ -1,3 +1,4 @@
+import { showFeedback } from '../components/feedback.js?v=2.0.0';
 import { jsonRequest, request } from '@core/api';
 import { ModelCatalogStore } from '@core/model-catalog';
 import { showConfirmDialog } from '@components/confirm-dialog';
@@ -72,10 +73,7 @@ function editingProvider() {
 }
 
 function setFeedback(targetEl, text, tone = '') {
-  if (!targetEl) return;
-  targetEl.textContent = text || '';
-  targetEl.className = 'page-notice' + (tone ? ` is-${tone}` : '');
-  targetEl.hidden = !text;
+  showFeedback(targetEl,text,tone || 'info');
 }
 
 function showEditorMessage(text, tone = '') {
@@ -529,7 +527,9 @@ async function saveProvider() {
 
 function filteredDiscovered() {
   const search = byId('discovery-search').value.toLowerCase().trim();
-  return state.discovered.filter((model) => model.toLowerCase().includes(search));
+  const configured = new Set(parseModels());
+  const matches = state.discovered.filter(model=>model.toLowerCase().includes(search));
+  return [...matches.filter(id=>configured.has(id)),...matches.filter(id=>!configured.has(id))];
 }
 
 function updateDiscoveryButtons() {
@@ -724,12 +724,7 @@ byId('discover-models').addEventListener('click', async () => {
     byId('discovery-error').hidden = true;
     renderDiscovery();
     byId('discovery-panel').showModal();
-    showEditorMessage(
-      state.discovered.length
-        ? `获取到 ${state.discovered.length} 个模型，请勾选需要导入的模型。`
-        : '没有获取到模型，请手动填写。',
-      state.discovered.length ? 'info' : 'warning'
-    );
+    showEditorMessage('');
 
   } catch (error) {
     showEditorMessage(error.message, 'error');

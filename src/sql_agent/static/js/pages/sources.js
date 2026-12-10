@@ -1,3 +1,4 @@
+import { showFeedback } from '../components/feedback.js?v=2.0.0';
 import { ApiError, jsonRequest, request } from '@core/api';
 import { showConfirmDialog } from '@components/confirm-dialog';
 import { mountPageShell } from '@components/page-shell';
@@ -43,7 +44,6 @@ const AGGREGATIONS = {
   count_distinct: '去重计数',
 };
 
-const MESSAGE_STATES = new Set(['info', 'pending', 'success', 'warning', 'error']);
 
 const state = {
   sources: [],
@@ -71,30 +71,8 @@ const pageShell = mountPageShell({
   unsavedMessage: '当前数据源有未保存的字段语义修改，离开页面将丢失这些修改。确定离开吗？',
 });
 
-let messageTimer = null;
-
 function message(text, tone = 'info') {
-  const node = byId('source-message');
-  if (!node) return;
-  if (messageTimer) {
-    window.clearTimeout(messageTimer);
-    messageTimer = null;
-  }
-  node.textContent = text || '';
-  node.hidden = !text;
-  node.className = 'page-notice';
-  if (!text) return;
-  const resolved = MESSAGE_STATES.has(tone) ? tone : 'info';
-  node.classList.add(`is-${resolved}`, resolved);
-  if (resolved === 'success') {
-    messageTimer = window.setTimeout(() => {
-      if (node.textContent === text) {
-        node.hidden = true;
-        node.textContent = '';
-        node.className = 'page-notice';
-      }
-    }, 3200);
-  }
+  showFeedback(byId('source-message'),text,tone);
 }
 
 function syncProfileDraftControls() {
