@@ -153,11 +153,13 @@ function setBusy(value) {
   for (const id of ['source-back','source-switch','library-active','library-archived','sources-tab-manage']) byId(id).disabled = state.busy;
   byId('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy', state.busy);
 
+  byId('rename-close').disabled = state.busy;
+  byId('edit-name').disabled = state.busy;
   for (const button of byId('source-edit').querySelectorAll('button')) {
     button.disabled = state.busy;
   }
   byId('source-delete-confirm').disabled = state.busy || !state.deleteCanProceed;
-  for (const button of document.querySelectorAll('#source-list button, #source-archived-list button, #source-table-list button, .source-row-menu button')) {
+  for (const button of document.querySelectorAll('#source-list button, #source-archived-list button, .source-row-menu button')) {
     button.disabled = state.busy;
   }
   for (const control of byId('profile-fields').querySelectorAll('input, select, button')) {
@@ -257,6 +259,7 @@ async function returnToLibrary() {
   if (profileDrafts.size && !await showConfirmDialog({
     title:'放弃未保存的语义修改？', message:'返回数据源列表将丢弃未保存的修改。', confirmText:'放弃修改并返回', danger:true, trigger:byId('source-back'),
   })) return;
+  if (state.busy) return;
   state.serial += 1; state.selected = null; state.detail = null;
   state.profileData = null; state.profileSourceId = null; state.profileTable = null;
   profileDrafts.clear(); closeFieldInspector(); syncProfileDraftControls();
@@ -264,6 +267,7 @@ async function returnToLibrary() {
 }
 
 function closeFieldInspector() {
+  state.inspector?.row.classList.remove('field-selected');
   state.inspector = null;
   byId('field-inspector').hidden = true;
   byId('field-inspector-content').replaceChildren();
@@ -282,6 +286,7 @@ function syncFieldInspector() {
 
 function openFieldInspector(row, field) {
   if (state.busy || !row.isConnected) return;
+  closeFieldInspector();
   const content = byId('field-inspector-content');
   const heading = el('h2','',field.name);
   const type = el('p','form-hint',field.storage_type || '—');
@@ -315,27 +320,10 @@ function openFieldInspector(row, field) {
   }
   content.append(quality);
   state.inspector = {row,copies,status};
+  row.classList.add('field-selected');
   byId('field-inspector').hidden = false;
   syncFieldInspector();
   byId('field-inspector-close').focus();
-}
-
-function renderTableList(tables, active) {
-  const target = byId('source-table-list');
-  target.replaceChildren(
-    ...tables.map((table) => {
-      const button = el('button', 'source-table-item', table.name);
-      button.type = 'button';
-      button.title = table.original_name || table.name;
-      button.disabled = state.busy;
-      if (table.name === active) button.setAttribute('aria-current', 'true');
-      button.addEventListener('click', () => {
-        byId('source-table').value = table.name;
-        void preview();
-      });
-      return button;
-    })
-  );
 }
 
 function profileMetric(label, value, detail) {
@@ -646,7 +634,6 @@ async function preview() {
     const p = await request(`/api/sources/${encodeURIComponent(id)}/preview?table=${encodeURIComponent(table)}`);
     if (ticket !== state.serial) return;
     byId('table-row-count').textContent = `${fmt(p.row_count)} 行 · ${fmt(p.columns.length)} 列`;
-    if (state.detail) renderTableList(state.detail.tables, table);
 
     byId('source-schema').replaceChildren(
       ...p.columns.map((c) => {
@@ -701,8 +688,8 @@ async function selectSource(id, trigger = null) {
   }
 
   if (state.selected !== id) {
-    setActiveTab('preview');
     profileDrafts.clear();
+    setActiveTab('preview');
     state.profileData = null;
     state.profileSourceId = null;
     state.profileTable = null;
@@ -772,7 +759,6 @@ async function selectSource(id, trigger = null) {
         return opt;
       })
     );
-    renderTableList(data.tables, data.tables[0]?.name);
     byId('detail-body').hidden = false;
     byId('detail-empty').hidden = true;
     await preview();
@@ -793,9 +779,8 @@ async function refresh(id = state.selected) {
   if (seq !== state.refreshSeq) return;
   state.sources = nextSources;
   renderList();
-  const wantedId = state.selected && state.selected !== initialSelected ? state.selected : id;
-  const source = state.sources.find((s) => s.id === wantedId)
-    ;
+  const wantedId = state.selected !== initialSelected ? state.selected : id;
+  const source = state.sources.find((s) => s.id === wantedId);
   if (source) {
     await selectSource(source.id);
   } else {
@@ -807,6 +792,7 @@ async function refresh(id = state.selected) {
     state.profileSourceId = null;
     state.profileTable = null;
     profileDrafts.clear();
+    closeFieldInspector();
     byId('detail-title').textContent = '数据详情';
     byId('detail-body').hidden = true;
     byId('detail-empty').hidden = false;
@@ -1037,7 +1023,8 @@ byId('source-upload').addEventListener('submit', (event) => {
 
 // Update / Archive / Rename
 async function updateSource(changes) {
-  if (state.busy || !state.detail) return;
+  if (state.busy || !state.detail) return false;
+  byId('rename-error').hidden = true;
   const id = state.detail.id;
   setBusy(true);
   message('');
@@ -1046,8 +1033,9 @@ async function updateSource(changes) {
     updated = await jsonRequest('/api/sources/' + encodeURIComponent(id), 'PUT', changes);
   } catch (error) {
     message('更新失败：' + error.message, 'error');
+    if (byId('panel-manage').open) { byId('rename-error').textContent = error.message; byId('rename-error').hidden = false; }
     setBusy(false);
-    return;
+    return false;
   }
 
   const nextName = updated?.name ?? changes.name ?? state.detail.name;
@@ -1073,11 +1061,12 @@ async function updateSource(changes) {
   } finally {
     setBusy(false);
   }
+  return true;
 }
 
 byId('source-edit').addEventListener('submit', (event) => {
   event.preventDefault();
-  void updateSource({ name: byId('edit-name').value.trim() }).then(()=>{ if (state.detail?.name === byId('edit-name').value.trim()) byId('panel-manage').close(); });
+  void updateSource({ name: byId('edit-name').value.trim() }).then(ok => { if (ok && byId('panel-manage').open) byId('panel-manage').close(); });
 });
 
 const handleArchiveToggle = () => {
@@ -1333,7 +1322,7 @@ byId('sources-tab-semantics').addEventListener('click', () => setActiveTab('sema
 byId('sources-tab-preview').addEventListener('click', () => setActiveTab('preview'));
 byId('sources-tab-profile').addEventListener('click', () => setActiveTab('profile'));
 byId('sources-tab-manage').addEventListener('click', () => {
-  if (!state.busy && state.detail) byId('panel-manage').showModal();
+  if (!state.busy && state.detail) { byId('edit-name').value = state.detail.name; byId('rename-error').hidden = true; byId('panel-manage').showModal(); }
 });
 byId('rename-close').addEventListener('click', () => { if (!state.busy) byId('panel-manage').close(); });
 byId('panel-manage').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
@@ -1348,6 +1337,7 @@ byId('source-switch').addEventListener('change', () => {
 byId('library-active').addEventListener('click', () => setLibraryFilter('active'));
 byId('library-archived').addEventListener('click', () => setLibraryFilter('archived'));
 document.addEventListener('click', event => {
+  if (event.target.closest('dialog')) return;
   for (const menu of document.querySelectorAll('.source-row-menu[open], #source-actions-menu[open]')) {
     if (!menu.contains(event.target) && !document.querySelector('dialog[open]')) menu.open = false;
   }

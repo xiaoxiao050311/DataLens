@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.0">
-  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.3">
+  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.4">
   <script type="importmap">
   {
     "imports": {
@@ -32,7 +32,7 @@
     }
   }
   </script>
-  <script type="module" src="/static/js/pages/sources.js?v=2.0.3"></script>
+  <script type="module" src="/static/js/pages/sources.js?v=2.0.4"></script>
 </head>
 <body class="page-sources">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -133,7 +133,7 @@
               <p id="source-empty" class="sources-empty-hint" hidden>暂无数据源，点击右上角「导入数据源」开始。</p>
             </section>
 
-            <section id="source-detail-pane" class="sources-detail-pane" aria-labelledby="detail-title" hidden>
+            <section id="source-detail-pane" class="sources-detail-pane" aria-label="数据准备工作区" hidden>
               <div class="source-context-bar"><button id="source-back" class="btn-secondary" type="button">‹ 数据源</button><label class="sr-only" for="source-switch">切换数据源</label><select id="source-switch" class="form-select" aria-label="切换数据源"></select></div>
               <div id="detail-empty" class="empty-state">
                 <span class="empty-state-icon">
@@ -170,10 +170,8 @@
                 </div>
 
                 <div class="source-table-bar">
-                  <div class="source-table-pills-wrap" hidden>
-                    <nav id="source-table-list" class="source-table-list" aria-label="数据表列表"></nav>
-                  </div>
-                  <div class="source-table-meta">
+                  
+                  <div class="source-table-meta"><span>数据表</span>
                     <label class="sr-only" for="source-table">当前数据表</label>
                     <select id="source-table" class="form-select source-table-select" aria-label="切换数据表"></select>
                     <span id="table-row-count" class="count-chip">—</span>
@@ -229,13 +227,13 @@
                   <div class="schema-block">
                     <div class="panel-subhead">
                       <h3>字段结构</h3>
-                      <span class="form-hint">实际数据库列名与声明类型</span>
+                      
                     </div>
                     <div id="source-schema" class="schema-chips"></div>
                   </div>
                   <div class="preview-block">
                     <div class="panel-subhead">
-                      <h3>数据预览</h3>
+                      <h3 class="sr-only">数据预览</h3>
                       <span class="form-hint">最多显示前 20 行 · 只读</span>
                     </div>
                     <div class="data-table-wrap source-preview-wrap">
@@ -248,7 +246,16 @@
                   </div>
                 </section>
 
-                <dialog id="panel-manage" class="datalens-dialog is-medium" aria-labelledby="rename-title"><div class="dialog-head"><h2 id="rename-title" class="datalens-dialog-title">重命名数据源</h2><button id="rename-close" class="icon-btn" type="button" aria-label="关闭">×</button></div><div class="dialog-body">
+
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+                <dialog id="panel-manage" class="datalens-dialog is-medium" aria-labelledby="rename-title"><div class="dialog-head"><h2 id="rename-title" class="datalens-dialog-title">重命名数据源</h2><button id="rename-close" class="icon-btn" type="button" aria-label="关闭">×</button></div><div class="dialog-body"><p id="rename-error" class="page-notice is-error" role="alert" hidden></p>
                   <div class="manage-stack">
                     <form id="source-edit" class="manage-row" hidden>
                       <div class="manage-row-info" hidden>
@@ -257,20 +264,13 @@
                       </div>
                       <div class="manage-row-control">
                         <label class="sr-only" for="edit-name">数据源名称</label>
-                        <input id="edit-name" class="form-input" maxlength="80" required placeholder="输入新名称">
+                        <input id="edit-name" class="form-input" maxlength="80" required placeholder="输入新名称" autofocus>
                         <button type="submit" class="btn-secondary">保存名称</button>
                       </div>
                     </form>
 
                   </div></div>
                 </dialog>
-              </div>
-            </section>
-          </div>
-        </div>
-      </div>
-    </main>
-  </div>
 
   <!-- Import / Restore Modal -->
   <dialog id="source-import-dialog" class="datalens-dialog is-medium" aria-labelledby="source-import-title">

@@ -926,3 +926,16 @@
     .source-tabs-bar .segmented-tabs { gap:8px; }
   }
 }
+
+@layer pages {
+  .source-preview-wrap { overflow:auto; }
+  #source-schema .schema-chip { min-width:0; flex-wrap:wrap; overflow-wrap:anywhere; }
+  #source-schema .schema-chip span { overflow-wrap:anywhere; min-width:0; }
+  #profile-fields .field-selected { background:var(--bg-selected-accent); }
+  #profile-quality-status:empty { display:none; }
+  #panel-manage .manage-stack { border:0; }
+  #panel-manage .manage-row { padding:0; }
+  #panel-manage .manage-row-control { width:100%; }
+  #panel-manage .manage-row-control .form-input { flex:1; width:auto; min-width:0; }
+  #source-search { min-width:0; }
+}
