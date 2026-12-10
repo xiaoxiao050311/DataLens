@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.6">
-  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.4">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.6">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.5">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.7">
   <script type="importmap">
   {
     "imports": {
@@ -22,8 +22,8 @@
       "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
       "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.5",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.5",
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.6",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.6",
       "@components/icons": "/static/js/components/icons.js?v=2.0.2",
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.2",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
@@ -35,7 +35,7 @@
     }
   }
   </script>
-  <script type="module" src="/static/js/components/select-menu.js?v=2.0.2"></script>
+  <script type="module" src="/static/js/components/select-menu.js?v=2.0.3"></script>
   <script type="module" src="/static/js/pages/evaluation.js?v=2.0.2"></script>
 </head>
 <body class="page-evaluation">
@@ -121,7 +121,7 @@
           </header>
 
           <div class="eval-mode-bar">
-            <nav class="segmented-tabs" role="tablist" aria-label="评估类型">
+            <nav class="segmented-tabs eval-mode-segment" role="tablist" aria-label="评估类型">
               <button id="eval-tab-live" class="segmented-tab is-active" type="button" role="tab" aria-selected="true" data-mode="live">Text-to-SQL 评估</button>
               <button id="eval-tab-safety" class="segmented-tab" type="button" role="tab" aria-selected="false" data-mode="safety">SQL 安全回归</button>
             </nav>
@@ -225,7 +225,7 @@
 
                 <div class="eval-source-switcher">
                   <span class="form-label">当前数据源</span>
-                  <button id="eval-source-switch" class="source-switch-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="eval-source-menu">选择数据源 ▾</button>
+                  <button id="eval-source-switch" class="source-switch-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="eval-source-menu">选择数据源</button>
                   <div id="eval-source-menu" class="source-switch-menu" hidden></div>
                 </div>
 

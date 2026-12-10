@@ -191,14 +191,6 @@ export class WorkspaceApp {
       }
     });
 
-    document.querySelectorAll('[data-prompt]').forEach((button) => {
-      button.addEventListener('click', () => {
-        input.value = button.dataset.prompt || '';
-        this.resizeComposer();
-        input.focus();
-      });
-    });
-
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       if (this.drawerOpen) {
@@ -507,7 +499,6 @@ export class WorkspaceApp {
     });
     byId('source-menu-list').replaceChildren(...options);
 
-    byId('analysis-suggestions').hidden = !sourceUsable;
     byId('chat-import-cta').hidden = sourceUsable;
 
     const desc = byId('chat-empty-description');

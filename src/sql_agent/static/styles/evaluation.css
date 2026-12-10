@@ -1276,3 +1276,63 @@
     .eval-attack-time { grid-column:1/-1; }
   }
 }
+
+/* Phase 4: sliding mode indicator and direction-aware source picker. */
+@layer pages {
+  .eval-mode-segment {
+    position:relative;
+    display:inline-grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    isolation:isolate;
+    overflow:visible;
+  }
+  .eval-mode-segment::before {
+    content:"";
+    position:absolute;
+    inset:3px auto 3px 3px;
+    width:calc((100% - 8px) / 2);
+    border-radius:var(--radius-sm);
+    background:var(--bg-canvas);
+    box-shadow:0 1px 2px rgba(24,24,27,.06);
+    pointer-events:none;
+    transition:transform 220ms var(--ease-standard);
+    transform:translateX(0);
+  }
+  .eval-mode-segment:has(#eval-tab-safety[aria-selected="true"])::before {
+    transform:translateX(calc(100% + 2px));
+  }
+  .eval-mode-segment > .segmented-tab {
+    position:relative;
+    z-index:1;
+    min-width:0;
+  }
+  .eval-mode-segment > .segmented-tab:is(.is-active,[aria-selected="true"]) {
+    background:transparent;
+    box-shadow:none;
+  }
+  .eval-library-toolbar { margin-bottom:10px; }
+  .filter-row { margin-bottom:6px; }
+  .eval-history-controls { padding-block:3px; }
+  .source-switch-button { position:relative; padding-right:32px; }
+  .source-switch-button::after {
+    content:"";
+    position:absolute;
+    right:12px;
+    top:50%;
+    width:7px;
+    height:7px;
+    border-right:1.5px solid var(--ink-muted);
+    border-bottom:1.5px solid var(--ink-muted);
+    transform:translateY(-65%) rotate(45deg);
+    transition:rotate var(--motion-control) var(--ease-standard);
+  }
+  .source-switch-button[aria-expanded="true"][data-menu-placement="above"]::after { rotate:180deg; }
+  .source-switch-menu[data-placement="above"] { top:auto; bottom:calc(100% + 4px); }
+  @media(max-width:480px) {
+    .eval-mode-segment { width:max-content; max-width:100%; }
+    .eval-mode-segment > .segmented-tab { padding-inline:8px; font-size:12px; }
+  }
+  @media(prefers-reduced-motion:reduce) {
+    .eval-mode-segment::before,.source-switch-button::after { transition:none; }
+  }
+}

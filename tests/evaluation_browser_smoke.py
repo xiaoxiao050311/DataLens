@@ -114,8 +114,22 @@ def run():
                 expect(page.locator("#eval-history-drawer")).to_be_visible()
                 expect(page.locator("#eval-config-panel")).to_be_hidden()
                 expect(page.locator("#eval-run-panel")).to_be_hidden()
+                # The mode indicator moves without changing the tab semantics.
+                page.locator("#eval-tab-safety").click()
+                expect(page.locator("#eval-tab-safety")).to_have_attribute("aria-selected", "true")
+                page.wait_for_function("""() => {
+                    const s=getComputedStyle(document.querySelector('.eval-mode-segment'),'::before');
+                    return new DOMMatrix(s.transform).m41 > 0;
+                }""")
+                page.locator("#eval-tab-live").click()
+                expect(page.locator("#eval-tab-live")).to_have_attribute("aria-selected", "true")
+                page.wait_for_function("""() => {
+                    const s=getComputedStyle(document.querySelector('.eval-mode-segment'),'::before');
+                    return Math.abs(new DOMMatrix(s.transform).m41)<0.5;
+                }""")
                 page.locator("#eval-view-datasets").click()
                 expect(page.locator("#eval-dataset-rows")).to_contain_text("Metrics")
+                assert page.locator(".eval-library-toolbar").evaluate("el=>parseFloat(getComputedStyle(el).marginBottom)") >= 10
                 page.locator("#eval-dataset-rows").get_by_role("button", name="管理题目 ›").first.click()
                 expect(page.locator("#eval-config-panel")).to_be_visible()
                 expect(page.locator("#eval-model-column")).to_be_hidden()

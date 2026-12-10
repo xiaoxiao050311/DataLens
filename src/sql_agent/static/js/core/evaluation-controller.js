@@ -401,12 +401,13 @@ export function createEvaluationController(env = {}) {
   function closeSourceMenu() {
     $('eval-source-menu').hidden = true;
     $('eval-source-switch').setAttribute('aria-expanded', 'false');
+    $('eval-source-switch').removeAttribute('data-menu-placement');
   }
 
   function renderSourceSwitcher() {
     const button = $('eval-source-switch');
     const menu = $('eval-source-menu');
-    button.textContent = state.sourceId ? sourceName(state.sourceId) + ' ▾' : '选择数据源 ▾';
+    button.textContent = state.sourceId ? sourceName(state.sourceId) : '选择数据源';
     button.title = state.sourceId ? sourceName(state.sourceId) : '选择已导入的数据源';
     menu.replaceChildren();
     for (const source of state.sources) {
@@ -2063,8 +2064,22 @@ export function createEvaluationController(env = {}) {
   $('eval-source-switch')?.addEventListener('click', () => {
     if ($('eval-source-menu').hidden) {
       renderSourceSwitcher();
-      $('eval-source-menu').hidden = false;
-      $('eval-source-switch').setAttribute('aria-expanded', 'true');
+      const menu = $('eval-source-menu');
+      const trigger = $('eval-source-switch');
+      menu.hidden = false;
+      // The evaluation source menu remains anchored to its own row.
+      if (workbench && trigger.getBoundingClientRect && menu.parentElement?.getBoundingClientRect) {
+        const rect=menu.parentElement.getBoundingClientRect();
+        const viewport=doc.defaultView?.visualViewport;
+        const top=(viewport?.offsetTop||0)+8;
+        const bottom=(viewport?.offsetTop||0)+(viewport?.height||doc.defaultView?.innerHeight||0)-8;
+        const above=rect.top-top-4,below=bottom-rect.bottom-4;
+        const placement=below<160&&above>below?'above':'below';
+        menu.dataset.placement=placement;
+        trigger.setAttribute('data-menu-placement',placement);
+        menu.style.maxHeight=Math.max(0,Math.min(240,placement==='above'?above:below))+'px';
+      }
+      trigger.setAttribute('aria-expanded', 'true');
     } else {
       closeSourceMenu();
     }

@@ -256,7 +256,15 @@ def run():
                     menu = page.locator('.dl-select-menu')
                     expect(menu).to_be_visible()
                     assert menu.evaluate("(el)=>getComputedStyle(el).animationName") == 'dl-menu-enter'
-                    assert menu.get_attribute('data-placement') in ('above','below')
+                    placement = menu.get_attribute('data-placement')
+                    assert placement in ('above','below','overlay')
+                    expect(provider_picker).to_have_attribute('data-menu-placement', placement)
+                    page.wait_for_function("""() => {
+                        const menu=document.querySelector('.dl-select-menu');
+                        const trigger=document.querySelector('.dl-select-trigger[aria-expanded=true]');
+                        const rotate=getComputedStyle(trigger.querySelector('.dl-select-chevron')).rotate;
+                        return menu.dataset.placement==='above' ? rotate==='180deg' : ['none','0deg'].includes(rotate);
+                    }""")
                     provider_picker.press('Escape')
                     expect(menu).to_have_count(0)
                     expect(provider_picker).to_be_focused()
@@ -526,8 +534,9 @@ def run():
                 expect(page.locator('#new-session')).to_have_attribute('aria-current', 'page')
                 expect(page.locator('.session-link[aria-current="true"]')).to_have_count(0)
                 expect(page.locator('#chat-empty-description')).to_be_hidden()
-                expect(page.locator('#analysis-suggestions .suggestion-card')).to_have_count(3)
-                expect(page.locator('#analysis-suggestions .suggestion-card > svg')).to_have_count(3)
+                expect(page.locator('#analysis-suggestions')).to_have_count(0)
+                expect(page.locator('#chat-empty h2')).to_have_text('今天想分析什么？')
+                assert page.locator('#chat-empty img').evaluate('el=>el.getBoundingClientRect().width') == 56
                 for width, height in [(1440,900),(1280,800),(390,844)]:
                     page.set_viewport_size({'width':width,'height':height})
                     bounds=page.evaluate("""() => {
@@ -544,12 +553,10 @@ def run():
                 expect(page.locator('.composer-hint')).to_have_count(0)
                 expect(page.locator('#current-model .model-dot')).to_have_count(0)
                 assert page.locator('#send').evaluate("el=>{const r=el.getBoundingClientRect();return Math.abs(r.width-r.height)<1 && parseFloat(getComputedStyle(el).borderTopLeftRadius)>=r.width/2}")
-                assert page.locator('#chat-source').evaluate("""el=>{
-                    const icon=el.querySelector(':scope > svg').getBoundingClientRect();
-                    const label=el.querySelector('.composer-picker-label').getBoundingClientRect();
-                    const center=r=>(r.top+r.bottom)/2;
-                    return Math.abs(center(icon)-center(label))<=1;
-                }""")
+                expect(page.locator('#chat-source > svg')).to_have_count(0)
+                expect(page.locator('#send')).to_be_disabled()
+                assert page.locator('#send').evaluate("el=>getComputedStyle(el).cursor") == 'default'
+                assert page.locator('.composer-right').evaluate("el=>parseFloat(getComputedStyle(el).gap)") == 14
                 expect(page.locator('#source-disclosure')).to_be_hidden()
                 assert page.locator('#question').evaluate("el=>el.getBoundingClientRect().height") >= 46
                 page.mouse.move(500,40)
@@ -574,6 +581,13 @@ def run():
                     trigger.click()
                     expect(trigger).to_have_attribute('aria-expanded','true')
                     expect(page.locator('#'+menu_id)).to_be_visible()
+                    placement = page.locator('#'+menu_id).get_attribute('data-placement')
+                    expect(trigger).to_have_attribute('data-menu-placement', placement)
+                    page.wait_for_function("""id=>{
+                        const trigger=document.getElementById(id);
+                        const rotate=getComputedStyle(trigger.querySelector('.picker-chevron')).rotate;
+                        return trigger.dataset.menuPlacement==='above' ? rotate==='180deg' : ['none','0deg'].includes(rotate);
+                    }""", arg=trigger_id)
                     if menu_id=='model-menu':
                         expect(page.locator('#source-disclosure')).to_be_visible()
                     page.keyboard.press('Escape')

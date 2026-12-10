@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.6">
-  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.4">
-  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.11">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.5">
+  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.12">
   <script type="importmap">
   {
     "imports": {
@@ -28,7 +28,7 @@
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
       "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.7",
       "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
-      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.4",
+      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.5",
       "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.5",
       "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.1"
     }
@@ -36,8 +36,8 @@
   </script>
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.0"></script>
-  <script type="module" src="/static/js/components/select-menu.js?v=2.0.2"></script>
-  <script type="module" src="/static/js/pages/workspace.js?v=2.0.10"></script>
+  <script type="module" src="/static/js/components/select-menu.js?v=2.0.3"></script>
+  <script type="module" src="/static/js/pages/workspace.js?v=2.0.11"></script>
 </head>
 <body class="page-workspace">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-inspector-mode="docked" data-inspector-open="false" data-drawer-open="false">
@@ -109,24 +109,10 @@
           <div class="chat-inner">
             <div id="chat-empty" class="chat-empty">
               <div class="chat-empty-brand" aria-hidden="true">
-                <img class="brand-mark-svg" src="/static/icons/datalens-logo.png?v=1" alt="" aria-hidden="true" width="42" height="42">
+                <img class="brand-mark-svg" src="/static/icons/datalens-logo.png?v=1" alt="" aria-hidden="true" width="56" height="56">
               </div>
               <h2>今天想分析什么？</h2>
               <p id="chat-empty-description" hidden></p>
-              <div class="suggestion-grid" id="analysis-suggestions" hidden>
-                <button type="button" class="suggestion-card" data-prompt="当前数据源有哪些表和字段？">
-                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-table"></use></svg>
-                  <strong>了解数据结构</strong>
-                </button>
-                <button type="button" class="suggestion-card" data-prompt="统计每张表的记录数，并列出主要字段。">
-                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-chart"></use></svg>
-                  <strong>统计数据规模</strong>
-                </button>
-                <button type="button" class="suggestion-card" data-prompt="检查数据中的缺失值和可能的数据质量问题。">
-                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-shield"></use></svg>
-                  <strong>检查数据质量</strong>
-                </button>
-              </div>
               <a id="chat-import-cta" class="btn-primary" href="/sources" hidden>导入数据源</a>
             </div>
 
@@ -148,10 +134,9 @@
                 <div class="composer-left">
                   <div class="composer-picker source-picker">
                     <button id="chat-source" class="composer-picker-trigger" type="button" aria-labelledby="chat-source-label chat-source-name" aria-expanded="false" aria-controls="source-menu" disabled>
-                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
                       <span id="chat-source-label" class="sr-only">会话数据源</span>
                       <span id="chat-source-name" class="composer-picker-label">请先导入数据</span>
-                      <span id="chat-source-chevron" class="ui-icon" aria-hidden="true" hidden>
+                      <span id="chat-source-chevron" class="ui-icon picker-chevron" aria-hidden="true" hidden>
                         <svg class="ui-icon"><use href="/static/icons/sprite.svg?v=2.0.1#icon-chevron-down"></use></svg>
                       </span>
                     </button>
@@ -169,7 +154,7 @@
                   <div class="composer-picker">
                     <button id="current-model" class="composer-picker-trigger" type="button" aria-label="选择模型" aria-describedby="source-disclosure" aria-expanded="false" aria-controls="model-menu" title="选择模型">
                       <span id="current-model-name" class="composer-picker-label">选择模型</span>
-                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-chevron-down"></use></svg>
+                      <svg class="ui-icon picker-chevron" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-chevron-down"></use></svg>
                     </button>
                     <div id="model-menu" class="composer-picker-menu" hidden>
                       <div class="composer-picker-title">选择分析模型</div>

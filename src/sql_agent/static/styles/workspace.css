@@ -102,12 +102,12 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
+    gap: 16px;
   }
 
   .chat-empty-brand {
-    width: 44px;
-    height: 44px;
+    width: 58px;
+    height: 58px;
     border-radius: var(--radius-lg);
     background: transparent;
     display: inline-flex;
@@ -116,13 +116,13 @@
   }
 
   .chat-empty-brand > .brand-mark-svg {
-    width: 42px;
-    height: 42px;
+    width: 56px;
+    height: 56px;
   }
 
   .chat-empty h2 {
-    font-size: 20px;
-    font-weight: 650;
+    font-size: 26px;
+    font-weight: 600;
     letter-spacing: -0.02em;
   }
 
@@ -130,56 +130,6 @@
     font-size: 14px;
     line-height: 1.6;
     color: var(--ink-muted);
-  }
-
-  .suggestion-grid {
-    width: 100%;
-    margin-top: 12px;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    text-align: left;
-  }
-
-  .suggestion-card {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-width: 0;
-    min-height: 44px;
-    padding: 12px 10px;
-    border-radius: var(--radius-lg);
-    border: 1px solid var(--border-hairline);
-    background: var(--bg-canvas);
-    transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
-  }
-
-  .suggestion-card:hover:not(:disabled) {
-    background: var(--bg-page);
-    border-color: var(--border-input);
-  }
-
-  .suggestion-card strong {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink-primary);
-  }
-
-  .suggestion-card > .ui-icon {
-    flex: none;
-    color: var(--ink-muted);
-    width: 16px;
-    height: 16px;
-  }
-
-  .suggestion-card strong {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  @container (max-width: 460px) {
-    .suggestion-grid { grid-template-columns: 1fr; }
   }
 
   .load-earlier-wrap {
@@ -553,7 +503,7 @@
   .composer-right {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 14px;
     margin-left: auto;
   }
 
@@ -597,12 +547,7 @@
     white-space: nowrap;
   }
 
-  /* Center the database glyph optically with the CJK label. */
-  #chat-source > svg.ui-icon {
-    transform: translateY(-0.75px);
-  }
-
-  #chat-source-chevron {
+  .composer-picker-trigger .picker-chevron {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -711,7 +656,7 @@
 
   .send-icon-btn:disabled {
     opacity: 0.4;
-    cursor: not-allowed;
+    cursor: default;
   }
 
   .stop-btn {
@@ -1261,10 +1206,6 @@
       height: 16px;
     }
 
-    .suggestion-grid {
-      grid-template-columns: 1fr;
-    }
-
     .answer-content,
     .evidence-bar,
     .turn-actions {
@@ -1350,9 +1291,10 @@
   .inspector-tabs { overflow-x:auto; }
   .inspector-tab { flex:none; white-space:nowrap; }
   @media(max-width:480px) {
+    .chat-empty h2 { font-size:23px; }
     .composer-toolbar { flex-wrap:nowrap; gap:6px; }
     .composer-left { flex:1 1 40%; }
-    .composer-right { flex:1 1 60%; gap:6px; }
+    .composer-right { flex:1 1 60%; gap:10px; }
     .composer-left > .composer-picker { width:100%; }
     .composer-picker-trigger { padding-inline:7px; gap:4px; }
   }

@@ -9,6 +9,7 @@ export function bindComposerPicker(trigger, menu, onOpen) {
   const setOpen = (open) => {
     menu.hidden = !open;
     trigger.setAttribute('aria-expanded', String(open));
+    if (!open) delete trigger.dataset.menuPlacement;
     if (open) {
       onOpen?.();
       const viewport=window.visualViewport;
@@ -16,15 +17,21 @@ export function bindComposerPicker(trigger, menu, onOpen) {
       const top=(viewport?.offsetTop||0)+8;
       const rect=trigger.getBoundingClientRect(),parent=menu.offsetParent.getBoundingClientRect();
       const bottom=(viewport?.offsetTop||0)+(viewport?.height||window.innerHeight)-8;
-      const overlay=rect.top-top-8<64;
+      const above=rect.top-top-8, below=bottom-rect.bottom-8;
+      const upward=above>=64 || above>=below;
+      const available=Math.max(0,upward?above:below);
+      const overlay=available<48;
+      const placement=overlay?'overlay':upward?'above':'below';
+      trigger.dataset.menuPlacement=placement;
+      menu.dataset.placement=placement;
       menu.style.maxWidth=Math.max(0,right-left)+'px';
-      menu.style.maxHeight=Math.max(0,Math.min(320,overlay?bottom-top:rect.top-top-8))+'px';
+      menu.style.maxHeight=Math.max(0,Math.min(320,overlay?bottom-top:available))+'px';
       menu.style.right='auto';
       const width=menu.offsetWidth;
       const preferred=trigger.closest('.source-picker')?rect.left:rect.right-width;
       menu.style.left=(Math.max(left,Math.min(preferred,right-width))-parent.left)+'px';
-      menu.style.bottom=overlay?'auto':'';
-      menu.style.top=overlay?(top-parent.top)+'px':'';
+      menu.style.bottom=overlay||!upward?'auto':'';
+      menu.style.top=overlay?(top-parent.top)+'px':upward?'':(rect.bottom+8-parent.top)+'px';
     }
   };
   const dismissOutside = (event) => {

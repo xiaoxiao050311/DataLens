@@ -5,6 +5,7 @@ function closeMenu(restore=false){
   if(!current)return;
   const {button,menu}=current;current=null;
   button.setAttribute('aria-expanded','false');
+  delete button.dataset.menuPlacement;
   button.removeAttribute('aria-activedescendant');button.removeAttribute('aria-controls');
   if(typeof menu.hidePopover==='function'&&menu.matches(':popover-open'))menu.hidePopover();
   menu.remove();
@@ -75,7 +76,8 @@ function enhance(select){
     const maxHeight=Math.max(0,Math.min(280,overlay?bottomEdge-topEdge:available));
     Object.assign(menu.style,{width:width+'px',left:Math.max(leftEdge,Math.min(rect.left,rightEdge-width))+'px',maxHeight:maxHeight+'px',bottom:'auto'});
     menu.style.top=(overlay?topEdge:upward?Math.max(topEdge,rect.top-5-menu.offsetHeight):Math.max(topEdge,rect.bottom+5))+'px';
-    menu.dataset.placement=upward?'above':'below';
+    menu.dataset.placement=overlay?'overlay':upward?'above':'below';
+    button.dataset.menuPlacement=menu.dataset.placement;
     current={button,menu,items,index:-1};
     button.setAttribute('aria-expanded','true');button.setAttribute('aria-controls',menu.id);
     highlight(items.find(x=>x.enabled&&x.index===select.selectedIndex)?.index??items.find(x=>x.enabled)?.index);

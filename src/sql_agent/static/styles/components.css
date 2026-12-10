@@ -676,10 +676,10 @@
   :is(.btn-primary,.btn-secondary,.btn-danger,.icon-btn,.pill-btn,.dl-select-trigger,.dl-feedback-close):active:not(:disabled):not([aria-disabled="true"]) {
     scale: .98;
   }
-  .dl-select-chevron {
+  :is(.dl-select-chevron,.picker-chevron) {
     transition: rotate var(--motion-control) var(--ease-standard);
   }
-  .dl-select-trigger[aria-expanded="true"] .dl-select-chevron { rotate: 180deg; }
+  [aria-expanded="true"][data-menu-placement="above"] :is(.dl-select-chevron,.picker-chevron) { rotate: 180deg; }
   .dl-select-option,.floating-menu-item,.composer-picker-item {
     transition: background-color var(--motion-control) var(--ease-standard), color var(--motion-control) var(--ease-standard);
   }
@@ -691,7 +691,7 @@
     transform-origin: top center;
     animation: dl-menu-enter var(--motion-menu) var(--motion-enter-ease) both;
   }
-  .dl-select-menu[data-placement="above"],.composer-picker-menu:not([hidden]) {
+  :is(.dl-select-menu,.composer-picker-menu)[data-placement="above"] {
     --dl-menu-offset: 4px;
     transform-origin: bottom center;
   }
@@ -723,7 +723,7 @@
     :is(.btn-primary,.btn-secondary,.btn-danger,.icon-btn,.pill-btn,.dl-select-trigger,.dl-feedback-close):active:not(:disabled) {
       scale: 1;
     }
-    .dl-select-chevron { transition: none; }
+    :is(.dl-select-chevron,.picker-chevron) { transition: none; }
   }
 }
 
