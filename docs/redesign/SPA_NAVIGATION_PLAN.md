@@ -96,3 +96,11 @@ F4.S1 验证命令：`node --test tests/test_spa_route.cjs`。在独立 Node v22
 - 四个既有入口已统一接入原生 SPA；本地执行 `python tests/spa_navigation_smoke.py` 的结果为 `SPA infrastructure browser smoke passed: four views, same document/sidebar, history, failure rollback, denied back`。该结果确认导航基础设施门禁通过，不替代完整业务浏览器回归。
 - 三份既有 SPA Node 专项测试在 Node v22.16.0 环境的记录为 27/27 通过。Phase 5 将这些测试加入 Linux、Windows Python 3.11 和 Windows Python 3.13.7 的 CI Node 步骤，并增加并发刷新守卫回归。
 - Phase 4 的设计与交互范围冻结。Phase 5 独立完成全量 pytest/Node/浏览器回归、SQL Guardrails、Wheel 打包验证、Codex 独立 Review、全站人工验收和版本收束；本文件中的历史检查点记录的是当时状态，不替代本节最新状态。
+
+
+## Phase 5 补充复核：工作区离开页面保护（2026-12-11）
+
+- 发现工作区控制器未实现 `needsProtection()`，且 SPA Outlet 仅检查当前页面控制器，导致工作区被保留在后台时活动 SSE 不受浏览器离开确认保护。
+- 修复后，`beforeunload` 同时检查当前视图的离开保护与保留的 `workspace.activeRun`；活动 SSE 时刷新/关闭页面会触发浏览器原生确认，空闲或任务完成后不拦截。
+- 保留站内 SPA 导航语义：活动 SSE 时允许切换到次级页面，工作区实例继续保留，返回后继续显示结果。
+- `tests/browser_smoke.py` 增加空闲、活动主视图、活动次级视图及完成状态的 `beforeunload` 断言；四个 HTML 入口同步更新 `spa-app.js` 缓存版本。

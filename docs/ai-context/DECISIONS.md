@@ -212,3 +212,6 @@
 - 用户本地执行 `python tests/spa_navigation_smoke.py` 已通过：四个视图、同一 Document/侧栏、浏览器历史、失败回滚和拒绝后退均通过。现有 SPA Node 专项测试记录为 27/27 通过。
 - Phase 5 发现 GitHub Actions 已执行 Python SPA 导航 Smoke Test，但三个 SPA Node 测试文件未纳入 Node 回归步骤；本轮将补齐该门禁，并增加 2.0.0 Wheel 静态资源与元数据验证。
 - 稳定交付版本统一为 `2.0.0`（`pyproject.toml` 与 `sql_agent.__version__` 同步）。独立 Codex Review、完整自动化回归、全站人工验收及最终合并仍是独立发布门禁；不提前宣称验收完成。
+
+
+- **Phase 5 补充：工作区 beforeunload 保护（2026-12-11）**：复核发现工作区控制器未向 SPA Outlet 暴露 `needsProtection()`，且 SPA Outlet 只检查当前视图，导致工作区被保留在后台时活动 SSE 生成期间刷新/关闭页面不会触发浏览器离开确认。修复后全局 beforeunload 同时检查当前视图的离开保护与保留的 `workspace.activeRun`；普通站内 SPA 导航仍允许离开并保留运行实例。浏览器回归覆盖空闲、活动（工作区当前视图与次级视图）及完成状态。
