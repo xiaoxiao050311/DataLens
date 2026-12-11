@@ -312,7 +312,10 @@ def run():
                 expect(page.locator('#model-menu')).to_be_visible()
                 menu_style = page.locator('#model-menu').evaluate("el=>{const s=getComputedStyle(el);return [s.padding,s.borderRadius,s.boxShadow]}")
                 assert menu_style[0:2] == ['5px','12px']
-                assert page.locator('#model-menu .composer-picker-item').first.evaluate("el=>getComputedStyle(el).minHeight") == '32px'
+                # A clean test profile has no model providers yet; verify the empty state
+                # here instead of assuming a model row exists before configuration.
+                expect(page.locator('#model-menu-list .model-menu-empty')).to_be_visible()
+                expect(page.locator('#model-menu .composer-picker-item')).to_have_count(0)
                 page.get_by_role('link', name='配置自定义模型', exact=True).click()
                 expect(page.get_by_role('heading', name='系统设置', exact=True)).to_be_visible()
 
@@ -388,6 +391,16 @@ def run():
                 expect(page.locator('#model-settings-feedback .dl-feedback-close')).to_be_visible()
                 page.locator('#model-settings-feedback .dl-feedback-close').click()
                 expect(page.locator('#model-settings-feedback')).to_be_hidden()
+
+                # Once a provider is saved, the picker contains real model rows.
+                # Assert row sizing only after the fixture has created those rows.
+                page.get_by_role('link', name='DataLens 首页', exact=True).click()
+                expect(page.locator('#analysis')).to_be_visible()
+                page.get_by_role('button', name='选择模型', exact=True).click()
+                expect(page.locator('#model-menu .composer-picker-item')).to_have_count(2)
+                assert page.locator('#model-menu .composer-picker-item').first.evaluate("el=>getComputedStyle(el).minHeight") == '32px'
+                page.get_by_role('link', name='配置自定义模型', exact=True).click()
+                expect(page.get_by_role('heading', name='系统设置', exact=True)).to_be_visible()
 
                 page.get_by_role('button', name='添加供应商', exact=True).click()
                 page.locator('#provider-name').fill('Cloud Lab')
