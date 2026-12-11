@@ -69,7 +69,7 @@ flowchart LR
 | Agent 编排 | LangGraph 状态图、工具路由、错误修复与终止控制 |
 | 工具协议 | FastMCP，独立 stdio 子进程，`get_schema` / `run_sql` |
 | Web 服务 | FastAPI、Uvicorn、SSE、会话及资源生命周期 |
-| 数据处理 | SQLite、pandas、openpyxl、字段画像与语义字典 |
+| 数据处理 | SQLite、openpyxl、字段画像与语义字典 |
 | 前端 | 原生 HTML、CSS、ES Modules、SVG、History API |
 | 模型接入 | OpenAI 兼容协议、Anthropic Messages API |
 | 工程验证 | pytest、Node.js、Playwright、GitHub Actions |
