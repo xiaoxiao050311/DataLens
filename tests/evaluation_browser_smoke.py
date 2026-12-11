@@ -177,7 +177,7 @@ def run():
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + ecommerce["id"] + "']").click()
                 expect(page.locator("#eval-dataset-select")).to_have_value("")
-                expect(page.locator("#eval-dataset-empty")).to_contain_text("还没有测试集")
+                expect(page.locator("#eval-dataset-empty")).to_contain_text("暂无测试集")
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()
                 expect(page.locator("#eval-dataset-select")).to_have_value(
