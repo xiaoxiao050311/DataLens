@@ -537,5 +537,49 @@ def test_thread_start_failure_restores_previous_references_and_can_retry(tmp_pat
     assert jobs.snapshot()["status"] == "completed"
 
 
+def test_shutdown_waits_for_running_worker_and_releases_source(tmp_path):
+    entered, release, released = Event(), Event(), Event()
+
+    async def agent(question, db_path, settings):
+        entered.set()
+        release.wait(4)
+        sql = "SELECT COUNT(*) FROM metrics"
+        ref = reference_result(db_path, sql)
+        return {"answer": str(ref["rows"][0][0]), "query_results": [dict(ref, sql=sql)]}
+
+    root = Path(tmp_path)
+    database = make_db(root / "metrics.db")
+    dataset = {
+        "id": "d" * 32, "name": "metrics-test", "source_id": "a" * 32,
+        "source_name": "metrics.csv",
+        "source_fingerprint": hashlib.sha256(database.read_bytes()).hexdigest(),
+        "schema_fingerprint": "test-schema-fingerprint",
+    }
+    jobs = EvaluationJobs(root / "reports", agent, safe)
+    jobs.start(
+        "live", [("Provider / A", "A")], [
+            {"id": "Q01", "category": "aggregate", "question": "总行数",
+             "reference_sql": "SELECT COUNT(*) FROM metrics",
+             "expected_result": reference_result(database, "SELECT COUNT(*) FROM metrics"),
+             "answer_format": "scalar", "ordered": False, "tolerance": 1e-6}
+        ],
+        dataset=dataset, source_path=database, source_release=released.set
+    )
+    assert entered.wait(3)
+    assert jobs._worker is not None and not jobs._worker.daemon
+
+    shutdown_done = Event()
+    shutdown_thread = Thread(target=lambda: (jobs.shutdown(), shutdown_done.set()))
+    shutdown_thread.start()
+    assert not shutdown_done.wait(0.1), "shutdown returned while the evaluation worker was still running"
+
+    release.set()
+    assert shutdown_done.wait(5), "shutdown did not join the evaluation worker"
+    shutdown_thread.join(1)
+    assert jobs._worker is not None and not jobs._worker.is_alive()
+    assert released.is_set()
+    assert jobs.snapshot()["status"] == "cancelled"
+
+
 if __name__ == "__main__":
     unittest.main()

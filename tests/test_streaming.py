@@ -266,6 +266,7 @@ async def test_disconnected_stream_keeps_same_session_and_source_leased_until_sa
         initial = await client.post('/api/query', json={'question': '首轮', 'source_id': source_id})
         assert initial.status_code == 200, initial.text
         session_id = initial.json()['session_id']
+        initial_turn_id = initial.json()['id']
         request_body = json.dumps({'question': '断开连接', 'session_id': session_id}).encode()
 
         async def receive():
@@ -283,6 +284,13 @@ async def test_disconnected_stream_keeps_same_session_and_source_leased_until_sa
             try:
                 run_id = await asyncio.wait_for(started.get(), 3)
                 await asyncio.wait_for(saving.wait(), 3)
+                running_result = await client.get(f'{path}/{run_id}/result')
+                assert running_result.status_code == 200
+                assert running_result.json() == {'status': 'running'}
+                blocked_session_delete = await client.delete(f'/api/conversations/{session_id}')
+                assert blocked_session_delete.status_code == 409
+                blocked_turn_delete = await client.delete(f'/api/history/{initial_turn_id}')
+                assert blocked_turn_delete.status_code == 409
                 # The read must complete while SQLite is still waiting for this writer.
                 conversations = await asyncio.wait_for(client.get('/api/conversations'), 2)
                 assert conversations.status_code == 200
@@ -306,12 +314,20 @@ async def test_disconnected_stream_keeps_same_session_and_source_leased_until_sa
             await asyncio.sleep(.01)
         else:
             pytest.fail('保存完成后仍持有数据源租约')
+        saved_turn = next(turn for turn in history.detail(session_id)['turns'] if turn['question'] == '断开连接')
+        completed_result = await client.get(f'{path}/{run_id}/result')
+        assert completed_result.status_code == 200
+        assert completed_result.json() == {
+            'status': 'completed', 'session_id': session_id, 'turn_id': saved_turn['id']
+        }
         assert [turn['question'] for turn in history.detail(session_id)['turns']] == ['首轮', '断开连接']
         assert history.context(session_id)[0] == 2
         next_stream = await client.post(path, json={'question': '再次追问', 'session_id': session_id})
         assert next_stream.status_code == 200, next_stream.text
         assert '"type": "finished"' in next_stream.text
         assert history.context(session_id)[0] == 3
+        assert (await client.delete(f'/api/history/{initial_turn_id}')).status_code == 200
+        assert (await client.delete(f'/api/conversations/{session_id}')).status_code == 200
 
 
 @pytest.mark.asyncio

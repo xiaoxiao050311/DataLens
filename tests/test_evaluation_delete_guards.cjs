@@ -97,10 +97,16 @@ class FakeEl {
     (this.handlers[type] ||= []).push(fn);
   }
   async dispatch(type, extra = {}) {
-    const event = {type, target: extra.target || this, currentTarget: this, ...extra};
+    let defaultPrevented = false;
+    const event = {
+      type, target: extra.target || this, currentTarget: this, ...extra,
+      preventDefault() { defaultPrevented = true; },
+      get defaultPrevented() { return defaultPrevented; }
+    };
     for (const fn of (this.handlers[type] || [])) {
       await fn(event);
     }
+    return event;
   }
   focus() {}
   showModal() { this.open = true; }
@@ -829,3 +835,143 @@ for (const targetKind of ['dataset', 'case']) {
     }
   });
 }
+
+
+test('keeps the dataset editor open and blocks source or dataset switching during save', async () => {
+  const {datasets, casesByDataset} = baseFixture();
+  const saveGate = deferred();
+  const h = await makeHarness({
+    datasets,
+    casesByDataset,
+    fetchHandler: async ({method, url}) => {
+      if (method === 'PUT' && url === '/api/evaluation/datasets/ds1') return await saveGate.promise;
+      return null;
+    }
+  });
+  await h.flush();
+  await h.el('eval-dataset-rename').dispatch('click');
+  const dialog = h.el('eval-dataset-dialog');
+  const pending = h.el('eval-dataset-save').dispatch('click');
+  await h.flush();
+
+  assert.equal(h.controller.state.datasetMutation?.datasetId, 'ds1');
+  assert.equal(h.el('eval-dataset-save').disabled, true);
+  assert.equal(h.el('eval-dataset-select').disabled, true);
+  assert.equal(h.el('eval-source-switch').disabled, true);
+  const cancel = await dialog.dispatch('cancel');
+  assert.equal(cancel.defaultPrevented, true);
+  await dialog.dispatch('click', {target: dialog});
+  assert.equal(dialog.open, true);
+
+  const switching = await startSourceSwitch(h, 'src2');
+  await switching.done;
+  h.el('eval-dataset-select').value = 'ds2';
+  await h.el('eval-dataset-select').dispatch('change');
+  await h.flush();
+  assert.equal(h.controller.state.sourceId, 'src1');
+  assert.equal(h.controller.state.dataset.id, 'ds1');
+  assert.equal(h.calls.some(c => c.method === 'GET' && c.url === '/api/evaluation/datasets/ds2'), false);
+
+  saveGate.resolve({ok: true, status: 200, json: async () => ({dataset: {id: 'ds1'}})});
+  await pending;
+  await h.flush();
+  assert.equal(dialog.open, false);
+  assert.equal(h.controller.state.dataset.id, 'ds1');
+  assert.equal(h.controller.state.datasetMutation, null);
+});
+
+for (const operation of ['confirm', 'unscored']) {
+  test(`keeps the ${operation} case mutation bound to its original dataset`, async () => {
+    const {datasets, casesByDataset} = baseFixture();
+    const saveGate = deferred();
+    const h = await makeHarness({
+      datasets,
+      casesByDataset,
+      fetchHandler: async ({method, url}) => {
+        const target = operation === 'confirm'
+          ? method === 'POST' && url === '/api/evaluation/datasets/ds1/cases/confirm'
+          : method === 'POST' && url === '/api/evaluation/datasets/ds1/cases';
+        return target ? await saveGate.promise : null;
+      }
+    });
+    await h.flush();
+    await h.el('eval-case-add').dispatch('click');
+    if (operation === 'confirm') {
+      h.controller.state.preview = {preview_id: 'preview-1'};
+      h.el('eval-case-confirm').disabled = false;
+    } else {
+      h.el('eval-case-question').value = '探索题';
+    }
+    const dialog = h.el('eval-case-dialog');
+    const button = operation === 'confirm' ? h.el('eval-case-confirm') : h.el('eval-case-save-unscored');
+    const pending = button.dispatch('click');
+    await h.flush();
+
+    assert.equal(h.controller.state.datasetMutation?.datasetId, 'ds1');
+    const cancel = await dialog.dispatch('cancel');
+    assert.equal(cancel.defaultPrevented, true);
+    await dialog.dispatch('click', {target: dialog});
+    assert.equal(dialog.open, true);
+
+    const switching = await startSourceSwitch(h, 'src2');
+    await switching.done;
+    h.el('eval-dataset-select').value = 'ds2';
+    await h.el('eval-dataset-select').dispatch('change');
+    await h.flush();
+    assert.equal(h.controller.state.sourceId, 'src1');
+    assert.equal(h.controller.state.dataset.id, 'ds1');
+    assert.equal(h.calls.some(c => c.method === 'GET' && c.url === '/api/evaluation/datasets/ds2'), false);
+
+    casesByDataset.set('ds1', [
+      ...casesByDataset.get('ds1'),
+      {
+        id: 'c-new', question: operation === 'confirm' ? '确认题' : '探索题',
+        category: '自定义',
+        reference_sql: operation === 'confirm' ? 'SELECT 9' : null,
+        expected_result: operation === 'confirm' ? {columns: ['a'], rows: [[9]]} : null,
+        answer_format: operation === 'confirm' ? 'scalar' : 'none'
+      }
+    ]);
+    saveGate.resolve({ok: true, status: 200, json: async () => ({case: {id: 'c-new'}})});
+    await pending;
+    await h.flush();
+
+    assert.equal(dialog.open, false);
+    assert.equal(h.controller.state.dataset.id, 'ds1');
+    assert.equal(h.controller.state.custom.has('c-new'), true);
+    assert.equal(h.controller.state.datasetMutation, null);
+  });
+}
+
+test('deduplicates rapid dataset duplicate requests', async () => {
+  const {datasets, casesByDataset} = baseFixture();
+  const duplicateGate = deferred();
+  const h = await makeHarness({
+    datasets,
+    casesByDataset,
+    fetchHandler: async ({method, url}) => {
+      if (method === 'POST' && url === '/api/evaluation/datasets/ds1/duplicate') return await duplicateGate.promise;
+      return null;
+    }
+  });
+  await h.flush();
+
+  const button = h.el('eval-dataset-duplicate');
+  const first = button.dispatch('click');
+  await h.flush();
+  await button.dispatch('click');
+  assert.equal(h.calls.filter(c => c.method === 'POST' && c.url === '/api/evaluation/datasets/ds1/duplicate').length, 1);
+  assert.equal(button.disabled, true);
+
+  datasets.set('ds4', {id: 'ds4', name: 'Copy of Set One', source_id: 'src1'});
+  casesByDataset.set('ds4', [...casesByDataset.get('ds1')]);
+  duplicateGate.resolve({
+    ok: true, status: 200,
+    json: async () => ({dataset: {id: 'ds4', needs_confirmation_count: 0}})
+  });
+  await first;
+  await h.flush();
+  assert.equal(h.controller.state.dataset.id, 'ds4');
+  assert.equal(h.controller.state.datasetMutation, null);
+  assert.equal(button.disabled, false);
+});

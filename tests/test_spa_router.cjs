@@ -175,3 +175,24 @@ test('denied unmarked history entry restores the current visible URL', async () 
   assert.deepEqual(h.log, ['sources']);
   h.router.destroy();
 });
+
+
+test('restores the browser history index after router recreation before rejecting back', async () => {
+  const { createSpaRouter } = await modulePromise;
+  const h = harness();
+  const prepare = async route => ({commit() {}, discard() {}});
+  let router = createSpaRouter({win: h.win, prepare});
+  await router.navigate('/sources');
+  await router.navigate('/evaluation');
+  await router.navigate('/settings');
+  router.destroy();
+
+  router = createSpaRouter({win: h.win, prepare, canLeave: () => false});
+  h.win.history.go(-1);
+  await tick();
+
+  assert.equal(h.cursor, 3);
+  assert.equal(h.win.location.pathname, '/settings');
+  assert.equal(router.current.page, 'settings');
+  router.destroy();
+});

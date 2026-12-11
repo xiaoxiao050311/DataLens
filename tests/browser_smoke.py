@@ -828,6 +828,33 @@ def run():
                 expect(page.locator('.chat-turn')).to_have_count(3)
                 assert len(calls) == before_calls + 1
 
+                # Simulate the browser receiving an early EOF after the server has saved the answer.
+                page.locator('#new-session').click()
+                page.evaluate("""() => {
+                    const original = window.fetch.bind(window);
+                    window.__restoreFetch = () => { window.fetch = original; };
+                    window.fetch = async (input, init) => {
+                        const url = typeof input === 'string' ? input : input?.url;
+                        if (url === '/api/query/stream') {
+                            const response = await original(input, init);
+                            const body = await response.text();
+                            const started = body.split('\\n\\n').find(frame => frame.startsWith('data:'));
+                            if (!started) throw new Error('Missing SSE started frame');
+                            return new Response(started + '\\n\\n', {
+                                status: 200, headers: {'Content-Type': 'text/event-stream'}
+                            });
+                        }
+                        return original(input, init);
+                    };
+                }""")
+                page.locator('#question').fill('断连恢复测试')
+                page.locator('#send').click()
+                expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(1)
+                expect(page.locator('.pending-turn')).to_have_count(0)
+                expect(page.locator('#question')).to_have_value('')
+                page.evaluate('window.__restoreFetch?.()')
+                assert any(item['title'] == '断连恢复测试' for item in store.sessions())
+
                 assert not errors, errors
                 browser.close()
             print('DataLens 2.0 browser smoke passed across all breakpoints, Route P1 SQLite persistence, and 6 exports')
