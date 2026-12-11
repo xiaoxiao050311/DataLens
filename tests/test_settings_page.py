@@ -37,8 +37,11 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'id="add-provider" class="btn-primary"' in html
         assert 'class="settings-model-actions"' in html
         assert 'class="form-hint settings-privacy-note"' in html
-        assert 'id="test-model-settings"' in html
-        assert '测试首个模型' in html
+        assert 'id="test-model-settings"' not in html
+        assert 'id="test-discovered"' in html
+        assert 'id="clear-discovered"' in html
+        assert 'id="discovery-test-notice"' in html
+        assert '全选可见' not in html
         assert 'id="discover-models"' in html
         for retired in ('default-provider-select', 'default-model-select',
                         'activate-default-model', 'settings-runtime-status',

@@ -611,3 +611,21 @@
     .settings-modal #model-settings-feedback { margin:0 14px 10px; }
   }
 }
+
+@layer pages {
+  .discovery-toolbar > button { flex:none; white-space:nowrap; }
+  .discovery-row-status { display:flex; align-items:center; justify-content:flex-end; gap:8px; }
+  .discovery-test-result { display:inline-flex; align-items:center; justify-content:center; font:inherit; font-size:var(--text-status); color:var(--ink-muted); }
+  .discovery-test-result:empty { display:none; }
+  .discovery-test-result[data-test-state="success"] { color:var(--status-success-fg); }
+  .discovery-test-result[data-test-state="failure"] { color:var(--status-danger-fg); }
+  .discovery-test-notice {
+    margin:0 var(--dialog-inline) 8px; padding:9px 12px;
+    background:var(--status-success-bg); color:var(--status-success-fg);
+    border:1px solid var(--status-success-border); border-radius:var(--radius-md);
+    font-size:var(--text-menu); text-align:center;
+  }
+  .discovery-test-notice.is-error { background:var(--status-danger-bg); color:var(--status-danger-fg); border-color:var(--status-danger-border); }
+  .discovery-test-notice[hidden] { display:none!important; }
+  .discovery-option .discovery-row-status { font-family:var(--font-sans); overflow:visible; }
+}

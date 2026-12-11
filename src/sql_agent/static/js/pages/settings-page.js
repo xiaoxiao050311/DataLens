@@ -34,6 +34,9 @@ const state = {
   dirty: false,
   discovered: [],
   selectedDiscovered: new Set(),
+  probeResults: new Map(),
+  probeProgress: null,
+  probeNoticeTimer: null,
   modelRowsKey: '',
   initialized: false,
   createReturnId: null,
@@ -154,6 +157,9 @@ function closeDiscovery() {
   byId('discovery-error').hidden = true;
   state.discovered = [];
   state.selectedDiscovered.clear();
+  state.probeResults.clear();
+  state.probeProgress = null;
+  clearProbeNotice();
   byId('discovery-list').replaceChildren();
 }
 
@@ -229,7 +235,6 @@ function updateFields() {
   byId('settings-save-status').textContent = state.dirty ? '未保存' : '已保存';
   byId('settings-dirty-dot').classList.toggle('unsaved', state.dirty);
   renderModelRows();
-  byId('test-model-settings').disabled = state.working || !parseModels().length;
 }
 
 function renderProviders() {
@@ -357,7 +362,7 @@ function setWorking(value, action = null) {
   updateDiscoveryButtons();
   byId('cancel-discovery').disabled = state.working;
   byId('discovery-search').disabled = state.working;
-  byId('discovery-list').querySelectorAll('input').forEach((b) => { b.disabled = state.working || b.dataset.configured === 'true'; });
+  byId('discovery-list').querySelectorAll('input').forEach((b) => { b.disabled = state.working; });
   updateFields();
 }
 
@@ -420,16 +425,58 @@ function filteredDiscovered() {
   return [...matches.filter(id=>configured.has(id)),...matches.filter(id=>!configured.has(id))];
 }
 
-function updateDiscoveryButtons() {
+function selectedNewModels() {
   const configured = new Set(parseModels());
-  const items = filteredDiscovered().filter(id=>!configured.has(id));
-  byId('discovery-selection-count').textContent = '已选择 ' + state.selectedDiscovered.size + ' 个模型（共 ' + state.discovered.length + ' 个）';
-  byId('select-discovered').disabled = state.working || !items.length;
-  byId('import-discovered').textContent = `导入所选模型（${state.selectedDiscovered.size}）`;
-  byId('import-discovered').disabled = state.working || !state.selectedDiscovered.size;
-  byId('select-discovered').textContent = items.length && items.every((m) => state.selectedDiscovered.has(m))
-    ? '取消全选'
-    : '全选可见';
+  return [...state.selectedDiscovered].filter(id => !configured.has(id));
+}
+
+function clearProbeNotice() {
+  if (state.probeNoticeTimer !== null) window.clearTimeout(state.probeNoticeTimer);
+  state.probeNoticeTimer = null;
+  byId('discovery-test-notice').hidden = true;
+}
+
+function showProbeNotice(message, failed) {
+  clearProbeNotice();
+  const notice = byId('discovery-test-notice');
+  notice.textContent = message;
+  notice.classList.toggle('is-error', failed);
+  notice.hidden = false;
+  state.probeNoticeTimer = window.setTimeout(clearProbeNotice, 2000);
+}
+
+function updateDiscoveryButtons() {
+  const selected = state.selectedDiscovered.size;
+  const count = selectedNewModels().length;
+  byId('discovery-selection-count').textContent = state.probeProgress
+    ? `测试中 ${state.probeProgress.done}/${state.probeProgress.total}`
+    : `已选择 ${selected} 个模型（共 ${state.discovered.length} 个）`;
+  byId('select-discovered').disabled = state.working || !state.discovered.length || selected === state.discovered.length;
+  byId('clear-discovered').disabled = state.working || !selected;
+  byId('test-discovered').disabled = state.working || !selected;
+  byId('import-discovered').textContent = `导入所选模型（${count}）`;
+  byId('import-discovered').disabled = state.working || !count;
+}
+
+function renderProbeResult(container, id) {
+  const result = state.probeResults.get(id);
+  container.replaceChildren();
+  container.removeAttribute('title');
+  container.removeAttribute('aria-label');
+  delete container.dataset.testState;
+  if (!result) return;
+  container.dataset.testState = result.state;
+  container.title = result.message;
+  container.setAttribute('aria-label', result.message);
+  if (result.state === 'pending') container.textContent = '测试中';
+  else if (result.state === 'queued') container.textContent = '等待测试';
+  else container.append(createIcon(result.state === 'success' ? 'check' : 'close'));
+}
+
+function refreshProbeRow(id) {
+  for (const row of byId('discovery-list').querySelectorAll('.discovery-option')) {
+    if (row.querySelector('input').value === id) renderProbeResult(row.querySelector('.discovery-test-result'), id);
+  }
 }
 
 function renderDiscovery() {
@@ -445,8 +492,8 @@ function renderDiscovery() {
     const label = el('label', 'discovery-option');
     const check = el('input');
     check.type = 'checkbox';
-    check.checked = already || state.selectedDiscovered.has(id);
-    check.disabled = state.working || already;
+    check.checked = state.selectedDiscovered.has(id);
+    check.disabled = state.working;
     check.dataset.configured = String(already);
     check.value = id;
     check.setAttribute('aria-label', '导入 ' + id);
@@ -455,7 +502,11 @@ function renderDiscovery() {
       else state.selectedDiscovered.delete(id);
       updateDiscoveryButtons();
     });
-    label.append(check, el('span', 'discovery-model-name', id), el('small','discovery-model-status',already?'已添加':''));
+    const status = el('span', 'discovery-row-status');
+    const result = el('span', 'discovery-test-result');
+    renderProbeResult(result, id);
+    status.append(el('small','discovery-model-status',already?'已添加':''), result);
+    label.append(check, el('span', 'discovery-model-name', id), status);
     list.append(label);
   }
   updateDiscoveryButtons();
@@ -545,27 +596,44 @@ byId('delete-provider').addEventListener('click', async () => {
   }
 });
 
-byId('test-model-settings').addEventListener('click', async () => {
-  if (!state.initialized || state.working || !form.reportValidity()) return;
+byId('test-discovered').addEventListener('click', async () => {
+  if (state.working || !state.selectedDiscovered.size) return;
   const body = payload();
-  if (!body.models.length) {
-    showEditorMessage('请先添加模型 ID。', 'error');
-    return;
+  const ids = [...state.selectedDiscovered];
+  clearProbeNotice();
+  state.probeProgress = {done:0,total:ids.length};
+  for (const id of ids) {
+    state.probeResults.set(id,{state:'queued',message:'等待测试'});
+    refreshProbeRow(id);
   }
-  setWorking(true, 'test-model-settings');
-  showEditorMessage(`正在测试 ${body.models[0]} 的连接和工具调用能力…`, 'pending');
+  setWorking(true, 'test-discovered');
+  let next = 0, passed = 0;
+  async function worker() {
+    while (next < ids.length) {
+      const id = ids[next++];
+      state.probeResults.set(id,{state:'pending',message:'正在测试连接与工具调用'});
+      refreshProbeRow(id);
+      try {
+        const result = await jsonRequest('/api/model-catalog/test', 'POST', {...body, models:[id]});
+        const ok = result?.ok === true && result?.tool_call_supported === true;
+        if (ok) passed++;
+        state.probeResults.set(id, {state:ok?'success':'failure',
+          message:ok?'测试通过：连接成功且支持工具调用':'测试未通过：未验证工具调用能力'});
+      } catch (error) {
+        state.probeResults.set(id,{state:'failure',message:'测试失败：'+(error.message || '请求失败')});
+      }
+      refreshProbeRow(id);
+      state.probeProgress.done++;
+      updateDiscoveryButtons();
+    }
+  }
   try {
-    const result = await jsonRequest('/api/model-catalog/test', 'POST', body);
-    showEditorMessage(
-      result.tool_call_supported
-        ? '连接成功，首个模型正确返回了工具调用。'
-        : '模型已响应，但工具调用能力尚未验证。',
-      result.tool_call_supported ? 'success' : 'warning'
-    );
-  } catch (error) {
-    showEditorMessage(error.message, 'error');
+    await Promise.all(Array.from({length:Math.min(2,ids.length)},worker));
   } finally {
+    state.probeProgress = null;
     setWorking(false);
+    const failed = ids.length-passed;
+    showProbeNotice(`测试完成：${passed} 个通过，${failed} 个未通过`, Boolean(failed));
   }
 });
 
@@ -574,12 +642,23 @@ byId('discover-models').addEventListener('click', async () => {
   setWorking(true, 'discover-models');
   showEditorMessage('正在获取供应商模型列表…', 'pending');
   try {
-    const data = await jsonRequest('/api/model-catalog/discover', 'POST', payload());
-    state.discovered = [...new Set(data.models || [])];
-    state.selectedDiscovered = new Set();
+    let discovered = [], discoveryWarning = '';
+    try {
+      const data = await jsonRequest('/api/model-catalog/discover', 'POST', payload());
+      discovered = data.models || [];
+    } catch (error) {
+      if (!parseModels().length) throw error;
+      discoveryWarning = '获取远程列表失败，仍可测试已配置模型：' + error.message;
+    }
+    const configured = parseModels();
+    state.discovered = [...new Set([...configured, ...discovered])];
+    state.selectedDiscovered = new Set(configured);
+    state.probeResults.clear();
+    clearProbeNotice();
     byId('discovery-search').value = '';
     byId('discovery-provider-label').textContent = providerNameInput.value.trim() || '当前供应商';
-    byId('discovery-error').hidden = true;
+    byId('discovery-error').textContent = discoveryWarning;
+    byId('discovery-error').hidden = !discoveryWarning;
     renderDiscovery();
     byId('discovery-panel').showModal();
     showEditorMessage('');
@@ -594,27 +673,33 @@ byId('discover-models').addEventListener('click', async () => {
 
 byId('discovery-search').addEventListener('input', renderDiscovery);
 
-byId('select-discovered').addEventListener('click', () => {
-  const configured = new Set(parseModels());
-  const items = filteredDiscovered().filter(id=>!configured.has(id));
-  const remove = items.length && items.every((m) => state.selectedDiscovered.has(m));
-  for (const id of items) {
-    if (remove) state.selectedDiscovered.delete(id);
-    else state.selectedDiscovered.add(id);
-  }
+function syncDiscoverySelection() {
   for (const check of byId('discovery-list').querySelectorAll('input[type="checkbox"]')) {
-    if (check.dataset.configured !== 'true') check.checked = state.selectedDiscovered.has(check.value);
+    check.checked = state.selectedDiscovered.has(check.value);
   }
   updateDiscoveryButtons();
+}
+byId('select-discovered').addEventListener('click', () => {
+  if (state.working) return;
+  state.selectedDiscovered = new Set(state.discovered);
+  syncDiscoverySelection();
+  byId('clear-discovered').focus();
+});
+byId('clear-discovered').addEventListener('click', () => {
+  if (state.working) return;
+  state.selectedDiscovered.clear();
+  syncDiscoverySelection();
+  byId('select-discovered').focus();
 });
 
 for (const id of ['cancel-discovery','close-discovery']) byId(id).addEventListener('click',()=>{if(!state.working)closeDiscovery();});
 byId('discovery-panel').addEventListener('cancel',event=>{event.preventDefault();if(!state.working)closeDiscovery();});
 
 byId('import-discovered').addEventListener('click', () => {
-  if (state.working || !state.selectedDiscovered.size) return;
-  const count = state.selectedDiscovered.size;
-  const ids = [...new Set([...parseModels(), ...state.selectedDiscovered])];
+  const selected = selectedNewModels();
+  if (state.working || !selected.length) return;
+  const count = selected.length;
+  const ids = [...new Set([...parseModels(), ...selected])];
   if (ids.length > 500) {
     byId('discovery-error').textContent = '每个供应商最多保存 500 个模型。';
     byId('discovery-error').hidden = false;
@@ -658,6 +743,7 @@ return {
   deactivate() { scope.deactivate(); },
   destroy() {
     if (scope.destroyed) return;
+    clearProbeNotice();
     scope.destroy(); unsubscribeCatalog();
     apiKeyInput.value = ''; state.discovered = []; state.selectedDiscovered.clear();
   },

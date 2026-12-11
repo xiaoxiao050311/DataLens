@@ -124,9 +124,11 @@ def run():
                     'executed_sql': sql, 'query_results': results}
 
         def probe(settings):
-            assert settings.model == 'demo-custom-model'
             assert settings.api_key == 'fake-browser-test-key'
-            return {'ok': True, 'tool_call_supported': True}
+            assert settings.model in ('demo-custom-model', 'demo-second-model', 'demo-third-model')
+            if settings.model == 'demo-third-model':
+                raise TimeoutError('test fixture timeout')
+            return {'ok': True, 'tool_call_supported': settings.model == 'demo-custom-model'}
 
         def discover(settings):
             assert settings.base_url == 'http://127.0.0.1:3425/v1'
@@ -492,7 +494,7 @@ def run():
                 expect(page.locator('#provider-create-dialog')).to_be_visible()
                 page.get_by_role('button', name='获取模型列表', exact=True).click()
                 expect(page.locator('#discovery-list input').first).to_have_attribute('aria-label','导入 demo-custom-model')
-                expect(page.get_by_role('checkbox', name='导入 demo-custom-model', exact=True)).to_be_disabled()
+                expect(page.get_by_role('checkbox', name='导入 demo-custom-model', exact=True)).to_be_enabled()
                 expect(page.get_by_role('checkbox', name='导入 demo-custom-model', exact=True)).to_be_checked()
                 page.locator('#discovery-search').fill('third')
                 expect(page.locator('#discovery-list input')).to_have_count(1)
@@ -501,10 +503,20 @@ def run():
                 page.locator('#select-discovered').click()
                 expect(third_checkbox).to_be_checked()
                 expect(third_checkbox).to_have_attribute('data-f44-identity','original')
-                page.locator('#select-discovered').click()
+                page.locator('#clear-discovered').click()
                 expect(third_checkbox).not_to_be_checked()
                 expect(third_checkbox).to_have_attribute('data-f44-identity','original')
                 expect(page.locator('#select-discovered')).to_be_focused()
+                page.locator('#select-discovered').click()
+                page.locator('#discovery-search').fill('')
+                expect(page.locator('#discovery-list input:checked')).to_have_count(3)
+                expect(page.locator('#import-discovered')).to_have_text('导入所选模型（1）')
+                page.locator('#test-discovered').click()
+                expect(page.locator('#discovery-list [data-test-state="success"]')).to_have_count(1)
+                expect(page.locator('#discovery-list [data-test-state="failure"]')).to_have_count(2)
+                expect(page.locator('#discovery-test-notice')).to_contain_text('1 个通过，2 个未通过')
+                expect(page.locator('#discovery-test-notice')).to_be_hidden(timeout=3500)
+                expect(page.locator('#discovery-list [data-test-state="failure"]')).to_have_count(2)
                 page.locator('#cancel-discovery').click()
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
                 page.get_by_role('button', name='保存供应商', exact=True).click()
@@ -568,7 +580,7 @@ def run():
                 expect(page.locator('#settings-editor-pane .settings-privacy-note')).to_be_visible()
                 expect(page.locator('#provider-list .provider-item')).to_have_count(2)
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
-                expect(page.locator('#test-model-settings')).to_be_visible()
+                expect(page.locator('#test-model-settings')).to_have_count(0)
                 expect(page.locator('#settings-tab-defaults, #defaults-runtime-panel, #provider-active-badge')).to_have_count(0)
                 expect(page.locator('.provider-live-dot, .configured-model-active')).to_have_count(0)
                 expect(page.locator('#settings-modal')).to_be_visible()
