@@ -79,7 +79,7 @@ def export_ai_table(rows):
             if not isinstance(value, str) or len(value) > 32767 or ILLEGAL_CHARACTERS_RE.search(value):
                 raise ExportError("表格包含 Excel 无法无损保存的长文本或控制字符。")
     book = Workbook()
-    book.properties.title = "SQL Analyst Agent · AI 整理的表格"
+    book.properties.title = "DataLens · AI 整理的表格"
     book.properties.description = "AI 回答中显示的表格，非数据库原始查询结果。"
     sheet = book.active
     sheet.title = "AI整理表格"
@@ -126,7 +126,7 @@ def _stats(turn):
 
 
 def export_markdown(turn):
-    lines = ["# SQL Analyst Agent · 分析报告", "", f"- 会话：{_md(turn['title'])}", f"- 数据源：{_md(turn['source_name'])}",
+    lines = ["# DataLens · 分析报告", "", f"- 会话：{_md(turn['title'])}", f"- 数据源：{_md(turn['source_name'])}",
              f"- 记录时间（UTC）：{_md(turn['created_at'])}", "", f"> {NOTE}", "", "## 分析问题", "",
              _md(turn["question"]), "", "## AI 分析（模型生成）", "",
              html.escape(turn["answer"],quote=False), "", "## 执行统计", "", _stats(turn), "",
@@ -208,8 +208,8 @@ def export_html(turn):
         evidence.append("<p>未记录 SQL 查询。</p>")
     css = """body{font-family:system-ui,'Microsoft YaHei',sans-serif;color:#233c31;background:#f4f7f5;margin:0;line-height:1.6}main{max-width:1050px;margin:24px auto;padding:32px;background:#fff}h1,h2,h3,h4{color:#19543b;line-height:1.35}h2{border-bottom:1px solid #dbe8df;padding-bottom:7px;margin-top:28px}.meta{font-size:13px;color:#587264}.note{padding:12px;background:#eef5ef;border-left:3px solid #23714c}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f0f5f1;padding:12px;border-radius:6px;font-size:12px}p{overflow-wrap:anywhere}.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:8px;border-bottom:1px solid #dbe8df;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#eaf2ed}#report-charts:empty{display:none}#report-charts svg{display:block;width:100%;height:auto;margin:12px 0;break-inside:avoid}section{margin-bottom:18px}@media print{body{background:#fff}main{margin:0;padding:0;max-width:none}thead{display:table-header-group}tr{break-inside:avoid}pre{border:1px solid #ddd}#report-charts svg{max-height:90vh;break-inside:avoid}}"""
     return (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-            f'<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; img-src data:; base-uri &apos;none&apos;; form-action &apos;none&apos;"><title>SQL Analyst Agent 分析报告</title><style>{css}</style></head><body><main>'
-            f'<h1>SQL Analyst Agent · 分析报告</h1><p class="meta">会话：{esc(turn["title"])} · 数据源：{esc(turn["source_name"])}<br>'
+            f'<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; img-src data:; base-uri &apos;none&apos;; form-action &apos;none&apos;"><title>DataLens 分析报告</title><style>{css}</style></head><body><main>'
+            f'<h1>DataLens · 分析报告</h1><p class="meta">会话：{esc(turn["title"])} · 数据源：{esc(turn["source_name"])}<br>'
             f'记录时间（UTC）：{esc(turn["created_at"])}</p><p class="note">{NOTE}</p>'
             f'<h2>分析问题</h2><p>{esc(turn["question"])}</p><h2>AI 分析（模型生成）</h2>{_answer_html(turn["answer"])}'
             f'<div id="report-charts"></div><h2>执行统计</h2><p>{esc(_stats(turn))}</p>'

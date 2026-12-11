@@ -1,6 +1,6 @@
 # DataLens 技术基线
 
-DataLens 是本地自然语言数据分析工作台；仓库 SQL-Analyst-Agent，Python 包 `sql-analyst-agent`，模块 `sql_agent`，当前包版本由 `pyproject.toml` 与 `src/sql_agent/__init__.py` 定义。项目功能冻结，以稳定维护与交付为目标。
+DataLens 是本地自然语言数据分析工作台；仓库 `xiaoxiao050311/DataLens`，Python 包 `sql-analyst-agent`，模块 `sql_agent`，当前包版本由 `pyproject.toml` 与 `src/sql_agent/__init__.py` 定义。项目功能冻结，以稳定维护与交付为目标。
 
 ## 事实入口
 

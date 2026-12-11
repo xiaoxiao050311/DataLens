@@ -54,7 +54,7 @@ async def run_safety(db_path, progress=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="SQL Analyst Agent read-only policy regression")
+    parser = argparse.ArgumentParser(description="DataLens read-only policy regression")
     parser.add_argument("--guardrails-only", action="store_true",
                         help="Run generic SQL safety tests on an empty temporary database.")
     parser.add_argument("--output", type=Path, default=ROOT / "data" / "evaluation_reports")

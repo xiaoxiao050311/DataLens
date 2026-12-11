@@ -2,7 +2,7 @@
 
 Stored credentials are never included in the public representation. CLI users
 continue using their environment configuration; web settings override it only
-for SQL Analyst Agent. No environment mutation is needed when switching models.
+for DataLens. No environment mutation is needed when switching models.
 """
 from __future__ import annotations
 

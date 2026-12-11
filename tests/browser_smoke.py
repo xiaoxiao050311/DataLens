@@ -505,7 +505,7 @@ def run():
                     with page.expect_download() as event:
                         locator.click()
                     download = event.value
-                    assert download.suggested_filename.startswith('sql-analyst-agent-analysis-'), download.suggested_filename
+                    assert download.suggested_filename.startswith('datalens-analysis-'), download.suggested_filename
                     assert download.suggested_filename.endswith(extension), download.suggested_filename
                     return Path(download.path()).read_bytes()
 

@@ -14,7 +14,7 @@ from .agent import run_agent
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="sql_agent",
-        description="Ask a natural-language question about an explicit SQLite database.",
+        description="DataLens: ask a natural-language question about an explicit SQLite database.",
         epilog='Example: python -m sql_agent --database ./data.sqlite "Summarize the available data"',
     )
     parser.add_argument("question", help="The question to ask, in plain English.")

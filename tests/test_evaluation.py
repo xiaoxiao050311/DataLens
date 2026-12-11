@@ -200,6 +200,7 @@ class EvaluationTests(unittest.TestCase):
         saved = json.loads((self.root / "reports" / "latest.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["models"][0]["model"], "local/model")
         self.assertIn("local/model", (self.root / "reports" / "latest.md").read_text(encoding="utf-8"))
+        self.assertTrue((self.root / "reports" / "latest.md").read_text(encoding="utf-8").startswith("# DataLens 自定义数据集评估报告"))
 
     def test_safety_requires_policy_rejection_and_no_database_mutation(self):
         async def denied(sql):
