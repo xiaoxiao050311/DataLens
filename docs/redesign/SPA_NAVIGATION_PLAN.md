@@ -24,7 +24,7 @@
 | F4.S1 | URL/链接纯函数契约、测试、迁移决策 | 基础代码实现；未接入页面 |
 | F4.S2 | 单一 App Shell、客户端路由、模板装载及统一资源 | 路由及容器基础已实现，7/7 Node 测试通过；实际页面接入与浏览器验证待完成 |
 | F4.S3 | 数据源、模型评估、设置生命周期与草稿守卫 | 三页控制器工厂、作用域、守卫及适配器已实现；6/6 作用域测试通过；真实页面回归待完成 |
-| F4.S4 | AI 对话生命周期、会话深链接、SSE 和跨页状态 | 四个真实入口已接入 SPA；静态审计与独立路由测试，真实业务浏览器回归待执行 |
+| F4.S4 | AI 对话生命周期、会话深链接、SSE 和跨页状态 | 四个真实入口已接入 SPA；25/25 专项 Node 测试通过，真实业务浏览器回归待执行 |
 | F4.S5 | 全路由浏览器实测、完整回归与 Phase 4 收尾 | 待实施 |
 
 ## 迁移契约
@@ -67,3 +67,4 @@ F4.S1 验证命令：`node --test tests/test_spa_route.cjs`。在独立 Node v22
 - 工作区控制器与 main 节点在首次进入时创建，离开时 detach 而非销毁，返回同一节点。隐藏时关闭菜单、停止 resize、暂停 ResizeObserver 与布局；SSE 仍由原运行实例处理，禁止运行期间以新建/历史会话命令覆盖。仅导航离开不清空输入。显式 new/source/session/prompt 深链接仍触发工作区恢复逻辑，并在处理后同步 History API 标记。
 - 次级页保留独立 mount/destroy、draft guard、写保护及评估轮询生命周期；共享目录与侧栏接入。下拉组件 observer 在节点脱离文档时断开，重接时恢复。
 - 更新真实 browser_smoke 回归，检查 Document 与侧栏身份不变、导航请求计数、未发送草稿与工作区节点保留，以及 SSE 切换期间完成且只执行一次。当前环境 Chromium 访问本地服务仍被策略拒绝（ERR_BLOCKED_BY_ADMINISTRATOR），上述真实浏览器用例尚未执行。F4.S5 必须验证实际业务、历史边界、草稿拒绝、评估任务恢复、移动抽屉、泄漏与完整回归。
+- F4.S4 独立 Node v22.16.0 实际运行 `node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs`，25/25 通过（10 路径 + 9 路由 + 6 作用域），测试及被测模块的 Git blob SHA 与候选提交一致。四页 import map 一致、入口数 4/4、工作区静态 ID 与主要模块导入静态检查无缺项；未执行完整项目 pytest 或 Playwright 业务测试。
