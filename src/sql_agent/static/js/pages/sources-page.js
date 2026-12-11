@@ -1,11 +1,10 @@
 import { showFeedback } from '../components/feedback.js?v=2.0.0';
-import { ApiError, request as baseRequest } from '@core/api';
+import { request as baseRequest } from '@core/api';
 import { showConfirmDialog } from '@components/confirm-dialog';
-import { mountPageShell } from '@components/page-shell';
 
-import { createPageScope, createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.1';
+import { createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.1';
 
-export function mountSourcesPage({ scope = createPageScope(), sharedShell = null } = {}) {
+export function mountSourcesPage({ scope, sharedShell }) {
 const document = scope.document;
 const window = document.defaultView;
 const request = (path, options = {}) => scope.run(next => baseRequest(path, next), options.method, options);
@@ -82,11 +81,7 @@ const state = {
 
 const profileDrafts = new Map();
 
-const pageShell = sharedShell || mountPageShell({
-  activePage: 'sources',
-  hasUnsavedChanges: () => profileDrafts.size > 0,
-  unsavedMessage: '当前数据源有未保存的字段语义修改，离开页面将丢失这些修改。确定离开吗？',
-});
+const pageShell = sharedShell;
 
 function message(text, tone = 'info') {
   showFeedback(byId('source-message'),text,tone);
@@ -1400,9 +1395,6 @@ async function refreshWithLock(errorPrefix) {
 byId('source-refresh').addEventListener('click', () => void refreshWithLock('刷新失败：'));
 byId('source-search').addEventListener('input', renderList);
 
-// Ensure ApiError doesn't cause unused warning if needed
-void ApiError;
-
 setActiveTab('preview');
 const ready = refreshWithLock('加载失败：');
 const guard = createLeaveGuard({
@@ -1419,7 +1411,6 @@ return {
     if (scope.destroyed) return;
     scope.destroy(); state.serial++; state.refreshSeq++;
     profileDrafts.clear(); state.droppedFile = null;
-    if (!sharedShell) pageShell.destroy();
   },
 };
 }

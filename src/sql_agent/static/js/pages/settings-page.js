@@ -1,13 +1,11 @@
 import { showFeedback } from '../components/feedback.js?v=2.0.0';
 import { request as baseRequest } from '@core/api';
-import { ModelCatalogStore } from '@core/model-catalog';
 import { showConfirmDialog } from '@components/confirm-dialog';
 import { createIcon } from '@components/icons';
-import { mountPageShell } from '@components/page-shell';
 
-import { createPageScope, createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.1';
+import { createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.1';
 
-export function mountSettingsPage({ scope = createPageScope(), sharedShell = null } = {}) {
+export function mountSettingsPage({ scope, sharedShell }) {
 const document = scope.document;
 const window = document.defaultView;
 const request = (path, options = {}) => scope.run(next => baseRequest(path, next), options.method, options);
@@ -27,7 +25,7 @@ const DEFAULT_BASE_URLS = {
   anthropic: 'https://api.anthropic.com',
 };
 
-const catalogStore = sharedShell?.modelCatalogStore || new ModelCatalogStore();
+const catalogStore = sharedShell.modelCatalogStore;
 
 const state = {
   editing: null,
@@ -43,12 +41,7 @@ const state = {
   closingCreate: false,
 };
 
-const pageShell = sharedShell || mountPageShell({
-  activePage: 'settings',
-  modelCatalogStore: catalogStore,
-  hasUnsavedChanges: () => state.dirty,
-  unsavedMessage: '当前供应商配置有未保存的修改，离开页面将丢失这些修改。确定离开吗？',
-});
+const pageShell = sharedShell;
 
 const form = byId('model-settings-form');
 const defaultProviderSelect = byId('default-provider-select');
@@ -818,7 +811,6 @@ return {
     if (scope.destroyed) return;
     scope.destroy(); unsubscribeCatalog();
     apiKeyInput.value = ''; state.discovered = []; state.selectedDiscovered.clear();
-    if (!sharedShell) pageShell.destroy();
   },
 };
 }

@@ -1,7 +1,7 @@
 import { createPageScope } from './spa-page-scope.js?v=2.0.1';
-import { mountSourcesPage } from '../pages/sources-page.js?v=2.0.1';
-import { mountSettingsPage } from '../pages/settings-page.js?v=2.0.1';
-import { mountEvaluationPage } from '../pages/evaluation-page.js?v=2.0.3';
+import { mountSourcesPage } from '../pages/sources-page.js?v=2.0.2';
+import { mountSettingsPage } from '../pages/settings-page.js?v=2.0.2';
+import { mountEvaluationPage } from '../pages/evaluation-page.js?v=2.0.4';
 
 const factories = {sources: mountSourcesPage, settings: mountSettingsPage, evaluation: mountEvaluationPage};
 

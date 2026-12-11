@@ -231,3 +231,19 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
             assert res.status_code == 200, f"Wheel 启动后请求失败: {asset_url}"
             if asset_url.endswith(".js"):
                 assert "javascript" in res.headers.get("content-type", ""), (asset_url, res.headers)
+
+
+def test_runtime_module_references_resolve():
+    root = Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "static"
+    # Absolute static paths and relative ES module specifiers must resolve
+    # even when no HTML entry references the module directly.
+    absolute = re.compile(r"""['"](/static/[^'"?#\s]+\.(?:js|css|svg|png|ico|html))(?=[?#'"])""")
+    relative = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.{1,2}/[^'"?#\s]+\.js)(?=[?#'"])""")
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix not in (".html", ".js", ".css"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for ref in absolute.findall(text):
+            assert (root / ref.removeprefix("/static/")).is_file(), (path, ref)
+        for ref in relative.findall(text):
+            assert (path.parent / ref).resolve().is_file(), (path, ref)

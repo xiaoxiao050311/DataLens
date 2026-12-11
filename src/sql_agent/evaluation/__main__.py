@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[3]
 
-from . import evaluate_attacks, evaluate_model, write_report, error_hint
+from . import evaluate_attacks, write_report, error_hint
 
 
 def select_models(store, selections):
@@ -53,23 +53,6 @@ async def run_safety(db_path, progress=None):
         return await evaluate_attacks(db_path, runner, progress=progress)
 
 
-async def run_live(db_path, selected, cases):
-    from ..agent import extract_final_text, run_agent
-    scores = []
-    for label, settings in selected:
-        async def runner(question):
-            state = await run_agent(question, verbose=False, db_path=db_path,
-                                    model_settings=settings)
-            return {"answer": extract_final_text(state),
-                    "query_results": state.get("query_results", [])}
-
-        def progress(model, case):
-            print(f"[{model}] {case['id']}: {case['status']} ({case['duration_ms']:.0f} ms)", flush=True)
-
-        scores.append(await evaluate_model(label, cases, db_path, runner, progress))
-    return scores
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description="SQL Analyst Agent read-only policy regression")
     parser.add_argument("--guardrails-only", action="store_true",
@@ -77,7 +60,7 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, default=ROOT / "data" / "evaluation_reports")
     args = parser.parse_args(argv)
     if not args.guardrails_only:
-        parser.error("模型评估必须使用工作台中已确认的自定义测试集；CLI 不再加载内置 benchmark。")
+        parser.error("模型评估请在工作台中使用已确认的自定义测试集；CLI 仅支持 SQL 安全回归。")
 
     try:
         with TemporaryDirectory(prefix="sql-analyst-safety-") as tmp:
