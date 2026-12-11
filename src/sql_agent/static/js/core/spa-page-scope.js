@@ -83,6 +83,7 @@ export function createLeaveGuard({ scope, busy = () => false, dirty = () => fals
   let approvedRevision = -1;
   const safe = () => scope.active && !scope.pendingWrites && !busy() && !scope.document.querySelector('dialog[open]');
   return {
+    needsProtection: () => Boolean(dirty() || scope.pendingWrites),
     async canLeave() {
       approvedRevision = -1;
       if (!safe()) return false;

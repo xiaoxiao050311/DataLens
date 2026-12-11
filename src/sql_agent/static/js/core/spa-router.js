@@ -5,7 +5,7 @@ const stamp = (state, index) => ({ ...(state && typeof state === 'object' ? stat
 
 // prepare() is asynchronous and must not modify the visible view.
 // Its transaction has synchronous commit(), optional rollback(), finish() and discard().
-export function createSpaRouter({ win = window, prepare, canLeave = () => true, onError = () => {} }) {
+export function createSpaRouter({ win = window, prepare, canLeave = () => true, canEnter = () => true, afterNavigate = () => {}, onError = () => {} }) {
   let current = parseAppRoute(win.location.href, win.location.href);
   if (!current || typeof prepare !== 'function') throw new Error('Invalid SPA router configuration');
   let index = 0, pending = null, guard = null, restoring = false, destroyed = false;
@@ -48,13 +48,14 @@ export function createSpaRouter({ win = window, prepare, canLeave = () => true, 
     try {
       const allowed = await leavePermission();
       if (!live()) return false;
-      if (!allowed) {
+      if (!allowed || !canEnter(route)) {
         if (pop) restorePop(targetIndex);
         return false;
       }
       stage = await prepare(route, { signal: tx.controller.signal, from: current });
       if (!live()) return false;
       if (!stage || typeof stage.commit !== 'function') throw new Error('Route preparation returned no transaction');
+      if (!canEnter(route)) { if (pop) restorePop(targetIndex); return false; }
       stage.commit();
       committed = true;
       if (pop) {
@@ -66,7 +67,7 @@ export function createSpaRouter({ win = window, prepare, canLeave = () => true, 
       }
       current = route;
       // Cleanup is not part of the visible transaction; a cleanup error cannot undo history.
-      try { stage.finish?.(); } catch (error) { onError(error, route); }
+      try { stage.finish?.(); afterNavigate(route); } catch (error) { onError(error, route); }
       return true;
     } catch (error) {
       if (committed) { stage?.rollback?.(); committed = false; }
@@ -100,6 +101,14 @@ export function createSpaRouter({ win = window, prepare, canLeave = () => true, 
 
   return {
     navigate,
+    replaceCurrent(href, expectedHref = current.href) {
+      if (destroyed || current.href !== expectedHref) return false;
+      const next = parseAppRoute(href, win.location.href);
+      if (!next || next.page !== current.page) return false;
+      win.history.replaceState(stamp(win.history.state, index), '', next.href);
+      current = next;
+      return true;
+    },
     get current() { return { ...current }; },
     get busy() { return Boolean(pending || restoring); },
     destroy() {

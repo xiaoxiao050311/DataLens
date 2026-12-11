@@ -1,6 +1,6 @@
 // Preserve native select values, validation and events; render a shared accessible menu.
 let serial=0, current=null;
-const enhanced=new WeakSet();
+const enhanced=new WeakMap();
 function closeMenu(restore=false){
   if(!current)return;
   const {button,menu}=current;current=null;
@@ -13,8 +13,9 @@ function closeMenu(restore=false){
 }
 function enabled(opt){return !opt.disabled&&!opt.closest('optgroup')?.disabled&&!opt.hidden;}
 function enhance(select){
-  if(enhanced.has(select)||select.multiple||select.size>1||!select.isConnected)return;
-  enhanced.add(select);
+  if(select.multiple||select.size>1||!select.isConnected)return;
+  const existing=enhanced.get(select);
+  if(existing){existing.connect();return;}
   const label=select.getAttribute('aria-label')||Array.from(select.labels||[]).map(l=>l.textContent.trim()).join(' ')||'选择';
   const wrapper=document.createElement('span');wrapper.className='dl-select';
   const button=document.createElement('button');button.type='button';button.className='dl-select-trigger';
@@ -107,7 +108,10 @@ function enhance(select){
     const native=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,prop);
     if(native?.get&&native?.set)Object.defineProperty(select,prop,{configurable:true,get(){return native.get.call(this);},set(v){native.set.call(this,v);sync();}});
   }
-  new MutationObserver(()=>{sync();if(current?.button===button)closeMenu();}).observe(select,{attributes:true,childList:true,subtree:true,characterData:true});
+  const observer=new MutationObserver(()=>{sync();if(current?.button===button)closeMenu();});
+  let observing=false;
+  enhanced.set(select,{connect(){if(!observing){observer.observe(select,{attributes:true,childList:true,subtree:true,characterData:true});observing=true;sync();}},disconnect(){observer.disconnect();observing=false;}});
+  enhanced.get(select).connect();
   sync();if(document.activeElement===select&&!button.disabled)button.focus();
 }
 function scan(root){
@@ -118,6 +122,10 @@ function scan(root){
 function init(){
   scan(document);
   new MutationObserver(records=>{
+    for(const record of records)for(const node of record.removedNodes){
+      if(node.nodeType!==1)continue;
+      for(const item of [...(node.matches?.('select')?[node]:[]),...node.querySelectorAll('select')])if(!item.isConnected)enhanced.get(item)?.disconnect();
+    }
     for(const record of records)for(const node of record.addedNodes)scan(node);
     if(current&&(!current.button.isConnected||!current.button.getClientRects().length))closeMenu();
   }).observe(document.body,{childList:true,subtree:true});

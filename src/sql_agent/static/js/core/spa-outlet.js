@@ -58,11 +58,12 @@ function preloadStyle(doc, href, signal) {
 // No HTML scripts or page entry modules are executed by this host.
 export function createSpaOutlet({ doc = document, shell = doc.getElementById('app-shell'), sidebar,
   initialStyle, initialDialogs = [], initialController = null, load = loadRouteView,
-  prepareController = async () => null, onRouteChange = () => {} } = {}) {
+  prepareController = async () => null, onRouteChange = () => {}, retain = () => false } = {}) {
   const main = [...(shell?.children || [])].find(node => node.tagName === 'MAIN');
   if (!main || !sidebar || !initialStyle) throw new Error('Incomplete SPA shell');
   let current = { main, dialogs: initialDialogs, style: initialStyle, controller: initialController,
     title: doc.title, pageClass: [...doc.body.classList].find(name => name.startsWith('page-')) };
+  const retained = new Map();
   function show(view) {
     view.style.media = 'all';
     doc.body.classList.remove(...[...doc.body.classList].filter(name => name.startsWith('page-')));
@@ -72,17 +73,27 @@ export function createSpaOutlet({ doc = document, shell = doc.getElementById('ap
   function hide(view) { view.style.media = 'not all'; }
 
   async function prepare(route, { signal, from } = {}) {
-    const view = await load(doc, route.page, { signal });
-    abortCheck(signal);
-    const style = await preloadStyle(doc, view.cssHref, signal);
-    let controller;
-    try {
-      abortCheck(signal);
-      controller = await prepareController(route, view, { signal });
-      abortCheck(signal);
-    } catch (error) { style.remove(); controller?.destroy?.(); throw error; }
-    const next = { ...view, style, controller };
     const previous = current;
+    if (previous.pageClass === 'page-' + route.page) {
+      return { commit() {
+        if (current !== previous || previous.controller?.canDeactivate?.() === false) throw new Error('Current page cannot be left yet');
+      }};
+    }
+    let next = retained.get(route.page);
+    const reused = Boolean(next);
+    if (!next) {
+      const view = await load(doc, route.page, { signal });
+      abortCheck(signal);
+      const style = await preloadStyle(doc, view.cssHref, signal);
+      let controller;
+      try {
+        abortCheck(signal);
+        controller = await prepareController(route, view, { signal });
+        abortCheck(signal);
+      } catch (error) { style.remove(); controller?.destroy?.(); throw error; }
+      next = { ...view, style, controller };
+    }
+    abortCheck(signal);
     let switched = false, disposed = false;
     function rollback() {
       if (!switched) return;
@@ -111,17 +122,18 @@ export function createSpaOutlet({ doc = document, shell = doc.getElementById('ap
       finish() {
         if (!switched || disposed) return;
         disposed = true;
-        previous.style.remove();
-        previous.controller?.destroy?.();
+        retained.delete(route.page);
+        if (retain(previous.pageClass)) retained.set(previous.pageClass.slice(5), previous);
+        else { previous.style.remove(); previous.controller?.destroy?.(); }
       },
       discard() {
         if (disposed || switched) return;
         disposed = true;
-        next.style.remove();
-        next.controller?.destroy?.();
+        if (!reused) { next.style.remove(); next.controller?.destroy?.(); }
       },
     };
   }
   return { prepare, canLeave: () => current.controller?.canLeave?.() ?? true,
+    get needsProtection() { return Boolean(current.controller?.needsProtection?.()); },
     get main() { return current.main; }, sidebar };
 }

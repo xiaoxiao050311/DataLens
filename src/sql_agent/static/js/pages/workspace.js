@@ -58,8 +58,13 @@ function scrollBottom(force = false) {
 }
 
 export class WorkspaceApp {
-  constructor() {
-    this.shell = byId('app-shell');
+  constructor({ main = document.getElementById('analysis'), sharedShell = null } = {}) {
+    this.main = main;
+    this.sharedShell = sharedShell;
+    this.visible = true;
+    this.savedScroll = 0;
+    this.pendingBottom = false;
+    this.shell = document.getElementById('app-shell');
     this.sources = [];
     this.active = null;
     this.turns = [];
@@ -84,10 +89,10 @@ export class WorkspaceApp {
     this._topbarMenuCleanup = null;
 
     this.evidenceStore = new EvidenceStore();
-    this.modelCatalogStore = new ModelCatalogStore();
-    this.sidebarStore = new SidebarStore();
+    this.modelCatalogStore = sharedShell?.modelCatalogStore || new ModelCatalogStore();
+    this.sidebarStore = sharedShell?.sidebarStore || new SidebarStore();
 
-    this.sidebar = new SidebarView(byId('sidebar'), {
+    this.sidebar = sharedShell?.workspaceSidebar || new SidebarView(this.byId('sidebar'), {
       store: this.sidebarStore,
       onToggleCollapse: () => this.toggleSidebarCollapse(),
       onCloseDrawer: () => this.setDrawer(false, false),
@@ -104,9 +109,9 @@ export class WorkspaceApp {
     });
 
     this.inspector = new InspectorPanel(
-      byId('inspector-panel'),
-      byId('inspector-resizer'),
-      byId('inspector-backdrop'),
+      this.byId('inspector-panel'),
+      this.byId('inspector-resizer'),
+      this.byId('inspector-backdrop'),
       {
         store: this.evidenceStore,
         onClose: () => this.closeInspector(true),
@@ -117,31 +122,98 @@ export class WorkspaceApp {
     );
 
     this.modelPicker = new ModelPicker({
-      trigger: byId('current-model'),
-      menu: byId('model-menu'),
-      list: byId('model-menu-list'),
-      nameEl: byId('current-model-name'),
-      navStatusEl: byId('settings-nav-status'),
+      trigger: this.byId('current-model'),
+      menu: this.byId('model-menu'),
+      list: this.byId('model-menu-list'),
+      nameEl: this.byId('current-model-name'),
+      navStatusEl: sharedShell ? null : this.byId('settings-nav-status'),
       store: this.modelCatalogStore,
       isChatBusy: () => this.busy,
-      onFocusComposer: () => byId('question')?.focus(),
+      onFocusComposer: () => this.byId('question')?.focus(),
       onError: (msg) => this.setQueryMessage(msg),
     });
 
     this.modelCatalogStore.subscribe(() => this.syncInteractiveControls());
+    this.modelPicker.render();
     this._bindEvents();
     this.syncLayout();
   }
 
+  byId(id) {
+    if (['app-shell', 'sidebar', 'sidebar-overlay', 'settings-nav-status'].includes(id)) return document.getElementById(id);
+    return this.main?.querySelector('#' + CSS.escape(id)) || null;
+  }
+
+  scrollBottom(force = false) {
+    if (!this.visible) { if (force) this.pendingBottom = true; return; }
+    const panel = this.byId('chat-scroll');
+    if (panel && (force || isNearBottom(panel))) panel.scrollTop = panel.scrollHeight;
+  }
+
+  suspend() {
+    if (!this.visible) return;
+    const panel = this.byId('chat-scroll');
+    this.savedScroll = panel?.scrollTop || 0;
+    this.pendingBottom = isNearBottom(panel, 120);
+    this.setSourcePickerOpen(false);
+    this.modelPicker.setOpen(false);
+    this.closeTopbarSessionMenu();
+    this.inspector._closeExportMenu();
+    this.inspector.stopResize?.();
+    this.chatSizeObserver?.disconnect();
+    this.inspector.chartResizeObserver?.disconnect();
+    this.drawerOpen = false;
+    this.visible = false;
+  }
+
+  resume() {
+    if (this.visible) return;
+    this.visible = true;
+    this.manualCollapsed = readSidebarPreference();
+    this.drawerOpen = false;
+    this.syncLayout();
+    const panel = this.byId('chat-scroll');
+    if (panel) {
+      this.chatSizeObserver?.observe(panel);
+      const inner = panel.querySelector('.chat-inner');
+      if (inner) this.chatSizeObserver?.observe(inner);
+      if (this.pendingBottom) panel.scrollTop = panel.scrollHeight;
+      else panel.scrollTop = this.savedScroll;
+    }
+    this.pendingBottom = false;
+    this.inspector.chartResizeObserver?.observe(this.inspector.panel);
+    this.resizeComposer();
+    if (this.inspectorOpen) this.inspector.render();
+    this.syncInteractiveControls();
+  }
+
+  async refreshOnReturn() {
+    if (this.busy) { this.refreshWhenIdle = true; return; }
+    this.refreshWhenIdle = false;
+    this.setBusy(true);
+    try {
+      this.sources = await request('/api/sources');
+      await this.refreshSidebarLists();
+      if (this.active && !this.sidebarStore.sessions.some(s => s.session_id === this.active.session_id)) {
+        await this.applySession(null, 'bottom', {preserveDraft: true});
+      } else {
+        this.renderHeader();
+        await this.loadSourceUnits(this.sourceId, Boolean(this.active?.source_deleted));
+        if (this.visible && this.inspectorOpen) this.inspector.render();
+      }
+    } catch (error) { this.showNotice('刷新数据源或会话失败：' + error.message); }
+    finally { this.setBusy(false); }
+  }
+
   _bindEvents() {
-    const sourceTrigger = byId('chat-source');
-    this.setSourcePickerOpen = bindComposerPicker(sourceTrigger, byId('source-menu'));
+    const sourceTrigger = this.byId('chat-source');
+    this.setSourcePickerOpen = bindComposerPicker(sourceTrigger, this.byId('source-menu'));
     window.addEventListener('resize', () => { this.syncLayout(); this.resizeComposer(); });
 
-    byId('open-sidebar')?.addEventListener('click', () => this.setDrawer(true, true));
-    byId('sidebar-overlay')?.addEventListener('click', () => this.setDrawer(false, true));
+    this.byId('open-sidebar')?.addEventListener('click', () => this.setDrawer(true, true));
+    if (!this.sharedShell) this.byId('sidebar-overlay')?.addEventListener('click', () => this.setDrawer(false, true));
 
-    byId('toggle-inspector-btn')?.addEventListener('click', (event) => {
+    this.byId('toggle-inspector-btn')?.addEventListener('click', (event) => {
       if (this.inspectorOpen) {
         this.closeInspector(true);
       } else {
@@ -150,27 +222,27 @@ export class WorkspaceApp {
       }
     });
 
-    byId('chat-title-btn')?.addEventListener('click', (event) => {
+    this.byId('chat-title-btn')?.addEventListener('click', (event) => {
       if (!this.active) return;
       this.openSessionActionsMenu(event.currentTarget);
     });
 
-    byId('source-menu-schema').addEventListener('click', () => {
+    this.byId('source-menu-schema').addEventListener('click', () => {
       const source = this.sources.find((item) => item.id === this.sourceId);
       if (!source || sourceTrigger.disabled) return;
       this.setSourcePickerOpen(false);
       openSchemaModal(source.id, source.name, sourceTrigger);
     });
 
-    byId('load-earlier')?.addEventListener('click', () => this.loadEarlier());
-    byId('query-form')?.addEventListener('submit', (e) => this.submitQuestion(e));
-    byId('stop-answer')?.addEventListener('click', () => this.stopGeneration());
-    const chatScroll = byId('chat-scroll');
-    const jump = byId('jump-latest');
+    this.byId('load-earlier')?.addEventListener('click', () => this.loadEarlier());
+    this.byId('query-form')?.addEventListener('submit', (e) => this.submitQuestion(e));
+    this.byId('stop-answer')?.addEventListener('click', () => this.stopGeneration());
+    const chatScroll = this.byId('chat-scroll');
+    const jump = this.byId('jump-latest');
     chatScroll?.addEventListener('scroll', () => this.syncJumpLatest(), {passive:true});
     jump?.addEventListener('click', () => {
       chatScroll?.focus({preventScroll:true});
-      scrollBottom(true);
+      this.scrollBottom(true);
       this.syncJumpLatest();
     });
     if (typeof ResizeObserver === 'function' && chatScroll) {
@@ -180,19 +252,19 @@ export class WorkspaceApp {
       if (inner) this.chatSizeObserver.observe(inner);
     }
 
-    const input = byId('question');
+    const input = this.byId('question');
     input?.addEventListener('input', () => this.resizeComposer());
     input?.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
-        if (!byId('send')?.disabled && input.value.trim()) {
-          byId('query-form').requestSubmit();
+        if (!this.byId('send')?.disabled && input.value.trim()) {
+          this.byId('query-form').requestSubmit();
         }
       }
     });
 
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+      if (!this.visible || event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       if (this.drawerOpen) {
         this.setDrawer(false, true);
       } else if (this.inspectorOpen && this.shell.dataset.inspectorMode === 'sheet') {
@@ -201,13 +273,13 @@ export class WorkspaceApp {
     });
 
     window.addEventListener('pageshow', (event) => {
-      if (event.persisted) this.modelCatalogStore.load();
+      if (event.persisted && !this.sharedShell) this.modelCatalogStore.load();
     });
   }
 
   _renderNotice() {
     const text = [this.actionNoticeText, this.sidebarNoticeText].filter(Boolean).join('；');
-    const notice = byId('notice');
+    const notice = this.byId('notice');
     if (!notice) return;
     showFeedback(notice,text,'warning',{onDismiss:()=>{this.actionNoticeText='';this.sidebarNoticeText='';}});
   }
@@ -223,7 +295,7 @@ export class WorkspaceApp {
   }
 
   setQueryMessage(text) {
-    const el = byId('query-message');
+    const el = this.byId('query-message');
     if (!el) return;
     showFeedback(el,text,'error');
   }
@@ -238,25 +310,27 @@ export class WorkspaceApp {
   }
 
   syncJumpLatest() {
-    const jump = byId('jump-latest');
+    const jump = this.byId('jump-latest');
     if (!jump) return;
-    const hidden = isNearBottom(byId('chat-scroll'), 120);
-    if (hidden && document.activeElement === jump) {
-      const panel = byId('chat-scroll');
+    if (!this.visible) return;
+    const hidden = isNearBottom(this.byId('chat-scroll'), 120);
+    if (this.visible && hidden && document.activeElement === jump) {
+      const panel = this.byId('chat-scroll');
       panel?.focus({preventScroll:true});
     }
     jump.hidden = hidden;
   }
 
   syncSendAvailability() {
-    const input = byId('question');
-    const send = byId('send');
+    const input = this.byId('question');
+    const send = this.byId('send');
     if (input && send) send.disabled = Boolean(input.disabled || this.busy || this.modelCatalogStore.isBusy() || !input.value.trim());
   }
 
   syncComposerGutter() {
-    const scroll = byId('chat-scroll');
-    const composer = document.querySelector('.composer-area');
+    if (!this.visible) return;
+    const scroll = this.byId('chat-scroll');
+    const composer = this.main.querySelector('.composer-area');
     if (!scroll || !composer) return;
     const gutter = CSS.supports('scrollbar-gutter', 'stable both-edges') ? Math.max(0, (scroll.offsetWidth - scroll.clientWidth) / 2) : 0;
     const value = `${gutter}px`;
@@ -264,8 +338,9 @@ export class WorkspaceApp {
   }
 
   resizeComposer() {
+    if (!this.visible) { this.syncSendAvailability(); return; }
     this.syncComposerGutter();
-    const input = byId('question');
+    const input = this.byId('question');
     if (!input) return;
     input.style.height = 'auto';
     const height = input.scrollHeight;
@@ -277,6 +352,7 @@ export class WorkspaceApp {
   }
 
   syncLayout() {
+    if (!this.visible) return;
     const layout = computeLayout({
       viewportWidth: window.innerWidth,
       inspectorOpen: this.inspectorOpen,
@@ -293,12 +369,12 @@ export class WorkspaceApp {
     this.shell.dataset.inspectorOpen = String(this.inspectorOpen);
     this.shell.dataset.drawerOpen = String(this.drawerOpen);
 
-    const backdrop = byId('sidebar-overlay');
+    const backdrop = this.byId('sidebar-overlay');
     if (backdrop) backdrop.hidden = !this.drawerOpen;
-    byId('open-sidebar')?.setAttribute('aria-expanded', String(this.drawerOpen));
-    byId('toggle-inspector-btn')?.classList.toggle('is-active', this.inspectorOpen);
-    byId('toggle-inspector-btn')?.setAttribute('aria-expanded', String(this.inspectorOpen));
-    byId('toggle-inspector-btn')?.setAttribute('aria-controls', 'inspector-panel');
+    this.byId('open-sidebar')?.setAttribute('aria-expanded', String(this.drawerOpen));
+    this.byId('toggle-inspector-btn')?.classList.toggle('is-active', this.inspectorOpen);
+    this.byId('toggle-inspector-btn')?.setAttribute('aria-expanded', String(this.inspectorOpen));
+    this.byId('toggle-inspector-btn')?.setAttribute('aria-controls', 'inspector-panel');
     this.sidebar.syncCollapseState(layout.sidebarEffective, this.drawerOpen);
 
     this.inspector.setVisible(this.inspectorOpen, {
@@ -328,7 +404,7 @@ export class WorkspaceApp {
     if (open) {
       this.sidebar.collapseBtn?.focus({preventScroll:true});
     } else if (returnFocus) {
-      byId('open-sidebar')?.focus();
+      this.byId('open-sidebar')?.focus();
     }
   }
 
@@ -358,7 +434,7 @@ export class WorkspaceApp {
     this.inspectorOpen = false;
     this.syncLayout();
     if (restoreFocus && (wasSheet || this.lastSheetTrigger)) {
-      const target = this.lastSheetTrigger?.isConnected ? this.lastSheetTrigger : byId('toggle-inspector-btn');
+      const target = this.lastSheetTrigger?.isConnected ? this.lastSheetTrigger : this.byId('toggle-inspector-btn');
       target?.focus({preventScroll:true});
     }
   }
@@ -381,20 +457,20 @@ export class WorkspaceApp {
   syncInteractiveControls() {
     const selected = this.sources.find((s) => s.id === this.sourceId);
     const sourceUsable = this.active ? Boolean(selected) : Boolean(selected && !selected.archived);
-    const q = byId('question');
-    const sourceTrigger = byId('chat-source');
-    const loadEarlierBtn = byId('load-earlier');
-    const titleBtn = byId('chat-title-btn');
+    const q = this.byId('question');
+    const sourceTrigger = this.byId('chat-source');
+    const loadEarlierBtn = this.byId('load-earlier');
+    const titleBtn = this.byId('chat-title-btn');
 
     if (q) q.disabled = this.busy || !sourceUsable;
     this.syncSendAvailability();
     if (sourceTrigger) {
       sourceTrigger.disabled = this.busy || Boolean(this.active) || !sourceUsable;
-      if (sourceTrigger.disabled && !byId('source-menu').hidden) this.setSourcePickerOpen(false);
+      if (sourceTrigger.disabled && !this.byId('source-menu').hidden) this.setSourcePickerOpen(false);
     }
     if (loadEarlierBtn) loadEarlierBtn.disabled = this.busy;
     if (titleBtn) titleBtn.disabled = this.busy || !this.active;
-    document.querySelectorAll('.turn-action, [data-prompt]').forEach((el) => {
+    this.main.querySelectorAll('.turn-action, [data-prompt]').forEach((el) => {
       el.disabled = this.busy;
     });
     this.modelPicker.syncDisabled();
@@ -465,7 +541,7 @@ export class WorkspaceApp {
         this.renderHeader();
       }
     }
-    byId('question').focus();
+    this.byId('question').focus();
   }
 
   renderSourceControls() {
@@ -478,9 +554,9 @@ export class WorkspaceApp {
     const sourceUsable = this.active ? Boolean(current) : Boolean(current && !current.archived);
     const sourceName = current?.name || this.active?.source_name || '原数据源';
     const sourceStatus = this.active?.source_deleted ? '（已永久删除）' : current?.archived || (!current && this.active) ? '（已归档）' : '';
-    byId('chat-source-name').textContent = current || this.active ? sourceName + sourceStatus : '请先导入数据';
-    byId('chat-source').title = this.active ? '此会话已绑定数据源，切换请新建会话' : '选择新会话使用的数据源';
-    byId('chat-source-chevron').hidden = Boolean(this.active) || !sourceUsable;
+    this.byId('chat-source-name').textContent = current || this.active ? sourceName + sourceStatus : '请先导入数据';
+    this.byId('chat-source').title = this.active ? '此会话已绑定数据源，切换请新建会话' : '选择新会话使用的数据源';
+    this.byId('chat-source-chevron').hidden = Boolean(this.active) || !sourceUsable;
 
     const options = this.active ? [] : this.sources.filter((source) => !source.archived).map((source) => {
       const selected = source.id === this.sourceId;
@@ -497,12 +573,12 @@ export class WorkspaceApp {
       option.addEventListener('click', () => this.selectSource(source.id));
       return option;
     });
-    byId('source-menu-list').replaceChildren(...options);
+    this.byId('source-menu-list').replaceChildren(...options);
 
-    byId('chat-import-cta').hidden = sourceUsable;
+    this.byId('chat-import-cta').hidden = sourceUsable;
 
-    const desc = byId('chat-empty-description');
-    const input = byId('question');
+    const desc = this.byId('chat-empty-description');
+    const input = this.byId('question');
     desc.hidden = sourceUsable;
     if (sourceUsable) {
       desc.textContent = '';
@@ -520,14 +596,14 @@ export class WorkspaceApp {
 
   renderHeader() {
     this.renderSourceControls();
-    byId('chat-title-btn').hidden = !this.active;
-    byId('chat-title').textContent = this.active?.title || '新建会话';
-    byId('earlier-wrap').hidden = this.nextBefore === null;
+    this.byId('chat-title-btn').hidden = !this.active;
+    this.byId('chat-title').textContent = this.active?.title || '新建会话';
+    this.byId('earlier-wrap').hidden = this.nextBefore === null;
     this.syncInteractiveControls();
   }
 
   renderTranscript() {
-    byId('chat-empty').hidden = this.turns.length > 0;
+    this.byId('chat-empty').hidden = this.turns.length > 0;
     const nodes = this.turns.map((turn) => {
       const rec = this.evidenceStore.upsertSavedTurn(this.active?.session_id, turn);
       return renderCompletedTurn(turn, {
@@ -539,14 +615,14 @@ export class WorkspaceApp {
         onCopyError: (msg) => this.setQueryMessage(msg),
       });
     });
-    byId('messages').replaceChildren(...nodes);
+    this.byId('messages').replaceChildren(...nodes);
     this.renderHeader();
   }
 
   reconcileSessionTurns(pages, cursor = null) {
     const latest = pages?.[0];
     if (!latest || this.active?.session_id !== latest.session_id) return;
-    const pinnedBefore = isNearBottom(byId('chat-scroll'));
+    const pinnedBefore = this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom;
     const { turns, needsInspectorRender } = this.evidenceStore.reconcileTurnPages(latest.session_id, pages);
     this.turns = turns;
     this.nextBefore = cursor;
@@ -563,7 +639,7 @@ export class WorkspaceApp {
         this.inspector.refreshChrome();
       }
     }
-    if (pinnedBefore) scrollBottom(true);
+    if (pinnedBefore) this.scrollBottom(true);
   }
 
   async applySession(session, scrollBehavior = 'bottom', options = {}) {
@@ -589,7 +665,7 @@ export class WorkspaceApp {
     }
 
     if (!options?.preserveDraft) {
-      byId('question').value = '';
+      this.byId('question').value = '';
       this.resizeComposer();
     }
     this.setQueryMessage(
@@ -601,13 +677,13 @@ export class WorkspaceApp {
     );
     this.rememberSession();
 
-    const pinnedBefore = scrollBehavior === 'if-near-bottom' ? isNearBottom(byId('chat-scroll')) : false;
+    const pinnedBefore = scrollBehavior === 'if-near-bottom' && (this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom);
     this.renderTranscript();
     this.syncLayout();
     if (this.inspectorOpen) this.inspector.render();
 
     if (scrollBehavior === 'bottom' || (scrollBehavior === 'if-near-bottom' && pinnedBefore)) {
-      scrollBottom(true);
+      this.scrollBottom(true);
     }
   }
 
@@ -643,7 +719,7 @@ export class WorkspaceApp {
     if (this.busy) return;
     if (id && id === this.active?.session_id && !this.serverSyncNeeded) {
       this.setDrawer(false, false);
-      scrollBottom();
+      this.scrollBottom();
       return;
     }
     const preserveDraft = Boolean(id && id === this.active?.session_id && this.serverSyncNeeded);
@@ -652,7 +728,7 @@ export class WorkspaceApp {
       const data = id ? await request('/api/conversations/' + encodeURIComponent(id)) : null;
       await this.applySession(data, 'bottom', { preserveDraft });
       this.setDrawer(false, false);
-      scrollBottom();
+      this.scrollBottom();
     } catch (error) {
       this.showNotice('会话加载失败：' + error.message);
     } finally {
@@ -674,11 +750,16 @@ export class WorkspaceApp {
     }
   }
 
-  async initialize() {
+  consumeRoute(route) {
+    if (this.sharedShell) this.sharedShell.consumeWorkspaceRoute(route);
+    else history.replaceState(null, '', location.pathname + location.hash);
+  }
+
+  async initialize(route = null) {
     this.setBusy(true);
     try {
-      const existingDraft = byId('question')?.value || '';
-      const params = new URLSearchParams(location.search);
+      const existingDraft = this.byId('question')?.value || '';
+      const params = new URLSearchParams(route?.search ?? location.search);
       const forceNew = params.get('new') === '1';
       const requested = params.get('source');
       const requestedSession = params.get('session');
@@ -696,7 +777,7 @@ export class WorkspaceApp {
       }
       this.renderHeader();
       if (!existingDraft && prompt) {
-        const input = byId('question');
+        const input = this.byId('question');
         if (input) {
           input.value = prompt;
           this.resizeComposer();
@@ -706,14 +787,14 @@ export class WorkspaceApp {
       await this.modelCatalogStore.load();
       if (!(await this.refreshSidebarLists())) return;
 
-      const keepDraft = Boolean(byId('question')?.value);
+      const keepDraft = Boolean(this.byId('question')?.value);
       if (forceNew) {
         await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
         this.initialRestoreDone = true;
         if (!existingDraft && prompt) {
-          byId('question')?.focus();
+          this.byId('question')?.focus();
         }
-        history.replaceState(null, '', location.pathname + location.hash);
+        this.consumeRoute(route);
         return;
       }
 
@@ -723,9 +804,9 @@ export class WorkspaceApp {
           await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
           this.initialRestoreDone = true;
           if (!existingDraft && prompt) {
-            byId('question').focus();
+            this.byId('question').focus();
           }
-          history.replaceState(null, '', location.pathname + location.hash);
+          this.consumeRoute(route);
           return;
         }
         this.showNotice('所选数据源不可用，请在数据源管理中重新选择。');
@@ -734,13 +815,13 @@ export class WorkspaceApp {
           const targetSession = await request('/api/conversations/' + encodeURIComponent(requestedSession));
           await this.applySession(targetSession, 'bottom', { preserveDraft: keepDraft });
           this.initialRestoreDone = true;
-          history.replaceState(null, '', location.pathname + location.hash);
+          this.consumeRoute(route);
         } catch (error) {
           if (error?.status === 404) {
             this.showNotice('指定会话不存在或已被删除，已为您开启新会话。');
             await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
             this.initialRestoreDone = true;
-            history.replaceState(null, '', location.pathname + location.hash);
+            this.consumeRoute(route);
           } else {
             this.showNotice('加载指定会话失败：' + error.message);
             await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
@@ -751,9 +832,9 @@ export class WorkspaceApp {
         await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
         this.initialRestoreDone = true;
         if (!existingDraft) {
-          byId('question').focus();
+          this.byId('question').focus();
         }
-        history.replaceState(null, '', location.pathname + location.hash);
+        this.consumeRoute(route);
         return;
       }
 
@@ -787,7 +868,7 @@ export class WorkspaceApp {
       if (this.active?.session_id !== sessionId) return;
       const existing = new Set(this.turns.map((t) => t.id));
       const older = (data.turns || []).filter((t) => !existing.has(t.id));
-      const panel = byId('chat-scroll');
+      const panel = this.byId('chat-scroll');
       const originalHeight = panel.scrollHeight;
       const originalTop = panel.scrollTop;
 
@@ -800,7 +881,7 @@ export class WorkspaceApp {
         onDeleteTurn: (turnId, sid, trigger) => this.deleteTurn(turnId, sid, trigger),
         onCopyError: (msg) => this.setQueryMessage(msg),
       }));
-      byId('messages').prepend(...olderNodes);
+      this.byId('messages').prepend(...olderNodes);
 
       this.turns = [...older, ...this.turns];
       this.nextBefore = data.next_before_id ?? null;
@@ -1142,12 +1223,12 @@ export class WorkspaceApp {
   }
 
   setStopState(stopping) {
-    const button = byId('stop-answer');
+    const button = this.byId('stop-answer');
     const label = stopping ? '正在停止…' : '停止生成';
     button.disabled = stopping;
     button.setAttribute('aria-label', label);
     button.title = label;
-    byId('stop-answer-label').textContent = label;
+    this.byId('stop-answer-label').textContent = label;
   }
 
   async stopGeneration() {
@@ -1176,7 +1257,7 @@ export class WorkspaceApp {
     event.preventDefault();
     if (this.busy || this.modelCatalogStore.isBusy()) return;
 
-    const input = byId('question');
+    const input = this.byId('question');
     const question = input.value.trim();
     if (!question) {
       input.focus();
@@ -1192,13 +1273,13 @@ export class WorkspaceApp {
 
     const sessionId = this.active?.session_id || null;
     this.setQueryMessage('');
-    byId('chat-empty').hidden = true;
+    this.byId('chat-empty').hidden = true;
     this.setBusy(true);
     input.value = '';
     this.resizeComposer();
 
-    const sendBtn = byId('send');
-    const stopBtn = byId('stop-answer');
+    const sendBtn = this.byId('send');
+    const stopBtn = this.byId('stop-answer');
     sendBtn.hidden = true;
     stopBtn.hidden = false;
     this.setStopState(false);
@@ -1220,8 +1301,8 @@ export class WorkspaceApp {
     const pending = createPendingTurn(question, () => {
       this.openInspector(liveRec.key, 'sql', { trigger: pending.livePill });
     });
-    byId('messages').append(pending.group);
-    scrollBottom(true);
+    this.byId('messages').append(pending.group);
+    this.scrollBottom(true);
 
     const startTime = performance.now();
     const timer = setInterval(() => {
@@ -1250,11 +1331,11 @@ export class WorkspaceApp {
           if (run.stopping) await this.requestStop(run);
         },
         onDelta: (ev) => {
-          const panel = byId('chat-scroll');
+          const panel = this.byId('chat-scroll');
           const wasHidden = pending.preview.hidden;
-          const pinnedBefore = wasHidden ? isNearBottom(panel) : false;
+          const pinnedBefore = wasHidden && (this.visible ? isNearBottom(panel) : this.pendingBottom);
           pending.preview.hidden = false;
-          if (wasHidden && pinnedBefore) scrollBottom(true);
+          if (wasHidden && pinnedBefore) this.scrollBottom(true);
           pending.setStage('正在生成结论');
           pending.text += ev.text || '';
           if (!pending.renderScheduled) {
@@ -1262,16 +1343,16 @@ export class WorkspaceApp {
             pending.renderFrame = requestAnimationFrame(() => {
               pending.renderFrame = null;
               pending.renderScheduled = false;
-              if (!pending.group.isConnected || this.activeRun !== run) return;
-              const pinned = isNearBottom(byId('chat-scroll'));
+              if (!this.main.contains(pending.group) || this.activeRun !== run) return;
+              const pinned = this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom;
               if (!pending.preview.hidden) pending.updatePreview();
-              if (pinned) scrollBottom(true);
+              if (pinned) this.scrollBottom(true);
               this.syncJumpLatest();
             });
           }
         },
         onEvent: (ev) => {
-          const pinned = isNearBottom(byId('chat-scroll'));
+          const pinned = this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom;
           this.evidenceStore.recordLiveEvent(liveRec.key, ev);
           const stage = liveStageLabel(ev);
           if (stage) pending.setStage(stage);
@@ -1283,7 +1364,7 @@ export class WorkspaceApp {
           if (this.inspectorOpen && this.evidenceStore.activeKey === liveRec.key) {
             this.inspector.render();
           }
-          if (pinned) scrollBottom(true);
+          if (pinned) this.scrollBottom(true);
         },
       });
 
@@ -1313,7 +1394,7 @@ export class WorkspaceApp {
         this.inspectorOpen
       );
 
-      const pinnedOnFinish = isNearBottom(byId('chat-scroll'));
+      const pinnedOnFinish = this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom;
       const completedNode = renderCompletedTurn(result, {
         sessionId: result.session_id,
         evidenceRecord: saved,
@@ -1335,7 +1416,7 @@ export class WorkspaceApp {
           this.inspector.refreshChrome();
         }
       }
-      if (pinnedOnFinish) scrollBottom(true);
+      if (pinnedOnFinish) this.scrollBottom(true);
 
       await runPostSubmitSync({
         sessionId: result.session_id,
@@ -1394,7 +1475,7 @@ export class WorkspaceApp {
       });
     } catch (error) {
       finishPending();
-      const pinnedOnError = isNearBottom(byId('chat-scroll'));
+      const pinnedOnError = this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom;
       const wasViewingLive = this.evidenceStore.activeKey === liveRec.key;
       this.evidenceStore.discardLiveRun(liveRec.key);
       if (this.inspectorOpen) {
@@ -1403,7 +1484,7 @@ export class WorkspaceApp {
       }
 
       pending.group.remove();
-      byId('chat-empty').hidden = this.turns.length > 0;
+      this.byId('chat-empty').hidden = this.turns.length > 0;
       input.value = question;
       this.resizeComposer();
       const detail = error.stopped
@@ -1413,7 +1494,7 @@ export class WorkspaceApp {
       if (error.prematureEof) {
         await this.refreshSidebarLists();
       }
-      if (pinnedOnError) scrollBottom(true);
+      if (pinnedOnError) this.scrollBottom(true);
     } finally {
       finishPending();
       const activeEl = document.activeElement;
@@ -1423,16 +1504,14 @@ export class WorkspaceApp {
       stopBtn.hidden = true;
       sendBtn.hidden = false;
       this.syncJumpLatest();
-      const focusInInspector = this.inspectorOpen && byId('inspector-panel')?.contains(activeEl);
+      if (this.visible && this.refreshWhenIdle) void this.refreshOnReturn();
+      const focusInInspector = this.inspectorOpen && this.byId('inspector-panel')?.contains(activeEl);
       const isSheetOpen = this.inspectorOpen && this.shell.dataset.inspectorMode === 'sheet';
-      if (restoreComposerFocus && !focusInInspector && !isSheetOpen && !this.drawerOpen) {
+      if (this.visible && restoreComposerFocus && !focusInInspector && !isSheetOpen && !this.drawerOpen) {
         input.focus({preventScroll:true});
       }
     }
   }
 }
 
-if (typeof document !== 'undefined' && typeof document.getElementById === 'function' && document.getElementById('app-shell')) {
-  const app = new WorkspaceApp();
-  app.initialize();
-}
+// Application entry owns the single WorkspaceApp instance.

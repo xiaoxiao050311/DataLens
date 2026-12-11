@@ -18,6 +18,7 @@ export function prepareSecondaryController(route, view, { sharedShell, doc = doc
       try { controller = factories[route.page]({scope, sharedShell}); }
       catch (error) { scope.destroy(); throw error; }
     },
+    needsProtection() { return controller?.needsProtection?.() ?? false; },
     canLeave() { return controller?.canLeave() ?? true; },
     canDeactivate() { return controller?.canDeactivate() ?? true; },
     deactivate() { controller?.deactivate(); },
