@@ -131,6 +131,7 @@ function workspaceController(view) {
       else workspace.resume();
     },
     deactivate() { workspace?.suspend(); },
+    needsProtection() { return Boolean(workspace?.activeRun); },
     canLeave() { return !document.querySelector('dialog[open]') && (!workspace?.busy || Boolean(workspace.activeRun)); },
     canDeactivate() { return this.canLeave(); },
   };
@@ -204,7 +205,7 @@ document.addEventListener('keydown',event => {
 });
 window.addEventListener('resize',syncSecondaryLayout);
 window.addEventListener('beforeunload',event => {
-  if (outlet.needsProtection) { event.preventDefault(); event.returnValue = ''; }
+  if (outlet.needsProtection || Boolean(workspace?.activeRun)) { event.preventDefault(); event.returnValue = ''; }
 });
 window.addEventListener('pageshow',event => {
   if (event.persisted) { void modelCatalogStore.load(); void refreshSidebar(); }

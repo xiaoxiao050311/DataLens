@@ -789,6 +789,15 @@ def run():
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(2)
 
+                # beforeunload protection is limited to a non-persisted live workspace run.
+                def unload_is_prevented():
+                    return page.evaluate("""() => {
+                        const event = new Event('beforeunload', {cancelable: true});
+                        window.dispatchEvent(event);
+                        return event.defaultPrevented;
+                    }""")
+                assert not unload_is_prevented(), 'An idle workspace should not block page unload'
+
                 # A live SSE request completes while the retained workspace is detached.
                 document_requests.clear()
                 page.evaluate("""() => {
@@ -801,14 +810,17 @@ def run():
                 page.locator('#question').fill('跨页流式测试')
                 page.locator('#send').click()
                 expect(page.locator('.pending-turn')).to_be_visible()
+                assert unload_is_prevented(), 'An active SSE run must protect against page unload'
                 page.locator('#open-model-settings').click()
                 page.wait_for_url(base_url + '/settings')
                 assert_same_spa_document()
+                assert unload_is_prevented(), 'A retained active SSE run must protect page unload from a secondary view'
                 release_spa_run.set()
                 page.locator('#analysis-link').click()
                 page.wait_for_url(re.compile(re.escape(base_url) + r'/#analysis$'))
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(3)
                 expect(page.locator('.pending-turn')).to_have_count(0)
+                assert not unload_is_prevented(), 'Completed SSE runs must release page-unload protection'
                 assert len(calls) == before_calls + 1, calls
                 assert page.evaluate("window.__spaQuestion===document.querySelector('#question')")
                 assert_same_spa_document()
