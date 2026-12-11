@@ -28,7 +28,7 @@ DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `sql-analyst-agent`）�
 ## 验证
 
 - Python：`python -m pytest -ra`
-- Node：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs`
+- Node：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs`
 - SQL 安全回归：`python -m sql_agent.evaluation --guardrails-only --output <隔离临时目录>`；禁止使用业务数据目录。
 - 浏览器：`python tests/spa_navigation_smoke.py`、`python tests/browser_smoke.py`、`python tests/evaluation_browser_smoke.py`、`python tests/sources_browser_smoke.py`。
 - 打包：`python -m pip wheel . --no-deps --wheel-dir dist`；检查 Wheel 资源、版本与冷启动。
