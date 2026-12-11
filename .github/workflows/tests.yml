@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, feature/v1.9-agent-workbench]
+    branches: [main, feature/v1.9-agent-workbench, feature/datalens-spa-navigation]
   pull_request:
     branches: [main, feature/v1.9-ui-shell, feature/v1.9-agent-workbench]
 
