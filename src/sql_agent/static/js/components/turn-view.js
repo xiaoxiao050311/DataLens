@@ -1,5 +1,5 @@
 import { renderMarkdownAnswer, stripModelGeneratedSvg } from '@core/markdown';
-import { copyTextSafe, createIcon, createBrandMark } from '@components/icons';
+import { copyTextSafe, createIcon, createBrandMark, createInspectorTabIcon } from '@components/icons';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -128,19 +128,19 @@ export function renderCompletedTurn(turn, options = {}) {
     const btnResults = el('button', 'pill-btn');
     btnResults.type = 'button';
     btnResults.disabled = !(summaryInfo.hasResults || aiTablesCount > 0);
-    btnResults.append(createIcon('table'), el('span', '', '数据结果'));
+    btnResults.append(createInspectorTabIcon('results'), el('span', '', '数据结果'));
     btnResults.addEventListener('click', () => onOpenInspector?.(evidenceRecord?.key, 'results'));
 
     const btnCharts = el('button', 'pill-btn');
     btnCharts.type = 'button';
     btnCharts.disabled = !summaryInfo.hasResults;
-    btnCharts.append(createIcon('chart'), el('span', '', '图表'));
+    btnCharts.append(createInspectorTabIcon('charts'), el('span', '', '图表'));
     btnCharts.addEventListener('click', () => onOpenInspector?.(evidenceRecord?.key, 'charts'));
 
     const btnSql = el('button', 'pill-btn');
     btnSql.type = 'button';
     btnSql.disabled = !hasSqlEntries;
-    btnSql.append(createIcon('code'), el('span', '', 'SQL 与执行'));
+    btnSql.append(createInspectorTabIcon('sql'), el('span', '', 'SQL 与执行'));
     btnSql.addEventListener('click', () => onOpenInspector?.(evidenceRecord?.key, 'sql'));
 
     pills.append(btnResults, btnCharts, btnSql);

@@ -1,0 +1,32 @@
+"""Shared icon contract: no duplicate legacy symbols or stale static sprite URLs."""
+import re
+from pathlib import Path
+from xml.etree import ElementTree
+
+STATIC = Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "static"
+
+
+def test_shared_sprite_contract():
+    sprite = ElementTree.parse(STATIC / "icons" / "sprite.svg").getroot()
+    ids = [node.attrib["id"] for node in sprite if node.tag.endswith("symbol")]
+    assert len(ids) == len(set(ids))
+    assert {"icon-table", "icon-chart", "icon-code", "icon-source",
+            "icon-evaluation", "icon-settings", "icon-panel",
+            "icon-sidebar-collapse", "icon-sidebar-expand"} <= set(ids)
+    retired = {"icon-brand", "icon-sidebar-toggle", "icon-sidebar-source",
+               "icon-sidebar-evaluation", "icon-sidebar-settings",
+               "icon-inspector-results", "icon-inspector-charts",
+               "icon-inspector-sql", "icon-analysis-panel"}
+    assert not retired.intersection(ids)
+    versions = set()
+    for path in [*STATIC.rglob("*.html"), *STATIC.rglob("*.js")]:
+        source = path.read_text(encoding="utf-8")
+        assert "datalens-logo.png" not in source, path
+        versions.update(re.findall(r"sprite\.svg\?v=([\d.]+)", source))
+        for symbol in re.findall(r"sprite\.svg\?v=[\d.]+#(icon-[\w-]+)", source):
+            assert symbol in ids, (path, symbol)
+        for name in re.findall(r"createIcon\(['\"]([\w-]+)['\"]", source):
+            assert "icon-" + name in ids, (path, name)
+    assert len(versions) == 1, versions
+    assert not (STATIC / "icons" / "datalens-logo.png").exists()
+    assert (STATIC / "icons" / "datalens-logo.svg").is_file()

@@ -1,6 +1,5 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const SPRITE_BASE = '/static/icons/sprite.svg?v=2.0.1';
-const FOLDER_SPRITE = '/static/icons/sprite.svg?v=2.0.2';
+const SPRITE_BASE = '/static/icons/sprite.svg?v=2.0.11';
 
 // The approved brand mark is a full-color image, not a monochrome UI glyph.
 export function createBrandMark() {
@@ -29,7 +28,8 @@ function createSvgIcon(href, className) {
 }
 
 export function createInspectorTabIcon(key) {
-  const svg = createSvgIcon(`/static/icons/sprite.svg?v=2.0.10#icon-inspector-${key}`, 'ui-icon');
+  const name = { results: 'table', charts: 'chart', sql: 'code' }[key];
+  const svg = createIcon(name);
   svg.setAttribute('width', '16');
   svg.setAttribute('height', '16');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -37,7 +37,7 @@ export function createInspectorTabIcon(key) {
 }
 
 function sidebarToggleHref(expanded) {
-  return `/static/icons/sprite.svg?v=2.0.8#icon-sidebar-${expanded ? 'collapse' : 'expand'}`;
+  return `${SPRITE_BASE}#icon-sidebar-${expanded ? 'collapse' : 'expand'}`;
 }
 
 export function createSidebarToggleIcon(expanded = true) {
@@ -55,7 +55,7 @@ export function setSidebarToggleIcon(icon, expanded) {
 }
 
 export function createSourceNavIcon() {
-  const svg = createSvgIcon('/static/icons/sprite.svg?v=2.0.6#icon-sidebar-source', 'ui-icon source-nav-icon');
+  const svg = createIcon('source', 'ui-icon source-nav-icon');
   svg.setAttribute('width', '18');
   svg.setAttribute('height', '18');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -63,7 +63,7 @@ export function createSourceNavIcon() {
 }
 
 export function createEvaluationNavIcon() {
-  const svg = createSvgIcon('/static/icons/sprite.svg?v=2.0.7#icon-sidebar-evaluation', 'ui-icon evaluation-nav-icon');
+  const svg = createIcon('evaluation', 'ui-icon evaluation-nav-icon');
   svg.setAttribute('width', '18');
   svg.setAttribute('height', '18');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -71,7 +71,7 @@ export function createEvaluationNavIcon() {
 }
 
 export function createSettingsIcon() {
-  const svg = createSvgIcon('/static/icons/sprite.svg?v=2.0.4#icon-sidebar-settings', 'ui-icon settings-icon');
+  const svg = createIcon('settings', 'ui-icon settings-icon');
   svg.setAttribute('width', '18');
   svg.setAttribute('height', '18');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -79,7 +79,7 @@ export function createSettingsIcon() {
 }
 
 function folderHref(expanded) {
-  return `${FOLDER_SPRITE}#icon-folder-${expanded ? 'open' : 'closed'}`;
+  return `${SPRITE_BASE}#icon-folder-${expanded ? 'open' : 'closed'}`;
 }
 
 export function createFolderIcon(expanded = false) {

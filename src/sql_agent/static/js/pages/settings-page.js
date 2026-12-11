@@ -198,7 +198,7 @@ function renderModelRows() {
     const row = el('div', 'configured-model-row');
     const name = el('span', 'configured-model-name', id);
     name.title = id;
-    const modelIcon = createIcon('code'); modelIcon.setAttribute('aria-hidden','true');
+    const modelIcon = createIcon('sparkles'); modelIcon.setAttribute('aria-hidden','true');
     row.append(modelIcon, name);
 
     if (catalog.active?.provider_id === state.editing && catalog.active?.model === id) {
