@@ -162,17 +162,17 @@ def run():
                 def assert_sidebar_nav():
                     nav = page.locator('#sidebar .sidebar-nav')
                     expect(nav.locator(':scope > .sidebar-nav-link')).to_have_count(3)
-                    expect(nav.locator('#new-session use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-compose')
+                    expect(nav.locator('#new-session use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-compose')
                     source_icon = nav.locator('a[href="/sources"] .source-nav-icon')
                     expect(source_icon).to_have_count(1)
                     expect(source_icon).to_have_css('width', '18px')
                     expect(source_icon).to_have_css('height', '18px')
-                    expect(source_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-source')
+                    expect(source_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-source')
                     evaluation_icon = nav.locator('#evaluation-link .evaluation-nav-icon')
                     expect(evaluation_icon).to_have_count(1)
                     expect(evaluation_icon).to_have_css('width', '18px')
                     expect(evaluation_icon).to_have_css('height', '18px')
-                    expect(evaluation_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-evaluation')
+                    expect(evaluation_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-evaluation')
                     page.mouse.move(500, 40)
                     page.wait_for_function("""() => {
                         const rows = [...document.querySelectorAll('#sidebar .sidebar-nav > .sidebar-nav-link')];
@@ -213,7 +213,7 @@ def run():
                     expect(icon).to_have_count(1)
                     expect(icon).to_have_css('width', '18px')
                     expect(icon).to_have_css('height', '18px')
-                    expect(icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-settings')
+                    expect(icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-settings')
                     page.mouse.move(500, 40)
                     expect(icon).to_have_css('transform', 'none')
                     before = icon.bounding_box()
@@ -264,7 +264,7 @@ def run():
                 toggle_icon = page.locator('#sidebar-collapse-btn .sidebar-collapse-icon')
                 expect(toggle_icon).to_have_css('width', '18px')
                 expect(toggle_icon).to_have_css('height', '18px')
-                expect(toggle_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-sidebar-collapse')
+                expect(toggle_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-sidebar-collapse')
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-label','显示/隐藏侧边栏')
                 page.locator('#sidebar-collapse-btn').hover()
@@ -285,14 +285,14 @@ def run():
                 collapse.hover()
                 expect(mark).to_have_css('opacity', '0')
                 expect(glyph).to_have_css('opacity', '1')
-                expect(glyph.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-sidebar-expand')
+                expect(glyph.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-sidebar-expand')
                 expect(page.locator('.sidebar-tooltip')).to_have_text('显示/隐藏侧边栏')
                 page.locator('#sidebar-collapse-btn').click()
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 294) < 1.5
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
                 expect(mark).to_be_hidden()
-                expect(glyph.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-sidebar-collapse')
+                expect(glyph.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-sidebar-collapse')
 
                 # Shared sidebar resizing: pointer capture, threshold, remembered width and cancellation.
                 sidebar_resizer = page.locator('#sidebar-resizer')
@@ -347,6 +347,10 @@ def run():
                 expect(page.locator('#sidebar-resizer')).to_have_attribute('aria-valuenow','294')
                 expect(page.locator('.sidebar-header .sidebar-brand')).to_be_visible()
                 expect(page.locator('.sidebar-search-trigger')).to_be_visible()
+                search_icon = page.locator('.sidebar-search-trigger .search-icon')
+                expect(search_icon).to_have_css('width', '18px')
+                expect(search_icon).to_have_css('height', '18px')
+                expect(search_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-search')
                 group = page.locator('.sidebar-group[data-group-key="datasets"]')
                 toggle = group.locator('.sidebar-group-toggle')
                 for _ in range(2):
@@ -375,7 +379,7 @@ def run():
                         expect(action).to_have_css('opacity', '0')
                         expect(action).to_have_css('pointer-events', 'none')
                 recent_shortcut = page.locator('#sidebar-recent-new-session')
-                expect(recent_shortcut.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-compose')
+                expect(recent_shortcut.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-compose')
                 page.mouse.move(500, 40)
                 page.get_by_role('button', name='会话列表', exact=True).press('Tab')
                 expect(recent_shortcut).to_be_focused()
@@ -835,7 +839,7 @@ def run():
                     expect(icon).to_have_count(1)
                     expect(icon).to_have_css('width', '16px')
                     expect(icon).to_have_css('height', '16px')
-                    href = f'/static/icons/sprite.svg?v=2.0.11#icon-{symbol}'
+                    href = f'/static/icons/sprite.svg?v=2.0.12#icon-{symbol}'
                     expect(icon.locator('use')).to_have_attribute('href', href)
                     for turn in page.locator('.chat-turn').all():
                         shortcut = turn.locator('.evidence-bar').get_by_role('button', name=shortcut_label, exact=True)
@@ -924,7 +928,7 @@ def run():
                 expect(panel_icon).to_have_count(1)
                 expect(panel_icon).to_have_css('width', '18px')
                 expect(panel_icon).to_have_css('height', '18px')
-                expect(panel_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-panel')
+                expect(panel_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-panel')
 
                 # F4.2: docked splitter supports keyboard and captured pointer; only final width persists.
                 page.set_viewport_size({'width': 1440, 'height': 900})
@@ -932,7 +936,7 @@ def run():
                 splitter = page.locator('#inspector-resizer')
                 expect(splitter).to_be_visible()
                 expect(page.locator('#toggle-inspector-btn')).to_have_attribute('aria-expanded','true')
-                expect(panel_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-panel')
+                expect(panel_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-panel')
                 original_width = int(splitter.get_attribute('aria-valuenow'))
                 original_pref = page.evaluate("localStorage.getItem('datalens:v2:inspector-width')")
                 splitter.focus()

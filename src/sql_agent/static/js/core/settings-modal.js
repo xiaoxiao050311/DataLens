@@ -37,7 +37,7 @@ export function createSettingsModal({sharedShell, canOpen, beforeOpen, onError, 
       svg.setAttribute('class','ui-icon');
       svg.setAttribute('aria-hidden','true');
       const use = doc.createElementNS('http://www.w3.org/2000/svg','use');
-      use.setAttribute('href','/static/icons/sprite.svg?v=2.0.11#icon-close');
+      use.setAttribute('href','/static/icons/sprite.svg?v=2.0.12#icon-close');
       svg.append(use); closeButton.append(svg);
       view.main.querySelector('.page-header-actions').append(closeButton);
       dialog.append(view.main);

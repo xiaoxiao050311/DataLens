@@ -30,3 +30,14 @@ def test_shared_sprite_contract():
     assert len(versions) == 1, versions
     assert not (STATIC / "icons" / "datalens-logo.png").exists()
     assert (STATIC / "icons" / "datalens-logo.svg").is_file()
+
+
+def test_search_icon_matches_approved_geometry():
+    sprite = ElementTree.parse(STATIC / "icons" / "sprite.svg").getroot()
+    search = next(node for node in sprite if node.get("id") == "icon-search")
+    assert search.get("viewBox") == "0 0 24 24"
+    assert [(node.tag.rsplit("}", 1)[-1], node.attrib) for node in search] == [
+        ("circle", {"cx": "11", "cy": "11", "r": "7.5"}),
+        ("path", {"d": "m20.5 20.5-4.15-4.15"}),
+        ("path", {"d": "M7.5 11a3.5 3.5 0 0 1 3.5-3.5", "stroke-opacity": "0.45"}),
+    ]

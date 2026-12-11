@@ -105,6 +105,11 @@
     stroke-linejoin: round;
   }
 
+  .ui-icon.search-icon {
+    width: 18px;
+    height: 18px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;

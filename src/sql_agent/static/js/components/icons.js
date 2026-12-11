@@ -1,5 +1,5 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const SPRITE_BASE = '/static/icons/sprite.svg?v=2.0.11';
+const SPRITE_BASE = '/static/icons/sprite.svg?v=2.0.12';
 
 // The approved brand mark is a full-color image, not a monochrome UI glyph.
 export function createBrandMark() {
@@ -14,7 +14,14 @@ export function createBrandMark() {
 }
 
 export function createIcon(name, className = 'ui-icon') {
-  return createSvgIcon(`${SPRITE_BASE}#icon-${name}`, className);
+  const svg = createSvgIcon(`${SPRITE_BASE}#icon-${name}`, className);
+  if (name === 'search') {
+    svg.setAttribute('class', `${className} search-icon`);
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('viewBox', '0 0 24 24');
+  }
+  return svg;
 }
 
 function createSvgIcon(href, className) {

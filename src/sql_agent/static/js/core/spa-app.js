@@ -11,7 +11,7 @@ import { prepareSecondaryController } from './spa-secondary.js?v=2.0.7';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
 import { createSpaOutlet } from './spa-outlet.js?v=2.0.2';
 import { parseAppRoute, getInternalNavigation } from './spa-route.js?v=2.0.1';
-import { createSettingsModal } from './settings-modal.js?v=2';
+import { createSettingsModal } from './settings-modal.js?v=3';
 
 const initial = parseAppRoute(location.href, location.href);
 const shell = document.getElementById('app-shell');
