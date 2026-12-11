@@ -29,7 +29,7 @@ function createSvgIcon(href, className) {
 }
 
 export function createSourceNavIcon() {
-  const svg = createSvgIcon('/static/icons/sprite.svg?v=2.0.5#icon-sidebar-source', 'ui-icon source-nav-icon');
+  const svg = createSvgIcon('/static/icons/sprite.svg?v=2.0.6#icon-sidebar-source', 'ui-icon source-nav-icon');
   svg.setAttribute('width', '18');
   svg.setAttribute('height', '18');
   svg.setAttribute('viewBox', '0 0 24 24');

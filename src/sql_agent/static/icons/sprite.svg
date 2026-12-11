@@ -23,10 +23,12 @@
     <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" />
   </symbol>
   <symbol id="icon-sidebar-source" viewBox="0 0 24 24">
-    <ellipse cx="12" cy="5.5" rx="8" ry="3"/>
-    <path d="M4 5.5v13c0 1.66 3.58 3 8 3s8-1.34 8-3v-13"/>
-    <path d="M4 10c0 1.66 3.58 3 8 3s8-1.34 8-3"/>
-    <path d="M4 14.5c0 1.66 3.58 3 8 3s8-1.34 8-3"/>
+    <ellipse cx="10.5" cy="5.5" rx="7.5" ry="2.75"/>
+    <path d="M3 5.5v12c0 1.45 3.1 2.65 7.5 2.75"/>
+    <path d="M18 5.5v6"/>
+    <path d="M3 11.5c0 1.38 2.85 2.52 6.8 2.72" stroke-opacity="0.45"/>
+    <path d="M17.5 14v6"/>
+    <path d="M14.5 17h6"/>
   </symbol>
   <symbol id="icon-evaluation" viewBox="0 0 24 24">
     <rect x="4" y="3" width="16" height="18" rx="2" />
