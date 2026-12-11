@@ -1,5 +1,6 @@
 """Local file upload and source-bound conversations in real Chromium."""
 import base64
+from contextlib import ExitStack
 import io
 import json
 import os
@@ -58,10 +59,11 @@ def run():
                 if server.started:break
                 time.sleep(.05)
             assert server.started
-            with sync_playwright() as pw:
+            with sync_playwright() as pw, ExitStack() as cleanup:
                 options={'headless':True,'args':['--no-sandbox']}
                 if shutil.which('google-chrome'):options['executable_path']=shutil.which('google-chrome')
                 browser=pw.chromium.launch(**options)
+                cleanup.callback(browser.close)
                 page=browser.new_page(viewport={'width':1440,'height':900})
                 errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 url=f'http://127.0.0.1:{port}'
@@ -403,14 +405,19 @@ def run():
                 expect(page.locator('#source-switch')).to_have_value(current_source)
                 expect(segment_row.locator('.profile-role')).to_have_value('dimension')
                 expect(page.locator('#profile-save')).to_be_enabled()
-                dialogs=[]
-                def dismiss_beforeunload(dialog):
-                    dialogs.append(dialog.type)
+                native_dialogs=[]
+                def dismiss_native_dialog(dialog):
+                    native_dialogs.append(dialog.type)
                     dialog.dismiss()
-                page.once('dialog',dismiss_beforeunload)
+                page.on('dialog',dismiss_native_dialog)
                 page.locator('#source-analyze').click()
+                leave_confirm=page.locator('dialog[open]')
+                expect(leave_confirm).to_contain_text('当前数据源有未保存的字段语义修改')
+                leave_confirm.get_by_role('button',name='取消',exact=True).click()
                 expect(page).to_have_url(url+'/sources')
-                assert dialogs==['beforeunload'],dialogs
+                expect(segment_row.locator('.profile-status')).to_have_text('待保存')
+                expect(page.locator('#profile-save')).to_be_enabled()
+                assert native_dialogs==[],native_dialogs
                 page.locator('#source-table').select_option('Summary')
                 expect(page.locator('#table-row-count')).to_contain_text('1 行 · 2 列')
                 expect(page.locator('#source-preview tbody tr')).to_have_count(1)
@@ -660,7 +667,7 @@ def run():
                 page.locator('#source-import-cancel').click()
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
                 assert not errors,errors
-                browser.close()
+                page.remove_listener('dialog',dismiss_native_dialog)
                 print('Data source browser smoke: CSV/XLSX import, multi-sheet preview, field quality, semantic drafts and source binding passed')
         finally:
             server.should_exit=True
