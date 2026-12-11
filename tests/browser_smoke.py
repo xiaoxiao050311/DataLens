@@ -201,7 +201,7 @@ def run():
                     expect(icon).to_have_count(1)
                     expect(icon).to_have_css('width', '18px')
                     expect(icon).to_have_css('height', '18px')
-                    expect(icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.3#icon-sidebar-settings')
+                    expect(icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.4#icon-sidebar-settings')
                     page.mouse.move(500, 40)
                     expect(icon).to_have_css('transform', 'none')
                     before = icon.bounding_box()
