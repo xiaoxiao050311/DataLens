@@ -195,6 +195,26 @@ def run():
                             center(logo).every((value, i) => Math.abs(value - center(icon)[i]) < 1);
                     }""")
 
+                def assert_settings_rotation(collapsed=False):
+                    entry = page.locator('#open-model-settings')
+                    icon = entry.locator('.settings-icon')
+                    expect(icon).to_have_count(1)
+                    expect(icon).to_have_css('width', '18px')
+                    expect(icon).to_have_css('height', '18px')
+                    expect(icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.3#icon-sidebar-settings')
+                    page.mouse.move(500, 40)
+                    expect(icon).to_have_css('transform', 'none')
+                    before = icon.bounding_box()
+                    if collapsed:
+                        entry.hover()
+                    else:
+                        entry.locator('.sidebar-nav-label').hover()
+                    expect(icon).to_have_css('transform', 'matrix(0, 1, -1, 0, 0, 0)')
+                    after = icon.bounding_box()
+                    assert all(abs(before[key] - after[key]) < 1 for key in ('x', 'y', 'width', 'height'))
+                    page.mouse.move(500, 40)
+                    expect(icon).to_have_css('transform', 'none')
+
                 # 1. DataLens 2.0 unified sidebar & CSS @layer tokens on homepage
                 assert_sidebar_nav()
                 expect(page.locator('#open-model-settings')).to_have_attribute('aria-label', '设置')
@@ -202,6 +222,7 @@ def run():
                 assert page.locator('.sidebar-footer').evaluate("el => getComputedStyle(el).borderTopColor === 'rgba(0, 0, 0, 0)'")
                 # Sidebar entries share press feedback in expanded and collapsed layouts.
                 page.emulate_media(reduced_motion='no-preference')
+                assert_settings_rotation()
                 for selector in ['#new-session','#sidebar a[href="/sources"]','#evaluation-link','#open-model-settings']:
                     entry=page.locator(selector)
                     entry.hover()
@@ -239,6 +260,7 @@ def run():
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 52) < 1.5
                 assert_sidebar_nav()
                 assert_collapsed_sidebar()
+                assert_settings_rotation(collapsed=True)
                 collapse = page.locator('#sidebar-collapse-btn')
                 mark = collapse.locator('.sidebar-collapse-mark')
                 glyph = collapse.locator('.sidebar-collapse-icon')

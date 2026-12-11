@@ -549,6 +549,20 @@
     color: var(--ink-primary);
   }
 
+  .sidebar-settings-link .settings-icon {
+    width: 18px;
+    height: 18px;
+    transform-box: view-box;
+    transform-origin: center;
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    .sidebar-settings-link:hover .settings-icon {
+      transform: rotate(90deg);
+    }
+  }
+
   .sidebar-settings-link[aria-current="page"] {
     background: var(--bg-selected);
     color: var(--ink-primary);

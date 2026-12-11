@@ -28,6 +28,14 @@ function createSvgIcon(href, className) {
   return svg;
 }
 
+export function createSettingsIcon() {
+  const svg = createSvgIcon('/static/icons/sprite.svg?v=2.0.3#icon-sidebar-settings', 'ui-icon settings-icon');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  return svg;
+}
+
 function folderHref(expanded) {
   return `${FOLDER_SPRITE}#icon-folder-${expanded ? 'open' : 'closed'}`;
 }

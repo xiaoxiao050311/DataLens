@@ -1,4 +1,4 @@
-import { createIcon, createBrandMark, createFolderIcon, setFolderIcon } from '@components/icons';
+import { createIcon, createBrandMark, createFolderIcon, setFolderIcon, createSettingsIcon } from '@components/icons';
 import { bindSidebarDrag } from './sidebar-drag.js?v=3';
 
 function el(tag, className, text) {
@@ -165,7 +165,7 @@ export class SidebarView {
     this.settingsLink.setAttribute('aria-label', '设置');
     if (this.activePage === 'settings') this.settingsLink.setAttribute('aria-current', 'page');
     this.settingsLink.append(
-      createIcon('settings'),
+      createSettingsIcon(),
       el('span', 'sidebar-nav-label', '设置')
     );
     this._bindNavLink(this.settingsLink);
