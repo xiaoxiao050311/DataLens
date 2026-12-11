@@ -36,6 +36,14 @@ export function createSourceNavIcon() {
   return svg;
 }
 
+export function createEvaluationNavIcon() {
+  const svg = createSvgIcon('/static/icons/sprite.svg?v=2.0.7#icon-sidebar-evaluation', 'ui-icon evaluation-nav-icon');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  return svg;
+}
+
 export function createSettingsIcon() {
   const svg = createSvgIcon('/static/icons/sprite.svg?v=2.0.4#icon-sidebar-settings', 'ui-icon settings-icon');
   svg.setAttribute('width', '18');

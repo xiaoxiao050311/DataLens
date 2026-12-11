@@ -1,4 +1,4 @@
-import { createIcon, createBrandMark, createFolderIcon, setFolderIcon, createSettingsIcon, createSourceNavIcon } from '@components/icons';
+import { createIcon, createBrandMark, createFolderIcon, setFolderIcon, createSettingsIcon, createSourceNavIcon, createEvaluationNavIcon } from '@components/icons';
 import { bindSidebarDrag } from './sidebar-drag.js?v=3';
 
 function el(tag, className, text) {
@@ -118,7 +118,7 @@ export class SidebarView {
     evalLink.title = '模型评估';
     evalLink.setAttribute('aria-label', '模型评估');
     if (this.activePage === 'evaluation') evalLink.setAttribute('aria-current', 'page');
-    evalLink.append(createIcon('evaluation'), el('span', 'sidebar-nav-label', '模型评估'));
+    evalLink.append(createEvaluationNavIcon(), el('span', 'sidebar-nav-label', '模型评估'));
     this._bindNavLink(evalLink);
 
     nav.append(this.newBtn, sourcesLink, evalLink);

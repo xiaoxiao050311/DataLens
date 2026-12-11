@@ -166,6 +166,11 @@ def run():
                     expect(source_icon).to_have_css('width', '18px')
                     expect(source_icon).to_have_css('height', '18px')
                     expect(source_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.6#icon-sidebar-source')
+                    evaluation_icon = nav.locator('#evaluation-link .evaluation-nav-icon')
+                    expect(evaluation_icon).to_have_count(1)
+                    expect(evaluation_icon).to_have_css('width', '18px')
+                    expect(evaluation_icon).to_have_css('height', '18px')
+                    expect(evaluation_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.7#icon-sidebar-evaluation')
                     page.mouse.move(500, 40)
                     page.wait_for_function("""() => {
                         const rows = [...document.querySelectorAll('#sidebar .sidebar-nav > .sidebar-nav-link')];

@@ -152,7 +152,7 @@
     transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
   }
 
-  .sidebar-nav-link .source-nav-icon {
+  .sidebar-nav-link :is(.source-nav-icon, .evaluation-nav-icon) {
     width: 18px;
     height: 18px;
   }
