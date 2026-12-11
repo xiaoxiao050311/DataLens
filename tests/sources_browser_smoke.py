@@ -161,6 +161,11 @@ def run():
                 expect(page.locator('#source-active-count')).to_have_text('1')
                 page.locator('#source-back').click()
                 expect(page.locator('#source-library')).to_be_visible()
+                assert page.locator('#source-list .source-item').first.evaluate("""row => {
+                    const header = document.querySelector('#active-source-group .source-list-header');
+                    if (!header.getClientRects().length) return true;
+                    return [...row.children].every((cell,i) => Math.abs(cell.getBoundingClientRect().left - header.children[i].getBoundingClientRect().left) < 2);
+                }""")
                 row_menu=page.locator('.source-library-row').filter(has_text='库存表').locator('.source-row-menu')
                 row_menu.locator('summary').click()
                 expect(row_menu.get_by_role('link',name='开始分析 ↗')).to_be_visible()
@@ -387,6 +392,12 @@ def run():
                 expect(amount_row.locator('.profile-null-count .profile-subvalue')).to_have_text('33.3% 缺失率')
                 page.locator('#sources-tab-profile').click()
                 expect(page.locator('#quality-fields tbody tr').filter(has_text='amount')).to_contain_text('33.3% 缺失率')
+                assert page.locator('#quality-fields').evaluate("""table => {
+                    const head = [...table.tHead.rows[0].cells], row = [...table.tBodies[0].rows[0].cells];
+                    return head.every((th,i) => Math.abs(th.getBoundingClientRect().left - row[i].getBoundingClientRect().left) < 1)
+                        && head.slice(2).every(th => getComputedStyle(th).textAlign === 'right')
+                        && [...table.querySelectorAll('.profile-number > .profile-subvalue')].every(el => getComputedStyle(el).textAlign === 'right' && Math.abs(el.getBoundingClientRect().right - el.parentElement.getBoundingClientRect().right + parseFloat(getComputedStyle(el.parentElement).paddingRight)) < 2);
+                }""")
                 page.locator('#sources-tab-semantics').click()
                 record_row=page.locator('#profile-fields tbody tr').filter(has_text='record_id')
                 expect(record_row.locator('.profile-original-name')).to_have_text('原始名：record id')

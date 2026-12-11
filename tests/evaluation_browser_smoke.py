@@ -298,6 +298,13 @@ def run():
                 screenshot(page, "F5_EVAL_RESULTS_DESKTOP")
                 page.locator("#eval-history-toggle").click()
                 expect(page.locator("#eval-history-list")).to_contain_text("Browser UI set")
+                assert page.locator("#eval-history-list .eval-history-row").first.evaluate("""row => {
+                    const header = document.getElementById("eval-history-columns");
+                    if (!header.getClientRects().length) return true;
+                    const cells = [...row.children], headings = [...header.children];
+                    return [1,2,3,4,5,6].every(i => Math.abs(cells[i].getBoundingClientRect().left - headings[i].getBoundingClientRect().left) < 2)
+                        && Math.abs(cells[1].querySelector("strong").getBoundingClientRect().left - headings[1].getBoundingClientRect().left) < 2;
+                }""")
                 page.locator("#eval-history-search").fill("Browser UI set")
                 page.locator("#eval-history-list .eval-history-item").first.click()
                 expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
@@ -345,6 +352,14 @@ def run():
                 )
                 screenshot(page, "F5_EVAL_SAFETY_MOBILE")
                 page.locator("#eval-history-toggle").click()
+                safety_row = page.locator("#eval-history-list .eval-history-row").filter(has_text="SQL 安全回归")
+                expect(safety_row).to_have_count(1)
+                expect(safety_row.locator(".eval-history-meta")).to_have_count(0)
+                assert safety_row.locator(".status-pill").evaluate("""el => {
+                    const range = document.createRange(); range.selectNodeContents(el);
+                    const style = getComputedStyle(el);
+                    return el.getBoundingClientRect().width <= range.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2;
+                }""")
                 page.locator("#eval-history-clear-all").click()
                 expect(page.locator("dialog.datalens-dialog[open]")).to_be_visible()
                 page.locator("dialog.datalens-dialog[open] button[type='submit']").click()

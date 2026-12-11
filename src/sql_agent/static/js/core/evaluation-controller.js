@@ -1831,7 +1831,10 @@ export function createEvaluationController(env = {}) {
           )
         );
         if (workbench) {
-          button.replaceChildren(make('strong',title,'eval-history-title'),make('span',item.source_name || '—','eval-history-meta'));
+          button.replaceChildren(make('strong',title,'eval-history-title'));
+          if (item.source_name) {
+            button.append(make('span',item.source_name + (item.source_deleted ? '（已永久删除）' : ''),'eval-history-meta'));
+          }
           const models = item.models || [];
           const modelCell = make('span',item.mode === 'safety' ? '—' : String(models.length),'eval-history-cell');
           modelCell.title = models.map(m=>m.model).join(' · ');

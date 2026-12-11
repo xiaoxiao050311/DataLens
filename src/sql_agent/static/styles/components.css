@@ -265,6 +265,13 @@
     text-align: left;
   }
 
+  /* Native tables keep intrinsic column sizing for arbitrary query results. */
+  .data-table :is(th, td) {
+    text-align: start;
+    vertical-align: middle;
+    padding: 8px 12px;
+  }
+
   .data-table thead th {
     position: sticky;
     top: 0;
@@ -299,6 +306,26 @@
   .cell-null {
     color: var(--ink-faint);
     font-style: italic;
+  }
+
+  /* Table-like grids share track sizing, alignment and cell shrink rules. */
+  :is(.eval-history-columns, .eval-history-library .eval-history-row, .source-list-header, .source-library-row, .discovery-list-head, .settings-discovery-dialog .discovery-option) {
+    display: grid;
+    grid-template-columns: var(--table-columns);
+    align-items: center;
+    column-gap: var(--table-gap, 12px);
+    min-width: 0;
+  }
+  :is(.eval-history-columns, .eval-history-library .eval-history-row, .source-list-header, .source-library-row, .source-library-row .source-item, .discovery-list-head, .settings-discovery-dialog .discovery-option) > * {
+    min-width: 0;
+  }
+  :is(.status-badge, .status-pill, .mini-status, .timeline-status, .profile-status, .count-chip, .source-kind) {
+    inline-size: max-content;
+    max-inline-size: 100%;
+    justify-self: start;
+    align-self: center;
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 
   /* Badges */

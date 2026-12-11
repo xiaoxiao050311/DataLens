@@ -558,6 +558,11 @@ def run():
                 expect(discovery_search_icon).to_be_visible()
                 expect(discovery_search_icon).to_have_css('width', '18px')
                 expect(discovery_search_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-search')
+                assert page.locator('#discovery-list .discovery-option').first.evaluate("""row => {
+                    const headings = document.querySelector('#discovery-panel .discovery-list-head').children;
+                    return Math.abs(row.children[1].getBoundingClientRect().left - headings[0].getBoundingClientRect().left) < 2
+                        && Math.abs(row.children[2].getBoundingClientRect().left - headings[1].getBoundingClientRect().left) < 2;
+                }""")
                 page.get_by_role('checkbox', name='导入 demo-custom-model', exact=True).check()
                 page.get_by_role('checkbox', name='导入 demo-second-model', exact=True).check()
                 page.get_by_role('button', name='导入所选模型（2）', exact=True).click()
