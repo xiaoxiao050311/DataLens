@@ -173,6 +173,9 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
         [sys.executable, "-m", "pip", "wheel", "--no-deps", str(wheel_src), "-w", str(wheelhouse)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
         timeout=180,
     )
     assert build_proc.returncode == 0, (
@@ -198,6 +201,8 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
     wheel_run.mkdir()
     env = dict(os.environ)
     env["PYTHONPATH"] = str(site_packages)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     probe = subprocess.run(
         [
             sys.executable,
@@ -213,6 +218,8 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     assert probe.returncode == 0

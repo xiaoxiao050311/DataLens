@@ -1,4 +1,4 @@
-"""Standalone system settings page and cross-workspace navigation."""
+"""Direct settings entry, unified SPA bootstrap and cross-workspace navigation."""
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
@@ -40,7 +40,7 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'id="batch-model-input"' in html
         parser = ScriptReferences()
         parser.feed(html)
-        for path in ('/static/js/pages/settings.js',):
+        for path in ('/static/js/core/spa-app.js',):
             references = [src for src in parser.sources if urlsplit(src).path == path]
             assert len(references) == 1
             assert urlsplit(references[0]).query.startswith('v=')
@@ -48,6 +48,16 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
             assert asset.status_code == 200
             assert 'javascript' in asset.headers['content-type']
             assert asset.content.strip()
+            assert 'prepareSecondaryController' in asset.text
+        # The settings controller is loaded through the common SPA adapter, not a second bootstrap.
+        assert not any(urlsplit(src).path.startswith('/static/js/pages/') for src in parser.sources)
+        adapter = client.get('/static/js/core/spa-secondary.js')
+        assert adapter.status_code == 200
+        assert 'mountSettingsPage' in adapter.text
+        assert '../pages/settings-page.js' in adapter.text
+        controller = client.get('/static/js/pages/settings-page.js')
+        assert controller.status_code == 200
+        assert 'export function mountSettingsPage' in controller.text
 
 
 class NavStructureParser(HTMLParser):
@@ -61,11 +71,13 @@ class NavStructureParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
         attr_map = dict(attrs)
         classes = (attr_map.get("class") or "").split()
-        if tag == "aside" and self.expected_aside_class in classes:
-            self.rail_depth = 1
+        if tag == "aside":
+            if self.rail_depth > 0:
+                self.rail_depth += 1
+            elif self.expected_aside_class in classes:
+                self.rail_depth = 1
             return
         if self.rail_depth > 0:
-            self.rail_depth += 1
             if tag == "a":
                 self.current_link = {
                     "href": attr_map.get("href"),
@@ -82,7 +94,22 @@ class NavStructureParser(HTMLParser):
             if tag == "a" and self.current_link is not None:
                 self.links.append(self.current_link)
                 self.current_link = None
-            self.rail_depth -= 1
+            # Track aside boundaries only: HTML void elements (img, input, etc.)
+            # never emit end tags and must not keep the navigation scope open.
+            if tag == "aside":
+                self.rail_depth -= 1
+
+
+def test_nav_parser_excludes_links_outside_sidebar_with_void_elements():
+    nav = NavStructureParser("app-sidebar")
+    nav.feed(
+        '<aside class="app-sidebar"><img src="logo.png"><input>'
+        '<a href="/settings"><span id="settings-nav-status"></span></a>'
+        '</aside><main><a href="/settings">Manage models</a></main>'
+    )
+    assert [link["href"] for link in nav.links] == ["/settings"]
+    assert nav.links[0]["has_status_dot"] is True
+    assert nav.rail_depth == 0
 
 
 def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
@@ -100,6 +127,12 @@ def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
             html = response.text
             assert title_tag in html
             assert 'fill="white"' not in html
+            scripts = ScriptReferences()
+            scripts.feed(html)
+            entries = [src for src in scripts.sources if urlsplit(src).path == '/static/js/core/spa-app.js']
+            assert len(entries) == 1, (path, scripts.sources)
+            assert urlsplit(entries[0]).query.startswith('v=')
+            assert not any(urlsplit(src).path.startswith('/static/js/pages/') for src in scripts.sources)
             nav = NavStructureParser(aside_class)
             nav.feed(html)
             settings_links = [link for link in nav.links if link['href'] == '/settings']
