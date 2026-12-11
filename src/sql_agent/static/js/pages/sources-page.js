@@ -13,6 +13,15 @@ const jsonRequest = (path, method, body) => request(path, {method, headers: {'Co
 const fetch = scope.fetch;
 const byId = (id) => document.getElementById(id);
 
+function closeSourceActionMenu(trigger) {
+  const menu = trigger?.closest?.('.source-actions-menu');
+  if (!menu) return trigger;
+  const summary = menu.querySelector('summary');
+  menu.open = false;
+  summary?.focus();
+  return summary || trigger;
+}
+
 function el(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -1091,7 +1100,10 @@ byId('source-edit').addEventListener('submit', (event) => {
 const handleArchiveToggle = () => {
   if (state.detail) void updateSource({ archived: !state.detail.archived });
 };
-byId('source-archive').addEventListener('click', handleArchiveToggle);
+byId('source-archive').addEventListener('click', (event) => {
+  closeSourceActionMenu(event.currentTarget);
+  handleArchiveToggle();
+});
 
 
 // Delete Dialog
@@ -1224,7 +1236,7 @@ let lastExportTrigger = byId('source-export');
 
 function openExportDialog(trigger) {
   if (state.busy || !state.detail) return;
-  lastExportTrigger = trigger || byId('source-export');
+  lastExportTrigger = closeSourceActionMenu(trigger || byId('source-export'));
   byId('source-export-name').textContent = state.detail.name;
   byId('source-export-error').hidden = true;
   byId('source-export-progress').hidden = true;
@@ -1313,7 +1325,7 @@ byId('source-export-zip').addEventListener('click', () => void downloadSource('z
 
 let lastDeleteTrigger = byId('source-delete');
 byId('source-delete').addEventListener('click', (e) => {
-  lastDeleteTrigger = e.currentTarget;
+  lastDeleteTrigger = closeSourceActionMenu(e.currentTarget);
   void openDeleteDialog(lastDeleteTrigger);
 });
 
@@ -1340,9 +1352,16 @@ byId('source-delete-dialog').addEventListener('close', () => {
 byId('sources-tab-semantics').addEventListener('click', () => setActiveTab('semantics'));
 byId('sources-tab-preview').addEventListener('click', () => setActiveTab('preview'));
 byId('sources-tab-profile').addEventListener('click', () => setActiveTab('profile'));
-byId('sources-tab-manage').addEventListener('click', () => {
-  if (!state.busy && state.detail) { byId('edit-name').value = state.detail.name; byId('rename-error').hidden = true; byId('panel-manage').showModal(); }
+let lastManageTrigger = byId('sources-tab-manage');
+byId('sources-tab-manage').addEventListener('click', (event) => {
+  if (!state.busy && state.detail) {
+    lastManageTrigger = closeSourceActionMenu(event.currentTarget);
+    byId('edit-name').value = state.detail.name;
+    byId('rename-error').hidden = true;
+    byId('panel-manage').showModal();
+  }
 });
+byId('panel-manage').addEventListener('close', () => lastManageTrigger?.focus());
 byId('rename-close').addEventListener('click', () => { if (!state.busy) byId('panel-manage').close(); });
 byId('panel-manage').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
 byId('field-inspector-close').addEventListener('click', () => {

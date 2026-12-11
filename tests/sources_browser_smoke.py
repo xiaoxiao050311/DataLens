@@ -638,10 +638,15 @@ def run():
                 expect(page.locator('#profile-save')).to_be_enabled()
                 open_source_menu()
                 page.locator('#source-export').click()
+                assert page.locator('#source-actions-menu').get_attribute('open') is None
+                expect(page.locator('#source-export-dialog')).to_be_visible()
                 page.locator('#source-export-zip').click()
                 expect(page.locator('#source-export-error')).to_contain_text('请先保存字段语义修改')
                 expect(page.locator('#source-export-dialog')).to_be_visible()
                 page.keyboard.press('Escape')
+                expect(page.locator('#source-export-dialog')).to_be_hidden()
+                expect(page.locator('#source-actions-menu > summary')).to_be_focused()
+                assert page.locator('#source-actions-menu').get_attribute('open') is None
                 page.locator('#profile-save').click()
                 expect(page.locator('#profile-save')).to_be_disabled()
 
