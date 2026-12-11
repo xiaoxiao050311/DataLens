@@ -1,5 +1,7 @@
 # SQL Analyst Agent
 
+**当前版本：2.0.0**
+
 基于 LangGraph、FastMCP 与 FastAPI 的本地 AI 数据分析工作台。
 
 通过自然语言查询 CSV、Excel 和 SQLite 数据，将问题转化为可验证的只读 SQL，并以分析结论、图表、原始查询结果及执行记录呈现答案。适用于探索性数据分析、自然语言问数与 Text-to-SQL 模型评估。
@@ -50,15 +52,17 @@ flowchart LR
     E --> A
 ~~~
 
+前端采用零构建原生 ES Modules SPA。`/`、`/sources`、`/evaluation` 和 `/settings` 保留直接访问入口；应用内切换复用同一 Document 与共享侧栏，通过 History API 装载对应页面视图。工作区离开时保留运行实例与 SSE，次级页面通过显式生命周期管理监听、轮询和读取请求。
+
 | 层次 | 技术与职责 |
 | --- | --- |
-| 前端 | 原生 HTML、CSS、JavaScript、SVG；响应式布局、流式交互、图表渲染 |
+| 前端 | 原生 HTML、CSS、ES Modules、SVG；零构建 SPA 导航、响应式布局、流式交互与图表渲染 |
 | Web API | FastAPI、Uvicorn；请求校验、会话绑定、SSE、资源生命周期 |
 | Agent | LangGraph；Schema 获取、模型调用、工具路由、重试与终止控制 |
 | 工具 | FastMCP、stdio；独立 SQL 工具进程 |
 | 数据 | SQLite、pandas、openpyxl；文件导入、画像、持久化与评估快照 |
 | 模型 | OpenAI 兼容协议、Anthropic Messages API |
-| 测试 | pytest、Node.js test、Playwright、GitHub Actions |
+| 测试 | pytest、Node.js（SPA 路由/生命周期与图表）、Playwright、GitHub Actions |
 
 ## 快速开始
 
@@ -162,8 +166,9 @@ MCP Server 通过 `SQL_AGENT_DB` 接收明确指定的数据库路径。没有�
 
 ~~~bash
 python -m pytest -ra
-node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs
 python -m sql_agent.evaluation --guardrails-only
+python -m pip wheel . --no-deps --wheel-dir dist
 ~~~
 
 浏览器测试：

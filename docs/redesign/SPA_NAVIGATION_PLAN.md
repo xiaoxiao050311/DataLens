@@ -80,7 +80,7 @@ F4.S1 验证命令：`node --test tests/test_spa_route.cjs`。在独立 Node v22
 
 ### 本地复核命令
 
-- node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs
+- node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs
 - python -m pytest -ra
 - python tests/spa_navigation_smoke.py
 - python tests/browser_smoke.py
@@ -89,3 +89,10 @@ F4.S1 验证命令：`node --test tests/test_spa_route.cjs`。在独立 Node v22
 - python -m sql_agent.evaluation --guardrails-only --output <独立临时输出路径>
 
 真实浏览器回归必须补充验证 SSE 跨页执行一次、评估运行离开恢复、数据源删除后保留历史、草稿拒绝/确认、前进后退、折叠及移动布局等；按实际测试结果记录，不提前标记验收通过。
+
+
+## Phase 4 收尾与 Phase 5 交接（2026-12-11）
+
+- 四个既有入口已统一接入原生 SPA；本地执行 `python tests/spa_navigation_smoke.py` 的结果为 `SPA infrastructure browser smoke passed: four views, same document/sidebar, history, failure rollback, denied back`。该结果确认导航基础设施门禁通过，不替代完整业务浏览器回归。
+- 三份既有 SPA Node 专项测试在 Node v22.16.0 环境的记录为 27/27 通过。Phase 5 将这些测试加入 Linux、Windows Python 3.11 和 Windows Python 3.13.7 的 CI Node 步骤，并增加并发刷新守卫回归。
+- Phase 4 的设计与交互范围冻结。Phase 5 独立完成全量 pytest/Node/浏览器回归、SQL Guardrails、Wheel 打包验证、Codex 独立 Review、全站人工验收和版本收束；本文件中的历史检查点记录的是当时状态，不替代本节最新状态。

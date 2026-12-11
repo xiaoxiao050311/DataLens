@@ -1,4 +1,5 @@
 import { request } from '@core/api';
+import { createLatestRequestGuard } from './spa-request-guard.js?v=2.0.0';
 import { ModelCatalogStore } from '@core/model-catalog';
 import { SidebarStore } from '@core/sidebar-store';
 import { readSidebarPreference, writeSidebarPreference } from '@core/layout-state';
@@ -24,6 +25,7 @@ let activePage = initial.page, lastPage = initial.page, router, outlet, workspac
 let workspaceInitialized = false, workspaceNeedsRefresh = false;
 let drawerOpen = false, sourceList = [], workspaceState = {busy:false, activeSessionId:null, sources:[]};
 const busyPages = new Map();
+const sidebarRefreshGuard = createLatestRequestGuard();
 const notice = document.createElement('div');
 notice.className = 'spa-navigation-notice';
 notice.setAttribute('role','status');
@@ -73,8 +75,10 @@ function selectSession(id) {
   else void router.navigate('/?session=' + encodeURIComponent(id) + '#analysis');
 }
 async function refreshSidebar() {
+  const revision = sidebarRefreshGuard.begin();
   if (workspace && activePage === 'workspace') return workspace.retrySidebarLoad();
   const results = await Promise.allSettled([request('/api/sources'), sidebarStore.refresh()]);
+  if (!sidebarRefreshGuard.isCurrent(revision)) return;
   if (results[0].status === 'fulfilled') {
     sourceList = results[0].value;
     if (workspace && !workspace.busy) workspaceState.sources = sourceList;
@@ -136,6 +140,7 @@ function controllerFor(route,view) {
   return prepareSecondaryController(route,view,{sharedShell:secondaryShell(route.page)});
 }
 function routeChrome(route) {
+  sidebarRefreshGuard.invalidate();
   activePage = route.page;
   drawerOpen = false;
   sidebar.setActivePage(activePage,{activeSessionId: workspaceState.activeSessionId,allowSessionMutations:activePage === 'workspace'});

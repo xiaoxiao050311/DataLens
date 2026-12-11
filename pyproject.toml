@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sql-analyst-agent"
-version = "1.9.0"
+version = "2.0.0"
 description = "A LangGraph agent that answers natural-language questions by writing and running read-only SQL against an explicitly selected SQLite database, with tools served over MCP."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -203,3 +203,12 @@
 
 - 用户确认 F4.S4 正常切换体验。修复评估响应全生命周期守卫、销毁后回调和工作区数据源删除元信息；不改 UI 与后端。独立 SPA Node 27/27 通过，远程测试版本核对一致。
 - Chromium 本地访问仍被环境策略拦截；F4.S4 CI 无运行记录，完整业务回归未通过执行门禁。未标记原生历史使用保守 URL 回退，非完整历史恢复承诺。保持独立 SPA 分支，待本地全量回归后才完成专项验收，不提前合并。
+
+
+## 22. Phase 5 功能冻结与最终质量验收（2026-12-11）
+
+- Phase 3 次级页面重构已完成并通过人工验收；Phase 4 全站交互与视觉打磨已完成，进入功能冻结。Phase 5 只处理审查、测试、必要缺陷修复、文档和发布验证，不主动增加功能或调整设计。
+- 最终前端架构采用零构建原生 ES Modules SPA，取代本文件 §7 早期保留 MPA 的路线决策。`/`、`/sources`、`/evaluation`、`/settings` 四个入口仍可直接访问；应用内切换复用同一 Document 和 SidebarView。后端 API、数据结构及三层 SQL 只读边界不因导航迁移改变。
+- 用户本地执行 `python tests/spa_navigation_smoke.py` 已通过：四个视图、同一 Document/侧栏、浏览器历史、失败回滚和拒绝后退均通过。现有 SPA Node 专项测试记录为 27/27 通过。
+- Phase 5 发现 GitHub Actions 已执行 Python SPA 导航 Smoke Test，但三个 SPA Node 测试文件未纳入 Node 回归步骤；本轮将补齐该门禁，并增加 2.0.0 Wheel 静态资源与元数据验证。
+- 稳定交付版本统一为 `2.0.0`（`pyproject.toml` 与 `sql_agent.__version__` 同步）。独立 Codex Review、完整自动化回归、全站人工验收及最终合并仍是独立发布门禁；不提前宣称验收完成。
