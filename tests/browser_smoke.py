@@ -227,10 +227,14 @@ def run():
                 section_order = page.locator('#session-list > .sidebar-group .sidebar-group-toggle')
                 expect(section_order).to_have_text(['置顶', '数据集', '会话列表'])
 
-                # Collapse & expand sidebar
+                # Collapse & expand sidebar; both states use the same custom tooltip.
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
+                expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-label','显示/隐藏侧边栏')
+                page.locator('#sidebar-collapse-btn').hover()
+                expect(page.locator('.sidebar-tooltip')).to_have_text('显示/隐藏侧边栏')
                 page.locator('#sidebar-collapse-btn').click()
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','false')
+                expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-label','显示/隐藏侧边栏')
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 52) < 1.5
                 assert_sidebar_nav()

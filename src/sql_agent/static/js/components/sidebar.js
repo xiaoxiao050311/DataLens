@@ -80,14 +80,12 @@ export class SidebarView {
     this.collapseBtn = el('button', 'icon-btn sidebar-collapse-toggle');
     this.collapseBtn.id = 'sidebar-collapse-btn';
     this.collapseBtn.type = 'button';
-    this.collapseBtn.title = '折叠或展开侧栏';
-    this.collapseBtn.setAttribute('aria-label', '折叠侧栏');
+    this.collapseBtn.setAttribute('aria-label', '显示/隐藏侧边栏');
     const collapsedMark = createBrandMark();
     collapsedMark.classList.add('sidebar-collapse-mark');
     this.collapseBtn.append(collapsedMark, createIcon('sidebar-toggle', 'ui-icon sidebar-collapse-icon'));
     this.collapseBtn.addEventListener('click', () => this.callbacks.onToggleCollapse?.());
-    this._bindTooltip(this.collapseBtn, '显示/隐藏侧边栏',
-      () => this.root.parentElement?.dataset.sidebarEffective === 'collapsed');
+    this._bindTooltip(this.collapseBtn, '显示/隐藏侧边栏');
 
     headerActions.append(this.searchBtn, this.collapseBtn);
     header.append(brand, headerActions);
@@ -515,8 +513,6 @@ export class SidebarView {
       this.drag.cancel();
     }
     this.collapseBtn?.setAttribute('aria-expanded', String(expanded));
-    this.collapseBtn?.setAttribute('aria-label', expanded ? '折叠侧栏' : '展开侧栏');
-    if (this.collapseBtn) this.collapseBtn.title = effective === 'collapsed' ? '' : '折叠或展开侧栏';
   }
 
   _renderFolder(group, pinnedEntry = false) {
