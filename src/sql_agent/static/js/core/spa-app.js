@@ -6,10 +6,11 @@ import { readSidebarPreference, writeSidebarPreference } from '@core/layout-stat
 import { SidebarView } from '@components/sidebar';
 import { showFeedback } from '../components/feedback.js?v=2.0.0';
 import { WorkspaceApp } from '../pages/workspace.js?v=2.0.18';
-import { prepareSecondaryController } from './spa-secondary.js?v=2.0.5';
+import { prepareSecondaryController } from './spa-secondary.js?v=2.0.6';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
-import { createSpaOutlet } from './spa-outlet.js?v=2.0.1';
-import { parseAppRoute } from './spa-route.js?v=2.0.1';
+import { createSpaOutlet } from './spa-outlet.js?v=2.0.2';
+import { parseAppRoute, getInternalNavigation } from './spa-route.js?v=2.0.1';
+import { createSettingsModal } from './settings-modal.js?v=1';
 
 const initial = parseAppRoute(location.href, location.href);
 const shell = document.getElementById('app-shell');
@@ -175,9 +176,27 @@ outlet = createSpaOutlet({
   prepareController: (route,view) => controllerFor(route,view),
   onRouteChange: routeChrome, retain: pageClass => pageClass === 'page-workspace',
 });
+const settingsModal = createSettingsModal({
+  sharedShell: secondaryShell('settings'),
+  canOpen: () => activePage !== 'settings' && !router.busy && !busyPages.get(activePage) &&
+    (!workspaceState.busy || Boolean(workspace?.activeRun)),
+  beforeOpen: () => setDrawer(false),
+  onError: report,
+});
+// Settings links open a utility overlay without replacing the current workbench.
+document.addEventListener('click', event => {
+  const link = event.target?.closest?.('a[href]');
+  const route = getInternalNavigation(event, link, location.href);
+  if (route?.page !== 'settings' || activePage === 'settings') return;
+  event.preventDefault();
+  void settingsModal.open(link);
+}, true);
 router = createSpaRouter({
   prepare: outlet.prepare,
-  canLeave: () => outlet.canLeave(),
+  async canLeave() {
+    if (!await settingsModal.close()) return false;
+    return outlet.canLeave();
+  },
   canEnter(route) {
     if (isCommand(route) && workspace?.busy) { report('当前分析尚未结束，请先返回会话或等待任务完成。'); return false; }
     return true;
@@ -203,7 +222,7 @@ document.addEventListener('keydown',event => {
 });
 window.addEventListener('resize',syncSecondaryLayout);
 window.addEventListener('beforeunload',event => {
-  if (outlet.needsProtection || Boolean(workspace?.activeRun)) { event.preventDefault(); event.returnValue = ''; }
+  if (outlet.needsProtection || settingsModal.needsProtection || Boolean(workspace?.activeRun)) { event.preventDefault(); event.returnValue = ''; }
 });
 window.addEventListener('pageshow',event => {
   if (event.persisted) { void modelCatalogStore.load(); void refreshSidebar(); }

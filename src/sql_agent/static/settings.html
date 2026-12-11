@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.20">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
-  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.7">
+  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.8">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -46,7 +46,7 @@
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.11"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.12"></script>
 </head>
 <body class="page-settings">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -132,6 +132,7 @@
               </aside>
 
               <div id="settings-editor-pane" class="settings-editor-pane">
+                <div class="settings-editor-scroll">
                 <form id="model-settings-form" class="settings-form" autocomplete="off">
                   <div class="settings-editor-head">
                     <div class="provider-editor-identity">
@@ -222,6 +223,7 @@
                 </form>
 
                 <div id="model-settings-feedback" class="page-notice" role="status" aria-live="polite" hidden></div>
+                </div>
 
                 <div class="settings-action-bar">
                   <div class="settings-dirty-indicator">

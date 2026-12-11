@@ -358,8 +358,7 @@ def run():
                 expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'collapsed')
                 page.wait_for_timeout(220)
                 for target, route in [('#sidebar a[href="/sources"]', '/sources'),
-                                      ('#evaluation-link', '/evaluation'),
-                                      ('#open-model-settings', '/settings')]:
+                                      ('#evaluation-link', '/evaluation')]:
                     expect(page.locator('#new-session')).to_be_enabled()
                     page.locator(target).click()
                     page.wait_for_url(base_url + route)
@@ -368,15 +367,15 @@ def run():
                     page.wait_for_timeout(180)
                     assert abs(page.locator('#sidebar').bounding_box()['width'] - 52) < 1.5
                     assert_collapsed_sidebar()
-                page.go_back()
+                page.locator('#open-model-settings').click()
+                expect(page.locator('#settings-modal')).to_be_visible()
                 page.wait_for_url(base_url + '/evaluation')
                 assert_same_spa_document()
-                page.go_forward()
-                page.wait_for_url(base_url + '/settings')
-                assert_same_spa_document()
+                page.get_by_role('button', name='关闭设置', exact=True).click()
+                expect(page.locator('#settings-modal')).to_have_count(0)
                 page.emulate_media(reduced_motion='reduce')
                 expect(page.locator('#new-session')).to_be_enabled()
-                for route in ('/evaluation', '/sources', '/#analysis'):
+                for route in ('/sources', '/#analysis'):
                     page.go_back()
                     page.wait_for_url(base_url + route)
                 expect(page.locator('#question')).to_have_value('跨页保留的未发送草稿')
@@ -518,7 +517,8 @@ def run():
 
                 # Once a provider is saved, the picker contains real model rows.
                 # Assert row sizing only after the fixture has created those rows.
-                page.get_by_role('link', name='DataLens 首页', exact=True).click()
+                page.get_by_role('button', name='关闭设置', exact=True).click()
+                expect(page.locator('#settings-modal')).to_have_count(0)
                 expect(page.locator('#analysis')).to_be_visible()
                 page.get_by_role('button', name='选择模型', exact=True).click()
                 expect(page.locator('#model-menu .composer-picker-item')).to_have_count(2)
@@ -571,14 +571,16 @@ def run():
                 expect(page.locator('#test-model-settings')).to_be_visible()
                 expect(page.locator('#settings-tab-defaults, #defaults-runtime-panel, #provider-active-badge')).to_have_count(0)
                 expect(page.locator('.provider-live-dot, .configured-model-active')).to_have_count(0)
-                assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth') == '1180px'
+                expect(page.locator('#settings-modal')).to_be_visible()
                 for width, height in [(1440,900), (1024,768), (390,844), (320,568)]:
                     page.set_viewport_size({'width':width, 'height':height})
-                    assert page.locator('.page-inner').evaluate('el=>el.scrollWidth<=el.clientWidth+1'), width
+                    assert page.locator('#settings-modal .page-inner').evaluate('el=>el.scrollWidth<=el.clientWidth+1'), width
+                    assert page.locator('#settings-modal').evaluate('el=>el.getBoundingClientRect().height<=innerHeight && el.scrollWidth<=el.clientWidth+1'), width
                     assert page.locator('#settings-editor-pane').evaluate('el=>el.scrollWidth<=el.clientWidth+1'), width
                 page.set_viewport_size({'width':1440, 'height':900})
 
-                page.get_by_role('link', name='DataLens 首页', exact=True).click()
+                page.get_by_role('button', name='关闭设置', exact=True).click()
+                expect(page.locator('#settings-modal')).to_have_count(0)
                 expect(page.locator('#analysis')).to_be_visible()
                 page.get_by_role('button', name='选择模型', exact=True).click()
                 page.get_by_role('button', name='Local Lab：demo-custom-model', exact=True).click()
@@ -1100,11 +1102,12 @@ def run():
                 expect(page.locator('.pending-turn')).to_be_visible()
                 assert unload_is_prevented(), 'An active SSE run must protect against page unload'
                 page.locator('#open-model-settings').click()
-                page.wait_for_url(base_url + '/settings')
+                expect(page.locator('#settings-modal')).to_be_visible()
                 assert_same_spa_document()
-                assert unload_is_prevented(), 'A retained active SSE run must protect page unload from a secondary view'
+                assert unload_is_prevented(), 'An active SSE run must protect page unload under settings'
                 release_spa_run.set()
-                page.locator('#analysis-link').click()
+                page.get_by_role('button', name='关闭设置', exact=True).click()
+                expect(page.locator('#settings-modal')).to_have_count(0)
                 page.wait_for_url(re.compile(re.escape(base_url) + r'/#analysis$'))
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(3)
                 expect(page.locator('.pending-turn')).to_have_count(0)

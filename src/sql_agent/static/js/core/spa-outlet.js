@@ -37,7 +37,7 @@ export async function loadRouteView(doc, page, { signal, fetcher = fetch } = {})
   return extractRouteView(doc, page, new DOMParser().parseFromString(markup, 'text/html'));
 }
 
-function preloadStyle(doc, href, signal) {
+export function preloadStyle(doc, href, signal) {
   return new Promise((resolve, reject) => {
     abortCheck(signal);
     const link = doc.createElement('link');
