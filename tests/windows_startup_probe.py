@@ -23,7 +23,7 @@ def main():
         else:
             raise AssertionError(f"Windows launcher was not ready: {last_error}")
 
-        for path in ("/", "/sources", "/settings", "/evaluation", "/static/shell.css"):
+        for path in ("/", "/sources", "/settings", "/evaluation", "/static/styles/shell.css", "/static/icons/sprite.svg"):
             response = client.get(path)
             assert response.status_code == 200, (path, response.status_code)
 

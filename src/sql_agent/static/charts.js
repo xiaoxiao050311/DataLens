@@ -7,7 +7,7 @@
   const MAX_TIME_POINTS = 36;
   const MAX_CATEGORY_POINTS = 24;
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const palette = ['#3569dc', '#5d83e2', '#8aa7ed', '#3f8fbd', '#b57a39', '#8a6aa6', '#637f47', '#b15860'];
+  const palette = ['#0066cc', '#0d9488', '#d97706', '#7c3aed', '#16a34a', '#3b82f6', '#db2777', '#78716c'];
 
   const readableNames = {
     month: '月份', year: '年份', day: '日期', date: '日期', city: '城市',
@@ -51,12 +51,137 @@
     return [low, high];
   }
 
+  function niceStep(rawStep) {
+    if (!Number.isFinite(rawStep) || rawStep <= 0) return 0;
+    const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
+    if (!Number.isFinite(magnitude) || magnitude <= 0) return 0;
+    const fraction = rawStep / magnitude;
+    let nice = 10;
+    if (fraction <= 1) nice = 1;
+    else if (fraction <= 2) nice = 2;
+    else if (fraction <= 2.5) nice = 2.5;
+    else if (fraction <= 5) nice = 5;
+    const step = nice * magnitude;
+    return Number.isFinite(step) && step > 0 ? step : 0;
+  }
+
+  function cleanFloat(value, step = 0) {
+    if (value === 0 || Object.is(value, -0)) return 0;
+    if (step > 0 && Math.abs(value) < step * 1e-9) return 0;
+    return Number(value.toPrecision(12));
+  }
+
+  function normalizeRatio(value, low, high) {
+    const span = high - low;
+    if (Number.isFinite(span)) {
+      return span === 0 ? 0 : (value - low) / span;
+    }
+    const halfHigh = high * 0.5;
+    const halfLow = low * 0.5;
+    const spanHalf = (halfHigh - halfLow) || 1;
+    return ((value * 0.5) - halfLow) / spanHalf;
+  }
+
+  function niceScale(low, high, targetIntervals = 4) {
+    if (!Number.isFinite(low) || !Number.isFinite(high)) return {low: 0, high: 1, step: 1, ticks: [0, 1]};
+    if (low === high) high = low + 1;
+    const intervals = Math.max(1, targetIntervals);
+    const finiteSpan = high - low;
+    const rawStep = Number.isFinite(finiteSpan)
+      ? finiteSpan / intervals
+      : (high / intervals) - (low / intervals);
+    const step = niceStep(rawStep);
+    const niceLow = step > 0 ? (low === 0 ? 0 : cleanFloat(Math.floor(low / step) * step, step)) : NaN;
+    const niceHigh = step > 0 ? (high === 0 ? 0 : cleanFloat(Math.ceil(high / step) * step, step)) : NaN;
+    const halfSpan = (niceHigh * 0.5) - (niceLow * 0.5);
+
+    if (!Number.isFinite(step) || step <= 0 || !Number.isFinite(niceLow) || !Number.isFinite(niceHigh)
+        || !Number.isFinite(halfSpan) || niceHigh <= niceLow) {
+      const fallbackTicks = [];
+      if (Number.isFinite(finiteSpan) && finiteSpan > 0) {
+        for (let i = 0; i <= intervals; i++) {
+          const raw = i === 0 ? low : i === intervals ? high : cleanFloat(low + finiteSpan * (i / intervals));
+          const val = Number.isFinite(raw) ? raw : high;
+          if (fallbackTicks.length === 0 || val > fallbackTicks[fallbackTicks.length - 1]) {
+            fallbackTicks.push(val);
+          }
+        }
+      } else {
+        const lowStep = low / intervals;
+        const highStep = high / intervals;
+        for (let i = 0; i <= intervals; i++) {
+          const raw = i === 0 ? low : i === intervals ? high
+            : cleanFloat((lowStep * (intervals - i)) + (highStep * i));
+          const val = Number.isFinite(raw) ? raw : high;
+          if (fallbackTicks.length === 0 || val > fallbackTicks[fallbackTicks.length - 1]) {
+            fallbackTicks.push(val);
+          }
+        }
+      }
+      if (fallbackTicks.length === 1) fallbackTicks.push(high);
+      const fallbackStep = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : finiteSpan;
+      return {low, high, step: fallbackStep, ticks: fallbackTicks};
+    }
+
+    const ticks = [];
+    for (let i = 0; i <= 12; i++) {
+      const v = i === 0 ? niceLow : ticks[ticks.length - 1] + step;
+      if (!Number.isFinite(v) || v > niceHigh + step * 1e-6) break;
+      ticks.push(cleanFloat(v, step));
+    }
+    return {low: niceLow, high: niceHigh, step, ticks};
+  }
+
+  function axisScaleUnit(ticks) {
+    const maxAbs = Math.max(0, ...ticks.map(v => Math.abs(v)));
+    if (maxAbs >= 1e8) return {divisor: 1e8, suffix: '亿'};
+    if (maxAbs >= 1e4) return {divisor: 1e4, suffix: '万'};
+    return {divisor: 1, suffix: ''};
+  }
+
+  function formatScaledTick(value, divisor, step = 1) {
+    const scaled = cleanFloat(value / divisor, step / divisor);
+    if (scaled === 0) return '0';
+    if (Math.abs(scaled) < 1e-4) return scaled.toExponential(1);
+    if (Math.abs(scaled) >= 1e12) return scaled.toExponential(2);
+    const stepScaled = Math.abs(step / divisor);
+    const decimals = stepScaled >= 1 ? 2 : Math.min(8, Math.max(2, Math.ceil(-Math.log10(stepScaled)) + 1));
+    return new Intl.NumberFormat('zh-CN', {maximumFractionDigits: decimals}).format(scaled);
+  }
+
+  function selectXTicks(points, xPosFn, minGapPx = 72) {
+    if (!points.length) return [];
+    if (points.length === 1) return [{index: 0, point: points[0], anchor: 'start'}];
+    const minX = xPosFn(points[0].x);
+    const maxX = xPosFn(points[points.length - 1].x);
+    const plotWidth = Math.max(1, maxX - minX);
+    const maxCount = Math.max(2, Math.floor(plotWidth / minGapPx) + 1);
+    const step = Math.max(1, Math.ceil((points.length - 1) / Math.max(1, maxCount - 1)));
+    const selected = [];
+    let previousX = -Infinity;
+    for (let i = 0; i < points.length; i++) {
+      if (i !== 0 && i !== points.length - 1 && i % step !== 0) continue;
+      const px = xPosFn(points[i].x);
+      if (i !== 0 && i !== points.length - 1) {
+        if (px - previousX < minGapPx || maxX - px < minGapPx) continue;
+      }
+      if (i === points.length - 1 && selected.length && maxX - previousX < Math.min(48, minGapPx * 0.7)) {
+        if (selected.length > 1) selected.pop();
+      }
+      previousX = px;
+      selected.push({
+        index: i,
+        point: points[i],
+        anchor: i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle',
+      });
+    }
+    return selected;
+  }
+
   function sharePoints(metric, points) {
     if (!/(?:^|_)(?:share|ratio|pct|percent|percentage)(?:_|$)|占比|比例|百分比/i.test(metric)
         || points.length > 8 || points.some(p => p.value === null || p.value <= 0)) return null;
     const sum = points.reduce((total, p) => total + p.value, 0);
-    // Only compose an explicitly named share when the returned values really
-    // form an approximately complete partition (rounding tolerance 0.1%).
     const explicitPercent = /(?:^|_)(?:pct|percent|percentage)(?:_|$)|百分比/i.test(metric);
     const factor = !explicitPercent && Math.abs(sum - 1) <= 0.001 ? 100 : Math.abs(sum - 100) <= 0.1 ? 1 : null;
     return factor === null ? null : points.map(p => ({...p, percent: p.value * factor}));
@@ -127,14 +252,11 @@
             || (temporal && new Set(coordinates.map(c => c.x)).size !== labels.length)) continue;
         dimensions.push({i, name, labels, temporal, coordinates});
       }
-      // Ambiguous multi-dimension results have no honest single shared axis.
       if (dimensions.length !== 1 || (!dimensions[0].temporal && rows.length > MAX_CATEGORY_POINTS)) {
         skipped++;
         continue;
       }
       const dimension = dimensions[0];
-      // Other string columns may encode a second grouping even if repeated;
-      // don't combine them into a chart that would hide their meaning.
       if (columns.some((_, i) => i !== dimension.i && !isId(columns[i])
           && rows.some(row => typeof row[i] === 'string'))) {
         skipped++;
@@ -152,7 +274,7 @@
           x: dimension.temporal ? dimension.coordinates[index].x : index
         }));
         const [low, high] = valueDomain(points);
-        if (!Number.isFinite(high - low)) continue;
+        if (!Number.isFinite((high * 0.5) - (low * 0.5))) continue;
         hasMetric = true;
         if (count >= MAX_METRICS || charts.length >= MAX_CHARTS) {
           limited = true;
@@ -160,7 +282,6 @@
         }
         if (dimension.temporal) points.sort((a,b) => a.x - b.x);
         else {
-          // Stable descending order; keep absent observations distinct from 0.
           points.sort((a,b) => a.value === null ? (b.value === null ? 0 : 1)
             : b.value === null ? -1 : b.value - a.value);
         }
@@ -193,16 +314,11 @@
   }
 
   const numberFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8});
-  const axisFormat = new Intl.NumberFormat('zh-CN', {notation: 'compact', maximumFractionDigits: 2});
   function formatValue(value) {
     if (value === null) return '无数据';
     const raw = String(value);
     if (Math.abs(value) > 1e15 || raw.includes('e') || (raw.split('.')[1] || '').length > 8) return raw;
     return numberFormat.format(value);
-  }
-  function formatAxis(value) {
-    if (value !== 0 && Math.abs(value) < .001) return value.toExponential(1);
-    return axisFormat.format(value);
   }
 
   function html(tag, className, text) {
@@ -221,80 +337,97 @@
     return svg('svg', {viewBox, role: 'group', 'aria-label': description, class: 'chart-svg'});
   }
 
-  function renderLine(figure, spec, labelName = readable, metricName = labelName(spec.metric), unit = '') {
-    const width = 540, height = 184;
-    const left = 65, top = 16, right = 20, bottom = 34;
+  function renderLine(figure, spec, labelName = readable, metricName = labelName(spec.metric), unit = '', containerWidth = 0) {
+    const measured = containerWidth > 0 ? containerWidth : (typeof figure.clientWidth === 'number' && figure.clientWidth > 0 ? figure.clientWidth : 540);
+    const width = Math.max(300, Math.min(720, Math.round(measured)));
+    const height = width < 380 ? 204 : 196;
     const points = spec.points;
-    const [low, high] = valueDomain(points);
+    const [rawLow, rawHigh] = valueDomain(points);
+    const scale = niceScale(rawLow, rawHigh, 4);
+    const axisUnit = axisScaleUnit(scale.ticks);
+    const left = width < 380 ? 52 : 62;
+    const top = axisUnit.suffix ? 26 : 16;
+    const right = 20;
+    const bottom = 32;
+
     const minX = points[0].x, maxX = points[points.length - 1].x;
-    const x = value => left + (value - minX) / (maxX - minX) * (width - left - right);
-    const y = value => top + (high - value) / (high - low) * (height - top - bottom);
+    const spanX = maxX === minX ? 1 : (maxX - minX);
+    const x = value => left + (value - minX) / spanX * (width - left - right);
+    const y = value => top + (1 - normalizeRatio(value, scale.low, scale.high)) * (height - top - bottom);
     const graph = makeSVG('0 0 ' + width + ' ' + height, metricName + '随' + labelName(spec.dimension) + '变化');
     graph.classList.add('line-chart');
-    for (let i = 0; i <= 4; i++) {
-      const value = i === 4 ? high : low + (high - low) * (i / 4);
-      const offset = y(value);
+
+    if (axisUnit.suffix) {
+      graph.append(svg('text', {x: left - 8, y: 14, 'text-anchor': 'end', class: 'chart-unit-label'}, '单位：' + axisUnit.suffix));
+    }
+    for (const tickVal of scale.ticks) {
+      const offset = y(tickVal);
       graph.append(
         svg('line', {x1: left, y1: offset, x2: width - right, y2: offset, class: 'chart-grid'}),
-        svg('text', {x: left - 9, y: offset + 4, 'text-anchor': 'end', class: 'chart-tick'}, formatAxis(value))
+        svg('text', {x: left - 8, y: offset + 4, 'text-anchor': 'end', class: 'chart-tick'}, formatScaledTick(tickVal, axisUnit.divisor, scale.step))
       );
     }
-    if (low < 0 && high > 0) graph.append(svg('line', {x1:left, y1:y(0), x2:width-right, y2:y(0), class:'chart-zero'}));
-    const step = Math.max(1, Math.ceil((points.length - 1) / 5));
-    let previousTick = -Infinity;
-    for (let i = 0; i < points.length; i++) {
-      if (i % step !== 0 && i !== points.length - 1) continue;
-      // Avoid a penultimate label crowded right next to the final label.
-      if (i !== points.length - 1 && i > 0 && (x(maxX) - x(points[i].x) < 72 || x(points[i].x) - previousTick < 72)) continue;
-      previousTick = x(points[i].x);
-      graph.append(svg('text', {x: x(points[i].x), y: height - 13, 'text-anchor': i === 0 ? 'start' : i === points.length-1 ? 'end' : 'middle', class:'chart-tick'}, points[i].label));
+    if (scale.low < 0 && scale.high > 0) {
+      graph.append(svg('line', {x1: left, y1: y(0), x2: width - right, y2: y(0), class: 'chart-zero'}));
     }
+
+    const minGap = width < 380 ? 64 : 76;
+    for (const tick of selectXTicks(points, x, minGap)) {
+      graph.append(svg('text', {
+        x: x(tick.point.x),
+        y: height - 10,
+        'text-anchor': tick.anchor,
+        class: 'chart-tick'
+      }, tick.point.label));
+    }
+
     let path = '', connected = false;
     for (const point of points) {
       if (point.value === null) { connected = false; continue; }
       path += (connected ? ' L ' : ' M ') + x(point.x) + ' ' + y(point.value);
       connected = true;
     }
-    graph.append(svg('path', {d:path, class:'chart-line', fill:'none'}));
+    graph.append(svg('path', {d: path, class: 'chart-line', fill: 'none'}));
+
     const readout = html('div', 'chart-readout', '选择数据点查看数值');
-    readout.setAttribute('aria-live','polite');
+    readout.setAttribute('aria-live', 'polite');
     for (const point of points) {
       if (point.value === null) continue;
       const label = point.label + ' · ' + metricName + '：' + formatValue(point.value) + (unit ? ' ' + unit : '');
-      const group = svg('g',{tabindex:0,role:'button','aria-label':label,class:'chart-point'});
+      const group = svg('g', {tabindex: 0, role: 'button', 'aria-label': label, class: 'chart-point'});
       group.append(
-        svg('circle',{cx:x(point.x),cy:y(point.value),r:12,fill:'transparent'}),
-        svg('circle',{cx:x(point.x),cy:y(point.value),r:4.5,class:'chart-dot'}),
-        svg('title',{},label)
+        svg('circle', {cx: x(point.x), cy: y(point.value), r: 12, fill: 'transparent'}),
+        svg('circle', {cx: x(point.x), cy: y(point.value), r: 4.5, class: 'chart-dot'}),
+        svg('title', {}, label)
       );
       const select = () => { readout.textContent = label; };
-      group.addEventListener('mouseenter',select);
-      group.addEventListener('focus',select);
-      group.addEventListener('click',select);
+      group.addEventListener('mouseenter', select);
+      group.addEventListener('focus', select);
+      group.addEventListener('click', select);
       group.addEventListener('keydown', event => {
         if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); }
       });
       graph.append(group);
     }
-    const scroll = html('div','chart-scroll');
+    const scroll = html('div', 'chart-scroll');
     scroll.append(graph);
-    figure.append(scroll,readout);
+    figure.append(scroll, readout);
     const missing = points.filter(p => p.value === null).length;
-    if (missing) figure.append(html('p','chart-caveat',missing + ' 个时间点无数据，折线断开，不按 0 处理。'));
+    if (missing) figure.append(html('p', 'chart-caveat', missing + ' 个时间点无数据，折线断开，不按 0 处理。'));
   }
 
   function renderBars(figure, spec, unit = '') {
     const [low, high] = valueDomain(spec.points);
-    const position = v => (v - low) / (high - low) * 100;
+    const position = v => normalizeRatio(v, low, high) * 100;
     const zero = position(0);
-    const list = html('div','result-bars');
+    const list = html('div', 'result-bars');
     for (const point of spec.points) {
-      const row = html('div','result-bar-row');
-      const label = html('span','result-bar-label',point.label);
-      const track = html('div','result-bar-track');
-      track.setAttribute('aria-hidden','true');
+      const row = html('div', 'result-bar-row');
+      const label = html('span', 'result-bar-label', point.label);
+      const track = html('div', 'result-bar-track');
+      track.setAttribute('aria-hidden', 'true');
       if (low < 0 && high > 0) {
-        const baseline = html('span','bar-baseline');
+        const baseline = html('span', 'bar-baseline');
         baseline.style.left = zero + '%';
         track.append(baseline);
       }
@@ -304,126 +437,139 @@
         bar.style.width = Math.abs(position(point.value) - zero) + '%';
         track.append(bar);
       }
-      row.append(label,track,html('strong','result-bar-value',formatValue(point.value) + (point.value !== null && unit ? ' ' + unit : '')));
+      row.append(label, track, html('strong', 'result-bar-value', formatValue(point.value) + (point.value !== null && unit ? ' ' + unit : '')));
       list.append(row);
     }
     figure.append(list);
-    if (low < 0) figure.append(html('p','chart-caveat','使用零基线，负数向左延伸。'));
+    if (low < 0) figure.append(html('p', 'chart-caveat', '使用零基线，负数向左延伸。'));
   }
 
   function renderDonut(figure, spec, labelName = readable, metricName = labelName(spec.metric)) {
     const countMode = spec.valueMode === 'count';
-    const graph = makeSVG('0 0 210 210',metricName + (countMode ? '构成' : '占比'));
+    const graph = makeSVG('0 0 210 210', metricName + (countMode ? '构成' : '占比'));
     graph.classList.add('donut-chart');
     const radius = 73, circumference = 2 * Math.PI * radius;
-    const total = spec.points.reduce((sum,p) => sum + p.percent,0);
-    const totalValue = spec.points.reduce((sum,p) => sum + (Number.isFinite(p.value) ? p.value : 0),0);
+    const total = spec.points.reduce((sum, p) => sum + p.percent, 0);
+    const totalValue = spec.points.reduce((sum, p) => sum + (Number.isFinite(p.value) ? p.value : 0), 0);
     let offset = 0;
-    const legend = html('ul','donut-legend');
-    spec.points.forEach((point,index) => {
-      const color = palette[index];
+    const legend = html('ul', 'donut-legend');
+    spec.points.forEach((point, index) => {
+      const color = palette[index % palette.length];
       const length = point.percent / total * circumference;
-      const circle = svg('circle',{cx:105,cy:105,r:radius,fill:'none',stroke:color,'stroke-width':34,
-        'stroke-dasharray':length + ' ' + (circumference - length),
-        'stroke-dashoffset':-offset,transform:'rotate(-90 105 105)'});
-      circle.append(svg('title',{},countMode
+      const circle = svg('circle', {
+        cx: 105, cy: 105, r: radius, fill: 'none', stroke: color, 'stroke-width': 34,
+        'stroke-dasharray': length + ' ' + (circumference - length),
+        'stroke-dashoffset': -offset, transform: 'rotate(-90 105 105)'
+      });
+      circle.append(svg('title', {}, countMode
         ? point.label + '：' + formatValue(point.value) + '（' + formatValue(point.percent) + '%）'
         : point.label + '：' + formatValue(point.percent) + '%'));
       graph.append(circle);
       offset += length;
-      const row = html('li','donut-legend-row');
-      const swatch = html('span','legend-swatch');
+      const row = html('li', 'donut-legend-row');
+      const swatch = html('span', 'legend-swatch');
       swatch.style.backgroundColor = color;
-      swatch.setAttribute('aria-hidden','true');
+      swatch.setAttribute('aria-hidden', 'true');
       const valueLabel = countMode
         ? formatValue(point.value) + ' · ' + formatValue(point.percent) + '%'
         : formatValue(point.percent) + '%';
-      row.append(swatch,html('span','legend-label',point.label),html('strong','legend-value',valueLabel));
+      row.append(swatch, html('span', 'legend-label', point.label), html('strong', 'legend-value', valueLabel));
       legend.append(row);
     });
-    graph.append(svg('text',{x:105,y:103,'text-anchor':'middle',class:'donut-total'},
-      countMode ? formatValue(totalValue) : formatValue(total)+'%'),
-      svg('text',{x:105,y:122,'text-anchor':'middle',class:'chart-tick'},countMode ? '合计数量' : '返回比例合计'));
-    const layout = html('div','donut-layout');
-    layout.append(graph,legend);
-    figure.append(layout,html('p','chart-caveat',countMode
+    graph.append(
+      svg('text', {x: 105, y: 103, 'text-anchor': 'middle', class: 'donut-total'},
+        countMode ? formatValue(totalValue) : formatValue(total) + '%'),
+      svg('text', {x: 105, y: 122, 'text-anchor': 'middle', class: 'chart-tick'}, countMode ? '合计数量' : '返回比例合计')
+    );
+    const layout = html('div', 'donut-layout');
+    layout.append(graph, legend);
+    figure.append(layout, html('p', 'chart-caveat', countMode
       ? '按查询返回的实际数量计算占比；图例同时保留数量与比例。'
       : '按查询返回的占比绘制；微小舍入差异按返回比例总和归一化。'));
   }
 
-  // Standalone, script-free SVG using exactly the same points as the chat chart.
   function exportSVG(spec, generic = false, fieldUnits = {}) {
     const name = generic ? value => value : readable;
     const unit = typeof fieldUnits?.[spec.metric] === 'string' ? fieldUnits[spec.metric].trim() : '';
     const metricName = unit ? name(spec.metric) + '（' + unit + '）' : name(spec.metric);
-    const escape = value => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '�')
-      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+    const escape = value => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '\uFFFD')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
     const clip = (value, limit) => {
       const chars = Array.from(String(value));
-      return chars.length > limit ? chars.slice(0,limit-1).join('')+'…' : chars.join('');
+      return chars.length > limit ? chars.slice(0, limit - 1).join('') + '…' : chars.join('');
     };
-    const width = 960, points = spec.points, blue = '#3569dc', muted = '#647895';
+    const width = 960, points = spec.points;
+    const blue = '#0066cc', ink = '#18181b', muted = '#71717a', grid = '#e5e7eb', zeroColor = '#a1a1aa', track = '#f3f4f6', negative = '#71717a';
     const height = spec.kind === 'bar' ? Math.max(270, 135 + 32 * points.length) : 440;
     const out = [];
-    const txt = (x,y,value,size=16,color='#203653',anchor='start',limit=100) =>
-      '<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+color+'" text-anchor="'+anchor+'"><title>'+escape(value)+'</title>'+escape(clip(value,limit))+'</text>';
-    const line = (x1,y1,x2,y2,color='#e2e8f3') => '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'"/>';
-    const rect = (x,y,w,h,color) => '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+color+'" rx="3"/>';
-    out.push(rect(0,0,width,height,'#ffffff'), txt(30,37,metricName,24,blue,'start',45),
-      txt(30,65,'查询 '+(spec.queryIndex+1)+' · '+name(spec.dimension)+' · 字段：'+spec.metric,14,muted,'start',65));
-    const [low,high] = valueDomain(points);
+    const txt = (x, y, value, size = 16, color = ink, anchor = 'start', limit = 100) =>
+      '<text x="' + x + '" y="' + y + '" font-size="' + size + '" fill="' + color + '" text-anchor="' + anchor + '"><title>' + escape(value) + '</title>' + escape(clip(value, limit)) + '</text>';
+    const line = (x1, y1, x2, y2, color = grid) => '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + color + '"/>';
+    const rect = (x, y, w, h, color) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + color + '" rx="4"/>';
+    out.push(rect(0, 0, width, height, '#ffffff'), txt(30, 37, metricName, 24, ink, 'start', 45),
+      txt(30, 65, '查询 ' + (spec.queryIndex + 1) + ' · ' + name(spec.dimension) + ' · 字段：' + spec.metric, 14, muted, 'start', 65));
+    const [low, high] = valueDomain(points);
     if (spec.kind === 'line') {
-      const l=115,r=920,t=102,b=350, minX=points[0].x,maxX=points[points.length-1].x;
-      const x=v=>l+(v-minX)/(maxX-minX)*(r-l), y=v=>t+(high-v)/(high-low)*(b-t);
-      for(let i=0;i<=4;i++) {
-        const v=i===4?high:low+(high-low)*(i/4);
-        out.push(line(l,y(v),r,y(v)),txt(l-10,y(v)+5,formatAxis(v),14,muted,'end'));
+      const scale = niceScale(low, high, 4);
+      const axisUnit = axisScaleUnit(scale.ticks);
+      const l = 115, r = 920, t = axisUnit.suffix ? 116 : 102, b = 350;
+      const minX = points[0].x, maxX = points[points.length - 1].x;
+      const spanX = maxX === minX ? 1 : (maxX - minX);
+      const x = v => l + (v - minX) / spanX * (r - l);
+      const y = v => t + (1 - normalizeRatio(v, scale.low, scale.high)) * (b - t);
+      if (axisUnit.suffix) {
+        out.push(txt(l - 10, t - 14, '单位：' + axisUnit.suffix, 13, muted, 'end'));
       }
-      if(low<0&&high>0) out.push(line(l,y(0),r,y(0),muted));
-      let path='', connected=false;
-      for(const p of points){
-        if(p.value===null){connected=false;continue;}
-        path+=(connected?' L ':' M ')+x(p.x)+' '+y(p.value);connected=true;
+      for (const tickVal of scale.ticks) {
+        out.push(line(l, y(tickVal), r, y(tickVal)), txt(l - 10, y(tickVal) + 5, formatScaledTick(tickVal, axisUnit.divisor, scale.step), 14, muted, 'end'));
       }
-      out.push('<path d="'+path+'" fill="none" stroke="'+blue+'" stroke-width="3"/>');
-      let lastTick=-Infinity;
-      points.forEach((p,i)=>{
-        const px=x(p.x);
-        if(i===0||i===points.length-1||(px-lastTick>=120&&r-px>=120)){
-          out.push(txt(px,b+25,p.label,14,muted,i===0?'start':i===points.length-1?'end':'middle',15));lastTick=px;
+      if (scale.low < 0 && scale.high > 0) out.push(line(l, y(0), r, y(0), zeroColor));
+      let path = '', connected = false;
+      for (const p of points) {
+        if (p.value === null) { connected = false; continue; }
+        path += (connected ? ' L ' : ' M ') + x(p.x) + ' ' + y(p.value);
+        connected = true;
+      }
+      out.push('<path d="' + path + '" fill="none" stroke="' + blue + '" stroke-width="3"/>');
+      for (const tick of selectXTicks(points, x, 120)) {
+        out.push(txt(x(tick.point.x), b + 25, tick.point.label, 14, muted, tick.anchor, 15));
+      }
+      points.forEach(p => {
+        if (p.value !== null) {
+          out.push('<circle cx="' + x(p.x) + '" cy="' + y(p.value) + '" r="5" fill="' + blue + '" stroke="white"><title>' + escape(p.label + ' · ' + metricName + '：' + formatValue(p.value) + (unit ? ' ' + unit : '')) + '</title></circle>');
         }
-        if(p.value!==null)out.push('<circle cx="'+px+'" cy="'+y(p.value)+'" r="5" fill="'+blue+'" stroke="white"><title>'+escape(p.label+' · '+metricName+'：'+formatValue(p.value)+(unit?' '+unit:''))+'</title></circle>');
       });
-      if(points.some(p=>p.value===null))out.push(txt(30,402,'空值处断开折线，不按 0 处理。',14,muted));
-    } else if(spec.kind==='bar') {
-      const l=310,r=785,x=v=>l+(v-low)/(high-low)*(r-l),zero=x(0);
-      points.forEach((p,i)=>{
-        const y=92+i*32;
-        out.push(txt(30,y+16,p.label,15,'#203653','start',17),rect(l,y,r-l,19,'#f0f4fb'));
-        if(p.value!==null)out.push(rect(Math.min(zero,x(p.value)),y,Math.abs(x(p.value)-zero),19,p.value<0?'#b15860':blue));
-        if(low<0&&high>0)out.push(line(zero,y-2,zero,y+21,muted));
-        out.push(txt(930,y+16,formatValue(p.value)+(unit?' '+unit:''),15,'#203653','end',24));
+      if (points.some(p => p.value === null)) out.push(txt(30, 402, '空值处断开折线，不按 0 处理。', 14, muted));
+    } else if (spec.kind === 'bar') {
+      const l = 310, r = 785;
+      const x = v => l + normalizeRatio(v, low, high) * (r - l), zero = x(0);
+      points.forEach((p, i) => {
+        const y = 92 + i * 32;
+        out.push(txt(30, y + 16, p.label, 15, ink, 'start', 17), rect(l, y, r - l, 19, track));
+        if (p.value !== null) out.push(rect(Math.min(zero, x(p.value)), y, Math.abs(x(p.value) - zero), 19, p.value < 0 ? negative : blue));
+        if (low < 0 && high > 0) out.push(line(zero, y - 2, zero, y + 21, zeroColor));
+        out.push(txt(930, y + 16, formatValue(p.value) + (unit ? ' ' + unit : ''), 15, ink, 'end', 24));
       });
     } else {
-      const radius=117,circ=2*Math.PI*radius,total=points.reduce((a,p)=>a+p.percent,0);
-      let offset=0;
-      const countMode=spec.valueMode==='count';
-      const totalValue=points.reduce((sum,p)=>sum+(Number.isFinite(p.value)?p.value:0),0);
-      points.forEach((p,i)=>{
-        const length=p.percent/total*circ, color=palette[i], y=112+i*35;
-        const detail=countMode?formatValue(p.value)+'（'+formatValue(p.percent)+'%）':formatValue(p.percent)+'%';
-        out.push('<circle cx="205" cy="239" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="52" stroke-dasharray="'+length+' '+(circ-length)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 205 239)"><title>'+escape(p.label+'：'+detail)+'</title></circle>');
-        offset+=length;
-        out.push(rect(410,y-13,18,18,color),txt(443,y+1,p.label,16,'#203653','start',24),txt(925,y+1,detail,16,'#203653','end',22));
+      const radius = 117, circ = 2 * Math.PI * radius, total = points.reduce((a, p) => a + p.percent, 0);
+      let offset = 0;
+      const countMode = spec.valueMode === 'count';
+      const totalValue = points.reduce((sum, p) => sum + (Number.isFinite(p.value) ? p.value : 0), 0);
+      points.forEach((p, i) => {
+        const length = p.percent / total * circ, color = palette[i % palette.length], y = 112 + i * 35;
+        const detail = countMode ? formatValue(p.value) + '（' + formatValue(p.percent) + '%）' : formatValue(p.percent) + '%';
+        out.push('<circle cx="205" cy="239" r="' + radius + '" fill="none" stroke="' + color + '" stroke-width="52" stroke-dasharray="' + length + ' ' + (circ - length) + '" stroke-dashoffset="' + (-offset) + '" transform="rotate(-90 205 239)"><title>' + escape(p.label + '：' + detail) + '</title></circle>');
+        offset += length;
+        out.push(rect(410, y - 13, 18, 18, color), txt(443, y + 1, p.label, 16, ink, 'start', 24), txt(925, y + 1, detail, 16, ink, 'end', 22));
       });
-      out.push(txt(205,240,countMode?formatValue(totalValue):formatValue(total)+'%',23,blue,'middle'),
-        txt(205,264,countMode?'合计数量':'返回比例合计',14,muted,'middle'));
+      out.push(txt(205, 240, countMode ? formatValue(totalValue) : formatValue(total) + '%', 23, ink, 'middle'),
+        txt(205, 264, countMode ? '合计数量' : '返回比例合计', 14, muted, 'middle'));
     }
-    out.push(txt(30,height-12,'SQL Analyst Agent · 图表基于已保存的数据库查询结果生成；原始字段和值可在查询结果中核对。',13,muted,'start',100));
-    return '<svg xmlns="'+SVG_NS+'" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>'+escape(metricName)+'</title>'+out.join('')+'</svg>';
+    out.push(txt(30, height - 12, 'DataLens · 图表基于已保存的数据库查询结果生成；原始字段和值可在查询结果中核对。', 13, muted, 'start', 100));
+    return '<svg xmlns="' + SVG_NS + '" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + ' ' + height + '" font-family="Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif" role="img"><title>' + escape(metricName) + '</title>' + out.join('') + '</svg>';
   }
 
-  function renderCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}, question = '') {
+  function renderCharts(target, queries, generic = false, onDownload = null, fieldUnits = {}, question = '', containerWidth = 0) {
     const result = buildChartSpecs(queries, generic, question);
     const labelName = name => generic ? name : readable(name);
     const fieldUnit = name => typeof fieldUnits?.[name] === 'string' ? fieldUnits[name].trim() : '';
@@ -433,31 +579,31 @@
     target.hidden = !hasResults;
     if (!hasResults) return 0;
     if (!result.charts.length) {
-      target.append(html('p','chart-caveat','当前查询结果不适合自动生成图表，请查看数据库原始结果。'));
+      target.append(html('p', 'chart-caveat', '当前查询结果不适合自动生成图表，请查看数据库原始结果。'));
       return 0;
     }
-    target.append(html('h3','query-charts-heading','数据可视化'));
-    const grid = html('div','query-chart-grid charts-count-' + result.charts.length);
+    target.append(html('h3', 'query-charts-heading', '数据可视化'));
+    const grid = html('div', 'query-chart-grid charts-count-' + result.charts.length);
     for (const [chartIndex, spec] of result.charts.entries()) {
-      const figure = html('figure','query-chart-card');
+      const figure = html('figure', 'query-chart-card');
       const titleText = !generic && spec.dimension.toLowerCase() === 'category' && spec.metric.toLowerCase() === 'product_count'
         ? '商品分类数量' : metricName(spec.metric);
-      const title = html('figcaption','query-chart-title',titleText);
-      const badge = html('span','chart-kind',spec.kind === 'line' ? '趋势' : spec.kind === 'bar' ? '对比' : '占比');
+      const title = html('figcaption', 'query-chart-title', titleText);
+      const badge = html('span', 'chart-kind', spec.kind === 'line' ? '趋势' : spec.kind === 'bar' ? '对比' : '占比');
       title.append(badge);
       const dimensionLabel = spec.kind === 'line' ? '时间字段' : '分组字段';
       const pointLabel = spec.kind === 'line' ? '个时间点' : '个类别';
-      figure.append(title,html('p','chart-source','查询 ' + (spec.queryIndex+1) + ' · ' + dimensionLabel + '：' + labelName(spec.dimension) + ' · ' + spec.points.length + ' ' + pointLabel));
-      if (spec.kind === 'line') renderLine(figure,spec,labelName,metricName(spec.metric),fieldUnit(spec.metric));
-      else if (spec.kind === 'bar') renderBars(figure,spec,fieldUnit(spec.metric));
-      else renderDonut(figure,spec,labelName,metricName(spec.metric));
-      if (spec.fallbackReason) figure.append(html('p','chart-caveat',spec.fallbackReason));
+      figure.append(title, html('p', 'chart-source', '查询 ' + (spec.queryIndex + 1) + ' · ' + dimensionLabel + '：' + labelName(spec.dimension) + ' · ' + spec.points.length + ' ' + pointLabel));
+      if (spec.kind === 'line') renderLine(figure, spec, labelName, metricName(spec.metric), fieldUnit(spec.metric), containerWidth);
+      else if (spec.kind === 'bar') renderBars(figure, spec, fieldUnit(spec.metric));
+      else renderDonut(figure, spec, labelName, metricName(spec.metric));
+      if (spec.fallbackReason) figure.append(html('p', 'chart-caveat', spec.fallbackReason));
       if (onDownload) {
-        const actions = html('div','chart-export-actions');
-        for (const format of ['png','svg']) {
-          const button = html('button','export-small-button',format.toUpperCase());
+        const actions = html('div', 'chart-export-actions');
+        for (const format of ['png', 'svg']) {
+          const button = html('button', 'pill-btn', format.toUpperCase());
           button.type = 'button';
-          button.setAttribute('aria-label','下载 '+metricName(spec.metric)+' '+format.toUpperCase());
+          button.setAttribute('aria-label', '下载 ' + metricName(spec.metric) + ' ' + format.toUpperCase());
           button.addEventListener('click', () => onDownload(spec, format, chartIndex));
           actions.append(button);
         }
@@ -467,15 +613,18 @@
     }
     target.append(grid);
     if (result.skipped || result.limited) {
-      target.append(html('p','chart-caveat',
+      target.append(html('p', 'chart-caveat',
         (result.skipped ? '有 ' + result.skipped + ' 条结果不适合自动绘图。' : '')
         + (result.limited ? '图表最多展示 6 张，每条查询最多 3 个指标。' : '')
-        + '可展开原始结果查看全部返回数据。'));
+        + '可查看数据结果 Tab 获取全部返回数据。'));
     }
     return result.charts.length;
   }
 
-  const api = {buildChartSpecs, renderCharts, exportSVG, dateCoordinate, valueDomain, formatValue};
+  const api = {
+    buildChartSpecs, renderCharts, exportSVG, dateCoordinate,
+    valueDomain, formatValue, niceScale, axisScaleUnit, selectXTicks, palette
+  };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.SalesCharts = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

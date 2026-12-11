@@ -208,7 +208,7 @@ class EvaluationDatasetStore:
             raise EvaluationDatasetError("绑定的数据源不可读或已损坏。") from None
         if (file_digest != dataset.get("source_fingerprint")
                 or schema_digest != dataset.get("schema_fingerprint")):
-            raise DatasetStale("数据源内容或结构已变化，原参考结果已过期。请重新预览并确认参考 SQL。")
+            raise DatasetStale("数据源内容或结构已变化，原参考结果已过期。请先复制测试集，再在副本中重新预览并确认参考 SQL。")
         return path, meta, file_digest, schema_digest
 
     def _decorate(self, dataset: dict) -> dict:
@@ -445,17 +445,17 @@ class EvaluationDatasetStore:
             raise EvaluationDatasetError("数值容差必须在 0 到 1 之间。")
         with self.lock:
             self._expire_previews()
-            preview = self._previews.get(preview_id)
-            if not preview or preview.get("dataset_id") != dataset_id:
-                raise EvaluationDatasetError("参考结果预览已过期，请重新执行预览。")
             dataset = self._read(dataset_id)
             try:
                 with self.sources.lease(dataset["source_id"], purpose="dataset"):
                     self._resolve_current(dataset)
+                    preview = self._previews.get(preview_id)
+                    if not preview or preview.get("dataset_id") != dataset_id:
+                        raise EvaluationDatasetError("参考结果预览已过期，请重新执行预览。")
                     if (preview["source_id"] != dataset["source_id"]
                             or preview["source_fingerprint"] != dataset["source_fingerprint"]
                             or preview["schema_fingerprint"] != dataset["schema_fingerprint"]):
-                        raise DatasetStale("预览后数据源发生变化，请重新执行预览。")
+                        raise DatasetStale("本次预览与当前测试集版本不一致，请重新执行预览。")
                     expected_result = preview["expected_result"]
                     if answer_format == "scalar" and (
                         len(expected_result["columns"]) != 1 or len(expected_result["rows"]) != 1

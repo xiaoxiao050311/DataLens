@@ -1,18 +1,34 @@
 """Real Uvicorn startup and restart in an isolated deployment."""
 from contextlib import contextmanager
+import fnmatch
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
 import sys
 import time
+import tomllib
+import zipfile
 
 import httpx
 
 
+def _collect_static_rel_paths(repo_root: Path) -> list[str]:
+    static_root = repo_root / "src" / "sql_agent" / "static"
+    package_root = repo_root / "src" / "sql_agent"
+    return sorted(
+        path.relative_to(package_root).as_posix()
+        for path in static_root.rglob("*")
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and path.suffix != ".pyc"
+    )
+
+
 @contextmanager
-def running_workbench(project, log_path):
+def running_workbench(project, log_path, *, site_packages=None):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -22,12 +38,15 @@ def running_workbench(project, log_path):
         if key.upper().startswith(("ANTHROPIC_", "OPENAI_", "LLM_")):
             env.pop(key)
     env.pop("PYTHONPATH", None)
+    if site_packages is not None:
+        env["PYTHONPATH"] = str(site_packages)
     env["PYTHONUTF8"] = "1"
     command = [
         sys.executable, "-m", "uvicorn", "sql_agent.web:app",
-        "--app-dir", str(project / "src"), "--host", "127.0.0.1",
-        "--port", str(port),
     ]
+    if site_packages is None:
+        command.extend(["--app-dir", str(project / "src")])
+    command.extend(["--host", "127.0.0.1", "--port", str(port)])
     with log_path.open("wb") as log:
         process = subprocess.Popen(
             command, cwd=project, env=env, stdout=log, stderr=subprocess.STDOUT
@@ -68,8 +87,15 @@ def test_fresh_deployment_and_restart(tmp_path):
     assert not (project / "data").exists()
 
     with running_workbench(project, tmp_path / "startup.log") as client:
-        for page in ("/", "/sources", "/evaluation", "/settings", "/static/app.js"):
-            assert client.get(page).status_code == 200, page
+        static_urls = tuple(
+            f"/{rel}" for rel in _collect_static_rel_paths(Path(__file__).resolve().parents[1])
+        )
+        assets = ("/", "/sources", "/evaluation", "/settings") + static_urls
+        for page in assets:
+            res = client.get(page)
+            assert res.status_code == 200, page
+            if page.endswith(".js"):
+                assert "javascript" in res.headers.get("content-type", ""), (page, res.headers)
         assert client.get("/api/sources").json() == []
         assert client.get("/api/history").json() == []
         assert client.get("/api/evaluation/datasets").json()["items"] == []
@@ -92,3 +118,132 @@ def test_fresh_deployment_and_restart(tmp_path):
         exported = client.get(f"/api/sources/{source_id}/export/db")
         assert exported.status_code == 200
         assert exported.content.startswith(b"SQLite format 3\x00")
+
+
+def _matches_package_data_pattern(rel_posix_path: str, pattern: str) -> bool:
+    return (
+        rel_posix_path.count("/") == pattern.count("/")
+        and fnmatch.fnmatchcase(rel_posix_path, pattern)
+    )
+
+
+def test_pyproject_package_data_covers_static_assets():
+    repo_root = Path(__file__).resolve().parents[1]
+    pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    patterns = pyproject["tool"]["setuptools"]["package-data"]["sql_agent"]
+
+    static_root = repo_root / "src" / "sql_agent" / "static"
+    package_root = repo_root / "src" / "sql_agent"
+    actual_rel_paths = _collect_static_rel_paths(repo_root)
+    assert actual_rel_paths
+    for rel_path in actual_rel_paths:
+        assert any(
+            _matches_package_data_pattern(rel_path, pattern) for pattern in patterns
+        ), f"pyproject.toml package-data 漏掉静态文件: {rel_path}"
+
+    for html_name in ("index.html", "sources.html", "evaluation.html", "settings.html"):
+        html_text = (static_root / html_name).read_text(encoding="utf-8")
+        referenced = sorted(set(re.findall(r'["\'](/static/[^"\'?#]+)', html_text)))
+        assert referenced, f"{html_name} 未引用任何静态资源"
+        for asset_url in referenced:
+            rel_path = asset_url.lstrip("/")
+            assert (package_root / rel_path).is_file(), f"{html_name} 引用缺失文件: {asset_url}"
+            assert any(
+                _matches_package_data_pattern(rel_path, pattern) for pattern in patterns
+            ), f"{html_name} 引用未被 package-data 覆盖: {asset_url}"
+
+
+def test_wheel_artifact_serves_all_static_assets(tmp_path):
+    repo_root = Path(__file__).resolve().parents[1]
+    wheel_src = tmp_path / "wheel_src"
+    wheel_src.mkdir()
+    shutil.copy2(repo_root / "pyproject.toml", wheel_src / "pyproject.toml")
+    if (repo_root / "README.md").is_file():
+        shutil.copy2(repo_root / "README.md", wheel_src / "README.md")
+    shutil.copytree(
+        repo_root / "src" / "sql_agent",
+        wheel_src / "src" / "sql_agent",
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+
+    wheelhouse = tmp_path / "wheelhouse"
+    wheelhouse.mkdir()
+
+    build_proc = subprocess.run(
+        [sys.executable, "-m", "pip", "wheel", "--no-deps", str(wheel_src), "-w", str(wheelhouse)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"},
+        timeout=180,
+    )
+    assert build_proc.returncode == 0, (
+        f"Wheel 构建失败:\n{build_proc.stdout}\n{build_proc.stderr}"
+    )
+
+    wheels = list(wheelhouse.glob("sql_analyst_agent-*.whl"))
+    assert len(wheels) == 1, f"未生成预期 Wheel: {list(wheelhouse.iterdir())}"
+
+    expected_rel_paths = _collect_static_rel_paths(repo_root)
+    assert expected_rel_paths
+
+    site_packages = tmp_path / "site_packages"
+    site_packages.mkdir()
+    with zipfile.ZipFile(wheels[0]) as zf:
+        names = set(zf.namelist())
+        for rel_path in expected_rel_paths:
+            member = f"sql_agent/{rel_path}"
+            assert member in names, f"Wheel 缺失静态资源: {member}"
+        zf.extractall(site_packages)
+
+    wheel_run = tmp_path / "wheel_run"
+    wheel_run.mkdir()
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(site_packages)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    probe = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import pathlib, sql_agent; "
+                f"target = pathlib.Path({str(site_packages)!r}).resolve(); "
+                "actual = pathlib.Path(sql_agent.__file__).resolve(); "
+                "assert actual.is_relative_to(target), actual"
+            ),
+        ],
+        cwd=wheel_run,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
+    )
+    assert probe.returncode == 0
+
+    static_urls = tuple(f"/{rel_path}" for rel_path in expected_rel_paths)
+    with running_workbench(wheel_run, tmp_path / "wheel_startup.log", site_packages=site_packages) as client:
+        for asset_url in ("/", "/sources", "/evaluation", "/settings") + static_urls:
+            res = client.get(asset_url)
+            assert res.status_code == 200, f"Wheel 启动后请求失败: {asset_url}"
+            if asset_url.endswith(".js"):
+                assert "javascript" in res.headers.get("content-type", ""), (asset_url, res.headers)
+
+
+def test_runtime_module_references_resolve():
+    root = Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "static"
+    # Absolute static paths and relative ES module specifiers must resolve
+    # even when no HTML entry references the module directly.
+    absolute = re.compile(r"""['"](/static/[^'"?#\s]+\.(?:js|css|svg|png|ico|html))(?=[?#'"])""")
+    relative = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*)['"](\.{1,2}/[^'"?#\s]+\.js)(?=[?#'"])""")
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix not in (".html", ".js", ".css"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for ref in absolute.findall(text):
+            assert (root / ref.removeprefix("/static/")).is_file(), (path, ref)
+        for ref in relative.findall(text):
+            assert (path.parent / ref).resolve().is_file(), (path, ref)

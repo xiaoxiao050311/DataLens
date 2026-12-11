@@ -7,6 +7,7 @@ All models in one run share the same snapshot; no demo fixture is created.
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
@@ -18,10 +19,11 @@ import sqlite3
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event, RLock, Thread
+from threading import Event, RLock, Thread, current_thread
 from uuid import uuid4
 
 from . import summarize, write_report, error_hint, load_attacks, evaluate_case
+from ..execution import GenerationStopped
 
 TERMINAL = frozenset(("completed", "failed", "cancelled"))
 MAX_MODELS_PER_RUN = 4
@@ -29,6 +31,10 @@ LEGACY_DEMO_DATASETS = frozenset({"ecommerce-v1.4"})
 
 
 class JobConflict(RuntimeError):
+    pass
+
+
+class JobStartError(RuntimeError):
     pass
 
 
@@ -46,37 +52,55 @@ class EvaluationJobs:
         self.lock = RLock()
         self._job = None
         self._stop = Event()
+        self._closing = Event()
         self._worker = None
         self._saved = False
         self._restore()
 
     def _restore(self):
+        # The pointer is a hint, not a commit marker: a crash after the
+        # report directory rename but before the pointer rename can leave it stale.
+        report = None
         try:
             run_id = json.loads((self.directory / "latest.json").read_text(encoding="utf-8"))["run_id"]
-            if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
-                return
-            report = self._read_saved_report(run_id)
-            if report["status"] in TERMINAL:
-                self._job = report
-                self._saved = True
-                self.snapshot()
-        except (JobNotFound, OSError, KeyError, TypeError, ValueError, AttributeError):
-            self._job, self._saved = None, False
+            candidate = self._read_saved_report(run_id)
+            self._snapshot_from_job(candidate, True)
+            if isinstance(candidate["created_at"], str):
+                report = candidate
+        except (JobNotFound, OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
+            pass
+        with suppress(OSError):
+            for folder in self.directory.iterdir():
+                if not re.fullmatch(r"[a-f0-9]{32}", folder.name) or (report and folder.name == report["run_id"]):
+                    continue
+                try:
+                    candidate = self._read_saved_report(folder.name)
+                    created_at = candidate["created_at"]
+                    if not isinstance(created_at, str) or (report and created_at <= report["created_at"]):
+                        continue
+                    self._snapshot_from_job(candidate, True)
+                except (JobNotFound, OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
+                    continue
+                report = candidate
+        self._job, self._saved = report, report is not None
 
     def _read_saved_report(self, run_id):
         if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
             raise JobNotFound("评估任务不存在。")
         folder = self.directory / run_id
         path = folder / "latest.json"
-        if folder.is_symlink() or path.is_symlink():
+        md_path = folder / "latest.md"
+        if folder.is_symlink() or path.is_symlink() or md_path.is_symlink():
             raise JobNotFound("评估报告路径无效。")
         try:
+            if not md_path.is_file():
+                raise JobNotFound("评估报告不完整或不存在。")
             if path.stat().st_size > 50_000_000:
                 raise JobNotFound("评估报告超过读取限制。")
             report = json.loads(path.read_text(encoding="utf-8"))
         except JobNotFound:
             raise
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, RecursionError):
             raise JobNotFound("评估报告不存在或无法读取。") from None
         if not isinstance(report, dict) or report.get("run_id") != run_id or report.get("status") not in TERMINAL:
             raise JobNotFound("评估报告不存在或尚未完成。")
@@ -126,6 +150,10 @@ class EvaluationJobs:
                 return None
             return self._snapshot_from_job(self._job, self._saved)
 
+    def is_active(self) -> bool:
+        with self.lock:
+            return bool(self._job and self._job.get("status") not in TERMINAL)
+
     def source_dependencies(self, source_id):
         """Count durable reports whose immutable snapshot names this source."""
         run_ids = []
@@ -135,7 +163,8 @@ class EvaluationJobs:
             if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}", folder.name):
                 continue
             try:
-                report = self._read_saved_report(folder.name)
+                with self.lock:
+                    report = self._read_saved_report(folder.name)
                 if report.get("source_id") == source_id:
                     run_ids.append(folder.name)
             except (JobNotFound, OSError, ValueError, TypeError, KeyError):
@@ -150,7 +179,8 @@ class EvaluationJobs:
             if not folder.is_dir() or not re.fullmatch(r"[a-f0-9]{32}", folder.name):
                 continue
             try:
-                report = self._read_saved_report(folder.name)
+                with self.lock:
+                    report = self._read_saved_report(folder.name)
                 models = report.get("models", [])
                 items.append({
                     "id": report["run_id"], "mode": report["mode"], "status": report["status"],
@@ -239,8 +269,8 @@ class EvaluationJobs:
 
     def load_report(self, run_id):
         with self.lock:
-            if self._job and self._job["run_id"] == run_id:
-                return self._snapshot_from_job(self._job, self._saved)
+            if self._job and self._job["run_id"] == run_id and not self._saved:
+                return self._snapshot_from_job(self._job, False)
         return self._snapshot_from_job(self._read_saved_report(run_id), True)
 
     def start(self, mode, selected, cases, *, dataset=None, source_path=None, source_release=None):
@@ -256,9 +286,11 @@ class EvaluationJobs:
         cases = deepcopy(cases)
         dataset = deepcopy(dataset) if dataset else None
         with self.lock:
+            if self._closing.is_set():
+                raise JobConflict("工作台正在关闭，无法开始新的评估。")
             if self._job and self._job["status"] not in TERMINAL:
                 raise JobConflict("已有评估任务在运行，请等待完成或停止。")
-            self._job = {
+            new_job = {
                 "run_id": uuid4().hex, "mode": mode, "status": "running", "phase": "preparing",
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "dataset": dataset.get("name") if dataset else "SQL 安全回归",
@@ -276,15 +308,20 @@ class EvaluationJobs:
                 "reference_refusals": 0, "fixture_sha256": None,
                 "database_unchanged": None, "error": None,
             }
-            self._saved = False
-            self._stop = Event()
-            self._worker = Thread(
+            new_stop = Event()
+            new_worker = Thread(
                 target=self._run,
                 args=(selected, cases, dataset, Path(source_path) if source_path is not None else None, source_release),
-                name="sql-analyst-evaluation", daemon=True,
+                name="sql-analyst-evaluation", daemon=False,
             )
-            initial = self.snapshot()
-            self._worker.start()
+            initial = self._snapshot_from_job(new_job, False)
+            prev_job, prev_saved, prev_stop, prev_worker = self._job, self._saved, self._stop, self._worker
+            self._job, self._saved, self._stop, self._worker = new_job, False, new_stop, new_worker
+            try:
+                self._worker.start()
+            except Exception as exc:
+                self._job, self._saved, self._stop, self._worker = prev_job, prev_saved, prev_stop, prev_worker
+                raise JobStartError("无法启动评估后台任务，请稍后重试。") from exc
             return initial
 
     def cancel(self, run_id):
@@ -297,7 +334,12 @@ class EvaluationJobs:
 
     def shutdown(self):
         with self.lock:
+            self._closing.set()
             self._stop.set()
+            worker = self._worker
+        if worker is not None and worker is not current_thread():
+            worker.join()
+        return worker is None or not worker.is_alive()
 
     def detail(self, run_id, model_index, case_id):
         with self.lock:
@@ -329,6 +371,8 @@ class EvaluationJobs:
             if not self._job:
                 return
             if event.get("event") == "started":
+                if self._closing.is_set():
+                    raise GenerationStopped()
                 attack = event.get("attack") or {}
                 self._job["current"] = {
                     "type": "safety", "case_id": attack.get("id"),
@@ -359,6 +403,8 @@ class EvaluationJobs:
             status, message = "completed", None
             try:
                 status, message = asyncio.run(self._evaluate(selected, cases, dataset, source_path))
+            except GenerationStopped:
+                status, message = "cancelled", None
             except Exception as exc:
                 phase = {"preparing": "准备评估数据", "safety": "SQL 安全回归",
                          "evaluating": "模型评估", "cleanup": "清理临时数据库"}.get(self._job["phase"], "评估")
@@ -370,17 +416,37 @@ class EvaluationJobs:
             report.update(status=status, phase="finished", error=message)
             for model in report["models"]:
                 model["summary"] = summarize(model["cases"])
-            # Serialize report publication and history deletion under the same lock.
+            # Serialize publication with history reads and deletion.
             with self.lock:
+                run_id = report["run_id"]
+                run_dir = self.directory / run_id
+                staging_dir = self.directory / f".staging-{run_id}-{uuid4().hex}"
+                pointer = self.directory / "latest.json"
+                pointer_tmp = self.directory / f".latest.{uuid4().hex}.tmp"
+                published_dir = False
+                saved = False
                 try:
-                    write_report(report, self.directory / report["run_id"])
-                    pointer = self.directory / ".latest.tmp"
-                    pointer.write_text(json.dumps({"run_id": report["run_id"]}), encoding="utf-8")
-                    pointer.replace(self.directory / "latest.json")
+                    self.directory.mkdir(parents=True, exist_ok=True)
+                    if run_dir.exists():
+                        raise FileExistsError(run_dir)
+                    write_report(report, staging_dir)
+                    pointer_tmp.write_text(json.dumps({"run_id": run_id}), encoding="utf-8")
+                    staging_dir.replace(run_dir)
+                    published_dir = True
+                    pointer_tmp.replace(pointer)
                     saved = True
-                except (OSError, ValueError, TypeError):
-                    saved = False
-                    report.update(status="failed", error="无法保存本地评估报告，请检查目录写入权限。")
+                except Exception:
+                    report.update(status="failed", phase="finished", error="无法保存本地评估报告，请检查目录写入权限。")
+                    if published_dir:
+                        try:
+                            run_dir.replace(staging_dir)
+                        except OSError:
+                            shutil.rmtree(run_dir, ignore_errors=True)
+                finally:
+                    if not saved:
+                        shutil.rmtree(staging_dir, ignore_errors=True)
+                    with suppress(OSError):
+                        pointer_tmp.unlink(missing_ok=True)
                 self._job, self._saved = report, saved
         finally:
             if source_release is not None:
@@ -415,7 +481,7 @@ class EvaluationJobs:
             shutil.copyfile(source_path, db)
             digest = hashlib.sha256(db.read_bytes()).hexdigest()
             if digest != dataset.get("source_fingerprint"):
-                return "failed", "准备评估期间数据源发生变化，请重新检查测试集。"
+                return "failed", "准备评估期间数据源发生变化，请刷新测试集；若已过期，请先复制测试集，再在副本中重新预览并确认参考 SQL。"
             self._update(fixture_sha256=digest, phase="evaluating")
             try:
                 for index, (label, settings) in enumerate(selected):
@@ -429,6 +495,17 @@ class EvaluationJobs:
                         })
 
                         async def runner(question):
+                            # Shutdown can stop further model/tool turns, while an ordinary
+                            # user cancellation still finishes the current evaluation case.
+                            try:
+                                parameters = inspect.signature(self.runner).parameters
+                                supports_cancel = "cancelled" in parameters or any(
+                                    p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+                                )
+                            except (TypeError, ValueError):
+                                supports_cancel = False
+                            if supports_cancel:
+                                return await self.runner(question, db, settings, cancelled=self._closing.is_set)
                             return await self.runner(question, db, settings)
 
                         outcome = await evaluate_case(case, db, runner)

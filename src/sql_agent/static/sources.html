@@ -1,101 +1,402 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SQL Analyst Agent · 数据源管理</title>
-<link rel="stylesheet" href="/static/evaluation.css?v=1.9.0-release">
-<link rel="stylesheet" href="/static/sources.css?v=1.9.0-release">
-<link rel="stylesheet" href="/static/shell.css?v=1.9.0-release">
-<script defer src="/static/sources.js?v=1.9.0-release"></script>
-<script defer src="/static/shell.js?v=1.9.0-release"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>数据源管理 · DataLens</title>
+  <link rel="icon" type="image/png" href="/static/icons/datalens-logo.png?v=1">
+  <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
+  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.8">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
+  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.8">
+  <link rel="expect" href="#app-shell" blocking="render">
+  <script type="importmap">
+  {
+    "imports": {
+      "@core/api": "/static/js/core/api.js?v=2.0.0",
+      "/static/js/core/api.js": "/static/js/core/api.js?v=2.0.0",
+      "@core/sse": "/static/js/core/sse.js?v=2.0.1",
+      "@core/markdown": "/static/js/core/markdown.js?v=2.0.0",
+      "/static/js/core/markdown.js": "/static/js/core/markdown.js?v=2.0.0",
+      "@core/layout-state": "/static/js/core/layout-state.js?v=2.0.0",
+      "@core/evidence-store": "/static/js/core/evidence-store.js?v=2.0.0",
+      "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.0",
+      "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
+      "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
+      "@components/icons": "/static/js/components/icons.js?v=2.0.2",
+      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.7",
+      "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
+      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.5",
+      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.5",
+      "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.2",
+      "/static/js/core/layout-state.js": "/static/js/core/layout-state.js?v=2.0.0",
+      "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
+      "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
+      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.2",
+      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
+      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.7",
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.8",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.7"
+    }
+  }
+  </script>
+  <script defer src="/static/charts.js?v=2.0.0"></script>
+  <script defer src="/static/exports.js?v=2.0.0"></script>
+  <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.6"></script>
 </head>
-<body>
-<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<symbol id="s-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></symbol>
-<symbol id="s-chat" viewBox="0 0 24 24"><path d="M4 4h16v13H9l-5 4z"/></symbol>
-<symbol id="s-source" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
-<symbol id="s-eval" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12l2 2 4-4M8 17h8"/></symbol>
-<symbol id="s-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="7.2"/><path d="m16 16 5 5"/></symbol>
-<symbol id="s-file" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zM14 3v5h5M12 17v-6m-3 3 3-3 3 3"/></symbol>
-<symbol id="s-settings" viewBox="0 0 24 24"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="5"/></symbol>
-</svg>
-<div class="eval-shell">
-<aside class="app-rail" aria-label="主导航">
-<a class="app-rail-brand" href="/#analysis" aria-label="SQL Analyst Agent"><span class="app-rail-mark" aria-hidden="true"><i></i><i></i><i></i></span></a>
-<nav class="app-rail-nav">
-<a class="app-rail-link" href="/#analysis" title="AI 数据分析" aria-label="AI 数据分析"><svg><use href="#s-chat"/></svg></a>
-<a class="app-rail-link" href="/sources" title="数据源管理" aria-label="数据源管理" aria-current="page"><svg><use href="#s-source"/></svg></a>
-<a class="app-rail-link" href="/evaluation" title="模型评估" aria-label="模型评估"><svg><use href="#s-eval"/></svg></a>
-</nav>
-<div class="app-rail-bottom"><a class="app-rail-button" href="/settings" title="模型设置" aria-label="模型设置"><svg><use href="#s-settings"/></svg></a></div>
-</aside>
-<aside class="context-sidebar source-context" aria-label="数据源导航">
-<details id="source-import-details" class="source-import-sidebar" aria-labelledby="source-import-title" open>
-<summary class="source-sidebar-heading"><h2 id="source-import-title">导入数据</h2><svg class="source-import-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-<form id="source-upload" class="source-upload-form">
-<div class="file-field"><svg><use href="#s-file"/></svg><span><strong>选择数据文件</strong><small>CSV / XLSX · SQLite · 备份 ZIP</small><span class="source-file-picker"><label class="source-file-trigger" for="source-file">浏览文件</label><span id="source-file-name" class="source-file-name" aria-live="polite">未选择文件</span></span></span></div>
-<input id="source-file" class="source-file-input" type="file" accept=".csv,.xlsx,.db,.sqlite,.sqlite3,.zip">
-<label class="name-field"><strong>数据源名称 <span class="hint">（可选）</span></strong><input class="field" id="source-name" maxlength="80" placeholder="默认使用原名称"></label>
-<button class="primary" type="submit" id="source-upload-button">导入数据</button>
-</form>
-<p class="source-import-hint">CSV/XLSX ≤ 10 MiB · SQLite ≤ 50 MiB · 备份 ≤ 72 MiB</p>
-</details>
-<section class="source-browser" aria-labelledby="source-browser-title">
-<span id="source-count" hidden></span><div class="source-browser-heading"><h2 id="source-browser-title">数据源</h2><button class="secondary" id="source-refresh" type="button" aria-label="刷新数据源">刷新</button></div>
-<label class="source-search"><svg class="ui-icon"><use href="#s-search"/></svg><input id="source-search" type="search" placeholder="搜索数据源" aria-label="搜索数据源" autocomplete="off"></label>
-<div class="source-group"><div class="source-group-heading"><span>我的数据源</span><span id="source-active-count">—</span></div><div id="source-list" class="source-list"></div></div>
-<div class="source-group archived-source-group"><div class="source-group-heading"><span>已归档</span><span id="source-archived-count">—</span></div><div id="source-archived-list" class="source-list"></div></div>
-<p id="source-empty" class="source-empty" hidden>没有匹配的数据源。</p>
-</section>
-</aside>
-<main class="eval-main">
-<header class="eval-header"><div><div class="path">工作台 / 数据源管理</div><h1>数据源管理</h1><p>查看数据结构、字段画像，并确认 AI 分析使用的语义。</p></div><span class="dataset-tag">本地 SQLite · 只读预览</span></header>
-<div id="source-message" class="notice source-message" role="status" aria-live="polite" hidden></div>
-<div class="privacy-note"><strong>数据隐私</strong> · 导入、数据画像和字段语义识别均在本地执行，不调用 AI。发起分析时，数据结构、查询结果和会话内容可能传给你所选的模型服务，请勿导入不适合外发的敏感数据。</div>
-<section class="panel source-detail" aria-labelledby="detail-title">
-<div class="panel-title"><div><h2 id="detail-title">数据详情</h2><p id="detail-subtitle" class="hint">选择左侧数据源。</p></div><a class="primary" id="source-analyze" hidden>使用此数据源分析 ↗</a></div>
-<div id="detail-body" hidden>
-<div class="source-metrics"><div><span>数据表</span><strong id="detail-tables">—</strong></div><div><span>数据行</span><strong id="detail-rows">—</strong></div><div><span>状态</span><strong id="detail-state">—</strong></div></div>
-<div id="source-meta" class="source-meta"></div>
-<form id="source-edit" class="source-edit" hidden><label for="edit-name">名称</label><input class="field" id="edit-name" maxlength="80" required><button class="secondary" type="submit">保存名称</button><button class="secondary" id="source-archive" type="button">归档</button><button class="secondary" id="source-export" type="button">导出 / 备份</button><button class="source-delete-trigger" id="source-delete" type="button">永久删除</button></form>
-<div class="source-table-browser"><nav id="source-table-list" class="source-table-list" aria-label="数据表列表"></nav><div class="source-table-content"><div class="table-toolbar"><label for="source-table"><strong>当前数据表</strong></label><select class="field" id="source-table"></select><span id="table-row-count" class="hint"></span></div>
-<div class="schema-wrap"><h3>字段结构</h3><div id="source-schema" class="schema-chips"></div></div>
-<section class="profile-panel" aria-labelledby="profile-title">
-<div class="profile-heading"><div><h3 id="profile-title">数据画像</h3><p id="profile-summary" class="hint">正在分析字段特征…</p></div><button class="secondary" id="profile-save" type="button" disabled>保存字段设置</button></div>
-<div id="profile-metrics" class="profile-metrics"></div>
-<div class="profile-fields-heading"><h4>字段语义</h4><span id="profile-pending" class="hint"></span></div>
-<div class="table-scroll profile-table-scroll"><table id="profile-fields"><thead><tr><th scope="col">字段</th><th scope="col">类型</th><th scope="col">非空</th><th scope="col">空值</th><th scope="col">唯一值</th><th scope="col">识别角色</th><th scope="col">置信度</th><th scope="col">单位</th><th scope="col">聚合</th></tr></thead><tbody></tbody></table></div>
-<p id="profile-empty" class="hint" hidden>当前数据表没有可分析字段。</p>
-</section>
-<div class="preview-heading"><h3>数据预览</h3><span class="hint">最多显示前 20 行 · 只读</span></div><div class="table-scroll"><table id="source-preview"><thead></thead><tbody></tbody></table></div>
-<p id="preview-empty" class="hint" hidden>此表没有记录。</p></div></div>
-<p id="detail-empty" class="hint">选择一个数据源，查看结构和数据。</p>
-</section>
-<p class="eval-foot">归档不会删除数据或旧会话；永久删除会移除数据文件，但保留历史会话、测试集和评估报告。</p>
-</main>
-</div>
-<dialog id="source-delete-dialog" class="source-delete-dialog" aria-labelledby="source-delete-title" aria-describedby="source-delete-warning">
-<div class="source-delete-card">
-<div class="source-delete-heading"><div><h2 id="source-delete-title">永久删除数据源</h2><p id="source-delete-source" class="hint"></p></div><button id="source-delete-close" class="source-delete-close" type="button" aria-label="关闭">×</button></div>
-<div id="source-delete-summary" class="source-delete-summary"></div>
-<div id="source-delete-active" class="source-delete-active" role="alert" hidden></div>
-<p class="source-delete-warning" id="source-delete-warning">数据文件、Schema 和字段画像将被永久删除，无法撤销。历史会话、测试集与评估报告仍保留，可能包含原数据的查询结果。删除不会清除这些衍生数据，也不会删除电脑上的原始上传文件。</p>
-<p id="source-delete-progress" class="source-dialog-progress" role="status" hidden></p>
-<div class="source-delete-actions"><button id="source-delete-cancel" class="secondary" type="button">取消</button><button id="source-delete-confirm" class="source-delete-confirm" type="button" disabled>永久删除数据源</button></div>
-</div>
-</dialog>
-<dialog id="source-export-dialog" class="source-delete-dialog source-export-dialog" aria-labelledby="source-export-title" aria-describedby="source-export-note">
-<div class="source-delete-card">
-<div class="source-delete-heading"><div><h2 id="source-export-title">导出 / 备份</h2><p class="hint" id="source-export-name"></p></div><button class="source-delete-close" id="source-export-close" type="button" aria-label="关闭">×</button></div>
-<div class="source-export-options">
-<button class="source-export-option" id="source-export-db" type="button"><svg aria-hidden="true"><use href="#s-source"/></svg><span><strong>SQLite 数据库</strong><small>原始数据、表、主外键、索引</small></span><span class="source-export-ext">.db</span></button>
-<button class="source-export-option" id="source-export-zip" type="button"><svg aria-hidden="true"><use href="#s-file"/></svg><span><strong>完整数据源备份</strong><small>数据库、字段画像与已保存的语义设置</small></span><span class="source-export-ext">.zip</span></button>
-</div>
-<p id="source-export-note" class="hint source-export-note">备份不含聊天记录、评估报告或模型密钥。ZIP 可在导入数据处恢复为独立数据源；不会覆盖原数据。</p>
-<p id="source-export-progress" class="source-dialog-progress" role="status" hidden></p>
-<p class="hint" id="source-export-error" role="alert" hidden></p>
-<div class="source-delete-actions"><button class="secondary" id="source-export-cancel" type="button">关闭</button></div>
-</div>
-</dialog>
+<body class="page-sources">
+  <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
+    <script src="/static/js/core/navigation-init.js?v=2.0.0"></script>
+    <aside id="sidebar" class="app-sidebar" aria-label="主导航">
+      <div class="sidebar-header">
+        <a id="analysis-link" class="sidebar-brand" href="/#analysis" aria-label="DataLens 首页">
+          <img class="brand-mark-svg" src="/static/icons/datalens-logo.png?v=1" alt="" aria-hidden="true" width="20" height="20">
+          <span class="sidebar-brand-text">DataLens</span>
+        </a>
+        <div class="sidebar-header-actions">
+          <button class="icon-btn sidebar-search-trigger" type="button" title="搜索会话" aria-label="搜索会话">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-search"></use></svg>
+          </button>
+          <button id="sidebar-collapse-btn" class="icon-btn" type="button" title="折叠或展开侧栏" aria-label="折叠侧栏">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-sidebar-toggle"></use></svg>
+          </button>
+        </div>
+      </div>
+      <div class="sidebar-primary-actions">
+        <nav class="sidebar-nav" aria-label="主要功能">
+          <button id="new-session" class="sidebar-nav-link sidebar-new-btn" type="button" title="新建会话" aria-label="新建会话">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-compose"></use></svg>
+            <span class="sidebar-nav-label">新建会话</span>
+          </button>
+          <a class="sidebar-nav-link" href="/sources" title="数据源" aria-label="数据源" aria-current="page">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
+            <span class="sidebar-nav-label">数据源</span>
+          </a>
+          <a id="evaluation-link" class="sidebar-nav-link" href="/evaluation" title="模型评估" aria-label="模型评估">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-evaluation"></use></svg>
+            <span class="sidebar-nav-label">模型评估</span>
+          </a>
+        </nav>
+      </div>
+      <div id="session-list" class="sidebar-groups" aria-label="会话分组导航"></div>
+      <div class="sidebar-footer">
+        <a id="open-model-settings" class="sidebar-settings-link" href="/settings" title="系统设置" aria-label="系统设置">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-settings"></use></svg>
+          <span class="sidebar-nav-label">系统设置</span>
+          <span id="settings-nav-status" class="model-dot unconfigured" aria-hidden="true"></span>
+        </a>
+      </div>
+    </aside>
+    <button id="sidebar-overlay" class="sidebar-backdrop" type="button" aria-label="关闭导航抽屉" hidden></button>
+
+    <main class="page-main sources-main">
+      <div class="page-mobile-bar">
+        <div class="page-mobile-bar-left">
+          <button id="open-sidebar" class="icon-btn mobile-menu-btn" type="button" aria-label="打开导航抽屉" aria-controls="sidebar" aria-expanded="false">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-menu"></use></svg>
+          </button>
+          <span class="page-mobile-title">数据源管理</span>
+        </div>
+      </div>
+
+      <div class="page-scroll">
+        <div class="page-inner">
+          <header class="page-header">
+            <div class="page-header-text">
+              <div class="page-header-title-row">
+                <h1 id="sources-heading">数据源</h1>
+                <span id="source-count" class="count-chip">0 个数据源</span>
+              </div>
+              
+            </div>
+            <div class="page-header-actions">
+              <button id="source-refresh" class="btn-secondary" type="button" aria-label="刷新数据源">
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-refresh"></use></svg>
+                <span>刷新</span>
+              </button>
+              <button id="open-import-dialog" class="btn-primary" type="button">
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-upload"></use></svg>
+                <span>导入数据源</span>
+              </button>
+            </div>
+          </header>
+
+          <div id="source-message" class="page-notice" role="status" aria-live="polite" hidden></div>
+
+          <div id="sources-workspace" class="sources-workspace" data-view="library">
+            <section id="source-library" class="sources-browser-pane" aria-label="数据源列表">
+              <div class="source-library-tabs" aria-label="数据源分类"><button id="library-active" type="button" aria-pressed="true">可用 <span id="source-active-count">0</span></button><button id="library-archived" type="button" aria-pressed="false">已归档 <span id="source-archived-count">0</span></button></div>
+              <label class="sources-search-wrap">
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-search"></use></svg>
+                <input id="source-search" type="search" placeholder="搜索数据源名称或类型…" aria-label="搜索数据源" autocomplete="off">
+              </label>
+
+              <div id="active-source-group" class="sources-group">
+                <div class="source-list-header" aria-hidden="true"><span>名称</span><span>类型</span><span>数据表</span><span>记录数</span><span>导入时间</span><span></span></div>
+                <div id="source-list" class="sources-list"></div>
+              </div>
+
+              <div class="sources-group" id="archived-source-group" hidden>
+                <div class="source-list-header" aria-hidden="true"><span>名称</span><span>类型</span><span>数据表</span><span>记录数</span><span>导入时间</span><span></span></div>
+                <div id="source-archived-list" class="sources-list"></div>
+              </div>
+
+              <p id="source-empty" class="sources-empty-hint" hidden>暂无数据源</p>
+            </section>
+
+            <section id="source-detail-pane" class="sources-detail-pane" aria-label="数据准备工作区" hidden>
+              <div class="source-context-bar"><button id="source-back" class="btn-secondary" type="button">‹ 数据源</button><label class="sr-only" for="source-switch">切换数据源</label><select id="source-switch" class="form-select" aria-label="切换数据源"></select></div>
+              <div id="detail-empty" class="empty-state">
+                <span class="empty-state-icon">
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
+                </span>
+                <h2 id="detail-empty-title" class="empty-state-title">选择一个数据源</h2>
+                <p id="detail-empty-desc" class="empty-state-desc">暂无选中的数据源。</p>
+              </div>
+
+              <div id="detail-body" class="source-detail-body" hidden>
+                <div class="source-summary-header">
+                  <div class="source-summary-info">
+                    <div class="source-summary-title-row">
+                      <h2 id="detail-title">数据详情</h2>
+                      <span id="detail-state" class="status-badge is-success">可使用</span>
+                    </div>
+                    <p id="detail-subtitle" class="source-summary-sub">—</p>
+                    <div class="source-summary-stats">
+                      <span class="source-stat-pill"><strong id="detail-tables" class="tabular-nums">—</strong> 张表</span>
+                      <span class="source-stat-pill"><strong id="detail-rows" class="tabular-nums">—</strong> 行</span>
+                      <div id="source-meta" class="source-meta-inline"></div>
+                    </div>
+                  </div>
+                  <div class="source-summary-actions">
+                    <a id="source-analyze" class="btn-primary" hidden>使用此数据源分析 ↗</a>
+                    <details id="source-actions-menu" class="source-actions-menu"><summary class="btn-secondary" aria-label="管理数据源">···</summary><div class="source-action-list"><button id="sources-tab-manage" class="btn-secondary" type="button">重命名</button>
+                    <button id="source-export" class="btn-secondary" type="button">
+                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-download"></use></svg>
+                      <span>导出 / 备份</span>
+                    </button>
+                    <button id="source-archive" class="btn-secondary" type="button">归档</button>
+                    <button id="source-delete" class="btn-secondary is-danger-text" type="button">永久删除</button></div></details>
+                  </div>
+                </div>
+
+                <div class="source-table-bar">
+                  
+                  <div class="source-table-meta"><span>数据表</span>
+                    <label class="sr-only" for="source-table">当前数据表</label>
+                    <select id="source-table" class="form-select source-table-select" aria-label="切换数据表"></select>
+                    <span id="table-row-count" class="count-chip">—</span>
+                  </div>
+                </div>
+
+                <div class="source-tabs-bar">
+                  <div class="segmented-tabs" role="tablist" aria-label="数据源工作区视图">
+                    <button id="sources-tab-preview" class="segmented-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="panel-preview">数据预览</button>
+                    <button id="sources-tab-profile" class="segmented-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-profile">数据画像</button>
+                    <button id="sources-tab-semantics" class="segmented-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-semantics">字段语义</button>
+                  </div>
+                  <div class="source-draft-controls">
+                    <span id="profile-pending" class="form-hint"></span>
+                    <button id="profile-save" class="btn-secondary" type="button" disabled>保存字段设置</button>
+                  </div>
+                </div>
+
+                <section id="panel-profile" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-profile" hidden>
+                  <div id="profile-metrics" class="kpi-strip"></div><p id="profile-quality-status" class="form-hint" role="status"></p>
+                  <div class="table-scroll profile-table-scroll"><table id="quality-fields" class="data-table"><thead><tr><th>字段</th><th>类型 / 范围</th><th>非空</th><th>空值 / 缺失率</th><th>唯一值 / 唯一率</th></tr></thead><tbody></tbody></table></div>
+                </section>
+                <section id="panel-semantics" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-semantics" hidden>
+                  <div class="panel-subhead">
+                    <div>
+                      <h3 id="profile-title" class="sr-only">字段语义</h3>
+                      <p id="profile-summary" class="form-hint">正在分析字段特征…</p>
+                    </div>
+                  </div>
+                  <div class="field-workspace"><div class="table-scroll profile-table-scroll">
+                    <table id="profile-fields" class="data-table profile-fields-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">字段</th>
+                          <th scope="col">类型</th>
+                          <th scope="col">非空</th>
+                          <th scope="col">空值</th>
+                          <th scope="col">唯一值</th>
+                          <th scope="col">识别角色</th>
+                          <th scope="col">置信度</th>
+                          <th scope="col">单位</th>
+                          <th scope="col">聚合</th><th scope="col"><span class="sr-only">字段详情</span></th>
+                        </tr>
+                      </thead>
+                      <tbody></tbody>
+                    </table>
+                  </div>
+                  <aside id="field-inspector" class="field-inspector" aria-labelledby="field-inspector-title" hidden><div class="field-inspector-head"><h3 id="field-inspector-title">字段详情</h3><button id="field-inspector-close" type="button" class="icon-btn" aria-label="关闭字段详情">×</button></div><div id="field-inspector-content"></div></aside></div>
+                  <p id="profile-empty" class="form-hint" hidden>当前数据表没有可分析字段。</p>
+                </section>
+
+                <section id="panel-preview" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-preview">
+                  <div class="schema-block">
+                    <div class="panel-subhead">
+                      <h3>字段结构</h3>
+                      
+                    </div>
+                    <div id="source-schema" class="schema-chips"></div>
+                  </div>
+                  <div class="preview-block">
+                    <div class="panel-subhead">
+                      <h3 class="sr-only">数据预览</h3>
+                      <span class="form-hint">最多显示前 20 行 · 只读</span>
+                    </div>
+                    <div class="data-table-wrap source-preview-wrap">
+                      <table id="source-preview" class="data-table">
+                        <thead></thead>
+                        <tbody></tbody>
+                      </table>
+                    </div>
+                    <p id="preview-empty" class="form-hint" hidden>此表没有记录。</p>
+                  </div>
+                </section>
+
+
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+                <dialog id="panel-manage" class="datalens-dialog is-medium" aria-labelledby="rename-title"><div class="dialog-head"><h2 id="rename-title" class="datalens-dialog-title">重命名数据源</h2><button id="rename-close" class="icon-btn" type="button" aria-label="关闭">×</button></div><div class="dialog-body"><p id="rename-error" class="page-notice is-error" role="alert" hidden></p>
+                  <div class="manage-stack">
+                    <form id="source-edit" class="manage-row" hidden>
+                      <div class="manage-row-info" hidden>
+                        <h3 class="sr-only">数据源名称</h3>
+                        <p class="form-hint">仅修改展示名称。</p>
+                      </div>
+                      <div class="manage-row-control">
+                        <label class="sr-only" for="edit-name">数据源名称</label>
+                        <input id="edit-name" class="form-input" maxlength="80" required placeholder="输入新名称" autofocus>
+                        <button type="submit" class="btn-secondary">保存名称</button>
+                      </div>
+                    </form>
+
+                  </div></div>
+                </dialog>
+
+  <!-- Import / Restore Modal -->
+  <dialog id="source-import-dialog" class="datalens-dialog is-medium" aria-labelledby="source-import-title">
+    <form id="source-upload" class="import-dialog-form">
+      <div class="dialog-head">
+        <div class="dialog-head-text">
+          <h2 id="source-import-title" class="datalens-dialog-title">导入数据源</h2>
+          <p class="form-hint">导入、画像与字段识别均在本地完成，不调用外部模型。</p>
+        </div>
+        <button id="source-import-close" class="icon-btn" type="button" aria-label="关闭">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <div id="source-dropzone" class="import-dropzone">
+          <svg class="ui-icon import-dropzone-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-upload"></use></svg>
+          <div class="import-dropzone-text">
+            <strong>拖拽文件到此处，或点击选择本地文件</strong>
+            <span>支持 CSV / XLSX（≤ 10 MiB）、SQLite（≤ 50 MiB）及完整备份 ZIP（≤ 72 MiB）</span>
+          </div>
+          <div class="import-file-picker">
+            <label class="btn-secondary compact-btn" for="source-file">浏览文件</label>
+            <span id="source-file-name" class="import-file-name" aria-live="polite">未选择文件</span>
+          </div>
+          <input id="source-file" class="sr-only" type="file" accept=".csv,.xlsx,.db,.sqlite,.sqlite3,.zip">
+        </div>
+
+        <div class="source-format-list" aria-label="支持的文件格式"><span>CSV</span><span>XLSX</span><span>SQLite</span><span>ZIP 备份</span></div>
+        <div class="form-field">
+          <label class="form-label" for="source-name">数据源名称 <span class="form-hint">（可选）</span></label>
+          <input id="source-name" class="form-input" maxlength="80" placeholder="默认使用文件名">
+        </div>
+
+        <div id="source-import-draft-confirm" class="import-draft-confirm" role="region" aria-label="确认放弃未保存修改" hidden>
+          <span>当前数据源有未保存的字段语义修改，导入并切换后将丢弃这些修改。</span>
+          <div class="import-draft-confirm-actions">
+            <button id="source-import-draft-cancel" class="btn-secondary compact-btn" type="button">返回保留</button>
+            <button id="source-import-draft-proceed" class="btn-danger compact-btn" type="button">确认导入并丢弃修改</button>
+          </div>
+        </div>
+
+        <p id="source-import-progress" class="page-notice is-pending" role="status" hidden></p>
+        <p id="source-import-error" class="page-notice is-error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-foot">
+        <button id="source-import-cancel" class="btn-secondary" type="button">取消</button>
+        <button id="source-upload-button" class="btn-primary" type="submit">导入数据</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Export / Backup Modal -->
+  <dialog id="source-export-dialog" class="datalens-dialog is-medium" aria-labelledby="source-export-title" aria-describedby="source-export-note">
+    <div class="dialog-head">
+      <div class="dialog-head-text">
+        <h2 id="source-export-title" class="datalens-dialog-title">导出 / 备份</h2>
+        <p id="source-export-name" class="form-hint"></p>
+      </div>
+      <button id="source-export-close" class="icon-btn" type="button" aria-label="关闭">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div class="source-export-options">
+        <button id="source-export-db" class="source-export-option" type="button">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
+          <span>
+            <strong>SQLite 数据库</strong>
+            <small>原始数据、表结构、主外键与索引</small>
+          </span>
+          <span class="count-chip">.db</span>
+        </button>
+        <button id="source-export-zip" class="source-export-option" type="button">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-archive"></use></svg>
+          <span>
+            <strong>完整数据源备份</strong>
+            <small>数据库、字段画像与已保存的语义设置</small>
+          </span>
+          <span class="count-chip">.zip</span>
+        </button>
+      </div>
+      <p id="source-export-note" class="form-hint">备份不含聊天记录、评估报告或模型密钥。ZIP 可在导入数据源处恢复为独立数据源，不会覆盖原数据。</p>
+      <p id="source-export-progress" class="page-notice is-pending" role="status" hidden></p>
+      <p id="source-export-error" class="page-notice is-error" role="alert" hidden></p>
+    </div>
+    <div class="dialog-foot">
+      <button id="source-export-cancel" class="btn-secondary" type="button">关闭</button>
+    </div>
+  </dialog>
+
+  <!-- Delete Source Modal -->
+  <dialog id="source-delete-dialog" class="datalens-dialog is-medium" aria-labelledby="source-delete-title" aria-describedby="source-delete-warning">
+    <div class="dialog-head">
+      <div class="dialog-head-text">
+        <h2 id="source-delete-title" class="datalens-dialog-title">永久删除数据源</h2>
+        <p id="source-delete-source" class="form-hint"></p>
+      </div>
+      <button id="source-delete-close" class="icon-btn" type="button" aria-label="关闭">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div id="source-delete-summary" class="source-delete-summary"></div>
+      <div id="source-delete-active" class="page-notice is-warning" role="alert" hidden></div>
+      <p id="source-delete-warning" class="datalens-dialog-message">数据文件、Schema 和字段画像将被永久删除，无法撤销。历史会话、测试集与评估报告仍保留，不会删除电脑上的原始上传文件。</p>
+      <p id="source-delete-progress" class="page-notice is-pending" role="status" hidden></p>
+    </div>
+    <div class="dialog-foot">
+      <button id="source-delete-cancel" class="btn-secondary" type="button">取消</button>
+      <button id="source-delete-confirm" class="btn-danger" type="button" disabled>永久删除数据源</button>
+    </div>
+  </dialog>
 </body>
 </html>

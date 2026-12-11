@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import sqlite3
 from tempfile import TemporaryDirectory
 import threading
 from uuid import uuid4
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from typing import Literal
 
@@ -27,7 +28,8 @@ from .agent import extract_final_text, run_agent, test_model_connection
 from .semantic_context import build_semantic_context
 from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
-from .history import HistoryStore, SessionChanged, SessionNotFound, LEGACY_SOURCE_ID
+from .history import (GroupConflict, GroupError, GroupNotFound, HistoryBusyError, HistoryStore,
+                      SessionChanged, SessionNotFound, LEGACY_SOURCE_ID, _UNSET, is_sqlite_busy)
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
 from .sources import SourceStore, SourceDeleted, SourceError, SourceInUse, SourceNotFound, import_byte_limit
 from .source_backup import BACKUP_MAX_BYTES, export_backup, export_database, restore_backup
@@ -35,7 +37,7 @@ from .evaluation import load_attacks
 from .evaluation.datasets import (DatasetNotFound, DatasetStale, EvaluationDatasetError,
                                   EvaluationDatasetStore, database_fingerprint, schema_fingerprint)
 from .evaluation.__main__ import run_safety, select_models
-from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, MAX_MODELS_PER_RUN
+from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, JobStartError, MAX_MODELS_PER_RUN
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).parent / 'static'
@@ -146,6 +148,15 @@ class AITableExport(BaseModel):
     rows: list[list[str]] = Field(min_length=1, max_length=500)
 
 
+class ConversationGroupBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+
+class ConversationMetaUpdate(BaseModel):
+    pinned: bool | None = None
+    group_id: str | None = Field(default=None, max_length=36)
+
+
 class SourceUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=80)
     archived: bool | None = None
@@ -179,8 +190,27 @@ def local_only(request: Request):
 
 def local_settings_only(request: Request):
     local_only(request)
-    if request.method in ('POST', 'PUT') and request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
+    if request.method in ('POST', 'PUT', 'PATCH') and request.headers.get('content-type', '').split(';')[0].strip() != 'application/json':
         raise HTTPException(415, '请使用 JSON 请求。')
+
+
+@contextmanager
+def conversation_action(response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    try:
+        yield
+    except GroupError as exc:
+        raise HTTPException(400, str(exc)) from None
+    except GroupNotFound:
+        raise HTTPException(404, '数据集分组不存在。') from None
+    except GroupConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except SessionNotFound:
+        raise HTTPException(404, '会话不存在，请新建会话或重新选择。') from None
+    except (HistoryBusyError, sqlite3.Error, OSError) as exc:
+        if isinstance(exc, HistoryBusyError) or (isinstance(exc, sqlite3.OperationalError) and is_sqlite_busy(exc)):
+            raise HTTPException(503, '历史记录数据库暂时繁忙，请稍后重试。') from None
+        raise HTTPException(500, '无法处理会话数据，请检查本地数据库后重试。') from None
 
 
 def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
@@ -195,13 +225,46 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     probe = model_tester or test_model_connection
     discover = model_discoverer or discover_models
 
-    async def evaluation_runner(question, db_path, settings):
+    async def evaluation_runner(question, db_path, settings, *, cancelled=None):
+        options = {"cancelled": cancelled} if agent_runner is None else {}
         result = await runner(question, db_path=db_path, verbose=False,
-                              conversation_history=[], model_settings=settings)
+                              conversation_history=[], model_settings=settings, **options)
         return {'answer': extract_final_text(result), 'query_results': result.get('query_results', [])}
 
     jobs = EvaluationJobs(history_path.parent / 'evaluation_reports' / 'web',
                           evaluation_runner, evaluation_safety or run_safety)
+    # Acquire before any job, dataset, or source lock.
+    evaluation_mutation_lock = threading.Lock()
+    active_streams = {}
+    active_queries = {}
+    active_streams_lock = asyncio.Lock()
+    completed_stream_results = {}
+
+    # Both query transports share the same concurrency/deletion guard.
+    # Call these helpers only while holding active_streams_lock.
+    def session_is_active(session_id):
+        return bool(session_id) and (
+            session_id in active_queries.values()
+            or any(item['session_id'] == session_id for item in active_streams.values())
+        )
+
+    def check_analysis_available(session_id):
+        if session_is_active(session_id):
+            raise HTTPException(409, '此会话已有分析正在进行。')
+        if len(active_streams) + len(active_queries) >= 4:
+            raise HTTPException(429, '同时运行的分析过多，请等待已有分析结束。')
+
+    def remember_stream_result(run_id, outcome):
+        now = asyncio.get_running_loop().time()
+        for cached_id, cached in list(completed_stream_results.items()):
+            if cached['expires_at'] <= now:
+                completed_stream_results.pop(cached_id, None)
+        completed_stream_results[run_id] = {
+            'expires_at': now + 120.0,
+            'outcome': outcome,
+        }
+        while len(completed_stream_results) > 32:
+            completed_stream_results.pop(next(iter(completed_stream_results)), None)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -209,7 +272,17 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         try:
             yield
         finally:
-            jobs.shutdown()
+            async with active_streams_lock:
+                pending = []
+                for item in list(active_streams.values()):
+                    task = item.get('task')
+                    if not item.get('saving'):
+                        item['stop'].set()
+                    if task is not None and not task.done():
+                        pending.append(task)
+            await run_in_threadpool(jobs.shutdown)
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
     app = FastAPI(title='SQL Analyst Agent', lifespan=lifespan)
 
@@ -222,6 +295,20 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
+        path = request.url.path
+        is_group_route = path == '/api/conversation-groups' or path.startswith('/api/conversation-groups/')
+        is_session_meta_patch = (
+            request.method == 'PATCH' and path.startswith('/api/conversations/') and path.count('/') == 3
+        )
+        if is_group_route or is_session_meta_patch:
+            if is_group_route and any(
+                error['loc'] == ('body', 'name') and error['type'] == 'string_too_short'
+                for error in exc.errors()
+            ):
+                return JSONResponse(status_code=400, content={'detail': '分组名称不能为空。'},
+                                    headers={'Cache-Control': 'no-store'})
+            return JSONResponse(status_code=422, content={'detail': '会话请求格式不正确，请检查输入。'},
+                                headers={'Cache-Control': 'no-store'})
         if request.url.path.startswith(('/api/model-settings', '/api/model-catalog', '/api/evaluation', '/api/sources')):
             # FastAPI otherwise includes the input value in validation errors.
             message = ('评估请求格式不正确，请检查输入。' if request.url.path.startswith('/api/evaluation')
@@ -363,6 +450,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     def evaluation_dataset_action(action):
         try:
             return action()
+        except JobConflict as exc:
+            raise HTTPException(409, str(exc)) from None
         except DatasetNotFound as exc:
             raise HTTPException(404, str(exc)) from None
         except DatasetStale as exc:
@@ -408,9 +497,14 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     @app.delete('/api/evaluation/datasets/{dataset_id}', dependencies=[Depends(local_settings_only)])
     def evaluation_dataset_delete(dataset_id: str, response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return evaluation_dataset_action(lambda: {
-            'deleted': evaluation_datasets.delete(dataset_id)
-        })
+
+        def delete():
+            with evaluation_mutation_lock:
+                if jobs.is_active():
+                    raise JobConflict('评估任务正在运行或停止中，请等待任务结束后再删除测试集。')
+                return {'deleted': evaluation_datasets.delete(dataset_id)}
+
+        return evaluation_dataset_action(delete)
 
     @app.post('/api/evaluation/datasets/{dataset_id}/cases/preview',
               dependencies=[Depends(local_settings_only)])
@@ -429,7 +523,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             if dataset.get('source_deleted'):
                 raise HTTPException(410, '原数据源已永久删除，不能生成参考 SQL。')
             if dataset.get('stale'):
-                raise DatasetStale("数据源已变化，请先复制测试集并重新确认参考结果。")
+                raise DatasetStale("数据源已变化，请先复制测试集，再在副本中重新预览并确认参考 SQL。")
             if not dataset.get('source_available') or dataset.get('source_archived'):
                 raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。")
             if body.model_provider_id is not None or body.model_id is not None:
@@ -456,7 +550,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                     await run_in_threadpool(shutil.copyfile, db_path, snapshot)
                     if (await run_in_threadpool(database_fingerprint, snapshot) != dataset['source_fingerprint']
                             or await run_in_threadpool(schema_fingerprint, snapshot) != dataset['schema_fingerprint']):
-                        raise DatasetStale("准备候选 SQL 时数据源发生变化，请刷新测试集。")
+                        raise DatasetStale("准备候选 SQL 时数据源发生变化，请刷新测试集；若已过期，请先复制测试集，再在副本中重新预览并确认参考 SQL。")
                     result = await runner(
                         prompt, db_path=snapshot, verbose=False, conversation_history=[],
                         model_settings=settings, semantic_context=semantic_context,
@@ -520,9 +614,14 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 dependencies=[Depends(local_settings_only)])
     def evaluation_case_delete(dataset_id: str, case_id: str, response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return evaluation_dataset_action(lambda: {
-            'deleted': evaluation_datasets.delete_case(dataset_id, case_id)
-        })
+
+        def delete():
+            with evaluation_mutation_lock:
+                if jobs.is_active():
+                    raise JobConflict('评估任务正在运行或停止中，请等待任务结束后再删除测试题。')
+                return {'deleted': evaluation_datasets.delete_case(dataset_id, case_id)}
+
+        return evaluation_dataset_action(delete)
 
     @app.get('/api/evaluation/cases', dependencies=[Depends(local_settings_only)])
     def evaluation_cases(response: Response):
@@ -575,33 +674,37 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             if body.mode == 'safety':
                 if body.models or body.case_ids or body.dataset_id:
                     raise ValueError('安全回归不需要选择模型、测试题或数据源。')
-                return {'run': jobs.start('safety', [], [])}
+                with evaluation_mutation_lock:
+                    return {'run': jobs.start('safety', [], [])}
             if not body.confirmed:
                 raise ValueError('请确认评估可能消耗模型 API 额度。')
             if not body.dataset_id:
                 raise ValueError('请选择一个自定义测试集。')
-            dataset, source_path, cases = evaluation_datasets.prepare_run(body.dataset_id, body.case_ids)
-            pairs = [(m.provider_id, m.model) for m in body.models]
-            if not pairs or len(set(pairs)) != len(pairs):
-                raise ValueError('请选择不同的模型。')
-            with settings_store.lock:
-                selected = select_models(settings_store, pairs)
-            source_id = dataset['source_id']
-            source_path, _ = sources.acquire(source_id, purpose='evaluation')
-            released = threading.Event()
-            release_lock = threading.Lock()
-            def release_source():
-                with release_lock:
-                    if released.is_set():
-                        return
-                    released.set()
-                sources.release(source_id, purpose='evaluation')
-            try:
-                run = jobs.start('live', selected, cases, dataset=dataset,
-                                 source_path=source_path, source_release=release_source)
-            except Exception:
-                release_source()
-                raise
+            with evaluation_mutation_lock:
+                dataset, source_path, cases = evaluation_datasets.prepare_run(body.dataset_id, body.case_ids)
+                pairs = [(m.provider_id, m.model) for m in body.models]
+                if not pairs or len(set(pairs)) != len(pairs):
+                    raise ValueError('请选择不同的模型。')
+                with settings_store.lock:
+                    selected = select_models(settings_store, pairs)
+                source_id = dataset['source_id']
+                source_path, _ = sources.acquire(source_id, purpose='evaluation')
+                released = threading.Event()
+                release_lock = threading.Lock()
+
+                def release_source():
+                    with release_lock:
+                        if released.is_set():
+                            return
+                        released.set()
+                    sources.release(source_id, purpose='evaluation')
+
+                try:
+                    run = jobs.start('live', selected, cases, dataset=dataset,
+                                     source_path=source_path, source_release=release_source)
+                except Exception:
+                    release_source()
+                    raise
             return {'run': run}
         except SourceDeleted as exc:
             raise HTTPException(410, str(exc)) from None
@@ -611,6 +714,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             raise HTTPException(400, str(exc)) from None
         except JobConflict as exc:
             raise HTTPException(409,str(exc)) from None
+        except JobStartError as exc:
+            raise HTTPException(503, str(exc)) from None
         except DatasetNotFound as exc:
             raise HTTPException(404,str(exc)) from None
         except DatasetStale as exc:
@@ -787,6 +892,26 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         response.headers['Cache-Control'] = 'no-store'
         return store.recent()
 
+    @app.get('/api/conversation-groups', dependencies=[Depends(local_only)])
+    def conversation_groups(response: Response):
+        with conversation_action(response):
+            return {'items': store.list_groups()}
+
+    @app.post('/api/conversation-groups', status_code=201, dependencies=[Depends(local_settings_only)])
+    def create_conversation_group(body: ConversationGroupBody, response: Response):
+        with conversation_action(response):
+            return {'group': store.create_group(body.name)}
+
+    @app.patch('/api/conversation-groups/{group_id}', dependencies=[Depends(local_settings_only)])
+    def rename_conversation_group(group_id: str, body: ConversationGroupBody, response: Response):
+        with conversation_action(response):
+            return {'group': store.rename_group(group_id, body.name)}
+
+    @app.delete('/api/conversation-groups/{group_id}', dependencies=[Depends(local_settings_only)])
+    def delete_conversation_group(group_id: str, response: Response):
+        with conversation_action(response):
+            return store.delete_group(group_id)
+
     @app.get('/api/conversations', dependencies=[Depends(local_only)])
     def conversations(response: Response):
         response.headers['Cache-Control'] = 'no-store'
@@ -804,6 +929,22 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             return detail
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+
+    @app.patch('/api/conversations/{session_id}', dependencies=[Depends(local_settings_only)])
+    def update_conversation(session_id: str, body: ConversationMetaUpdate, response: Response):
+        fields = body.model_fields_set
+        if not fields.intersection({'pinned', 'group_id'}):
+            raise HTTPException(400, '请指定要更新的会话属性。')
+        if 'pinned' in fields and body.pinned is None:
+            raise HTTPException(400, 'pinned 不能为空。')
+        with conversation_action(response):
+            item = store.update_session_meta(
+                session_id,
+                pinned=body.pinned if 'pinned' in fields else _UNSET,
+                group_id=((body.group_id or '').strip() or None) if 'group_id' in fields else _UNSET,
+            )
+            item['source_deleted'] = bool(sources.deleted_meta(item.get('source_id')))
+            return item
 
     def saved_turn(session_id, turn_id):
         try:
@@ -856,15 +997,22 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             raise HTTPException(409, str(exc)) from None
 
     @app.delete('/api/conversations/{session_id}', dependencies=[Depends(local_only)])
-    def delete_conversation(session_id: str):
-        if not store.delete_session(session_id):
-            raise HTTPException(404, '会话不存在。')
+    async def delete_conversation(session_id: str):
+        async with active_streams_lock:
+            if session_is_active(session_id):
+                raise HTTPException(409, '此会话正在分析，请等待分析结束后再删除。')
+            if not await run_in_threadpool(store.delete_session, session_id):
+                raise HTTPException(404, '会话不存在。')
         return {'deleted': True}
 
     @app.delete('/api/history/{entry_id}', dependencies=[Depends(local_only)])
-    def delete_history(entry_id: int):
-        if not store.delete(entry_id):
-            raise HTTPException(404, '查询记录不存在。')
+    async def delete_history(entry_id: int):
+        async with active_streams_lock:
+            session_id = await run_in_threadpool(store.session_id_for_entry, entry_id)
+            if session_is_active(session_id):
+                raise HTTPException(409, '此问答所属会话正在分析，请等待分析结束后再删除。')
+            if not await run_in_threadpool(store.delete, entry_id):
+                raise HTTPException(404, '查询记录不存在。')
         return {'deleted': True}
 
     def prepare_query(body: Question):
@@ -887,6 +1035,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             query_path, source = sources.resolve(source_id, allow_archived=bool(body.session_id))
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+        except (HistoryBusyError, sqlite3.Error) as exc:
+            if isinstance(exc, HistoryBusyError) or (isinstance(exc, sqlite3.OperationalError) and is_sqlite_busy(exc)):
+                raise HTTPException(503, '历史记录数据库暂时繁忙，请稍后重试。') from None
+            raise HTTPException(500, '无法读取查询历史，请检查本地数据库后重试。') from None
         except SourceDeleted as exc:
             raise HTTPException(410, str(exc)) from None
         except SourceNotFound as exc:
@@ -904,13 +1056,13 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             raise HTTPException(400, '所选模型已不存在或未配置，请刷新模型列表后选择。') from None
         return question, revision, context, source_id, query_path, source, settings
 
-    async def execute_query(body, prepared, *, event_sink=None, cancelled=None, trace=None):
+    async def execute_query(body, prepared, *, event_sink=None, cancelled=None, trace=None, before_save=None):
         _, _, _, source_id, _, _, _ = prepared
         try:
             with sources.lease(source_id, allow_archived=bool(body.session_id), purpose='analysis') as (query_path, source):
                 return await execute_query_with_source(
                     body, prepared, query_path, source, event_sink=event_sink,
-                    cancelled=cancelled, trace=trace,
+                    cancelled=cancelled, trace=trace, before_save=before_save,
                 )
         except SourceDeleted as exc:
             raise HTTPException(410, str(exc)) from None
@@ -920,7 +1072,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             raise HTTPException(400, str(exc)) from None
 
     async def execute_query_with_source(body, prepared, query_path, source, *,
-                                        event_sink=None, cancelled=None, trace=None):
+                                        event_sink=None, cancelled=None, trace=None, before_save=None):
         question, revision, context, source_id, _, _, settings = prepared
         try:
             check_stop(cancelled)
@@ -956,35 +1108,49 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         sql = result.get('executed_sql', [])
         query_results = result.get('query_results', [])
         check_stop(cancelled)
+        if before_save is not None:
+            before_save()
         try:
-            return store.append(body.session_id, revision, question, answer, sql, query_results,
-                                source_id=source_id, source_name=source['name'], run_stats=trace.summary() if trace else None)
+            return await run_in_threadpool(
+                store.append, body.session_id, revision, question, answer, sql, query_results,
+                source_id=source_id, source_name=source['name'], run_stats=trace.summary() if trace else None,
+            )
         except SessionNotFound:
             raise HTTPException(404, '会话已被删除，请新建会话。')
         except SessionChanged:
             raise HTTPException(409, '会话在分析期间已更新，请刷新并重试。')
+        except (HistoryBusyError, sqlite3.Error) as exc:
+            if isinstance(exc, HistoryBusyError) or (isinstance(exc, sqlite3.OperationalError) and is_sqlite_busy(exc)):
+                raise HTTPException(503, '历史记录数据库暂时繁忙，本次回答未能保存，请稍后重试。') from None
+            raise HTTPException(500, '无法保存查询历史，本次回答未能保存，请检查本地数据库后重试。') from None
 
     @app.post('/api/query', dependencies=[Depends(local_settings_only)])
     async def query(body: Question, response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return await execute_query(body, prepare_query(body))
-
-    active_streams = {}
+        async with active_streams_lock:
+            check_analysis_available(body.session_id)
+            prepared = await run_in_threadpool(prepare_query, body)
+            run_id = str(uuid4())
+            active_queries[run_id] = body.session_id
+        try:
+            return await execute_query(body, prepared)
+        finally:
+            async with active_streams_lock:
+                active_queries.pop(run_id, None)
 
     @app.post('/api/query/stream', dependencies=[Depends(local_settings_only)])
     async def stream_query(body: Question):
-        prepared = prepare_query(body)
-        if len(active_streams) >= 4:
-            raise HTTPException(429, '同时运行的分析过多，请等待已有分析结束。')
-        if body.session_id and any(item['session_id'] == body.session_id for item in active_streams.values()):
-            raise HTTPException(409, '此会话已有分析正在进行。')
-        run_id = str(uuid4())
-        stop = threading.Event()
-        queue = asyncio.Queue()
-        loop = asyncio.get_running_loop()
-        trace = ExecutionTrace()
-        job = {'stop': stop, 'queue': queue, 'session_id': body.session_id, 'done': False}
-        active_streams[run_id] = job
+        async with active_streams_lock:
+            check_analysis_available(body.session_id)
+            prepared = await run_in_threadpool(prepare_query, body)
+            run_id = str(uuid4())
+            stop = threading.Event()
+            queue = asyncio.Queue()
+            loop = asyncio.get_running_loop()
+            trace = ExecutionTrace()
+            job = {'stop': stop, 'queue': queue, 'session_id': body.session_id, 'done': False,
+                   'saving': False, 'task': None}
+            active_streams[run_id] = job
 
         def emit(event):
             if stop.is_set():
@@ -1002,26 +1168,43 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             elif not loop.is_closed():
                 loop.call_soon_threadsafe(enqueue)
 
+        def before_save():
+            if stop.is_set():
+                raise GenerationStopped()
+            job['saving'] = True
+
         async def work():
+            outcome = {'status': 'cancelled'}
             try:
-                result = await execute_query(body, prepared, event_sink=emit, cancelled=stop.is_set, trace=trace)
-                job['done'] = True
+                result = await execute_query(body, prepared, event_sink=emit, cancelled=stop.is_set,
+                                             trace=trace, before_save=before_save)
+                outcome = {
+                    'status': 'completed',
+                    'session_id': result['session_id'],
+                    'turn_id': result['id'],
+                }
                 queue.put_nowait({'type': 'finished', 'result': result})
             except GenerationStopped:
-                job['done'] = True
+                outcome = {'status': 'cancelled'}
                 queue.put_nowait({'type': 'cancelled'})
             except HTTPException as exc:
-                job['done'] = True
+                outcome = {'status': 'failed', 'detail': str(exc.detail)}
                 queue.put_nowait({'type': 'error', 'detail': exc.detail})
             except Exception:
-                job['done'] = True
-                queue.put_nowait({'type': 'error', 'detail': '分析未完成，请检查本地服务后重试。'})
+                outcome = {'status': 'failed', 'detail': '分析未完成，请检查本地服务后重试。'}
+                queue.put_nowait({'type': 'error', 'detail': outcome['detail']})
+            finally:
+                async with active_streams_lock:
+                    job['done'] = True
+                    remember_stream_result(run_id, outcome)
+                    active_streams.pop(run_id, None)
 
         def frame(event):
             return 'data: ' + json.dumps(event, ensure_ascii=False, allow_nan=False) + '\n\n'
 
         async def events():
             task = asyncio.create_task(work())
+            job['task'] = task
             try:
                 yield frame({'type': 'started', 'run_id': run_id})
                 while True:
@@ -1037,24 +1220,42 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                     if event['type'] in ('finished', 'cancelled', 'error'):
                         break
             finally:
-                stop.set()
-                active_streams.pop(run_id, None)
-                if not task.done():
-                    task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
+                # While a save is pending, work() owns the source lease and stream registration.
+                if not job['saving'] or task.done():
+                    stop.set()
+                    if not task.done():
+                        task.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await task
+                    async with active_streams_lock:
+                        active_streams.pop(run_id, None)
 
         return StreamingResponse(events(), media_type='text/event-stream',
                                  headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
     @app.post('/api/query/stream/{run_id}/cancel', dependencies=[Depends(local_settings_only)])
     async def cancel_query(run_id: str):
-        job = active_streams.get(run_id)
-        if job is None or job['done']:
-            return {'stopped': False}
-        job['stop'].set()
-        job['queue'].put_nowait({'type': 'cancelled'})
-        return {'stopped': True}
+        async with active_streams_lock:
+            job = active_streams.get(run_id)
+            if job is None or job['done'] or job['saving']:
+                return {'stopped': False}
+            job['stop'].set()
+            job['queue'].put_nowait({'type': 'cancelled'})
+            return {'stopped': True}
+
+    @app.get('/api/query/stream/{run_id}/result', dependencies=[Depends(local_only)])
+    async def query_stream_result(run_id: str):
+        async with active_streams_lock:
+            now = asyncio.get_running_loop().time()
+            for cached_id, cached in list(completed_stream_results.items()):
+                if cached['expires_at'] <= now:
+                    completed_stream_results.pop(cached_id, None)
+            if run_id in active_streams:
+                return {'status': 'running'}
+            cached = completed_stream_results.get(run_id)
+            if cached is not None:
+                return dict(cached['outcome'])
+        raise HTTPException(404, '分析任务不存在或结果已过期。')
 
     @app.get('/')
     def index():
@@ -1064,4 +1265,13 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     return app
 
 
-app = create_app()
+_default_app: FastAPI | None = None
+
+
+def __getattr__(name: str):
+    global _default_app
+    if name == 'app':
+        if _default_app is None:
+            _default_app = create_app()
+        return _default_app
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

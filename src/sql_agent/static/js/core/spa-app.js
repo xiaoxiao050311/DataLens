@@ -1,0 +1,213 @@
+import { request } from '@core/api';
+import { createLatestRequestGuard } from './spa-request-guard.js?v=2.0.0';
+import { ModelCatalogStore } from '@core/model-catalog';
+import { SidebarStore } from '@core/sidebar-store';
+import { readSidebarPreference, writeSidebarPreference } from '@core/layout-state';
+import { SidebarView } from '@components/sidebar';
+import { showFeedback } from '../components/feedback.js?v=2.0.0';
+import { WorkspaceApp } from '../pages/workspace.js?v=2.0.14';
+import { prepareSecondaryController } from './spa-secondary.js?v=2.0.4';
+import { createSpaRouter } from './spa-router.js?v=2.0.1';
+import { createSpaOutlet } from './spa-outlet.js?v=2.0.1';
+import { parseAppRoute } from './spa-route.js?v=2.0.1';
+
+const initial = parseAppRoute(location.href, location.href);
+const shell = document.getElementById('app-shell');
+const main = [...shell.children].find(node => node.tagName === 'MAIN');
+const overlay = document.getElementById('sidebar-overlay');
+const initialStyle = [...document.querySelectorAll('link[rel="stylesheet"]')].find(link =>
+  new URL(link.href).pathname === '/static/styles/' + initial?.page + '.css');
+if (!initial || !main || !initialStyle) throw new Error('Invalid DataLens application shell');
+
+const modelCatalogStore = new ModelCatalogStore();
+const sidebarStore = new SidebarStore();
+let activePage = initial.page, lastPage = initial.page, router, outlet, workspace = null;
+let workspaceInitialized = false, workspaceNeedsRefresh = false;
+let drawerOpen = false, sourceList = [], workspaceState = {busy:false, activeSessionId:null, sources:[]};
+const busyPages = new Map();
+const sidebarRefreshGuard = createLatestRequestGuard();
+const notice = document.createElement('div');
+notice.className = 'spa-navigation-notice';
+notice.setAttribute('role','status');
+notice.hidden = true;
+document.body.append(notice);
+function report(error) {
+  showFeedback(notice, error?.message || String(error), 'error');
+}
+function renderSidebar() {
+  const scroll = sidebar.groupsContainer.scrollTop;
+  sidebar.setState({
+    busy: Boolean(workspaceState.busy || busyPages.get(activePage)),
+    activeSessionId: activePage === 'workspace' ? workspaceState.activeSessionId : null,
+    sources: workspace ? workspaceState.sources : sourceList,
+  });
+  sidebar.groupsContainer.scrollTop = scroll;
+}
+function syncSecondaryLayout() {
+  if (activePage === 'workspace') return;
+  const mobile = innerWidth <= 768;
+  if (!mobile) drawerOpen = false;
+  shell.dataset.sidebarEffective = mobile ? 'drawer' : readSidebarPreference() ? 'collapsed' : 'expanded';
+  shell.dataset.drawerOpen = String(drawerOpen);
+  shell.dataset.inspectorMode = 'docked';
+  shell.dataset.inspectorOpen = 'false';
+  overlay.hidden = !drawerOpen;
+  document.getElementById('open-sidebar')?.setAttribute('aria-expanded', String(drawerOpen));
+  sidebar.syncCollapseState(shell.dataset.sidebarEffective, drawerOpen);
+}
+function setDrawer(open, focus = false) {
+  if (activePage === 'workspace' && workspace) { workspace.setDrawer(open, focus); return; }
+  drawerOpen = Boolean(open);
+  syncSecondaryLayout();
+  if (focus) (open ? sidebar.collapseBtn : document.getElementById('open-sidebar'))?.focus({preventScroll:true});
+}
+function toggleSidebar() {
+  if (activePage === 'workspace' && workspace) { workspace.toggleSidebarCollapse(); return; }
+  if (innerWidth <= 768) setDrawer(!drawerOpen, true);
+  else { writeSidebarPreference(!readSidebarPreference()); syncSecondaryLayout(); }
+}
+function newSession() {
+  if (activePage === 'workspace' && workspace) void workspace.selectSession(null);
+  else void router.navigate('/?new=1#analysis');
+}
+function selectSession(id) {
+  if (activePage === 'workspace' && workspace) void workspace.selectSession(id);
+  else void router.navigate('/?session=' + encodeURIComponent(id) + '#analysis');
+}
+async function refreshSidebar() {
+  const revision = sidebarRefreshGuard.begin();
+  if (workspace && activePage === 'workspace') return workspace.retrySidebarLoad();
+  const results = await Promise.allSettled([request('/api/sources'), sidebarStore.refresh()]);
+  if (!sidebarRefreshGuard.isCurrent(revision)) return;
+  if (results[0].status === 'fulfilled') {
+    sourceList = results[0].value;
+    if (workspace && !workspace.busy) workspaceState.sources = sourceList;
+  }
+  renderSidebar();
+}
+const action = method => (...args) => {
+  if (activePage === 'workspace' && workspace && !workspace.busy) void workspace[method](...args);
+};
+const sidebar = new SidebarView(document.getElementById('sidebar'), {
+  store: sidebarStore, activePage, allowSessionMutations: activePage === 'workspace',
+  onToggleCollapse: toggleSidebar,
+  onCloseDrawer: () => setDrawer(false),
+  onNavigate: (href,event,link) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (link.getAttribute('aria-current') === 'page') { event.preventDefault(); setDrawer(false); }
+    // Other same-origin links are delegated to the router's one document listener.
+  },
+  onNewSession: newSession, onSelectSession: selectSession, onRetry: () => void refreshSidebar(),
+  onCreateGroup: action('handleCreateGroup'), onRenameGroup: action('handleRenameGroup'),
+  onDeleteGroup: action('handleDeleteGroup'), onTogglePin: action('handleTogglePin'),
+  onAssignGroup: action('handleAssignGroup'), onRemoveFromGroup: action('handleRemoveFromGroup'),
+  onDeleteSession: action('handleDeleteSession'),
+});
+modelCatalogStore.subscribe(snap => {
+  sidebar.navStatusDot.className = 'model-dot ' + (snap.configured ? 'configured' : 'unconfigured');
+});
+const shared = {
+  modelCatalogStore, sidebarStore,
+  workspaceSidebar: {
+    get collapseBtn() { return sidebar.collapseBtn; },
+    syncCollapseState: (...args) => sidebar.syncCollapseState(...args),
+    setState(next) { workspaceState = {...workspaceState, ...next}; renderSidebar(); },
+    renderSessions: renderSidebar,
+  },
+  consumeWorkspaceRoute(route) {
+    if (route) router.replaceCurrent('/' + (route.hash || '#analysis'), route.href);
+  },
+};
+const secondaryShell = page => ({
+  modelCatalogStore,
+  setBusy(busy) { busyPages.set(page, Boolean(busy)); if (activePage === page) renderSidebar(); },
+});
+const isCommand = route => route.page === 'workspace' &&
+  ['new','source','session','prompt'].some(key => new URLSearchParams(route.search).has(key));
+function workspaceController(view) {
+  return {
+    activate() {
+      if (!workspace) workspace = new WorkspaceApp({main:view.main, sharedShell:shared});
+      else workspace.resume();
+    },
+    deactivate() { workspace?.suspend(); },
+    needsProtection() { return Boolean(workspace?.activeRun); },
+    canLeave() { return !document.querySelector('dialog[open]') && (!workspace?.busy || Boolean(workspace.activeRun)); },
+    canDeactivate() { return this.canLeave(); },
+  };
+}
+function controllerFor(route,view) {
+  if (route.page === 'workspace') return workspaceController(view);
+  return prepareSecondaryController(route,view,{sharedShell:secondaryShell(route.page)});
+}
+function routeChrome(route) {
+  sidebarRefreshGuard.invalidate();
+  activePage = route.page;
+  drawerOpen = false;
+  sidebar.setActivePage(activePage,{activeSessionId: workspaceState.activeSessionId,allowSessionMutations:activePage === 'workspace'});
+  if (activePage === 'workspace') { workspace?.syncLayout(); }
+  else syncSecondaryLayout();
+  renderSidebar();
+}
+function afterNavigate(route) {
+  showFeedback(notice,'');
+  const leftSources = lastPage === 'sources' && route.page !== 'sources';
+  if (leftSources) workspaceNeedsRefresh = true;
+  const returned = lastPage !== 'workspace' && route.page === 'workspace';
+  lastPage = route.page;
+  if (route.page !== 'workspace') {
+    if (leftSources) void refreshSidebar();
+    return;
+  }
+  if (!workspaceInitialized || isCommand(route)) {
+    if (workspaceInitialized && isCommand(route)) workspace.byId('question').value = '';
+    workspaceInitialized = true;
+    workspaceNeedsRefresh = false;
+    workspace.refreshWhenIdle = false;
+    void workspace.initialize(route);
+  } else if (returned && (workspaceNeedsRefresh || workspace.refreshWhenIdle)) {
+    workspaceNeedsRefresh = false;
+    void workspace.refreshOnReturn();
+  }
+}
+const initialView = { main, dialogs:[...document.querySelectorAll('body > dialog')] };
+const initialController = controllerFor(initial,initialView);
+outlet = createSpaOutlet({
+  shell, sidebar, initialStyle, initialDialogs: initialView.dialogs, initialController,
+  prepareController: (route,view) => controllerFor(route,view),
+  onRouteChange: routeChrome, retain: pageClass => pageClass === 'page-workspace',
+});
+router = createSpaRouter({
+  prepare: outlet.prepare,
+  canLeave: () => outlet.canLeave(),
+  canEnter(route) {
+    if (isCommand(route) && workspace?.busy) { report('当前分析尚未结束，请先返回会话或等待任务完成。'); return false; }
+    return true;
+  },
+  afterNavigate,
+  onError: report,
+});
+initialController.activate(initial);
+routeChrome(initial);
+afterNavigate(initial);
+if (initial.page !== 'workspace') {
+  void refreshSidebar();
+  if (initial.page !== 'settings') void modelCatalogStore.load();
+}
+overlay.addEventListener('click', () => setDrawer(false,true));
+document.addEventListener('click',event => {
+  if (activePage !== 'workspace' && event.target.closest?.('#open-sidebar')) setDrawer(true,true);
+});
+document.addEventListener('keydown',event => {
+  if (activePage !== 'workspace' && event.key === 'Escape' && drawerOpen && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
+    event.preventDefault(); setDrawer(false,true);
+  }
+});
+window.addEventListener('resize',syncSecondaryLayout);
+window.addEventListener('beforeunload',event => {
+  if (outlet.needsProtection || Boolean(workspace?.activeRun)) { event.preventDefault(); event.returnValue = ''; }
+});
+window.addEventListener('pageshow',event => {
+  if (event.persisted) { void modelCatalogStore.load(); void refreshSidebar(); }
+});
+shell.dataset.navigation = 'spa';

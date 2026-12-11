@@ -568,3 +568,26 @@ def test_mcp_transport_uses_minimal_environment(monkeypatch, tmp_path):
     assert not {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CUSTOM_ACCESS_TOKEN", "HTTPS_PROXY"} & env.keys()
     agent_module._stdio_transport()
     assert captured["env"]["SQL_AGENT_DB"] == str((tmp_path / "wrong.db").resolve())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("injected,fail", [(False, False), (False, True), (True, False)])
+async def test_run_agent_closes_only_owned_client(monkeypatch, injected, fail):
+    client = StubClient([StubResponse([TextBlock("done")], "end_turn")])
+    closed = []
+    client.close = lambda: closed.append(True)
+    monkeypatch.setattr(agent_module, "create_llm_client", lambda settings: client)
+
+    async def tools(db_path):
+        if fail:
+            raise RuntimeError("schema unavailable")
+        return BASE_STATE["tools"]
+
+    monkeypatch.setattr(agent_module, "load_mcp_tools", tools)
+    if fail:
+        with pytest.raises(RuntimeError, match="schema unavailable"):
+            await agent_module.run_agent("question", verbose=False)
+    else:
+        result = await agent_module.run_agent("question", verbose=False, llm_client=client if injected else None)
+        assert extract_final_text(result) == "done"
+    assert closed == ([] if injected else [True])

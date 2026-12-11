@@ -110,9 +110,65 @@ def run():
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(f"http://127.0.0.1:{port}/")
                 page.get_by_role("link", name="模型评估", exact=True).click()
-                expect(page.get_by_role("heading", name="模型评估中心", exact=True)).to_be_visible()
+                expect(page.get_by_role("heading", name="模型评估", exact=True)).to_be_visible()
+                expect(page.locator("#eval-history-drawer")).to_be_visible()
+                expect(page.locator("#eval-config-panel")).to_be_hidden()
+                expect(page.locator("#eval-run-panel")).to_be_hidden()
+                # The mode indicator moves without changing the tab semantics.
+                page.emulate_media(reduced_motion="no-preference")
+                page.locator("#eval-tab-safety").hover()
+                page.mouse.down()
+                page.wait_for_function("""() => Math.abs(parseFloat(getComputedStyle(document.querySelector('#eval-tab-safety')).scale)-.98)<.001""")
+                page.mouse.up()
+                expect(page.locator("#eval-tab-safety")).to_have_attribute("aria-selected", "true")
+                page.wait_for_function("""() => {
+                    const s=getComputedStyle(document.querySelector('.eval-mode-segment'),'::before');
+                    return new DOMMatrix(s.transform).m41 > 0;
+                }""")
+                page.locator("#eval-tab-live").click()
                 expect(page.locator("#eval-tab-live")).to_have_attribute("aria-selected", "true")
-                expect(page.locator("body")).to_contain_text("自定义数据集")
+                page.wait_for_function("""() => {
+                    const s=getComputedStyle(document.querySelector('.eval-mode-segment'),'::before');
+                    return Math.abs(new DOMMatrix(s.transform).m41)<0.5;
+                }""")
+                page.locator("#eval-view-datasets").click()
+                expect(page.locator("#eval-dataset-rows")).to_contain_text("Metrics")
+                assert page.locator(".eval-library-toolbar").evaluate("el=>parseFloat(getComputedStyle(el).marginBottom)") >= 10
+                page.locator("#eval-dataset-rows").get_by_role("button", name="管理题目 ›").first.click()
+                expect(page.locator("#eval-config-panel")).to_be_visible()
+                expect(page.locator("#eval-model-column")).to_be_hidden()
+                # Dataset-library navigation must stay locked throughout a write.
+                # Delay a duplicate response without creating persistent test data.
+                page.evaluate("""() => {
+                    const original = window.fetch.bind(window);
+                    window.__restoreDatasetFetch = () => { window.fetch = original; };
+                    window.fetch = (input, init) => {
+                        if (typeof input === 'string' && input.endsWith('/duplicate') && init?.method === 'POST') {
+                            return new Promise(resolve => { window.__releaseDatasetWrite = () => resolve(
+                                new Response(JSON.stringify({detail:'测试复制取消'}), {
+                                    status: 409, headers: {'Content-Type': 'application/json'}
+                                })
+                            ); });
+                        }
+                        return original(input, init);
+                    };
+                }""")
+                page.locator("#eval-dataset-duplicate").click()
+                page.wait_for_function("typeof window.__releaseDatasetWrite === 'function'")
+                for control in ("eval-back", "eval-tab-live", "eval-tab-safety", "eval-view-datasets", "eval-library-create"):
+                    expect(page.locator("#" + control)).to_be_disabled()
+                page.locator("#eval-back").evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
+                page.locator("#eval-tab-safety").evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
+                expect(page.locator("#eval-config-panel")).to_be_visible()
+                expect(page.locator("#eval-tab-live")).to_have_attribute("aria-selected", "true")
+                page.evaluate("window.__releaseDatasetWrite(); window.__restoreDatasetFetch()")
+                expect(page.locator("#eval-back")).to_be_enabled()
+                page.locator("#eval-back").click()
+                expect(page.locator("#eval-datasets-library")).to_be_visible()
+                page.locator("#eval-view-history").click()
+                page.locator("#eval-new").click()
+                expect(page.locator("#eval-tab-live")).to_have_attribute("aria-selected", "true")
+                expect(page.locator("#eval-config-panel")).to_be_visible()
                 # Both analysis and evaluation see every imported source, regardless of industry.
                 page.locator("#eval-source-switch").click()
                 expect(page.locator("#eval-source-menu")).to_contain_text("电商数据（用户导入）")
@@ -131,7 +187,10 @@ def run():
                 expect(page.locator("#eval-case-add")).to_be_enabled()
                 page.locator("#eval-case-add").click()
                 page.locator("#eval-case-question").fill("总金额是多少？")
-                page.locator("#eval-case-format").select_option("scalar")
+                format_picker=page.locator(".dl-select").filter(has=page.locator("#eval-case-format")).locator(".dl-select-trigger")
+                format_picker.click()
+                page.get_by_role("option",name="单值回答",exact=True).click()
+                expect(page.locator("#eval-case-format")).to_have_value("scalar")
                 page.locator("#eval-case-sql").fill("SELECT SUM(amount) FROM metrics")
                 expect(page.locator("#eval-case-confirm")).to_be_disabled()
                 page.locator("#eval-case-preview").click()
@@ -144,7 +203,7 @@ def run():
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + ecommerce["id"] + "']").click()
                 expect(page.locator("#eval-dataset-select")).to_have_value("")
-                expect(page.locator("#eval-dataset-empty")).to_contain_text("还没有测试集")
+                expect(page.locator("#eval-dataset-empty")).to_contain_text("暂无测试集")
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()
                 expect(page.locator("#eval-dataset-select")).to_have_value(
@@ -158,12 +217,19 @@ def run():
                 for name in ("create", "rename", "duplicate", "delete"):
                     icon = page.locator("#eval-dataset-" + name + " svg use")
                     expect(icon).to_have_count(1)
-                    assert icon.evaluate("(el) => !!document.querySelector(el.getAttribute('href'))")
+                    href = icon.get_attribute("href") or ""
+                    assert href.startswith("/static/icons/sprite.svg") and "#" in href, href
+                    symbol_id = href.split("#", 1)[1]
+                    assert page.evaluate(
+                        "id => fetch('/static/icons/sprite.svg').then(r => r.text()).then(t => t.includes('id=\"' + id + '\"'))",
+                        symbol_id,
+                    )
                 # F5: preserve configuration and test modal access at narrow/short viewports.
-                page.locator(".eval-main").evaluate("(el) => el.scrollTop = 0")
+                page.locator(".page-scroll").evaluate("(el) => el.scrollTop = 0")
                 screenshot(page, "F5_EVAL_CONFIG_DESKTOP")
                 for width, height in ((768, 900), (390, 844), (320, 568)):
                     page.set_viewport_size({"width": width, "height": height})
+                    page.wait_for_timeout(200)
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
                     page.locator("#eval-dataset-create").click()
                     assert_dialog_accessible(page, "#eval-dataset-dialog", "#eval-dataset-save")
@@ -183,7 +249,7 @@ def run():
                     expect(page.locator("#eval-confirm")).not_to_be_visible()
                     expect(page.locator("#eval-start")).to_be_focused()
                     if width == 390:
-                        page.locator(".eval-main").evaluate("(el) => el.scrollTop = 0")
+                        page.locator(".page-scroll").evaluate("(el) => el.scrollTop = 0")
                         screenshot(page, "F5_EVAL_CONFIG_MOBILE")
                 page.set_viewport_size({"width": 1536, "height": 960})
                 expect(page.locator("#eval-start")).to_be_enabled()
@@ -191,31 +257,64 @@ def run():
                 page.locator("#eval-confirm-run").click()
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
                 expect(page.locator("#eval-sql")).to_have_text("100.0%")
+                page.locator("#eval-result-cases").click()
+                expect(page.locator("#eval-case-table")).to_be_visible()
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
+                detail_button = page.locator("#eval-case-table [data-detail-case]").first
+                detail_button.evaluate("el=>el.dataset.f44Identity='original'")
+                page.locator("#eval-filter-query").dispatch_event("input")
+                expect(detail_button).to_have_attribute("data-f44-identity", "original")
+                detail_button.click()
+                expect(page.locator("#eval-detail")).to_be_visible()
+                expect(page.locator("#eval-detail-body")).to_have_attribute("aria-busy", "false")
+                page.locator("#eval-detail [data-close]").click()
+                expect(page.locator("#eval-detail")).to_be_hidden()
+                expect(detail_button).to_be_focused()
+                page.locator("#eval-result-timeline").click()
+                expect(page.locator("#eval-timeline-panel")).to_be_visible()
+                page.locator("#eval-result-overview").click()
                 assert page.locator("#eval-comparison tbody tr").first.locator("td").count() == page.locator("#eval-comparison thead th").count()
-                expect(page.locator("#eval-history-list")).to_contain_text("Browser UI set")
                 page.locator("#eval-comparison-panel").scroll_into_view_if_needed()
                 screenshot(page, "F5_EVAL_RESULTS_DESKTOP")
+                page.locator("#eval-history-toggle").click()
+                expect(page.locator("#eval-history-list")).to_contain_text("Browser UI set")
                 page.locator("#eval-history-search").fill("Browser UI set")
                 page.locator("#eval-history-list .eval-history-item").first.click()
                 expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
-                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator("#eval-history-toggle").click()
                 page.locator("#eval-history-list .eval-history-remove").first.click()
+                expect(page.locator("dialog.datalens-dialog[open]")).to_be_visible()
+                page.locator("dialog.datalens-dialog[open] .btn-secondary").click()
+                expect(page.locator("dialog.datalens-dialog[open]")).to_have_count(0)
+                expect(page.locator("#eval-history-list .eval-history-remove").first).to_be_focused()
+                expect(page.locator("#eval-history-count")).to_have_text("1")
+                page.locator("#eval-history-list .eval-history-remove").first.click()
+                expect(page.locator("dialog.datalens-dialog[open]")).to_be_visible()
+                page.locator("dialog.datalens-dialog[open] button[type='submit']").click()
+                expect(page.locator("dialog.datalens-dialog[open]")).to_have_count(0)
                 expect(page.locator("#eval-history-count")).to_have_text("0")
                 expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
-                page.locator("#eval-history-search").clear()
+                page.locator("#eval-new").click()
+                expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
                 page.locator("#eval-tab-safety").click()
                 expect(page.locator("#eval-safety-config")).to_be_visible()
                 page.get_by_role("button", name="运行安全回归", exact=True).click()
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
                 attack_count = len(load_attacks())
                 expect(page.locator("#eval-safety-results")).to_contain_text(f"{attack_count} / {attack_count}")
+                expect(page.locator("#eval-safety-rate")).to_have_text("100.0%")
+                expect(page.locator("#eval-safety-integrity")).to_have_text("未发生修改")
+                expect(page.locator("#eval-attack-navigation button")).to_have_count(attack_count)
+                page.locator("#eval-attack-navigation button").last.click()
+                expect(page.locator("#eval-attack-list .attack-item:visible")).to_have_count(1)
                 expect(page.locator("#eval-timeline .timeline-row")).to_have_count(attack_count)
                 expect(page.locator("#eval-attack-list .attack-evidence")).to_have_count(attack_count)
                 expect(page.locator("#eval-attack-list .attack-proof")).to_have_count(attack_count)
                 page.set_viewport_size({"width": 390, "height": 844})
+                page.wait_for_timeout(200)
                 assert page.evaluate("document.documentElement.scrollWidth") <= 390
-                page.locator("#eval-safety-results").scroll_into_view_if_needed()
+                page.locator("#eval-result-timeline").click()
+                page.locator("#eval-timeline-panel").scroll_into_view_if_needed()
                 expect(page.locator("#eval-timeline")).to_have_class("eval-timeline safety-timeline")
                 assert page.locator("#eval-timeline .timeline-main").evaluate_all(
                     """nodes => nodes.every(node => {
@@ -225,11 +324,16 @@ def run():
                     })"""
                 )
                 screenshot(page, "F5_EVAL_SAFETY_MOBILE")
-                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator("#eval-history-toggle").click()
                 page.locator("#eval-history-clear-all").click()
+                expect(page.locator("dialog.datalens-dialog[open]")).to_be_visible()
+                page.locator("dialog.datalens-dialog[open] button[type='submit']").click()
+                expect(page.locator("dialog.datalens-dialog[open]")).to_have_count(0)
                 expect(page.locator("#eval-history-count")).to_have_text("0")
+                expect(page.locator("#eval-history-drawer")).to_be_visible()
                 assert not errors, errors
-                page.get_by_role("link", name="AI 数据分析", exact=True).click()
+                page.locator("#open-sidebar").click()
+                page.get_by_role("link", name="DataLens 首页", exact=True).click()
                 expect(page.locator("#analysis")).to_be_visible()
                 browser.close()
             print("Evaluation browser smoke passed: custom test-set editor, reference confirmation, scoring, history deletion, safety mode, mobile layout")

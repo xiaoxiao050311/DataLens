@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from contextlib import closing
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from sql_agent.evaluation import (
@@ -16,6 +18,59 @@ from sql_agent.evaluation import (
     evaluate_model, summarize, write_report, evaluate_attacks,
 )
 from sql_agent.evaluation.datasets import EvaluationDatasetError
+
+
+def test_write_report_replaces_markdown_before_json(tmp_path, monkeypatch):
+    replaced = []
+    replace = Path.replace
+
+    def record_replace(path, target):
+        replaced.append(target.name)
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", record_replace)
+    report = {"mode": "safety", "dataset": "测试集", "models": []}
+    write_report(report, tmp_path)
+    assert replaced == ["latest.md", "latest.json"]
+    assert json.loads((tmp_path / "latest.json").read_text(encoding="utf-8")) == report
+    assert "测试集" in (tmp_path / "latest.md").read_text(encoding="utf-8")
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_write_report_serialization_failure_leaves_existing_files_intact(tmp_path):
+    report = {"mode": "safety", "dataset": "测试集", "models": []}
+    write_report(report, tmp_path)
+    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+    with pytest.raises(ValueError):
+        write_report(dict(report, value=float("nan")), tmp_path)
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("had_markdown", [True, False])
+def test_cli_report_json_replace_failure_preserves_old_json_and_cleans_temp_files(tmp_path, monkeypatch, had_markdown):
+    old = {"mode": "safety", "dataset": "旧报告", "models": []}
+    write_report(old, tmp_path)
+    json_path = tmp_path / "latest.json"
+    md_path = tmp_path / "latest.md"
+    if not had_markdown:
+        md_path.unlink()
+    before = json_path.read_bytes()
+    before_md = md_path.read_bytes() if had_markdown else None
+    replace = Path.replace
+
+    def fail_json_replace(path, target):
+        if target == json_path:
+            raise OSError("injected JSON replacement failure")
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", fail_json_replace)
+    with pytest.raises(OSError, match="injected JSON replacement failure"):
+        write_report(dict(old, dataset="新报告"), tmp_path)
+
+    assert json_path.read_bytes() == before
+    assert json.loads(json_path.read_text(encoding="utf-8")) == old
+    assert (md_path.read_bytes() if md_path.exists() else None) == before_md
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def make_db(path):

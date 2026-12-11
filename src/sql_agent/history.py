@@ -11,6 +11,18 @@ LEGACY_SOURCE_ID = 'demo'
 LEGACY_SOURCE_NAME = '旧版内置数据（已停用）'
 
 CONTEXT_TURNS = 4
+SQLITE_TIMEOUT = 5.0
+_UNSET = object()
+
+_GROUP_SUMMARY_SQL = """SELECT g.id, g.name, g.created_at, g.updated_at,
+    (SELECT COUNT(*) FROM conversations c WHERE c.group_id=g.id
+     AND EXISTS (SELECT 1 FROM query_history h WHERE h.conversation_id=c.id)) AS conversation_count
+    FROM conversation_groups g"""
+
+_SESSION_SUMMARY_SQL = """SELECT c.id AS session_id, c.title,
+    c.created_at, c.updated_at, c.source_id, c.source_name, COUNT(h.id) AS turn_count,
+    c.pinned, c.pinned_at, c.group_id, g.name AS group_name
+    FROM conversations c LEFT JOIN conversation_groups g ON g.id=c.group_id"""
 
 
 class SessionNotFound(Exception):
@@ -21,19 +33,71 @@ class SessionChanged(Exception):
     pass
 
 
+class HistoryBusyError(RuntimeError):
+    pass
+
+
+class GroupError(ValueError):
+    pass
+
+
+class GroupNotFound(Exception):
+    pass
+
+
+class GroupConflict(Exception):
+    pass
+
+
+def _normalize_group_name(name: str) -> str:
+    cleaned = (name or '').strip()
+    if not cleaned:
+        raise GroupError('分组名称不能为空。')
+    if len(cleaned) > 80:
+        raise GroupError('分组名称不能超过 80 个字符。')
+    return cleaned
+
+
+def _check_group_name(db, name: str, group_id: str | None = None) -> str:
+    cleaned = _normalize_group_name(name)
+    names = db.execute('SELECT name FROM conversation_groups WHERE id IS NOT ?', (group_id,))
+    if any(row['name'].strip() == cleaned for row in names):
+        raise GroupConflict('已存在同名数据集分组。')
+    return cleaned
+
+
+def _session_summary(row: sqlite3.Row) -> dict:
+    return {**row, 'pinned': bool(row['pinned'])}
+
+
+def is_sqlite_busy(exc: sqlite3.OperationalError) -> bool:
+    code = getattr(exc, "sqlite_errorcode", None)
+    if code is not None:
+        return (code & 0xFF) == sqlite3.SQLITE_BUSY
+    message = str(exc).lower()
+    return "database is locked" in message or "database is busy" in message
+
+
 class HistoryStore:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, timeout: float = SQLITE_TIMEOUT):
         self.path = path
+        self.timeout = timeout
 
     @contextmanager
     def connect(self):
-        db = sqlite3.connect(self.path)
-        db.row_factory = sqlite3.Row
         try:
-            with db:
-                yield db
-        finally:
-            db.close()
+            db = sqlite3.connect(self.path, timeout=self.timeout)
+            try:
+                db.row_factory = sqlite3.Row
+                db.execute(f"PRAGMA busy_timeout={max(0, int(self.timeout * 1000))}")
+                with db:
+                    yield db
+            finally:
+                db.close()
+        except sqlite3.OperationalError as exc:
+            if is_sqlite_busy(exc):
+                raise HistoryBusyError("历史记录数据库暂时繁忙，请稍后重试。") from None
+            raise
 
     def initialize(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -45,11 +109,23 @@ class HistoryStore:
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
                 revision INTEGER NOT NULL DEFAULT 0,
                 source_id TEXT NOT NULL, source_name TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS conversation_groups (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')))""")
             conversation_columns = {row[1] for row in db.execute('PRAGMA table_info(conversations)')}
             if 'source_id' not in conversation_columns:
                 db.execute("ALTER TABLE conversations ADD COLUMN source_id TEXT NOT NULL DEFAULT 'demo'")
             if 'source_name' not in conversation_columns:
                 db.execute("ALTER TABLE conversations ADD COLUMN source_name TEXT NOT NULL DEFAULT '旧版内置数据（已停用）'")
+            if 'pinned' not in conversation_columns:
+                db.execute('ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0')
+            if 'pinned_at' not in conversation_columns:
+                db.execute('ALTER TABLE conversations ADD COLUMN pinned_at TEXT')
+            if 'group_id' not in conversation_columns:
+                db.execute('ALTER TABLE conversations ADD COLUMN group_id TEXT')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_conversations_group ON conversations(group_id)')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_conversations_pinned ON conversations(pinned, pinned_at)')
             db.execute('UPDATE conversations SET source_name=? WHERE source_id=? AND source_name=?',
                        (LEGACY_SOURCE_NAME, LEGACY_SOURCE_ID, '电商演示数据'))
             db.execute("""CREATE TABLE IF NOT EXISTS query_history (
@@ -88,17 +164,78 @@ class HistoryStore:
         with self.connect() as db:
             return [self.entry(r) for r in db.execute('SELECT * FROM query_history ORDER BY id DESC LIMIT 50')]
 
+    def list_groups(self) -> list[dict]:
+        with self.connect() as db:
+            return [dict(row) for row in db.execute(_GROUP_SUMMARY_SQL + ' ORDER BY g.created_at ASC, g.id ASC')]
+
+    def create_group(self, name: str) -> dict:
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            name = _check_group_name(db, name)
+            group_id = str(uuid4())
+            db.execute('INSERT INTO conversation_groups(id,name) VALUES(?,?)', (group_id, name))
+            return dict(db.execute(_GROUP_SUMMARY_SQL + ' WHERE g.id=?', (group_id,)).fetchone())
+
+    def rename_group(self, group_id: str, name: str) -> dict:
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute('SELECT 1 FROM conversation_groups WHERE id=?', (group_id,)).fetchone() is None:
+                raise GroupNotFound()
+            name = _check_group_name(db, name, group_id)
+            db.execute("UPDATE conversation_groups SET name=?, updated_at=datetime('now') WHERE id=?",
+                       (name, group_id))
+            return dict(db.execute(_GROUP_SUMMARY_SQL + ' WHERE g.id=?', (group_id,)).fetchone())
+
+    def delete_group(self, group_id: str) -> dict:
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if db.execute('SELECT 1 FROM conversation_groups WHERE id=?', (group_id,)).fetchone() is None:
+                raise GroupNotFound()
+            unassigned = db.execute('UPDATE conversations SET group_id=NULL WHERE group_id=?', (group_id,)).rowcount
+            db.execute('DELETE FROM conversation_groups WHERE id=?', (group_id,))
+            return {'deleted': True, 'unassigned_count': unassigned}
+
+    def update_session_meta(self, session_id: str, *, pinned=_UNSET, group_id=_UNSET) -> dict:
+        with self.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT pinned, pinned_at, group_id FROM conversations WHERE id=?',
+                             (session_id,)).fetchone()
+            if row is None:
+                raise SessionNotFound()
+            if group_id is _UNSET:
+                group_id = row['group_id']
+            elif group_id is not None:
+                if db.execute('SELECT 1 FROM conversation_groups WHERE id=?', (group_id,)).fetchone() is None:
+                    raise GroupNotFound()
+
+            pinned_at = row['pinned_at']
+            if pinned is _UNSET:
+                pinned = row['pinned']
+            else:
+                pinned = int(bool(pinned))
+                if not pinned:
+                    pinned_at = None
+                elif row['pinned'] != 1 or not pinned_at:
+                    pinned_at = db.execute("SELECT datetime('now')").fetchone()[0]
+
+            db.execute('UPDATE conversations SET pinned=?, pinned_at=?, group_id=? WHERE id=?',
+                       (pinned, pinned_at, group_id, session_id))
+            updated = db.execute(_SESSION_SUMMARY_SQL + """
+                LEFT JOIN query_history h ON h.conversation_id=c.id
+                WHERE c.id=? GROUP BY c.id""", (session_id,)).fetchone()
+            return _session_summary(updated)
+
     def sessions(self):
         with self.connect() as db:
-            return [dict(r) for r in db.execute("""SELECT c.id AS session_id, c.title,
-                c.created_at, c.updated_at, c.source_id, c.source_name, COUNT(h.id) AS turn_count
-                FROM conversations c JOIN query_history h ON h.conversation_id=c.id
+            return [_session_summary(r) for r in db.execute(_SESSION_SUMMARY_SQL + """
+                JOIN query_history h ON h.conversation_id=c.id
                 GROUP BY c.id ORDER BY MAX(h.id) DESC""")]
 
     def detail(self, session_id, before_id=None):
         with self.connect() as db:
             db.execute('BEGIN')
-            session = db.execute('SELECT * FROM conversations WHERE id=?', (session_id,)).fetchone()
+            session = db.execute("""SELECT c.*, g.name AS group_name FROM conversations c
+                LEFT JOIN conversation_groups g ON g.id=c.group_id WHERE c.id=?""", (session_id,)).fetchone()
             if session is None:
                 raise SessionNotFound()
             rows = db.execute(
@@ -109,6 +246,8 @@ class HistoryStore:
             count = db.execute('SELECT COUNT(*) FROM query_history WHERE conversation_id=?', (session_id,)).fetchone()[0]
             return {'session_id': session_id, 'title': session['title'], 'turn_count': count,
                     'source_id': session['source_id'], 'source_name': session['source_name'],
+                    'pinned': bool(session['pinned']), 'pinned_at': session['pinned_at'],
+                    'group_id': session['group_id'], 'group_name': session['group_name'],
                     'turns': [self.entry(r) for r in reversed(rows)],
                     'next_before_id': rows[-1]['id'] if has_more else None}
 
@@ -129,6 +268,13 @@ class HistoryStore:
             if row is None:
                 raise SessionNotFound()
             return row['source_id'], row['source_name']
+
+    def session_id_for_entry(self, entry_id):
+        with self.connect() as db:
+            row = db.execute(
+                'SELECT conversation_id FROM query_history WHERE id=?', (entry_id,)
+            ).fetchone()
+            return row['conversation_id'] if row is not None else None
 
     def source_dependencies(self, source_id):
         """Count retained conversation and turn snapshots bound to one source."""

@@ -1,73 +1,97 @@
-# SQL Analyst Agent
+<p align="center">
+  <img src="src/sql_agent/static/icons/datalens-logo.png" width="72" alt="DataLens">
+</p>
 
-基于 LangGraph、FastMCP 与 FastAPI 的本地 AI 数据分析工作台。
+<h1 align="center">DataLens</h1>
+<p align="center"><strong>面向本地数据的 AI 分析工作台</strong></p>
+<p align="center">
+  自然语言问数 · Text-to-SQL · 可核验分析证据 · 模型评估
+</p>
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.11%2B-3776AB">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-Web-009688">
+  <img alt="LangGraph" src="https://img.shields.io/badge/LangGraph-Agent-334155">
+  <img alt="MCP" src="https://img.shields.io/badge/MCP-Tools-475569">
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-green">
+</p>
 
-通过自然语言查询 CSV、Excel 和 SQLite 数据，将问题转化为可验证的只读 SQL，并以分析结论、图表、原始查询结果及执行记录呈现答案。适用于探索性数据分析、自然语言问数与 Text-to-SQL 模型评估。
+DataLens（SQL Analyst Agent）是一款基于 **LangGraph、FastMCP 和 FastAPI** 的本地 AI 数据分析工具。导入 CSV、Excel 或 SQLite 文件后，即可通过自然语言提问，由 Agent 获取真实数据库结构、生成并执行只读 SQL，再以分析结论、原始结果、图表和执行记录呈现答案。
+
+它将自然语言交互与可核验的 SQL 证据分开，适用于探索性数据分析、日常问数、数据理解及 Text-to-SQL 模型评估。应用不依赖预置行业数据，也不需要前端构建流程。
 
 ## 核心功能
 
-| 模块 | 功能 |
+| 工作区 | 能力 |
 | --- | --- |
-| AI 数据分析 | 多轮对话、Schema 感知 SQL 生成、SSE 流式响应、协作式停止、执行事件、会话历史与搜索 |
-| 数据可视化 | 基于真实 SQL 结果确定性生成图表，独立展示 AI 分析、原始结果、SQL 与执行状态 |
-| 数据源管理 | CSV、XLSX、SQLite 文件导入，Schema 浏览、数据预览、数据画像、字段语义编辑、归档、永久删除、备份与恢复 |
-| 模型评估 | 自定义测试集、参考 SQL 与结果确认、最多 4 个模型对比、结果级评分、独立 SQL 安全回归、评估报告 |
-| 系统设置 | OpenAI 兼容接口与 Anthropic Messages API，供应商管理、模型列表发现、批量录入、连接及工具调用测试 |
+| AI 数据分析 | Schema 感知的多轮问答、SSE 流式响应、执行事件、停止生成、会话搜索、置顶与归类 |
+| 分析证据 | 独立分析面板展示真实 SQL 查询结果、确定性图表、AI 整理表格、执行 SQL 与耗时 |
+| 数据源 | CSV / XLSX / SQLite 导入、Schema 浏览、预览、数据画像、字段语义、归档、删除、备份恢复 |
+| 模型评估 | 自定义测试集、参考 SQL 预览与确认、最多四个模型对比、逐题证据、评分与报告 |
+| 系统设置 | OpenAI 兼容接口及 Anthropic Messages API、多供应商、多模型、模型发现、批量录入与连接测试 |
 
-所有分析均绑定用户明确选择的数据源。字段语义用于补充业务上下文，实际数据库 Schema 始终是表名、字段与数据的权威来源。应用不预设行业字段，不附带默认业务数据库。
+### 可追溯的分析与导出
 
-### 分析证据与导出
+AI 生成的说明不等于数据库事实。DataLens 将结构化查询结果保存为分析证据，区分执行失败、截断、真实数据与 AI 整理内容。图表直接根据成功的 SQL 查询结果生成，不让模型编造图表数值。
 
-每轮回答可查看 AI 分析、基于查询结果生成的图表、AI 整理表格、数据库真实结果、SQL 与执行过程。失败、截断或不适合绘图的结果不会伪装成完整查询证据。
-
-| 内容 | 导出格式 |
+| 内容 | 格式 |
 | --- | --- |
-| 单轮分析报告 | Markdown、离线 HTML |
-| 数据库原始查询结果 | CSV |
+| 分析报告 | Markdown、离线 HTML |
+| 数据库查询结果 | CSV |
 | AI 整理表格 | XLSX |
 | 图表 | PNG、SVG |
-| 模型评估报告 | JSON、Markdown |
-| 数据源 | SQLite 数据库、完整 ZIP 备份 |
+| 评估报告 | JSON、Markdown |
+| 数据源 | SQLite、完整 ZIP 备份 |
 
-导出已保存的分析结果不重新执行 SQL，也不重复调用模型。
+导出已保存的结果无需重新执行 SQL 或重复调用模型。
 
 ## 系统架构
 
 ~~~mermaid
 flowchart LR
-    U[用户] --> UI[Web 工作台]
-    UI --> API[FastAPI]
-    API --> H[(会话历史)]
-    API --> S[数据源管理]
-    S --> P[数据画像与语义]
-    P --> A[LangGraph Agent]
-    API --> A
-    A <--> LLM[模型供应商]
-    A <--> MCP[FastMCP / stdio]
-    MCP --> G[SQL 安全校验]
-    G --> DB[(SQLite 只读查询)]
-    API --> E[模型评估]
+    UI["DataLens SPA"] <--> API["FastAPI"]
+    API --> H[("会话历史")]
+    API --> C[("模型配置")]
+    API --> S["数据源管理"]
+    S --> P["画像与语义"]
+    P --> A["LangGraph Agent"]
+    API <--> A
+    A <--> LLM["模型供应商"]
+    A <--> MCP["FastMCP / stdio"]
+    MCP --> G["三层 SQL 只读防护"]
+    G --> DB[("SQLite")]
+    API --> E["评估任务"]
     E --> A
+    E --> R[("评估报告")]
 ~~~
 
-| 层次 | 技术与职责 |
+| 技术层 | 实现 |
 | --- | --- |
-| 前端 | 原生 HTML、CSS、JavaScript、SVG；响应式布局、流式交互、图表渲染 |
-| Web API | FastAPI、Uvicorn；请求校验、会话绑定、SSE、资源生命周期 |
-| Agent | LangGraph；Schema 获取、模型调用、工具路由、重试与终止控制 |
-| 工具 | FastMCP、stdio；独立 SQL 工具进程 |
-| 数据 | SQLite、pandas、openpyxl；文件导入、画像、持久化与评估快照 |
-| 模型 | OpenAI 兼容协议、Anthropic Messages API |
-| 测试 | pytest、Node.js test、Playwright、GitHub Actions |
+| Agent 编排 | LangGraph 状态图、工具路由、错误修复与终止控制 |
+| 工具协议 | FastMCP，独立 stdio 子进程，`get_schema` / `run_sql` |
+| Web 服务 | FastAPI、Uvicorn、SSE、会话及资源生命周期 |
+| 数据处理 | SQLite、openpyxl、字段画像与语义字典 |
+| 前端 | 原生 HTML、CSS、ES Modules、SVG、History API |
+| 模型接入 | OpenAI 兼容协议、Anthropic Messages API |
+| 工程验证 | pytest、Node.js、Playwright、GitHub Actions |
+
+### 核心技术实现
+
+- **Text-to-SQL**：从当前数据源读取真实 Schema；以已确认的字段语义补充业务上下文，通过模型与 MCP 工具循环执行有预算限制的查询。
+- **安全执行**：SQL 解析白名单、SQLite authorizer 与只读文件连接构成三层保护，独立于模型是否遵守提示词。
+- **流式与持久化**：SSE 展示真实执行事件，成功问答原子写入会话；同一会话禁止并行分析。连接中断时通过短时运行回执核对保存状态，避免盲目重试。
+- **原生 SPA**：四个页面共享同一 Document、侧栏与模型目录；保留工作区和活动流式任务，次级页面按生命周期清理监听、读取请求和轮询。
+- **模型评估**：参考 SQL 与结果需显式确认，模型不会收到标准答案；所有候选模型使用同一份隔离数据快照，探索题不计入准确率。
+
+更多实现细节见 [系统架构说明](docs/架构说明.md)。
 
 ## 快速开始
 
 ### 环境要求
 
-- Python 3.11+（CI 验证 Python 3.11 及 Windows Python 3.13.7）。
-- SQLite 3.37+（导入独立 SQLite 数据库文件时需要）。
-- Windows 或 Linux；Node.js 与 Playwright 仅用于对应的自动化测试。
-- 真实 AI 分析需要配置可用且支持工具调用的模型服务；离线回归不需要 API Key。
+- Python 3.11 或更高版本（CI 覆盖 Linux Python 3.11、Windows Python 3.11 与 3.13.7）。
+- SQLite 3.37 或更高版本（导入 SQLite 文件时）。
+- 可用且支持工具调用的模型服务；离线测试无需真实 API Key。
+- Node.js 和 Playwright 仅用于开发测试，不是工作台启动依赖。
 
 ### 安装
 
@@ -97,106 +121,119 @@ python -m pip install -e .
 
 ### 启动
 
-Windows 双击根目录的 `启动工作台.bat`，或执行：
+Windows 双击 `启动工作台.bat`，也可在项目根目录执行：
 
 ~~~powershell
 & ".\.venv\Scripts\python.exe" -m uvicorn sql_agent.web:app --host 127.0.0.1 --port 8010
 ~~~
 
-Linux：
+Linux（已激活虚拟环境）：
 
 ~~~bash
 python -m uvicorn sql_agent.web:app --host 127.0.0.1 --port 8010
 ~~~
 
-打开 [http://127.0.0.1:8010](http://127.0.0.1:8010)，保持终端中的服务运行。
+浏览器打开 **[http://127.0.0.1:8010](http://127.0.0.1:8010)**。保持服务终端运行。
 
 ### 使用流程
 
-1. 在「系统设置」添加供应商，选择接口协议，填写 API Base URL、API Key 和模型 ID；测试连接后保存。
-2. 在「数据源管理」导入自己的 CSV、XLSX 或 SQLite 文件，查看 Schema、数据画像，必要时确认字段含义、单位及聚合方式。
-3. 返回「AI 数据分析」，新建分析并选择数据源和模型，以自然语言提问，例如“这份数据有哪些表和字段？”或“按类别汇总记录数，展示分布”。
-4. 查看 SQL、查询结果和图表，继续追问或导出报告。
-5. 在「模型评估」创建数据源专属测试集，确认参考 SQL 与真实结果后运行模型对比。
+1. 在「系统设置」配置供应商、API Base URL、API Key 和支持工具调用的模型，测试并保存。
+2. 在「数据源」导入文件，预览数据、查看画像，并按需确认字段角色、单位及聚合方式。
+3. 返回分析工作区，新建会话，选择数据源和模型，输入问题，例如“有哪些表和字段？”或“按类别统计记录数并展示分布”。
+4. 在分析面板核验 SQL、真实查询结果与图表，继续追问或导出报告。
+5. 如需比较模型，在「模型评估」维护自定义测试集并确认参考结果，再发起评估。
 
-详细操作见 [本地使用指南](docs/本地使用指南.md)。
+详细步骤、数据限制与操作说明见 [本地使用指南](docs/本地使用指南.md)。
 
-## 数据源与模型
+## 数据与安全
 
-| 文件格式 | 导入限制 |
-| --- | --- |
-| CSV | 10 MiB；支持常见分隔符识别 |
-| XLSX | 10 MiB；最多 12 张工作表 |
-| SQLite（.db / .sqlite / .sqlite3） | 50 MiB；独立数据库文件，最多 32 张普通表、总计 100,000 行 |
-| ZIP | 72 MiB；由本系统生成的完整数据源备份 |
+| 文件 | 导入大小上限 |
+| --- | ---: |
+| CSV | 10 MiB |
+| XLSX | 10 MiB，最多 12 张工作表 |
+| SQLite（.db / .sqlite / .sqlite3） | 50 MiB |
+| DataLens 完整数据源备份（ZIP） | 72 MiB |
 
-每个数据源独立存储，不修改用户上传的原始文件。CSV/XLSX 的数值列会保守识别常见缺失标记；SQLite 文件须通过完整性、结构和资源限制校验。具体导入限制、归档和删除规则见使用指南。
+数据源独立存储，原始上传文件不被修改；SQLite 导入还须满足结构、完整性与资源预算校验。已有会话与其数据源绑定，切换数据源需新建会话。评估使用隔离快照，不修改业务数据库。
 
-模型配置支持按供应商分组管理多个模型。模型列表自动发现取决于供应商接口能力，也可手动录入。切换供应商地址或协议时需要重新确认密钥。本机 OpenAI 兼容网关可使用空密钥，并自动绕过系统代理。
+单条 SQL 最多 16,384 字符，SQLite 执行预算为 8 秒，结果最多 100 行、256 KiB；单轮 Agent 最多 8 次模型调用与 12 次工具调用。SQL 安全回归使用空临时数据库，不调用模型。
 
-## SQL 安全与隐私
+**使用边界：**
 
-SQL 工具在独立 MCP 进程中执行，并使用三层只读防护：
-
-1. SQL 解析白名单：只允许单条只读 SELECT 查询。
-2. SQLite authorizer：拒绝写操作、危险函数和受限元数据访问。
-3. 文件连接：使用 SQLite 只读模式打开选定数据库。
-
-单条 SQL 最大 16,384 字符，执行时间上限 8 秒，结果最多 100 行、256 KiB；Agent 单轮最多 8 次模型调用和 12 次工具调用。会话与数据源绑定，评估使用独立只读快照，运行中的数据源受租约保护。
-
-本地数据保存在 `data/`，包括导入数据库、模型配置、会话、测试集和评估报告，默认不纳入 Git。API Key 保存在本机服务端明文配置文件中，接口不会返回密钥；备份不加密。用户问题、必要历史、Schema、语义元数据及查询结果可能发送给所选模型供应商。请勿上传不允许外发的数据。
-
-应用仅面向本机使用，默认绑定 `127.0.0.1`，没有账号认证或多租户权限系统。不要直接暴露到公网或不可信局域网。只读防护不保证模型回答始终正确，重要结论应结合实际 SQL 结果核验。
+- 工作台默认仅在 `127.0.0.1` 提供服务，没有账户认证、多租户权限系统或公网部署保护，不应直接暴露到公网或不可信局域网。
+- 问题、必要历史、Schema、语义元数据及查询结果可能发送给所选模型供应商；请勿上传不允许外发的数据。
+- 本地配置、导入文件、会话与报告保存在 `data/`，默认排除于 Git。API Key 保存在服务端本机明文配置中，接口不返回密钥；备份不加密。
+- 只读执行不等于分析必然正确。重要结论应核对真实查询结果。运行中的模型调用采用协作式取消，供应商已接收的请求可能继续执行或计费。
 
 ## 命令行
 
-除 Web 工作台外，也支持直接对指定 SQLite 数据库进行分析。复制 `.env.example` 为 `.env`，填写对应模型协议的配置后执行：
+CLI 直接分析指定 SQLite 文件。复制 `.env.example` 为 `.env`，填写模型配置后运行：
 
 ~~~bash
 python -m sql_agent --database path/to/database.sqlite "Summarize the available data"
 ~~~
 
-MCP Server 通过 `SQL_AGENT_DB` 接收明确指定的数据库路径。没有配置数据库时不会自动寻找或创建业务数据。
+安装后也可使用 `sql-agent` 命令。独立 MCP Server 通过 `SQL_AGENT_DB` 接收数据库路径，不自动寻找或创建业务数据库。
 
-## 测试
+## 测试与质量保障
+
+在项目虚拟环境中运行：
 
 ~~~bash
 python -m pytest -ra
-node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
-python -m sql_agent.evaluation --guardrails-only
+node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
 ~~~
 
-浏览器测试：
+SQL 安全回归（Linux）：
+
+~~~bash
+python -m sql_agent.evaluation --guardrails-only --output "$(mktemp -d)"
+~~~
+
+SQL 安全回归（Windows PowerShell）：
+
+~~~powershell
+$reportDir = Join-Path $env:TEMP ("datalens-safety-" + [guid]::NewGuid().ToString("N"))
+python -m sql_agent.evaluation --guardrails-only --output $reportDir
+~~~
+
+浏览器及打包验证：
 
 ~~~bash
 python -m pip install playwright
 python -m playwright install chromium
+python tests/spa_navigation_smoke.py
 python tests/browser_smoke.py
 python tests/evaluation_browser_smoke.py
 python tests/sources_browser_smoke.py
+python -m pip wheel . --no-deps --wheel-dir dist
 ~~~
 
-GitHub Actions 覆盖 Python 单元与集成测试、真实 MCP 工具链、SQL 安全回归（22 项）、图表渲染、浏览器流程、Windows 启动及持久化。自动化测试使用隔离的测试数据和 Stub 模型，不消耗真实模型 API 额度；真实模型质量及延迟取决于供应商和配置。
+[GitHub Actions](https://github.com/xiaoxiao050311/SQL-Analyst-Agent/actions) 执行 Python、Node、四个浏览器场景、22 项 SQL 安全回归、Windows 启动及 Wheel 资源检查。测试使用隔离数据库、公开或合成测试数据和 Stub 模型，不需要真实模型凭据。真实模型准确率、延迟及成本取决于模型与数据集配置。
 
 ## 项目结构
 
 ~~~text
 SQL-Analyst-Agent/
 ├── src/sql_agent/
-│   ├── agent.py             # LangGraph Agent
-│   ├── web.py               # FastAPI 与 SSE
-│   ├── server.py            # MCP 工具服务
-│   ├── guardrails.py        # SQL 安全策略
-│   ├── sources.py           # 数据源生命周期
-│   ├── profiling.py         # 数据画像
-│   ├── semantic_context.py  # 字段语义上下文
-│   ├── model_catalog.py     # 模型目录
-│   ├── history.py           # 会话持久化
-│   ├── evaluation/          # 自定义评估
-│   └── static/              # Web 界面
-├── tests/                   # 自动化测试及隔离测试数据
-├── docs/                    # 使用及技术文档
-├── .github/workflows/       # 跨平台 CI
+│   ├── agent.py                # LangGraph Agent
+│   ├── web.py                  # FastAPI / SSE
+│   ├── server.py               # FastMCP 工具服务
+│   ├── guardrails.py           # SQL 安全策略
+│   ├── history.py              # SQLite 会话持久化
+│   ├── sources.py              # 数据源生命周期
+│   ├── sqlite_import.py        # SQLite 导入校验
+│   ├── profiling.py            # 数据画像
+│   ├── semantic_context.py     # 字段语义上下文
+│   ├── model_catalog.py        # 模型目录
+│   ├── openai_compat.py        # 模型协议适配
+│   ├── source_backup.py        # 数据源备份恢复
+│   ├── exports.py              # 报告和数据导出
+│   ├── evaluation/             # 测试集、评分与后台任务
+│   └── static/                 # 四页 SPA、组件与图表
+├── tests/                      # 自动化验证与测试数据
+├── docs/                       # 使用与技术文档
+├── .github/workflows/          # 跨平台 CI
 ├── .env.example
 ├── pyproject.toml
 ├── requirements.txt
@@ -205,11 +242,12 @@ SQL-Analyst-Agent/
 
 ## 文档
 
-- [本地使用指南](docs/本地使用指南.md)：配置、数据导入、分析和评估操作。
-- [系统架构说明](docs/架构说明.md)：组件职责、请求链路、存储与安全边界。
-- [数据画像与字段语义](docs/data-profiling.md)：画像指标、语义推断、持久化和 API。
-- [测试数据来源与许可](tests/fixtures/README.md)。
+- [本地使用指南](docs/本地使用指南.md)
+- [系统架构说明](docs/架构说明.md)
+- [数据画像与字段语义](docs/data-profiling.md)
+- [视觉与交互规范](DESIGN.md)
+- [测试数据来源与许可](tests/fixtures/README.md)
 
-## 许可证
+## 许可证与致谢
 
-[MIT License](LICENSE)。版权及许可声明见 LICENSE 文件。
+本项目采用 [MIT License](LICENSE)，保留原项目作者 Vineet Kumar 与本仓库贡献者的版权及许可声明。测试数据的来源和独立许可见 [测试数据说明](tests/fixtures/README.md)。

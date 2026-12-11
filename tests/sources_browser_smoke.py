@@ -1,5 +1,6 @@
 """Local file upload and source-bound conversations in real Chromium."""
 import base64
+from contextlib import ExitStack
 import io
 import json
 import os
@@ -58,22 +59,47 @@ def run():
                 if server.started:break
                 time.sleep(.05)
             assert server.started
-            with sync_playwright() as pw:
+            with sync_playwright() as pw, ExitStack() as cleanup:
                 options={'headless':True,'args':['--no-sandbox']}
                 if shutil.which('google-chrome'):options['executable_path']=shutil.which('google-chrome')
                 browser=pw.chromium.launch(**options)
+                cleanup.callback(browser.close)
                 page=browser.new_page(viewport={'width':1440,'height':900})
                 errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 url=f'http://127.0.0.1:{port}'
+                def open_source_menu():
+                    menu = page.locator('#source-actions-menu')
+                    if menu.get_attribute('open') is None:
+                        menu.locator('summary').click()
+                    expect(menu.locator('.source-action-list')).to_be_visible()
+
+                def assert_empty_analysis_home():
+                    expect(page.locator('#chat-empty')).to_be_visible()
+                    expect(page.get_by_role('heading', name='今天想分析什么？', exact=True)).to_be_visible()
+                    # The three suggested-prompt cards were intentionally removed from the UI.
+                    expect(page.locator('#analysis-suggestions')).to_have_count(0)
                 page.goto(url+'/#analysis')
+                expect(page.locator('#chat-title-btn')).to_be_hidden()
+                expect(page.locator('#topbar-source-pill')).to_have_count(0)
+                expect(page.locator('#chat-source')).to_be_disabled()
                 expect(page.locator('#chat-import-cta')).to_be_visible()
-                expect(page.locator('#analysis-suggestions')).to_be_hidden()
+                assert_empty_analysis_home()
                 expect(page.locator('#question')).to_be_disabled()
                 expect(page.locator('#send')).to_be_disabled()
                 page.goto(url+'/sources')
-                expect(page.locator('#detail-title')).to_have_text('数据详情')
+                expect(page.locator('#source-library')).to_be_visible()
+                expect(page.locator('#source-detail-pane')).to_be_hidden()
+                # Asset library is centered at desktop sizes and remains within the viewport.
+                for width,height in [(1920,1080),(1440,900),(1280,800),(390,844)]:
+                    page.set_viewport_size({'width':width,'height':height})
+                    frame=page.locator('.page-inner')
+                    assert frame.evaluate("(el)=>getComputedStyle(el).maxWidth")=='1180px'
+                    assert frame.evaluate("(el)=>{const r=el.getBoundingClientRect(),p=el.parentElement;const left=r.left-p.getBoundingClientRect().left-p.clientLeft;return Math.abs(left-(p.clientWidth-r.width-left))<=2}")
+                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+                page.set_viewport_size({'width':1440,'height':900})
                 expect(page.locator('#source-empty')).to_be_visible()
                 expect(page.locator('#source-list .source-item')).to_have_count(0)
+                page.locator('#open-import-dialog').click()
                 page.locator('#source-file').set_input_files({'name':'inventory.csv','mimeType':'text/csv','buffer':b'item,amount\nTea,4\nCoffee,7'})
                 expect(page.locator('#source-file-name')).to_have_text('inventory.csv')
                 page.locator('#source-name').fill('库存表')
@@ -85,16 +111,28 @@ def run():
                 expect(page.locator('#source-meta')).not_to_contain_text('记录数')
                 expect(page.locator('#source-preview tbody tr')).to_have_count(2)
                 expect(page.locator('#source-schema')).to_contain_text('INTEGER')
-                expect(page.locator('#source-table-list .source-table-item')).to_have_count(1)
+                expect(page.locator('#source-table option')).to_have_count(1)
                 expect(page.locator('#source-analyze')).to_have_text('使用此数据源分析 ↗')
                 expect(page.locator('#profile-fields tbody tr')).to_have_count(2)
+                page.locator('#sources-tab-semantics').click()
+                assert page.locator('#panel-semantics .profile-table-scroll').evaluate('(el)=>el.scrollWidth<=el.clientWidth+1')
                 amount_row=page.locator('#profile-fields tbody tr').filter(has_text='amount')
                 expect(amount_row.locator('.profile-status')).to_have_text('自动识别')
-                amount_row.locator('.profile-unit').fill('items')
-                amount_row.locator('.profile-aggregation').select_option('sum')
+                page.locator('#sources-tab-semantics').click()
+                amount_row.locator('.field-open').click()
+                page.locator('#field-inspector .profile-unit').fill('items')
+                page.locator('#field-inspector-close').click()
+                page.locator('#sources-tab-semantics').click()
+                amount_row.locator('.field-open').click()
+                page.locator('#field-inspector .profile-aggregation').select_option('sum')
+                page.locator('#field-inspector-close').click()
                 item_row=page.locator('#profile-fields tbody tr').filter(has_text='item')
                 expect(item_row.locator('.profile-status')).to_have_text('待确认')
-                item_row.locator('.profile-unit').fill('category')
+                page.locator('#sources-tab-semantics').click()
+                item_row.locator('.field-open').click()
+                expect(page.locator('#field-inspector .profile-aggregation')).to_be_disabled()
+                page.locator('#field-inspector .profile-unit').fill('category')
+                page.locator('#field-inspector-close').click()
                 expect(item_row.locator('.profile-confirm')).to_be_enabled()
                 expect(page.locator('#profile-save')).to_be_enabled()
                 page.locator('#profile-save').click()
@@ -105,6 +143,7 @@ def run():
                 expect(item_row.locator('.profile-status')).to_have_text('待确认')
                 expect(item_row.locator('.profile-unit')).to_have_value('category')
                 item_row=page.locator('#profile-fields tbody tr').filter(has_text='item')
+                page.locator('#sources-tab-semantics').click()
                 item_row.locator('.profile-confirm').click()
                 expect(item_row.locator('.profile-role')).to_have_value('text')
                 page.locator('#profile-save').click()
@@ -116,18 +155,21 @@ def run():
                     for i in range(0,len(encoded),6000):
                         print('SOURCE_DESKTOP_SCREENSHOT:'+encoded[i:i+6000])
                 expect(page.locator('#source-active-count')).to_have_text('1')
+                page.locator('#source-back').click()
+                expect(page.locator('#source-library')).to_be_visible()
+                row_menu=page.locator('.source-library-row').filter(has_text='库存表').locator('.source-row-menu')
+                row_menu.locator('summary').click()
+                expect(row_menu.get_by_role('link',name='开始分析 ↗')).to_be_visible()
+                page.keyboard.press('Escape')
                 page.locator('#source-search').fill('库存表')
                 expect(page.locator('#source-list .source-item')).to_have_count(1)
                 expect(page.locator('#source-list .source-item')).to_have_attribute('title','库存表')
                 page.locator('#source-search').fill('')
                 assert not calls
                 page.set_viewport_size({'width':390,'height':844})
-                assert not page.locator('#source-import-details').evaluate('(el)=>el.open')
+                page.wait_for_timeout(220)
+                expect(page.locator('#open-sidebar')).to_be_visible()
                 expect(page.locator('#source-list .source-item').first).to_be_visible()
-                rail = page.locator('.app-rail').bounding_box()
-                context = page.locator('.context-sidebar').bounding_box()
-                assert abs(rail['height'] - 60) < 1, rail
-                assert abs(context['width'] - 390) < 1, context
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 mobile_source = page.screenshot(type='jpeg',quality=55)
                 if os.getenv('CI'):
@@ -135,22 +177,46 @@ def run():
                     for i in range(0,len(encoded),6000):
                         print('SOURCE_MOBILE_SCREENSHOT:'+encoded[i:i+6000])
                 page.set_viewport_size({'width':1440,'height':900})
+                page.locator('#source-list .source-item[title="库存表"]').click()
+                expect(page.locator('#source-library')).to_be_hidden()
+                expect(page.locator('#panel-preview')).to_be_visible()
+                expect(page.locator('#sources-tab-preview')).to_have_attribute('aria-selected','true')
+                assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth')=='none'
                 page.locator('#source-analyze').click()
-                expect(page.locator('#chat-source option:checked')).to_have_text('库存表')
-                expect(page.locator('#analysis-suggestions')).to_be_visible()
+                expect(page.locator('#chat-source-name')).to_have_text('库存表')
+                assert_empty_analysis_home()
                 expect(page.locator('#chat-source')).to_be_enabled()
+                expect(page.locator('#chat-source-chevron')).to_be_visible()
+                page.locator('#chat-source').press('Enter')
+                expect(page.locator('#source-menu')).to_be_visible()
+                expect(page.locator('#source-menu').get_by_role('button', name='库存表', pressed=True)).to_be_visible()
+                page.keyboard.press('Escape')
+                expect(page.locator('#source-menu')).to_be_hidden()
+                expect(page.locator('#chat-source')).to_be_focused()
+                page.locator('#chat-source').click()
+                page.locator('#source-menu-schema').click()
+                expect(page.get_by_role('heading', name='表结构 · 库存表')).to_be_visible()
+                page.get_by_role('button', name='关闭表结构').click()
+                expect(page.locator('#chat-source')).to_be_focused()
                 page.locator('#question').fill('统计总量')
                 page.locator('#send').click()
                 expect(page.locator('.answer-content')).to_contain_text('总量为 11')
                 expect(page.locator('#chat-source')).to_be_disabled()
+                expect(page.locator('#chat-source-chevron')).to_be_hidden()
+                expect(page.locator('#chat-title-btn')).to_be_visible()
+                expect(page.locator('#topbar-source-pill')).to_have_count(0)
+                page.locator('#chat-title-btn').click()
+                page.locator('#topbar-session-menu').get_by_role('button', name='查看表结构').click()
+                expect(page.get_by_role('heading', name='表结构 · 库存表')).to_be_visible()
+                page.get_by_role('button', name='关闭表结构').click()
                 expect(page.locator('.session-link')).to_have_count(1)
                 page.reload()
-                expect(page.locator('#chat-source option:checked')).to_have_text('库存表')
+                expect(page.locator('#chat-source-name')).to_have_text('库存表')
                 expect(page.locator('#chat-source')).to_be_disabled()
                 page.locator('#new-session').click()
                 expect(page.locator('#chat-source')).to_be_enabled()
-                expect(page.locator('#chat-source option:checked')).to_have_text('库存表')
-                expect(page.locator('#analysis-suggestions')).to_be_visible()
+                expect(page.locator('#chat-source-name')).to_have_text('库存表')
+                assert_empty_analysis_home()
                 page.goto(url+'/sources')
                 page.locator('.source-item[title="库存表"]').click()
                 expect(page.locator('#detail-title')).to_have_text('库存表')
@@ -162,6 +228,7 @@ def run():
                 expect(persisted_item.locator('.profile-status')).to_have_text('已确认')
                 expect(persisted_item.locator('.profile-role')).to_have_value('text')
                 expect(persisted_item.locator('.profile-unit')).to_have_value('category')
+                open_source_menu()
                 page.locator('#source-archive').click()
                 expect(page.locator('#detail-state')).to_have_text('已归档')
                 expect(page.locator('#source-archived-list .source-item')).to_have_count(1)
@@ -169,28 +236,37 @@ def run():
                 expect(page.locator('#source-analyze')).to_be_hidden()
                 page.goto(url+'/#analysis')
                 expect(page.locator('.session-link')).to_have_count(1)
-                expect(page.locator('#chat-source option')).to_have_count(1)
+                expect(page.locator('#chat-source')).to_be_disabled()
                 page.locator('.session-link').first.click()
-                expect(page.locator('#chat-source option:checked')).to_contain_text('已归档')
+                expect(page.locator('#chat-source-name')).to_contain_text('已归档')
                 assert 'data_source_kind' not in calls[0]
                 assert calls[0]['semantic_context']
                 assert len(calls)==1
                 page.goto(url+'/sources')
+                page.locator('#library-archived').click()
                 page.locator('#source-archived-list .source-item').click()
                 expect(page.locator('#detail-state')).to_have_text('已归档')
+                open_source_menu()
+                page.locator('#sources-tab-manage').click()
                 page.locator('#edit-name').fill('库存表-更新')
                 page.locator('#source-edit button[type="submit"]').click()
                 expect(page.locator('#detail-title')).to_have_text('库存表-更新')
+                open_source_menu()
+                page.locator('#sources-tab-manage').click()
                 page.locator('#edit-name').fill('库存表')
                 page.locator('#source-edit button[type="submit"]').click()
                 expect(page.locator('#detail-title')).to_have_text('库存表')
+                open_source_menu()
                 page.locator('#source-archive').click()
                 expect(page.locator('#detail-state')).to_have_text('可使用')
+                page.locator('#source-back').click()
+                page.locator('#library-active').click()
                 expect(page.locator('#source-list .source-item[title="库存表"]')).to_be_visible()
                 expect(page.locator('#source-archived-list .source-item')).to_have_count(0)
                 # Import an attributed, non-e-commerce public dataset to validate generic schema handling.
                 bike_fixture = Path(__file__).parent / 'fixtures' / 'uci_bike_sharing_hour_sample.csv'
                 page.goto(url+'/sources')
+                page.locator('#open-import-dialog').click()
                 page.locator('#source-file').set_input_files(str(bike_fixture))
                 expect(page.locator('#source-file-name')).to_have_text('uci_bike_sharing_hour_sample.csv')
                 page.locator('#source-name').fill('Capital Bikeshare')
@@ -205,10 +281,18 @@ def run():
                 expect(date_row.locator('.profile-status')).to_have_text('待确认')
                 expect(count_row.locator('.profile-status')).to_have_text('待确认')
                 expect(index_row.locator('.profile-status')).to_have_text('待确认')
+                page.locator('#sources-tab-semantics').click()
                 date_row.locator('.profile-confirm').click()
-                count_row.locator('.profile-unit').fill('rentals')
+                page.locator('#sources-tab-semantics').click()
+                count_row.locator('.field-open').click()
+                page.locator('#field-inspector .profile-unit').fill('rentals')
+                page.locator('#field-inspector-close').click()
+                page.locator('#sources-tab-semantics').click()
                 count_row.locator('.profile-confirm').click()
-                count_row.locator('.profile-aggregation').select_option('sum')
+                page.locator('#sources-tab-semantics').click()
+                count_row.locator('.field-open').click()
+                page.locator('#field-inspector .profile-aggregation').select_option('sum')
+                page.locator('#field-inspector-close').click()
                 page.locator('#profile-save').click()
                 expect(date_row.locator('.profile-status')).to_have_text('已确认')
                 expect(date_row.locator('.profile-role')).to_have_value('time')
@@ -221,28 +305,24 @@ def run():
                 expect(index_row.locator('.profile-confirm')).to_be_enabled()
 
                 page.locator('#source-analyze').click()
-                expect(page.locator('#chat-source option:checked')).to_have_text('Capital Bikeshare')
-                expect(page.locator('#analysis-suggestions')).to_be_visible()
-                units = page.evaluate('chatState.fieldUnits')
-                assert units.get('cnt') == 'rentals', units
-                chart_title = page.evaluate("""() => {
-                    const host = document.createElement('div');
-                    host.className = 'query-charts';
-                    host.style.width = '600px';
-                    document.body.append(host);
-                    window.SalesCharts.renderCharts(host,[{
-                        status:'success',truncated:false,columns:['dteday','cnt'],
-                        rows:[['2011-01-01',100],['2011-01-02',200]]
-                    }],true,null,chatState.fieldUnits);
-                    const title = host.querySelector('.query-chart-title')?.textContent || '';
-                    host.remove();
-                    return title;
-                }""")
-                assert 'cnt（rentals）' in chart_title, chart_title
+                expect(page.locator('#chat-source-name')).to_have_text('Capital Bikeshare')
+                expect(page.locator('#topbar-source-pill')).to_have_count(0)
+                page.locator('#chat-source').click()
+                page.locator('#source-menu').get_by_role('button', name='库存表').click()
+                expect(page.locator('#chat-source-name')).to_have_text('库存表')
+                expect(page.locator('#source-menu')).to_be_hidden()
+                page.locator('#chat-source').click()
+                page.locator('#source-menu').get_by_role('button', name='Capital Bikeshare').click()
+                expect(page.locator('#chat-source-name')).to_have_text('Capital Bikeshare')
+                assert_empty_analysis_home()
                 page.locator('#question').fill('统计总租赁量')
                 page.locator('#send').click()
                 expect(page.locator('.answer-content')).to_contain_text('总租赁量为')
-                expect(page.locator('.raw-result-details')).not_to_have_attribute('open','')
+                expect(page.locator('.raw-result-details')).to_have_count(0)
+                page.locator('.evidence-bar').get_by_role('button', name='数据结果').click()
+                expect(page.locator('#inspector-panel')).to_be_visible()
+                expect(page.locator('#inspector-panel')).to_contain_text('total')
+                page.locator('#inspector-close').click()
                 expect(page.locator('#chat-source')).to_be_disabled()
                 assert 'data_source_kind' not in calls[1]
                 assert calls[1]['semantic_context']
@@ -276,6 +356,7 @@ def run():
                 summary.append(['events',3])
                 workbook_buffer=io.BytesIO()
                 workbook.save(workbook_buffer)
+                page.locator('#open-import-dialog').click()
                 page.locator('#source-file').set_input_files({
                     'name':'quality.xlsx',
                     'mimeType':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -284,43 +365,87 @@ def run():
                 page.locator('#source-name').fill('质量数据')
                 page.locator('#source-upload-button').click()
                 expect(page.locator('#detail-title')).to_have_text('质量数据')
-                expect(page.locator('#source-table-list .source-table-item')).to_have_count(2)
-                event_table=page.locator('#source-table-list .source-table-item').filter(has_text='Event_Log')
-                event_table.click()
+                expect(page.locator('#source-table option')).to_have_count(2)
+                table_picker = page.locator('.dl-select').filter(has=page.locator('#source-table')).locator('.dl-select-trigger')
+                table_picker.click()
+                page.get_by_role('option',name='Event_Log',exact=True).click()
+                expect(page.locator('#source-table')).to_have_value('Event_Log')
+                expect(page.locator('#panel-preview')).to_have_attribute('aria-busy','false')
+                expect(page.locator('#panel-semantics')).to_have_attribute('aria-busy','false')
                 expect(page.locator('#profile-fields tbody tr')).to_have_count(3)
                 amount_row=page.locator('#profile-fields tbody tr').filter(has_text='amount')
                 expect(amount_row.locator('.profile-non-null')).to_have_text('2')
                 expect(amount_row.locator('.profile-null-count > span')).to_have_text('1')
                 expect(amount_row.locator('.profile-null-count .profile-subvalue')).to_have_text('33.3% 缺失率')
+                page.locator('#sources-tab-profile').click()
+                expect(page.locator('#quality-fields tbody tr').filter(has_text='amount')).to_contain_text('33.3% 缺失率')
+                page.locator('#sources-tab-semantics').click()
                 record_row=page.locator('#profile-fields tbody tr').filter(has_text='record_id')
                 expect(record_row.locator('.profile-original-name')).to_have_text('原始名：record id')
                 segment_row=page.locator('#profile-fields tbody tr').filter(has_text='segment')
                 expect(segment_row.locator('.profile-status')).to_have_text('待确认')
+                page.locator('#sources-tab-semantics').click()
                 segment_row.locator('.profile-role').select_option('dimension')
                 expect(segment_row.locator('.profile-status')).to_have_text('待保存')
                 expect(page.locator('#profile-pending')).not_to_contain_text('1 个待确认')
                 expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
                 expect(page.locator('#profile-save')).to_have_text('保存 1 项修改')
-                dialogs=[]
-                def dismiss_beforeunload(dialog):
-                    dialogs.append(dialog.type)
+                # Returning to the library or switching sources must not silently discard drafts.
+                page.locator('#source-back').click()
+                confirm=page.locator('dialog[open]')
+                expect(confirm).to_contain_text('放弃未保存的语义修改')
+                confirm.get_by_role('button',name='取消',exact=True).click()
+                expect(page.locator('#source-detail-pane')).to_be_visible()
+                expect(segment_row.locator('.profile-status')).to_have_text('待保存')
+                current_source=page.locator('#source-switch').input_value()
+                page.locator('#source-switch').select_option(label='库存表')
+                confirm=page.locator('dialog[open]')
+                expect(confirm).to_contain_text('放弃未保存的语义修改')
+                confirm.get_by_role('button',name='取消',exact=True).click()
+                expect(page.locator('#source-switch')).to_have_value(current_source)
+                expect(segment_row.locator('.profile-role')).to_have_value('dimension')
+                expect(page.locator('#profile-save')).to_be_enabled()
+                native_dialogs=[]
+                def dismiss_native_dialog(dialog):
+                    native_dialogs.append(dialog.type)
                     dialog.dismiss()
-                page.once('dialog',dismiss_beforeunload)
+                page.on('dialog',dismiss_native_dialog)
                 page.locator('#source-analyze').click()
+                leave_confirm=page.locator('dialog[open]')
+                expect(leave_confirm).to_contain_text('当前数据源有未保存的字段语义修改')
+                leave_confirm.get_by_role('button',name='取消',exact=True).click()
                 expect(page).to_have_url(url+'/sources')
-                assert dialogs==['beforeunload'],dialogs
-                page.locator('#source-table-list .source-table-item').filter(has_text='Summary').click()
+                expect(segment_row.locator('.profile-status')).to_have_text('待保存')
+                expect(page.locator('#profile-save')).to_be_enabled()
+                assert native_dialogs==[],native_dialogs
+                page.locator('#source-table').select_option('Summary')
                 expect(page.locator('#table-row-count')).to_contain_text('1 行 · 2 列')
                 expect(page.locator('#source-preview tbody tr')).to_have_count(1)
                 expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
                 expect(page.locator('#profile-save')).to_have_text('保存 1 项修改')
-                page.locator('#source-table-list .source-table-item').filter(has_text='Event_Log').click()
+                expect(page.locator('#profile-save')).to_be_enabled()
+                # Profile errors must preserve drafts but prevent saving against an unloaded table.
+                profile_route='**/api/sources/*/profile'
+                page.route(profile_route, lambda route: route.abort())
+                page.locator('#source-refresh').click()
+                expect(page.locator('#profile-summary')).to_have_text('数据画像读取失败')
+                expect(page.locator('#profile-save')).to_be_disabled()
+                expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
+                expect(page.locator('#source-table')).to_have_value('Summary')
+                page.unroute(profile_route)
+                page.locator('#source-refresh').click()
+                expect(page.locator('#profile-save')).to_be_enabled()
+                expect(page.locator('#source-table')).to_have_value('Summary')
+                expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
+                page.locator('#source-table').select_option('Event_Log')
                 segment_row=page.locator('#profile-fields tbody tr').filter(has_text='segment')
                 expect(segment_row.locator('.profile-role')).to_have_value('dimension')
                 expect(segment_row.locator('.profile-status')).to_have_text('待保存')
+                page.locator('#sources-tab-semantics').click()
                 page.locator('#profile-save').click()
                 expect(page.locator('#source-message')).to_contain_text('字段语义已保存')
                 expect(page.locator('#profile-save')).to_have_text('保存字段设置')
+                expect(page.locator('#profile-save')).to_have_attribute('aria-busy','false')
                 expect(page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.profile-status')).to_have_text('已确认')
                 page.reload()
                 page.locator('.source-item[title="质量数据"]').click()
@@ -331,18 +456,21 @@ def run():
                 sqlite_path = Path(tmp) / 'relational.db'
                 with closing(sqlite3.connect(sqlite_path)) as db, db:
                     db.executescript('CREATE TABLE parent(id INTEGER PRIMARY KEY); CREATE TABLE child(id INTEGER PRIMARY KEY,parent_id INTEGER REFERENCES parent(id),amount REAL); INSERT INTO parent VALUES(1); INSERT INTO child VALUES(1,1,12.5);')
+                page.locator('#open-import-dialog').click()
                 page.locator('#source-file').set_input_files(str(sqlite_path))
                 page.locator('#source-name').fill('SQLite 关联数据')
                 page.locator('#source-upload-button').click()
                 expect(page.locator('#detail-title')).to_have_text('SQLite 关联数据')
                 expect(page.locator('#source-meta')).to_contain_text('SQLite')
-                expect(page.locator('#source-table-list .source-table-item')).to_have_count(2)
-                page.locator('#source-table-list .source-table-item').filter(has_text='child').click()
+                expect(page.locator('#source-table option')).to_have_count(2)
+                page.locator('#source-table').select_option('child')
                 expect(page.locator('#source-schema')).to_contain_text('PK')
                 expect(page.locator('#source-preview tbody tr')).to_have_count(1)
                 page.locator('#source-analyze').click()
-                expect(page.locator('#chat-source option:checked')).to_have_text('SQLite 关联数据')
+                expect(page.locator('#chat-source-name')).to_have_text('SQLite 关联数据')
                 page.goto(url+'/evaluation')
+                page.locator('#eval-new').click()
+                assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth')=='1180px'
                 page.locator('#eval-source-switch').click()
                 expect(page.locator('#eval-source-menu')).to_contain_text('SQLite 关联数据')
                 # E7: delete only the managed inventory source; retained conversation and test set remain readable.
@@ -356,6 +484,7 @@ def run():
                 page.goto(url+'/sources')
                 page.locator('.source-item[title="库存表"]').click()
                 expect(page.locator('#detail-title')).to_have_text('库存表')
+                open_source_menu()
                 page.locator('#source-delete').click()
                 expect(page.locator('#source-delete-dialog')).to_be_visible()
                 expect(page.locator('#source-delete-summary')).to_contain_text('关联会话')
@@ -364,6 +493,7 @@ def run():
                 page.locator('#source-delete-cancel').click()
                 expect(page.locator('#source-delete-dialog')).to_be_hidden()
                 expect(page.locator('.source-item[title="库存表"]')).to_have_count(1)
+                open_source_menu()
                 page.locator('#source-delete').click()
                 expect(page.locator('#source-delete-confirm')).to_be_enabled()
                 page.locator('#source-delete-confirm').click()
@@ -372,10 +502,11 @@ def run():
                 expect(page.locator('#source-message')).to_contain_text('已永久删除')
                 page.goto(url+'/#analysis')
                 page.locator('.session-link').filter(has_text='统计总量').click()
-                expect(page.locator('#chat-source option:checked')).to_contain_text('已永久删除')
+                expect(page.locator('#chat-source-name')).to_contain_text('已永久删除')
                 expect(page.locator('.answer-content')).to_contain_text('总量为 11')
                 expect(page.locator('#question')).to_be_disabled()
                 page.goto(url+'/evaluation')
+                page.locator('#eval-new').click()
                 page.locator('#eval-source-switch').click()
                 page.locator('#eval-source-menu button').filter(has_text='库存表（已永久删除）').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('原数据源已永久删除')
@@ -386,6 +517,7 @@ def run():
                 page.goto(url+'/sources')
                 page.locator('.source-item[title="质量数据"]').click()
                 expect(page.locator('#detail-title')).to_have_text('质量数据')
+                open_source_menu()
                 page.locator('#source-export').click()
                 expect(page.locator('#source-export-dialog')).to_be_visible()
                 with page.expect_download() as raw_info:
@@ -394,6 +526,7 @@ def run():
                 assert raw.suggested_filename.endswith('.db')
                 assert Path(raw.path()).read_bytes()[:16] == b'SQLite format 3\x00'
                 expect(page.locator('#source-export-dialog')).to_be_hidden()
+                open_source_menu()
                 page.locator('#source-export').click()
                 with page.expect_download() as backup_info:
                     page.locator('#source-export-zip').click()
@@ -402,6 +535,7 @@ def run():
                 backup_path=root/'portable.zip'
                 backup.save_as(backup_path)
                 expect(page.locator('#source-export-dialog')).to_be_hidden()
+                page.locator('#open-import-dialog').click()
                 page.locator('#source-file').set_input_files(str(backup_path))
                 expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
                 page.locator('#source-name').fill('恢复质量数据')
@@ -410,8 +544,9 @@ def run():
                 expect(page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.profile-status')).to_have_text('已确认')
                 expect(page.locator('.source-item[title="质量数据"]')).to_have_count(1)
                 page.locator('#source-analyze').click()
-                expect(page.locator('#chat-source option:checked')).to_have_text('恢复质量数据')
+                expect(page.locator('#chat-source-name')).to_have_text('恢复质量数据')
                 page.goto(url+'/evaluation')
+                page.locator('#eval-new').click()
                 page.locator('#eval-source-switch').click()
                 expect(page.locator('#eval-source-menu')).to_contain_text('恢复质量数据')
                 # E9: archive preserves access to existing test sets without enabling a run.
@@ -424,6 +559,7 @@ def run():
                 assert created.ok,created.text()
                 assert page.request.put(url+'/api/sources/'+recovered_id,data={'archived':True}).ok
                 page.reload()
+                page.locator('#eval-new').click()
                 page.locator('#eval-source-switch').click()
                 page.locator('#eval-source-menu button').filter(has_text='恢复质量数据（已归档）').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('数据源已归档')
@@ -434,6 +570,7 @@ def run():
                 expect(page.locator('#eval-dataset-delete')).to_be_enabled()
                 assert page.request.put(url+'/api/sources/'+recovered_id,data={'archived':False}).ok
                 page.reload()
+                page.locator('#eval-new').click()
                 page.locator('#eval-source-switch').click()
                 page.locator('#eval-source-menu button').filter(has_text='恢复质量数据').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('恢复质量数据')
@@ -465,7 +602,9 @@ def run():
 
                 for width,height in [(1440,900),(390,844),(320,568)]:
                     page.set_viewport_size({'width':width,'height':height})
+                    open_source_menu()
                     page.locator('#source-delete').click()
+                    assert page.locator('#source-actions-menu').get_attribute('open') is None
                     check_dialog('#source-delete-dialog',['#source-delete-confirm','#source-delete-cancel'])
                     expect(page.locator('#source-delete-cancel')).to_be_focused()
                     page.locator('#source-delete-dialog').evaluate('(d)=>d.scrollTop=0')
@@ -474,10 +613,13 @@ def run():
                     expect(page.locator('#source-delete-confirm')).to_be_focused()
                     page.keyboard.press('Escape')
                     expect(page.locator('#source-delete-dialog')).to_be_hidden()
-                    expect(page.locator('#source-delete')).to_be_focused()
+                    expect(page.locator('#source-actions-menu > summary')).to_be_focused()
                     assert page.request.get(url+'/api/sources/'+recovered_id).ok
 
+                    open_source_menu()
+
                     page.locator('#source-export').click()
+                    assert page.locator('#source-actions-menu').get_attribute('open') is None
                     check_dialog('#source-export-dialog',['#source-export-db','#source-export-zip','#source-export-cancel'])
                     expect(page.locator('#source-export-db')).to_be_focused()
                     page.locator('#source-export-dialog').evaluate('(d)=>d.scrollTop=0')
@@ -486,49 +628,53 @@ def run():
                     expect(page.locator('#source-export-zip')).to_be_focused()
                     page.keyboard.press('Escape')
                     expect(page.locator('#source-export-dialog')).to_be_hidden()
-                    expect(page.locator('#source-export')).to_be_focused()
+                    expect(page.locator('#source-actions-menu > summary')).to_be_focused()
 
                 # A pending semantic edit must never silently enter a complete backup.
                 page.set_viewport_size({'width':1440,'height':900})
                 segment=page.locator('#profile-fields tbody tr').filter(has_text='segment')
-                segment.locator('.profile-unit').fill('test-unit')
+                page.locator('#sources-tab-semantics').click()
+                segment.locator('.field-open').click()
+                page.locator('#field-inspector .profile-unit').fill('test-unit')
+                page.locator('#field-inspector-close').click()
                 expect(page.locator('#profile-save')).to_be_enabled()
+                open_source_menu()
                 page.locator('#source-export').click()
+                assert page.locator('#source-actions-menu').get_attribute('open') is None
+                expect(page.locator('#source-export-dialog')).to_be_visible()
                 page.locator('#source-export-zip').click()
                 expect(page.locator('#source-export-error')).to_contain_text('请先保存字段语义修改')
                 expect(page.locator('#source-export-dialog')).to_be_visible()
                 page.keyboard.press('Escape')
+                expect(page.locator('#source-export-dialog')).to_be_hidden()
+                expect(page.locator('#source-actions-menu > summary')).to_be_focused()
+                assert page.locator('#source-actions-menu').get_attribute('open') is None
                 page.locator('#profile-save').click()
                 expect(page.locator('#profile-save')).to_be_disabled()
 
                 # Invalid backup recovery keeps the current data and selection intact.
                 count=len(page.request.get(url+'/api/sources').json())
-                if not page.locator('#source-import-details').evaluate('(el)=>el.open'):
-                    page.locator('#source-import-details summary').click()
+                page.locator('#open-import-dialog').click()
                 page.locator('#source-file').set_input_files({'name':'invalid.zip','mimeType':'application/zip','buffer':b'not a backup'})
                 expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
                 expect(page.locator('#source-name')).to_have_attribute('placeholder','默认使用备份中的名称')
                 page.locator('#source-upload-button').click()
-                expect(page.locator('#source-message')).to_contain_text('恢复失败')
+                expect(page.locator('#source-import-error')).to_contain_text('恢复失败')
+                page.locator('#source-import-cancel').click()
                 expect(page.locator('#detail-title')).to_have_text('恢复质量数据')
                 assert len(page.request.get(url+'/api/sources').json())==count
+                page.set_viewport_size({'width':390,'height':844})
+                page.wait_for_timeout(220)
+                page.locator('#open-import-dialog').click()
                 page.locator('#source-file').set_input_files(str(backup_path))
                 expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
-                expect(page.locator('#source-message')).to_be_hidden()
-                page.set_viewport_size({'width':390,'height':844})
-                # Let the responsive layout settle before scrolling nested sidebar content.
-                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-                if not page.locator('#source-import-details').evaluate('(el)=>el.open'):
-                    page.locator('#source-import-details summary').click()
-                page.locator('#source-upload-button').evaluate(
-                    "(el) => el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})"
-                )
-                page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+                expect(page.locator('#source-import-error')).to_be_hidden()
                 expect(page.locator('#source-upload-button')).to_be_in_viewport()
                 capture_dialog('E9_RESTORE_390')
+                page.locator('#source-import-cancel').click()
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
                 assert not errors,errors
-                browser.close()
+                page.remove_listener('dialog',dismiss_native_dialog)
                 print('Data source browser smoke: CSV/XLSX import, multi-sheet preview, field quality, semantic drafts and source binding passed')
         finally:
             server.should_exit=True

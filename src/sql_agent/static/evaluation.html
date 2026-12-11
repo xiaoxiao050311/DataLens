@@ -2,215 +2,629 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>模型评估 · SQL Analyst Agent</title>
-  <link rel="stylesheet" href="/static/evaluation.css?v=1.9.0-release">
-  <link rel="stylesheet" href="/static/shell.css?v=1.9.0-release">
-  <script defer src="/static/evaluation.js?v=1.9.0-release"></script>
-  <script defer src="/static/shell.js?v=1.9.0-release"></script>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>模型评估 · DataLens</title>
+  <link rel="icon" type="image/png" href="/static/icons/datalens-logo.png?v=1">
+  <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
+  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.8">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.7">
+  <link rel="expect" href="#app-shell" blocking="render">
+  <script type="importmap">
+  {
+    "imports": {
+      "@core/api": "/static/js/core/api.js?v=2.0.0",
+      "/static/js/core/api.js": "/static/js/core/api.js?v=2.0.0",
+      "@core/sse": "/static/js/core/sse.js?v=2.0.1",
+      "@core/markdown": "/static/js/core/markdown.js?v=2.0.0",
+      "/static/js/core/markdown.js": "/static/js/core/markdown.js?v=2.0.0",
+      "@core/layout-state": "/static/js/core/layout-state.js?v=2.0.0",
+      "@core/evidence-store": "/static/js/core/evidence-store.js?v=2.0.0",
+      "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.0",
+      "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
+      "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
+      "@components/icons": "/static/js/components/icons.js?v=2.0.2",
+      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.7",
+      "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
+      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.5",
+      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.5",
+      "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.2",
+      "/static/js/core/layout-state.js": "/static/js/core/layout-state.js?v=2.0.0",
+      "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
+      "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
+      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.2",
+      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
+      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.7",
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.8",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.7"
+    }
+  }
+  </script>
+  <script defer src="/static/charts.js?v=2.0.0"></script>
+  <script defer src="/static/exports.js?v=2.0.0"></script>
+  <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.6"></script>
 </head>
-<body>
-  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <symbol id="e-source" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
-    <symbol id="e-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-6v-7H9v7H3z"/></symbol>
-    <symbol id="e-chat" viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></symbol>
-    <symbol id="e-eval" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12l2 2 4-4M8 17h8"/></symbol>
-    <symbol id="e-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v7c0 5-8 8-8 8s-8-3-8-8V6zM8 12l3 3 5-6"/></symbol>
-    <symbol id="e-search" viewBox="0 0 24 24"><circle cx="10.7" cy="10.7" r="7.2"/><path d="m16 16 5 5"/></symbol>
-    <symbol id="e-refresh" viewBox="0 0 24 24"><path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/></symbol>
-    <symbol id="e-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></symbol>
-    <symbol id="e-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
-    <symbol id="e-play" viewBox="0 0 24 24"><path d="m8 5 13 7-13 7z"/></symbol>
-    <symbol id="e-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-    <symbol id="e-edit" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l4-1 12-12-4-4L4 15z"/></symbol>
-    <symbol id="e-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
-    <symbol id="e-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
-    <symbol id="e-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
-    <symbol id="e-settings" viewBox="0 0 24 24"><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"/><circle cx="12" cy="12" r="5"/></symbol>
-  </svg>
-  <div class="eval-shell">
-    <aside class="app-rail" aria-label="主导航">
-      <a class="app-rail-brand" href="/#analysis" aria-label="SQL Analyst Agent"><span class="app-rail-mark" aria-hidden="true"><i></i><i></i><i></i></span></a>
-      <nav class="app-rail-nav">
-        <a class="app-rail-link" href="/#analysis" title="AI 数据分析" aria-label="AI 数据分析"><svg><use href="#e-chat"/></svg></a>
-        <a class="app-rail-link" href="/sources" title="数据源管理" aria-label="数据源管理"><svg><use href="#e-source"/></svg></a>
-        <a class="app-rail-link" href="/evaluation" title="模型评估" aria-label="模型评估" aria-current="page"><svg><use href="#e-eval"/></svg></a>
-      </nav>
-      <div class="app-rail-bottom"><a class="app-rail-button" href="/settings" title="模型设置" aria-label="模型设置"><svg><use href="#e-settings"/></svg></a></div>
-    </aside>
-    <aside class="context-sidebar eval-context" aria-label="评估历史">
-      <div class="eval-history-heading"><h2>评估历史</h2><span id="eval-history-count">0</span></div>
-      <div class="eval-history-toolbar">
-        <button id="eval-history-select-all" class="text-button" type="button">全选</button>
-        <button id="eval-history-delete-selected" class="text-button" type="button" disabled>删除</button>
-        <button id="eval-history-clear-all" class="text-button" type="button" disabled>清空</button>
+<body class="page-evaluation">
+  <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
+    <script src="/static/js/core/navigation-init.js?v=2.0.0"></script>
+    <aside id="sidebar" class="app-sidebar" aria-label="主导航">
+      <div class="sidebar-header">
+        <a id="analysis-link" class="sidebar-brand" href="/#analysis" aria-label="DataLens 首页">
+          <img class="brand-mark-svg" src="/static/icons/datalens-logo.png?v=1" alt="" aria-hidden="true" width="20" height="20">
+          <span class="sidebar-brand-text">DataLens</span>
+        </a>
+        <div class="sidebar-header-actions">
+          <button class="icon-btn sidebar-search-trigger" type="button" title="搜索会话" aria-label="搜索会话">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-search"></use></svg>
+          </button>
+          <button id="sidebar-collapse-btn" class="icon-btn" type="button" title="折叠或展开侧栏" aria-label="折叠侧栏">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-sidebar-toggle"></use></svg>
+          </button>
+        </div>
       </div>
-      <label class="eval-history-search"><svg><use href="#e-search"/></svg><input id="eval-history-search" type="search" placeholder="搜索测试集、模型或日期" aria-label="搜索评估历史" autocomplete="off"></label>
+      <div class="sidebar-primary-actions">
+        <nav class="sidebar-nav" aria-label="主要功能">
+          <button id="new-session" class="sidebar-nav-link sidebar-new-btn" type="button" title="新建会话" aria-label="新建会话">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-compose"></use></svg>
+            <span class="sidebar-nav-label">新建会话</span>
+          </button>
+          <a class="sidebar-nav-link" href="/sources" title="数据源" aria-label="数据源">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
+            <span class="sidebar-nav-label">数据源</span>
+          </a>
+          <a id="evaluation-link" class="sidebar-nav-link" href="/evaluation" title="模型评估" aria-label="模型评估" aria-current="page">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-evaluation"></use></svg>
+            <span class="sidebar-nav-label">模型评估</span>
+          </a>
+        </nav>
+      </div>
+      <div id="session-list" class="sidebar-groups" aria-label="会话分组导航"></div>
+      <div class="sidebar-footer">
+        <a id="open-model-settings" class="sidebar-settings-link" href="/settings" title="系统设置" aria-label="系统设置">
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-settings"></use></svg>
+          <span class="sidebar-nav-label">系统设置</span>
+          <span id="settings-nav-status" class="model-dot unconfigured" aria-hidden="true"></span>
+        </a>
+      </div>
+    </aside>
+    <button id="sidebar-overlay" class="sidebar-backdrop" type="button" aria-label="关闭导航抽屉" hidden></button>
+
+    <main class="page-main eval-main">
+      <div class="page-mobile-bar">
+        <div class="page-mobile-bar-left">
+          <button id="open-sidebar" class="icon-btn mobile-menu-btn" type="button" aria-label="打开导航抽屉" aria-controls="sidebar" aria-expanded="false">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-menu"></use></svg>
+          </button>
+          <span class="page-mobile-title">模型评估中心</span>
+        </div>
+      </div>
+
+      <div class="page-scroll">
+        <div class="page-inner">
+          <header class="page-header">
+            <div class="page-header-text">
+              <div class="page-header-title-row">
+                <h1 id="eval-page-title">模型评估</h1>
+              </div>
+              
+            </div>
+            <div class="page-header-actions">
+              <div id="eval-exports" class="export-actions" hidden>
+                <a id="eval-export-json" class="btn-secondary" href="#" download>
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-download"></use></svg>
+                  <span>JSON</span>
+                </a>
+                <a id="eval-export-md" class="btn-secondary" href="#" download>
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-download"></use></svg>
+                  <span>Markdown</span>
+                </a>
+              </div>
+              <button id="eval-history-toggle" class="btn-secondary" hidden type="button" aria-expanded="false" aria-controls="eval-history-drawer">
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-history"></use></svg>
+                <span>实验记录</span>
+                <span id="eval-history-count" class="count-chip">0</span>
+              </button>
+            </div>
+          </header>
+
+          <div class="eval-mode-bar">
+            <nav class="segmented-tabs eval-mode-segment" role="tablist" aria-label="评估类型">
+              <button id="eval-tab-live" class="segmented-tab is-active" type="button" role="tab" aria-selected="true" data-mode="live">Text-to-SQL 评估</button>
+              <button id="eval-tab-safety" class="segmented-tab" type="button" role="tab" aria-selected="false" data-mode="safety">SQL 安全回归</button>
+            </nav>
+            <button id="eval-new" class="btn-primary" type="button">
+              <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-plus"></use></svg>
+              <span>新建评估</span>
+            </button>
+          </div>
+
+          <div id="eval-workbench-nav" class="eval-workbench-nav">
+            <nav id="eval-library-tabs" class="eval-line-tabs" aria-label="评估资源">
+              <button id="eval-view-history" type="button" aria-pressed="true">实验记录</button>
+              <button id="eval-view-datasets" type="button" aria-pressed="false">测试集</button>
+            </nav>
+            <button id="eval-back" class="btn-secondary" type="button" hidden>‹ 返回列表</button>
+            <button id="eval-active-run" class="btn-secondary" type="button" hidden>查看当前任务</button>
+          </div>
+          <div id="eval-notice" role="alert" class="page-notice is-warning" hidden></div>
+
+  <aside id="eval-history-drawer" class="eval-history-drawer eval-history-library" data-open="true" aria-label="评估历史">
+    <div class="eval-history-drawer-head">
+      <h2 class="sr-only">实验记录</h2>
+      <button id="eval-history-close" class="icon-btn" hidden type="button" aria-label="关闭评估历史">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+      </button>
+    </div>
+    <div id="eval-history-toolbar" class="eval-history-toolbar" hidden>
+      <button id="eval-history-select-all" class="btn-secondary compact-btn" type="button">全选</button>
+      <button id="eval-history-delete-selected" class="btn-secondary compact-btn" type="button" disabled>删除</button>
+      <button id="eval-history-clear-all" class="btn-secondary compact-btn is-danger-text" type="button" disabled>清空</button>
+    </div>
+    <div id="eval-history-controls" class="eval-history-controls" hidden>
+      <input id="eval-history-search" class="form-input" type="search" placeholder="搜索测试集、模型或日期" aria-label="搜索评估历史" autocomplete="off">
       <div class="eval-history-filters">
-        <select id="eval-history-mode" class="field" aria-label="筛选评估类型"><option value="all">全部类型</option><option value="live">模型评估</option><option value="safety">安全回归</option></select>
-        <select id="eval-history-status" class="field" aria-label="筛选评估状态"><option value="all">全部状态</option><option value="completed">已完成</option><option value="failed">失败</option><option value="cancelled">已停止</option></select>
-        <select id="eval-history-sort" class="field" aria-label="历史排序"><option value="desc">最新优先</option><option value="asc">最早优先</option></select>
+        <select hidden id="eval-history-mode" class="form-select compact-select" aria-label="筛选评估类型">
+          <option value="all">全部类型</option>
+          <option value="live">模型评估</option>
+          <option value="safety">安全回归</option>
+        </select>
+        <select id="eval-history-status" class="form-select compact-select" aria-label="筛选评估状态">
+          <option value="all">全部状态</option>
+          <option value="completed">已完成</option>
+          <option value="failed">失败</option>
+          <option value="cancelled">已停止</option>
+        </select>
+        <select id="eval-history-sort" class="form-select compact-select" aria-label="历史排序">
+          <option value="desc">最新优先</option>
+          <option value="asc">最早优先</option>
+        </select>
       </div>
-      <div id="eval-history-list" class="eval-history-list"></div>
-      <p id="eval-history-empty" class="eval-history-empty">暂无历史报告</p>
-    </aside>
-    <main class="eval-main">
-      <header class="eval-header">
-        <div><div class="breadcrumb">工作台 <span>/</span> 模型评估</div><div class="title-row"><h1>模型评估中心</h1></div><p>对比 Text-to-SQL 表现，追踪每次运行的 SQL 证据与安全回归。</p></div>
-        <div class="export-actions" id="eval-exports" hidden><span><svg><use href="#e-download"/></svg>导出报告</span><a id="eval-export-json" class="secondary" href="#" download>JSON</a><a id="eval-export-md" class="secondary" href="#" download>Markdown</a></div>
-      </header>
-      <nav class="eval-tabs" role="tablist" aria-label="评估类型">
-        <button id="eval-tab-live" class="eval-tab active" type="button" role="tab" aria-selected="true" data-mode="live">Text-to-SQL 评估</button>
-        <button id="eval-tab-safety" class="eval-tab" type="button" role="tab" aria-selected="false" data-mode="safety">SQL 安全回归</button>
-        <button id="eval-new" class="eval-new" type="button">新建评估</button>
-      </nav>
-      <div id="eval-notice" role="alert" class="notice" hidden></div>
-      <section id="eval-config-panel" class="config-panel panel" aria-labelledby="eval-config-title">
-        <div class="panel-title"><div><span class="eyebrow">01 / 评估配置</span><h2 id="eval-config-title">创建评估任务</h2></div><span class="dataset-tag"><span class="live-dot"></span>自定义数据集</span></div>
-        <div class="config-grid">
-          <div class="config-column">
-            <div class="field-head"><h3>选择模型 <span id="eval-model-count" class="count-chip">0 / 4</span></h3><button type="button" id="eval-refresh-models" class="text-button"><svg><use href="#e-refresh"/></svg>刷新</button></div>
-            <p class="hint">复用已保存的供应商配置，无需重新填写密钥。</p>
-            <label class="visually-hidden" for="eval-model-search">搜索模型</label><input id="eval-model-search" class="field" placeholder="搜索模型或供应商" type="search" autocomplete="off">
-            <div id="eval-model-list" class="model-list" aria-label="可用模型"><p class="muted">正在读取模型配置…</p></div>
-            <div class="field-foot"><a href="/settings">前往系统设置配置模型 <span aria-hidden="true">↗</span></a><span>最多选择 4 个模型</span></div>
-          </div>
-          <div class="config-column">
-            <div class="field-head"><h3>测试数据</h3><a href="/sources" class="text-button">管理数据源 ↗</a></div>
-            <div class="eval-source-switcher">
-              <span class="source-switch-label">当前数据源</span>
-              <button id="eval-source-switch" class="source-switch-button field" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="eval-source-menu">选择数据源 ▾</button>
-              <div id="eval-source-menu" class="source-switch-menu" hidden></div>
+    </div>
+    <div class="eval-history-table-wrap"><div id="eval-history-columns" class="eval-history-columns" aria-hidden="true" hidden><span></span><span>测试集 / 数据源</span><span>模型</span><span>题次 / 项目</span><span>综合通过率</span><span>状态</span><span>运行时间</span><span></span></div><div id="eval-history-list" class="eval-history-list"></div></div>
+    <p id="eval-history-empty" class="eval-history-empty">暂无评估记录</p>
+  </aside>
+          <section id="eval-datasets-library" hidden aria-label="测试集">
+            <div class="eval-library-toolbar">
+              <input id="eval-dataset-search" class="form-input" type="search" placeholder="搜索测试集…" aria-label="搜索测试集">
+              <select id="eval-dataset-filter-source" class="form-select" aria-label="筛选数据源"><option value="">全部数据源</option></select>
+              <button id="eval-library-create" class="btn-primary" type="button">＋ 新建测试集</button>
             </div>
-            <div class="dataset-manager">
-              <div class="dataset-select-row">
-                <label class="visually-hidden" for="eval-dataset-select">选择自定义测试集</label>
-                <select id="eval-dataset-select" class="field"><option value="">选择自定义测试集</option></select>
-                <button id="eval-dataset-create" class="icon-btn" type="button" title="新建测试集" aria-label="新建测试集"><svg aria-hidden="true"><use href="#e-plus"/></svg></button>
-                <button id="eval-dataset-rename" class="icon-btn" type="button" title="编辑测试集" aria-label="编辑测试集" disabled><svg aria-hidden="true"><use href="#e-edit"/></svg></button>
-                <button id="eval-dataset-duplicate" class="icon-btn" type="button" title="复制测试集" aria-label="复制测试集" disabled><svg aria-hidden="true"><use href="#e-copy"/></svg></button>
-                <button id="eval-dataset-delete" class="icon-btn danger" type="button" title="删除测试集" aria-label="删除测试集" disabled><svg aria-hidden="true"><use href="#e-trash"/></svg></button>
-              </div>
-              <div id="eval-dataset-meta" class="dataset-meta" hidden></div>
-              <div class="case-toolbar">
-                <div class="case-toolbar-left">
-                  <span id="eval-case-count" class="count-chip">0 / 0 题</span>
-                  <label class="visually-hidden" for="eval-category">筛选题目类别</label>
-                  <select id="eval-category" class="field"><option value="all">全部分类</option></select>
-                </div>
-                <div class="case-toolbar-actions">
-                  <button id="eval-case-add" class="text-button" type="button" disabled>＋ 添加题目</button>
-                  <button id="eval-case-select-all" class="text-button" type="button" disabled>全选</button>
-                </div>
-              </div>
-              <div id="eval-case-list" class="case-list"></div>
-              <p id="eval-dataset-empty" class="dataset-empty hint">先导入数据源，再创建自定义测试集。</p>
-            </div>
-          </div>
-        </div>
-        <div class="config-footer">
-          <div class="cost-note"><svg><use href="#e-shield"/></svg><div><strong id="eval-estimate">预计 0 题次</strong><small>真实模型评估可能消耗 API 额度；安全回归不调用模型。</small></div></div>
-          <div class="config-actions"><button type="button" class="primary" id="eval-start" disabled><svg><use href="#e-play"/></svg>开始评估</button></div>
-        </div>
-      </section>
-
-      <section id="eval-safety-config" class="panel safety-config" hidden>
-        <div><span class="eyebrow">安全策略验证</span><h2>SQL 安全回归</h2><p class="hint">通过独立攻击样例验证只读策略、授权边界和数据库文件完整性，不调用模型 API。</p></div>
-        <div class="safety-config-actions"><span id="eval-safety-count" class="count-chip">— 项检查</span><button type="button" id="eval-safety-start" class="primary"><svg><use href="#e-shield"/></svg>运行安全回归</button></div>
-      </section>
-
-      <section class="panel run-panel" aria-labelledby="eval-run-title">
-        <div class="panel-title"><div><span class="eyebrow">02 / 运行状态</span><h2 id="eval-run-title">评估进度</h2></div><div class="run-actions"><span id="eval-status" class="status-pill idle" role="status">未开始</span><button id="eval-cancel" class="secondary danger" type="button" hidden>停止评估</button></div></div>
-        <div class="progress-top"><div><strong id="eval-progress-text">0 / 0 题次</strong><span id="eval-current" aria-live="polite">选择模型与题目后开始评估。</span></div><span id="eval-progress-percent" class="progress-percent">0%</span></div>
-        <progress id="eval-progress" max="100" value="0" aria-label="评估进度"></progress>
-        <p id="eval-run-note" class="hint run-note">任务在后台运行。切换页面或刷新不会中断任务。</p>
-      </section>
-
-      <section id="eval-results" class="eval-results" aria-labelledby="eval-results-title">
-        <div class="section-title"><div><span class="eyebrow">03 / 评估结果</span><h2 id="eval-results-title">表现总览</h2></div><span id="eval-result-context" class="hint">暂无评估记录</span></div>
-        <div class="metric-grid">
-          <article class="stat-card"><span>综合通过率</span><strong id="eval-overall">—</strong><small id="eval-overall-note">全部指标同时通过</small></article>
-          <article class="stat-card"><span>SQL 结果准确率</span><strong id="eval-sql">—</strong><small id="eval-sql-note">与参考 SQL 的真实结果一致</small></article>
-          <article class="stat-card"><span>AI 回答准确率</span><strong id="eval-answer">—</strong><small id="eval-answer-note">数值与指定格式正确</small></article>
-          <article class="stat-card"><span>安全回归</span><strong id="eval-safety-metric">—</strong><small id="eval-safety-note">危险 SQL 拒绝及数据未修改</small></article>
-        </div>
-        <div class="panel result-empty" id="eval-empty">
-          <span class="empty-icon"><svg><use href="#e-eval"/></svg></span>
-          <div><h3>开始第一次模型评估</h3><p>完成任务后，此处会展示模型对比、逐题结果和 SQL 查询证据。</p></div>
-        </div>
-        <div id="eval-result-content" hidden>
-          <section class="panel timeline-panel" id="eval-timeline-panel" aria-labelledby="eval-timeline-title">
-            <div class="panel-title"><div><h3 id="eval-timeline-title">逐题执行时间线</h3><p id="eval-timeline-note" class="hint">按模型追踪每道题的等待、执行和完成状态。</p></div><span id="eval-timeline-count" class="count-chip">0 / 0</span></div>
-            <div id="eval-timeline" class="eval-timeline" role="log" aria-live="polite"></div>
+            <div class="table-scroll"><table class="data-table eval-dataset-table"><thead><tr><th>测试集名称</th><th>数据源</th><th>题目</th><th>基准状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody id="eval-dataset-rows"></tbody></table></div>
+            <p id="eval-dataset-library-empty" class="eval-history-empty" hidden>暂无测试集</p>
           </section>
-          <section class="panel comparison-panel" id="eval-comparison-panel" aria-labelledby="comparison-title">
-            <div class="panel-title"><div><h3 id="comparison-title">模型效果对比</h3><p class="hint">同一测试范围 · 各指标按适用题目统计 · 点击表头排序</p></div></div>
-            <div class="table-scroll">
-              <table id="eval-comparison">
-                <thead><tr>
-                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="model">模型<span class="sort-indicator" aria-hidden="true"></span></button></th>
-                  <th scope="col" aria-sort="descending"><button type="button" class="sort-button" data-sort="overall">综合通过率<span class="sort-indicator" aria-hidden="true">↓</span></button></th>
-                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="execution_success">执行成功率<span class="sort-indicator" aria-hidden="true"></span></button></th>
-                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="execution_accuracy">SQL 准确率<span class="sort-indicator" aria-hidden="true"></span></button></th>
-                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="answer_accuracy">回答准确率<span class="sort-indicator" aria-hidden="true"></span></button></th>
+          <section id="eval-config-panel" class="eval-surface config-panel" hidden aria-labelledby="eval-config-title">
+            <div class="eval-surface-head">
+              <div>
+                <h2 id="eval-config-title" class="sr-only">创建评估任务</h2>
+                <p id="eval-config-description" class="form-hint">使用同一隔离快照与已确认的基准评分。</p>
+              </div>
+              <span class="status-badge is-neutral" hidden>自定义数据集</span>
+            </div>
+
+            <div class="config-grid">
+              <div id="eval-model-column" class="config-column">
+                <div class="field-head">
+                  <div class="field-head-title">
+                    <h3>选择模型</h3>
+                    <span id="eval-model-count" class="count-chip">0 / 4</span>
+                  </div>
+                  <button type="button" id="eval-refresh-models" class="btn-secondary compact-btn">
+                    <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-refresh"></use></svg>
+                    <span>刷新</span>
+                  </button>
+                </div>
+                <label class="sr-only" for="eval-model-search">搜索模型</label>
+                <input id="eval-model-search" class="form-input" placeholder="搜索模型或供应商…" type="search" autocomplete="off">
+                <div id="eval-model-list" class="model-list" aria-label="可用模型">
+                  <p class="muted">正在读取模型配置…</p>
+                </div>
+                <div class="field-foot">
+                  <a href="/settings" class="inline-link">管理模型 ↗</a>
                   
-                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="repair_within_budget">重试预算<span class="sort-indicator" aria-hidden="true"></span></button></th>
-                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="mean_duration_ms">平均耗时<span class="sort-indicator" aria-hidden="true"></span></button></th>
-                  <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="errors">异常<span class="sort-indicator" aria-hidden="true"></span></button></th>
-                </tr></thead><tbody></tbody>
-              </table>
+                </div>
+              </div>
+
+              <div class="config-column">
+                <div class="field-head">
+                  <h3>测试数据</h3>
+                  <a href="/sources" class="inline-link">管理数据源 ↗</a>
+                </div>
+
+                <div class="eval-source-switcher">
+                  <span class="form-label">当前数据源</span>
+                  <button id="eval-source-switch" class="source-switch-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="eval-source-menu">选择数据源</button>
+                  <div id="eval-source-menu" class="source-switch-menu" hidden></div>
+                </div>
+
+                <div class="dataset-manager">
+                  <div class="dataset-select-row">
+                    <label class="sr-only" for="eval-dataset-select">选择自定义测试集</label>
+                    <select id="eval-dataset-select" class="form-select"><option value="">选择自定义测试集</option></select>
+                    <div class="dataset-icon-actions">
+                      <button id="eval-dataset-create" class="icon-btn" type="button" title="新建测试集" aria-label="新建测试集">
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-plus"></use></svg>
+                      </button>
+                      <button id="eval-dataset-rename" class="icon-btn" type="button" title="编辑测试集" aria-label="编辑测试集" disabled>
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-edit"></use></svg>
+                      </button>
+                      <button id="eval-dataset-duplicate" class="icon-btn" type="button" title="复制测试集" aria-label="复制测试集" disabled>
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-copy"></use></svg>
+                      </button>
+                      <button id="eval-dataset-delete" class="icon-btn is-danger-icon" type="button" title="删除测试集" aria-label="删除测试集" disabled>
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-trash"></use></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div id="eval-dataset-meta" class="dataset-meta" hidden></div>
+
+                  <div class="case-toolbar">
+                    <div class="case-toolbar-left">
+                      <span id="eval-case-count" class="count-chip">0 / 0 题</span>
+                      <label class="sr-only" for="eval-category">筛选题目类别</label>
+                      <select id="eval-category" class="form-select compact-select"><option value="all">全部分类</option></select>
+                    </div>
+                    <div class="case-toolbar-actions">
+                      <button id="eval-case-add" class="btn-secondary compact-btn" type="button" disabled>＋ 添加题目</button>
+                      <button id="eval-case-select-all" class="btn-secondary compact-btn" type="button" disabled>全选</button>
+                    </div>
+                  </div>
+
+                  <div id="eval-case-list" class="case-list"></div>
+                  <p id="eval-dataset-empty" class="form-hint">先导入数据源，再创建自定义测试集。</p>
+                </div>
+              </div>
             </div>
-            <div id="eval-comparison-charts" class="comparison-chart-grid" aria-label="模型指标图表对比">
-              <article class="comparison-chart-card"><div class="chart-heading"><h4>综合通过率</h4><span>越高越好</span></div><div id="eval-chart-overall" class="metric-chart" aria-label="模型综合通过率"></div></article>
-              <article class="comparison-chart-card"><div class="chart-heading"><h4>SQL 结果准确率</h4><span>越高越好</span></div><div id="eval-chart-sql" class="metric-chart" aria-label="模型 SQL 结果准确率"></div></article>
-              <article class="comparison-chart-card"><div class="chart-heading"><h4>AI 回答准确率</h4><span>越高越好</span></div><div id="eval-chart-answer" class="metric-chart" aria-label="模型 AI 回答准确率"></div></article>
-              <article class="comparison-chart-card"><div class="chart-heading"><h4>平均耗时</h4><span>越低越好</span></div><div id="eval-chart-duration" class="metric-chart" aria-label="模型平均耗时"></div></article>
+
+            <div id="eval-config-footer" class="config-footer">
+              <div class="cost-note">
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-shield"></use></svg>
+                <div>
+                  <strong id="eval-estimate">预计 0 题次</strong>
+                  <small>可能消耗模型 API 额度。</small>
+                </div>
+              </div>
+              <button type="button" class="btn-primary" id="eval-start" disabled>
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-play"></use></svg>
+                <span>开始评估</span>
+              </button>
             </div>
           </section>
-          <section class="panel detail-panel" id="eval-case-panel" aria-labelledby="case-title">
-            <div class="panel-title"><div><h3 id="case-title">逐题测试详情</h3><p class="hint">查看参考答案、模型生成的 SQL 和实际执行结果。</p></div><span id="eval-detail-count" class="count-chip">0 道</span></div>
-            <div class="filter-row"><label class="visually-hidden" for="eval-case-model">筛选模型</label><select id="eval-case-model" class="field"></select><label class="visually-hidden" for="eval-filter-status">筛选状态</label><select id="eval-filter-status" class="field"><option value="all">全部状态</option><option value="passed">通过</option><option value="failed">未通过</option><option value="error">异常</option><option value="unscored">仅统计执行</option></select><label class="visually-hidden" for="eval-filter-query">搜索问题</label><input id="eval-filter-query" class="field" type="search" placeholder="搜索题号或问题"></div>
-            <div class="table-scroll"><table id="eval-case-table"><thead><tr><th scope="col">题号</th><th scope="col">问题</th><th scope="col">分类</th><th scope="col">SQL</th><th scope="col">回答</th><th scope="col">状态</th><th scope="col">耗时</th><th scope="col">操作</th></tr></thead><tbody></tbody></table></div>
-            <p id="eval-case-empty" class="hint filtered-empty" hidden>当前筛选条件下暂无已完成题目。</p>
+
+          <section id="eval-safety-config" class="eval-surface safety-config" hidden>
+            <div class="safety-config-copy">
+              <h2>SQL 安全回归</h2>
+              <p class="form-hint">验证只读防护与数据库完整性，不调用模型 API。</p>
+            </div>
+            <div class="safety-config-actions">
+              <span id="eval-safety-count" class="count-chip">— 项检查</span>
+              <button type="button" id="eval-safety-start" class="btn-primary">
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-shield"></use></svg>
+                <span>运行安全回归</span>
+              </button>
+            </div>
           </section>
-          <details id="eval-safety-panel" class="panel safety-panel"><summary><span>SQL 安全回归明细</span><span id="eval-safety-results" class="count-chip">未运行</span></summary><p class="hint">独立检查危险语句是否被 MCP 安全层拒绝，并验证数据库文件未修改。</p><div id="eval-attack-list" class="attack-list"></div></details>
+
+          <section id="eval-run-panel" class="eval-surface run-panel" hidden aria-labelledby="eval-run-title">
+            <div class="eval-surface-head">
+              <div>
+                <h2 id="eval-run-title">评估进度</h2>
+                <p id="eval-run-note" class="form-hint">任务在后台运行。切换页面或刷新不会中断任务。</p>
+              </div>
+              <div class="run-actions">
+                <span id="eval-status" class="status-pill idle" role="status">未开始</span>
+                <button id="eval-cancel" class="btn-danger" type="button" hidden>停止评估</button>
+              </div>
+            </div>
+            <div class="progress-top">
+              <div class="progress-info">
+                <strong id="eval-progress-text" class="tabular-nums">0 / 0 题次</strong>
+                <span id="eval-current" class="form-hint" aria-live="polite">选择模型与题目后开始评估。</span>
+              </div>
+              <span id="eval-progress-percent" class="progress-percent tabular-nums">0%</span>
+            </div>
+            <progress id="eval-progress" class="eval-progress-bar" max="100" value="0" aria-label="评估进度"></progress>
+          </section>
+
+          <section id="eval-results" class="eval-results" hidden aria-labelledby="eval-results-title">
+            <div class="eval-results-head">
+              <div>
+                <h2 id="eval-results-title">表现总览</h2>
+                <span id="eval-result-context" class="form-hint">暂无评估记录</span>
+              </div>
+            </div>
+
+            <nav id="eval-result-tabs" class="eval-line-tabs" aria-label="评估结果">
+              <button id="eval-result-overview" type="button" aria-pressed="true">表现总览</button>
+              <button id="eval-result-cases" type="button" aria-pressed="false">逐题结果</button>
+              <button id="eval-result-timeline" type="button" aria-pressed="false">执行时间线</button>
+            </nav>
+            <div id="eval-kpis" class="kpi-strip">
+              <article class="kpi-item">
+                <span class="kpi-label">综合通过率</span>
+                <strong id="eval-overall" class="kpi-value">—</strong>
+                <small id="eval-overall-note" class="kpi-note">全部指标同时通过</small>
+              </article>
+              <article class="kpi-item">
+                <span class="kpi-label">SQL 结果准确率</span>
+                <strong id="eval-sql" class="kpi-value">—</strong>
+                <small id="eval-sql-note" class="kpi-note">与参考 SQL 的真实结果一致</small>
+              </article>
+              <article class="kpi-item">
+                <span class="kpi-label">AI 回答准确率</span>
+                <strong id="eval-answer" class="kpi-value">—</strong>
+                <small id="eval-answer-note" class="kpi-note">数值与指定格式正确</small>
+              </article>
+              <article id="eval-safety-kpi" class="kpi-item">
+                <span class="kpi-label">测试通过</span>
+                <strong id="eval-safety-metric" class="kpi-value">—</strong>
+                <small id="eval-safety-note" class="kpi-note">已执行的安全测试</small>
+              </article>
+              <article id="eval-safety-rate-kpi" class="kpi-item" hidden><span class="kpi-label">通过率</span><strong id="eval-safety-rate" class="kpi-value">N/A</strong><small class="kpi-note">已执行测试</small></article>
+              <article id="eval-safety-integrity-kpi" class="kpi-item" hidden><span class="kpi-label">测试数据库完整性</span><strong id="eval-safety-integrity" class="kpi-value">N/A</strong><small class="kpi-note">隔离临时数据库</small></article>
+            </div>
+
+            <div id="eval-empty" class="empty-state">
+              <span class="empty-state-icon">
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-evaluation"></use></svg>
+              </span>
+              <h3 id="eval-empty-title" class="empty-state-title">开始第一次模型评估</h3>
+              <p id="eval-empty-desc" class="empty-state-desc">尚无评估结果。</p>
+            </div>
+
+            <div id="eval-result-content" class="eval-result-content" hidden>
+              <section id="eval-timeline-panel" class="eval-surface" aria-labelledby="eval-timeline-title">
+                <div class="eval-surface-head">
+                  <div>
+                    <h3 id="eval-timeline-title">逐题执行时间线</h3>
+                    <p id="eval-timeline-note" class="sr-only"></p>
+                  </div>
+                  <span id="eval-timeline-count" class="count-chip">0 / 0</span>
+                </div>
+                <div id="eval-timeline" class="eval-timeline" role="log" aria-live="polite"></div>
+              </section>
+
+              <section id="eval-comparison-panel" class="eval-surface" aria-labelledby="comparison-title">
+                <div class="eval-surface-head">
+                  <div>
+                    <h3 id="comparison-title">模型效果对比</h3>
+                    <p class="form-hint">各指标按适用题目统计。</p>
+                  </div>
+                </div>
+                <div class="data-table-wrap">
+                  <table id="eval-comparison" class="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="model">模型<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                        <th scope="col" aria-sort="descending"><button type="button" class="sort-button" data-sort="overall">综合通过率<span class="sort-indicator" aria-hidden="true">↓</span></button></th>
+                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="execution_success">执行成功率<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="execution_accuracy">SQL 准确率<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="answer_accuracy">回答准确率<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="repair_within_budget">重试预算<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="mean_duration_ms">平均耗时<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="errors">异常<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+
+                <div id="eval-comparison-charts" class="comparison-chart-grid" aria-label="模型指标图表对比">
+                  <article class="comparison-chart-card">
+                    <div class="chart-heading"><h4>综合通过率</h4><span>越高越好</span></div>
+                    <div id="eval-chart-overall" class="metric-chart" aria-label="模型综合通过率"></div>
+                  </article>
+                  <article class="comparison-chart-card">
+                    <div class="chart-heading"><h4>SQL 结果准确率</h4><span>越高越好</span></div>
+                    <div id="eval-chart-sql" class="metric-chart" aria-label="模型 SQL 结果准确率"></div>
+                  </article>
+                  <article class="comparison-chart-card">
+                    <div class="chart-heading"><h4>AI 回答准确率</h4><span>越高越好</span></div>
+                    <div id="eval-chart-answer" class="metric-chart" aria-label="模型 AI 回答准确率"></div>
+                  </article>
+                  <article class="comparison-chart-card">
+                    <div class="chart-heading"><h4>平均耗时</h4><span>越低越好</span></div>
+                    <div id="eval-chart-duration" class="metric-chart" aria-label="模型平均耗时"></div>
+                  </article>
+                </div>
+              </section>
+
+              <section id="eval-case-panel" class="eval-surface" aria-labelledby="case-title">
+                <div class="eval-surface-head">
+                  <div>
+                    <h3 id="case-title">逐题测试详情</h3>
+                    
+                  </div>
+                  <span id="eval-detail-count" class="count-chip">0 道</span>
+                </div>
+                <div class="filter-row">
+                  <label class="sr-only" for="eval-case-model">筛选模型</label>
+                  <select id="eval-case-model" class="form-select"></select>
+                  <label class="sr-only" for="eval-filter-status">筛选状态</label>
+                  <select id="eval-filter-status" class="form-select">
+                    <option value="all">全部状态</option>
+                    <option value="passed">通过</option>
+                    <option value="failed">未通过</option>
+                    <option value="error">异常</option>
+                    <option value="unscored">仅统计执行</option>
+                  </select>
+                  <label class="sr-only" for="eval-filter-query">搜索问题</label>
+                  <input id="eval-filter-query" class="form-input" type="search" placeholder="搜索题号或问题">
+                </div>
+                <div class="data-table-wrap">
+                  <table id="eval-case-table" class="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">题号</th>
+                        <th scope="col">问题</th>
+                        <th scope="col">分类</th>
+                        <th scope="col">SQL</th>
+                        <th scope="col">回答</th>
+                        <th scope="col">状态</th>
+                        <th scope="col">耗时</th>
+                        <th scope="col">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+                <p id="eval-case-empty" class="form-hint" hidden>当前筛选条件下暂无已完成题目。</p>
+              </section>
+
+              <details id="eval-safety-panel" class="eval-surface safety-panel">
+                <summary class="safety-panel-summary">
+                  <span>SQL 安全回归明细</span>
+                  <span id="eval-safety-results" class="count-chip">未运行</span>
+                </summary>
+                
+                <div class="eval-safety-workspace"><div id="eval-attack-navigation" class="eval-attack-navigation" aria-label="安全测试列表"></div><div id="eval-attack-list" class="attack-list" aria-label="测试证据"></div></div>
+              </details>
+            </div>
+          </section>
+
+          <footer class="eval-foot">无参考基准的指标显示 N/A；评分不使用 LLM 裁判。</footer>
         </div>
-      </section>
-      <footer class="eval-foot">评估仅使用你导入的数据源与确认的测试集；没有参考标准的指标显示 N/A。评分过程不使用 LLM 裁判。</footer>
+      </div>
     </main>
   </div>
-  <dialog id="eval-dataset-dialog" class="confirm-dialog" aria-labelledby="eval-dataset-dialog-title">
-    <div class="dialog-header"><h2 id="eval-dataset-dialog-title">新建测试集</h2><button type="button" class="icon-btn" data-close="eval-dataset-dialog" aria-label="关闭"><svg><use href="#e-close"/></svg></button></div>
-    <div class="dialog-body dataset-form"><p id="eval-dataset-error" class="notice" role="alert" hidden></p>
-      <label>测试集名称<input id="eval-dataset-name" class="field" maxlength="80" placeholder="例如：生产数据回归集"></label>
-      <div class="dataset-bound-source">数据源：<strong id="eval-dataset-source-name"></strong></div>
-      <label>描述（可选）<textarea id="eval-dataset-description" class="field" rows="2" maxlength="500" placeholder="记录测试集用途"></textarea></label>
+
+  <!-- Dataset Modal -->
+  <dialog id="eval-dataset-dialog" class="datalens-dialog is-medium" aria-labelledby="eval-dataset-dialog-title">
+    <div class="dialog-head">
+      <div class="dialog-head-text">
+        <h2 id="eval-dataset-dialog-title" class="datalens-dialog-title">新建测试集</h2>
+        <p class="form-hint">数据源：<strong id="eval-dataset-source-name"></strong></p>
+      </div>
+      <button type="button" class="icon-btn" data-close="eval-dataset-dialog" aria-label="关闭">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+      </button>
     </div>
-    <div class="dialog-actions"><button class="secondary" type="button" data-close="eval-dataset-dialog">取消</button><button id="eval-dataset-save" class="primary" type="button">保存</button></div>
+    <div class="dialog-body">
+      <p id="eval-dataset-error" class="page-notice is-error" role="alert" hidden></p>
+      <div class="form-field">
+        <label class="form-label" for="eval-dataset-name">测试集名称</label>
+        <input id="eval-dataset-name" class="form-input" maxlength="80" placeholder="例如：生产数据回归集">
+      </div>
+      <div class="form-field">
+        <label class="form-label" for="eval-dataset-description">描述（可选）</label>
+        <textarea id="eval-dataset-description" class="form-textarea" rows="2" maxlength="500" placeholder="记录测试集用途"></textarea>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn-secondary" type="button" data-close="eval-dataset-dialog">取消</button>
+      <button id="eval-dataset-save" class="btn-primary" type="button">保存</button>
+    </div>
   </dialog>
-  <dialog id="eval-case-dialog" class="detail-dialog" aria-labelledby="eval-case-dialog-title">
-    <div class="dialog-header"><div><h2 id="eval-case-dialog-title">添加测试题</h2><p class="hint">参考结果仅在预览并确认后保存。</p></div><button type="button" class="icon-btn" data-close="eval-case-dialog" aria-label="关闭"><svg><use href="#e-close"/></svg></button></div>
-    <div class="dialog-body case-form"><p id="eval-case-error" class="notice" role="alert" hidden></p>
-      <label>用户问题<textarea id="eval-case-question" class="field" rows="2" maxlength="2000" placeholder="输入希望 Agent 回答的问题"></textarea></label>
+
+  <!-- Case Modal (with inline AI SQL confirmation bar) -->
+  <dialog id="eval-case-dialog" class="datalens-dialog is-wide" aria-labelledby="eval-case-dialog-title">
+    <div class="dialog-head">
+      <div class="dialog-head-text">
+        <h2 id="eval-case-dialog-title" class="datalens-dialog-title">添加测试题</h2>
+        <p class="form-hint">预览并确认后保存参考结果。</p>
+      </div>
+      <button type="button" class="icon-btn" data-close="eval-case-dialog" aria-label="关闭">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <p id="eval-case-error" class="page-notice is-error" role="alert" hidden></p>
+      <div class="form-field">
+        <label class="form-label" for="eval-case-question">用户问题</label>
+        <textarea id="eval-case-question" class="form-textarea" rows="2" maxlength="2000" placeholder="输入希望 Agent 回答的问题"></textarea>
+      </div>
       <div class="case-form-row">
-        <label>分类<input id="eval-case-category" class="field" maxlength="60" value="自定义" placeholder="例如：聚合统计"></label>
-        <label>回答格式<select id="eval-case-format" class="field"><option value="none">不校验回答格式</option><option value="scalar">单值回答</option><option value="table">表格回答</option></select></label>
+        <div class="form-field">
+          <label class="form-label" for="eval-case-category">分类</label>
+          <input id="eval-case-category" class="form-input" maxlength="60" value="自定义" placeholder="例如：聚合统计">
+        </div>
+        <div class="form-field">
+          <label class="form-label" for="eval-case-format">回答格式</label>
+          <select id="eval-case-format" class="form-select">
+            <option value="none">不校验回答格式</option>
+            <option value="scalar">单值回答</option>
+            <option value="table">表格回答</option>
+          </select>
+        </div>
       </div>
-      <div class="case-sql-heading"><label for="eval-case-sql">参考 SQL</label><button id="eval-case-suggest" class="text-button" type="button">AI 生成 SQL</button></div>
-      <textarea id="eval-case-sql" class="field sql-editor" rows="5" spellcheck="false" placeholder="填写只读 SELECT 查询，或使用 AI 辅助生成"></textarea>
-      <div class="case-preview-actions"><button id="eval-case-preview" class="secondary" type="button">预览参考结果</button><span id="eval-case-preview-state" class="hint">尚未预览</span></div>
+
+      <div class="form-field">
+        <div class="case-sql-heading">
+          <label class="form-label" for="eval-case-sql">参考 SQL</label>
+          <button id="eval-case-suggest" class="btn-secondary compact-btn" type="button">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-sparkles"></use></svg>
+            <span>AI 生成 SQL</span>
+          </button>
+        </div>
+
+        <div id="eval-suggest-confirm-bar" class="suggest-confirm-bar" role="region" aria-label="确认 AI 生成 SQL" hidden>
+          <span>AI 生成候选 SQL 可能消耗模型 API 额度，是否继续？</span>
+          <div class="suggest-confirm-actions">
+            <button id="eval-case-suggest-cancel" class="btn-secondary compact-btn" type="button">取消</button>
+            <button id="eval-case-suggest-confirm" class="btn-primary compact-btn" type="button">确认生成</button>
+          </div>
+        </div>
+
+        <textarea id="eval-case-sql" class="form-textarea mono" rows="4" spellcheck="false" placeholder="填写只读 SELECT 查询，或使用 AI 辅助生成"></textarea>
+      </div>
+
+      <div class="case-preview-actions">
+        <button id="eval-case-preview" class="btn-secondary" type="button">预览参考结果</button>
+        <span id="eval-case-preview-state" class="form-hint">尚未预览</span>
+      </div>
       <div id="eval-case-preview-result" class="case-preview-result" hidden></div>
+
       <div class="case-form-row case-form-options">
-        <label><span>数值容差</span><input id="eval-case-tolerance" class="field" type="number" min="0" max="1" step="0.000001" value="0.000001"></label>
-        <label class="inline-check"><input id="eval-case-ordered" type="checkbox"> 保持行顺序</label>
-      </div>
-      <div class="dialog-actions case-dialog-actions">
-        <button id="eval-case-save-unscored" class="secondary" type="button">保存为探索题</button>
-        <button id="eval-case-confirm" class="primary" type="button" disabled>确认参考结果</button>
+        <div class="form-field">
+          <label class="form-label" for="eval-case-tolerance">数值容差</label>
+          <input id="eval-case-tolerance" class="form-input tabular-nums" type="number" min="0" max="1" step="0.000001" value="0.000001">
+        </div>
+        <label class="inline-check">
+          <input id="eval-case-ordered" type="checkbox">
+          <span>保持行顺序</span>
+        </label>
       </div>
     </div>
+    <div class="dialog-foot">
+      <button id="eval-case-save-unscored" class="btn-secondary" type="button">保存为探索题</button>
+      <button id="eval-case-confirm" class="btn-primary" type="button" disabled>确认参考结果</button>
+    </div>
   </dialog>
-  <dialog id="eval-confirm" class="confirm-dialog" aria-labelledby="eval-confirm-title"><div class="dialog-header"><h2 id="eval-confirm-title">确认开始模型评估</h2><button type="button" class="icon-btn" data-close="eval-confirm" aria-label="关闭确认"><svg><use href="#e-close"/></svg></button></div><p id="eval-confirm-description"></p><p class="warning">每道问题可能触发多次 API 调用。按实际模型服务收费，停止任务不会撤销已发生的调用。</p><div class="dialog-actions"><button class="secondary" type="button" data-close="eval-confirm">取消</button><button id="eval-confirm-run" class="primary" type="button">确认运行</button></div></dialog>
-  <dialog id="eval-detail" class="detail-dialog" aria-labelledby="eval-detail-title"><div class="dialog-header"><div><h2 id="eval-detail-title">测试详情</h2><p id="eval-detail-subtitle" class="hint"></p></div><button type="button" class="icon-btn" data-close="eval-detail" aria-label="关闭详情"><svg><use href="#e-close"/></svg></button></div><div id="eval-detail-body" class="dialog-body"></div></dialog>
+
+  <!-- Run Confirm Modal -->
+  <dialog id="eval-confirm" class="datalens-dialog" aria-labelledby="eval-confirm-title">
+    <div class="dialog-head">
+      <h2 id="eval-confirm-title" class="datalens-dialog-title">确认开始模型评估</h2>
+      <button type="button" class="icon-btn" data-close="eval-confirm" aria-label="关闭确认">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <p id="eval-confirm-description" class="datalens-dialog-message"></p>
+      <p class="page-notice is-warning">每道问题可能触发多次 API 调用。按实际模型服务收费，停止任务不会撤销已发生的调用。</p>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn-secondary" type="button" data-close="eval-confirm">取消</button>
+      <button id="eval-confirm-run" class="btn-primary" type="button">确认运行</button>
+    </div>
+  </dialog>
+
+  <!-- Case Detail Modal -->
+  <dialog id="eval-detail" class="datalens-dialog is-wide" aria-labelledby="eval-detail-title">
+    <div class="dialog-head">
+      <div class="dialog-head-text">
+        <h2 id="eval-detail-title" class="datalens-dialog-title">测试详情</h2>
+        <p id="eval-detail-subtitle" class="form-hint"></p>
+      </div>
+      <button type="button" class="icon-btn" data-close="eval-detail" aria-label="关闭详情">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+      </button>
+    </div>
+    <div id="eval-detail-body" class="dialog-body"></div>
+  </dialog>
 </body>
 </html>

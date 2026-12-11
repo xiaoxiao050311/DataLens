@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 from .datasets import execute_reference_sql
+from ..execution import GenerationStopped
 import itertools
 import json
 import math
@@ -16,6 +17,7 @@ from contextlib import closing
 from pathlib import Path
 from time import perf_counter
 from typing import Any
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parent
 MAX_ROWS = 100
@@ -222,6 +224,8 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         else:
             # Exploratory questions contribute execution and latency metrics only.
             outcome["status"] = "unscored" if successful else "failed"
+    except GenerationStopped:
+        raise
     except Exception as exc:
         outcome["status"] = "error"
         outcome["passed"] = False if scored else None
@@ -312,7 +316,6 @@ async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = N
 
 
 def write_report(report: dict, directory: Path) -> None:
-    directory.mkdir(parents=True, exist_ok=True)
     def cell(value):
         return str(value).replace("|", "\\|").replace("\n", " ")
     lines = ["# SQL Analyst Agent 自定义数据集评估报告", "",
@@ -360,8 +363,42 @@ def write_report(report: dict, directory: Path) -> None:
             lines.append(f"| {cell(c['id'])} | {cell(c['category'])} | {c['status']} | "
                          f"{c['execution_accuracy']} | {c['answer_accuracy']} | {c['duration_ms']} |")
         lines.append("")
-    for name, contents in (("latest.json", json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)),
-                           ("latest.md", "\n".join(lines) + "\n")):
-        temp = directory / (name + ".tmp")
-        temp.write_text(contents, encoding="utf-8")
-        temp.replace(directory / name)
+    json_contents = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
+    markdown_contents = "\n".join(lines) + "\n"
+    directory.mkdir(parents=True, exist_ok=True)
+    md_path = directory / "latest.md"
+    if md_path.is_symlink():
+        raise OSError("评估报告 Markdown 路径不能为符号链接。")
+    try:
+        old_md = md_path.read_bytes() if md_path.is_file() else None
+    except FileNotFoundError:
+        old_md = None
+    md_tmp = directory / f"latest.md.{uuid4().hex}.tmp"
+    json_tmp = directory / f"latest.json.{uuid4().hex}.tmp"
+    temp_paths = [md_tmp, json_tmp]
+    md_replaced = False
+    try:
+        md_tmp.write_text(markdown_contents, encoding="utf-8")
+        json_tmp.write_text(json_contents, encoding="utf-8")
+        md_tmp.replace(md_path)
+        md_replaced = True
+        json_tmp.replace(directory / "latest.json")
+    except Exception:
+        if md_replaced:
+            try:
+                if old_md is None:
+                    md_path.unlink(missing_ok=True)
+                else:
+                    md_rollback_tmp = directory / f"latest.md.{uuid4().hex}.tmp"
+                    temp_paths.append(md_rollback_tmp)
+                    md_rollback_tmp.write_bytes(old_md)
+                    md_rollback_tmp.replace(md_path)
+            except OSError:
+                pass
+        raise
+    finally:
+        for path in temp_paths:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass

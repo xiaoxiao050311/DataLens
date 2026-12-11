@@ -1,8 +1,15 @@
+import importlib.util
 import sqlite3
+import sys
+from contextlib import closing
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
+from uvicorn.importer import import_from_string
 
+from sql_agent import history as history_module
+from sql_agent import web
 from sql_agent.history import HistoryStore, LEGACY_SOURCE_ID, LEGACY_SOURCE_NAME, SessionChanged
 from sql_agent.sources import SourceStore
 from sql_agent.web import create_app
@@ -17,6 +24,119 @@ def post_query(client, source_id, question, *, session_id=None, **extra):
     if session_id is not None:
         payload['session_id'] = session_id
     return client.post('/api/query', json=payload)
+
+
+def test_default_web_app_is_initialized_only_on_first_access(monkeypatch):
+    def unexpected_history(*args, **kwargs):
+        pytest.fail('Import must not construct the default history store')
+
+    monkeypatch.setattr(history_module, 'HistoryStore', unexpected_history)
+    spec = web.__spec__
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    assert module._default_app is None
+
+    sentinel = object()
+    calls = []
+
+    def create():
+        calls.append(True)
+        return sentinel
+
+    monkeypatch.setattr(module, 'create_app', create)
+    assert module.app is sentinel
+    assert getattr(module, 'app') is sentinel
+    assert import_from_string('sql_agent.web:app') is sentinel
+    from sql_agent.web import app
+    assert app is sentinel
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('endpoint', ['/api/query', '/api/query/stream'])
+def test_locked_history_during_query_preparation_returns_503(tmp_path, monkeypatch, endpoint):
+    history = HistoryStore(tmp_path / 'history.db')
+    source = create_source(tmp_path)
+    calls = []
+
+    async def agent(question, **kwargs):
+        calls.append(question)
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    monkeypatch.setattr(web, 'HistoryStore', lambda path: HistoryStore(path, timeout=0.05))
+    with TestClient(create_app(history.path, agent_runner=agent), base_url='http://localhost') as client:
+        initial = post_query(client, source['id'], '首轮')
+        assert initial.status_code == 200, initial.text
+        session_id = initial.json()['session_id']
+        before = history.sessions(), history.recent(), history.context(session_id)
+
+        with closing(sqlite3.connect(history.path)) as blocker:
+            blocker.execute('BEGIN EXCLUSIVE')
+            response = client.post(endpoint, json={'question': '追问', 'session_id': session_id})
+        assert response.status_code == 503, response.text
+        assert response.headers['Cache-Control'] == 'no-store'
+        assert response.json() == {'detail': '历史记录数据库暂时繁忙，请稍后重试。'}
+        assert calls == ['首轮']
+        assert (history.sessions(), history.recent(), history.context(session_id)) == before
+
+
+@pytest.mark.parametrize(('existing_session', 'lock'), [
+    (False, 'BEGIN IMMEDIATE'), (True, 'BEGIN IMMEDIATE'), (True, 'BEGIN'),
+])
+def test_locked_history_during_query_save_rolls_back(tmp_path, monkeypatch, existing_session, lock):
+    history = HistoryStore(tmp_path / 'history.db')
+    source = create_source(tmp_path)
+    calls = []
+
+    async def agent(question, **kwargs):
+        calls.append(question)
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    monkeypatch.setattr(web, 'HistoryStore', lambda path: HistoryStore(path, timeout=0.05))
+    with TestClient(create_app(history.path, agent_runner=agent), base_url='http://localhost') as client:
+        initial = post_query(client, source['id'], '首轮')
+        assert initial.status_code == 200, initial.text
+        session_id = initial.json()['session_id']
+        before = history.sessions(), history.recent(), history.context(session_id)
+        with closing(sqlite3.connect(history.path)) as blocker:
+            blocker.execute(lock)
+            blocker.execute('SELECT * FROM conversations').fetchall()
+            response = post_query(client, source['id'], '等待写入',
+                                  session_id=session_id if existing_session else None)
+        assert response.status_code == 503, response.text
+        assert response.json() == {'detail': '历史记录数据库暂时繁忙，本次回答未能保存，请稍后重试。'}
+        assert calls == ['首轮', '等待写入']
+        assert (history.sessions(), history.recent(), history.context(session_id)) == before
+
+
+@pytest.mark.parametrize(('endpoint', 'method', 'code', 'status', 'detail'), [
+    ('/api/query', 'context', None, 503, '历史记录数据库暂时繁忙，请稍后重试。'),
+    ('/api/query', 'append', None, 503, '历史记录数据库暂时繁忙，本次回答未能保存，请稍后重试。'),
+    ('/api/query', 'context', sqlite3.SQLITE_LOCKED, 500, '无法读取查询历史，请检查本地数据库后重试。'),
+    ('/api/query', 'append', sqlite3.SQLITE_READONLY, 500, '无法保存查询历史，本次回答未能保存，请检查本地数据库后重试。'),
+    ('/api/query/stream', 'context', sqlite3.SQLITE_LOCKED, 500, '无法读取查询历史，请检查本地数据库后重试。'),
+])
+def test_query_maps_sqlite_errors_without_exposing_database_details(
+    tmp_path, monkeypatch, endpoint, method, code, status, detail,
+):
+    async def agent(question, **kwargs):
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    def fail(*args, **kwargs):
+        error = sqlite3.OperationalError('database is locked: private details')
+        if code is not None:
+            error.sqlite_errorcode = code
+        raise error
+
+    source = create_source(tmp_path)
+    monkeypatch.setattr(HistoryStore, method, fail)
+    with TestClient(create_app(tmp_path / 'history.db', agent_runner=agent), base_url='http://localhost') as client:
+        response = client.post(endpoint, json={'question': '查询', 'source_id': source['id']})
+        assert response.status_code == status, response.text
+        assert response.headers['Cache-Control'] == 'no-store'
+        assert response.json() == {'detail': detail}
+        assert client.get('/api/history').json() == []
+        assert client.get('/api/conversations').json() == []
 
 
 def test_query_requires_explicit_source_and_history_persists(tmp_path):
@@ -309,3 +429,234 @@ def test_private_api_error_responses_are_not_cacheable(tmp_path):
         ]
         assert [r.status_code for r in cases] == [403, 403, 404, 422, 422]
         assert all(r.headers.get('cache-control') == 'no-store' for r in cases)
+
+
+def test_conversation_group_crud(tmp_path):
+    path = '/api/conversation-groups'
+    with TestClient(create_app(tmp_path / 'history.db'), base_url='http://localhost') as client:
+        assert client.get(path).json() == {'items': []}
+        for name in ('', ' \t '):
+            response = client.post(path, json={'name': name})
+            assert response.status_code == 400, response.text
+            assert response.headers['Cache-Control'] == 'no-store'
+
+        created = client.post(path, json={'name': '  销售  '})
+        assert created.status_code == 201, created.text
+        sales = created.json()['group']
+        assert sales['name'] == '销售' and sales['conversation_count'] == 0
+        assert sales['created_at'] == sales['updated_at']
+        assert client.get(path).json() == {'items': [sales]}
+        assert client.post(path, json={'name': '销售'}).status_code == 409
+        other = client.post(path, json={'name': '库存'}).json()['group']
+
+        target = f"{path}/{sales['id']}"
+        assert client.patch(target, json={'name': '销售'}).status_code == 200
+        assert client.patch(target, json={'name': ' 库存 '}).status_code == 409
+        renamed = client.patch(target, json={'name': ' 月度销售 '})
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()['group']['name'] == '月度销售'
+        assert renamed.json()['group']['id'] == sales['id']
+        assert renamed.json()['group']['created_at'] == sales['created_at']
+        assert client.get(path).json()['items'] == sorted(
+            [renamed.json()['group'], other], key=lambda group: (group['created_at'], group['id'])
+        )
+        assert client.patch(f'{path}/missing', json={'name': '不存在'}).status_code == 404
+        assert client.delete(target).json() == {'deleted': True, 'unassigned_count': 0}
+        assert client.get(path).json() == {'items': [other]}
+        assert client.delete(target).status_code == 404
+
+
+def test_conversation_group_assignment_and_pinning_preserve_query_state(tmp_path):
+    store = HistoryStore(tmp_path / 'history.db')
+    source = create_source(tmp_path)
+    groups = '/api/conversation-groups'
+    original_updated_at = '2020-01-01 00:00:00'
+    original_pinned_at = '2020-01-02 00:00:00'
+
+    async def agent(question, **kwargs):
+        assert kwargs['db_path'].parent.name == source['id']
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    with TestClient(create_app(store.path, agent_runner=agent), base_url='http://localhost') as client:
+        first = post_query(client, source['id'], '首轮')
+        second = post_query(client, source['id'], '独立会话')
+        assert first.status_code == second.status_code == 200
+        session = first.json()['session_id']
+        another = second.json()['session_id']
+        path = f'/api/conversations/{session}'
+        with store.connect() as db:
+            db.execute('UPDATE conversations SET updated_at=? WHERE id=?', (original_updated_at, session))
+        revision, _ = store.context(session)
+
+        sales = client.post(groups, json={'name': '销售'}).json()['group']
+        stock = client.post(groups, json={'name': '库存'}).json()['group']
+        assigned = client.patch(path, json={'group_id': sales['id'], 'pinned': True})
+        assert assigned.status_code == 200, assigned.text
+        assert assigned.json()['group_id'] == sales['id'] and assigned.json()['group_name'] == '销售'
+        assert assigned.json()['pinned'] is True and assigned.json()['pinned_at']
+        assert assigned.json()['source_deleted'] is False
+        assert client.patch(f'/api/conversations/{another}', json={'group_id': sales['id']}).status_code == 200
+        assert client.patch(f"{groups}/{sales['id']}", json={'name': '月度销售'}).json()['group']['conversation_count'] == 2
+
+        with store.connect() as db:
+            db.execute('UPDATE conversations SET pinned_at=? WHERE id=?', (original_pinned_at, session))
+        repinned = client.patch(path, json={'pinned': True}).json()
+        assert repinned['pinned_at'] == original_pinned_at and repinned['group_name'] == '月度销售'
+        moved = client.patch(path, json={'group_id': stock['id']}).json()
+        assert moved['group_id'] == stock['id'] and moved['group_name'] == '库存'
+        assert moved['pinned'] is True and moved['pinned_at'] == original_pinned_at
+        summaries = client.get('/api/conversations').json()
+        assert [row['session_id'] for row in summaries] == [another, session]
+        assert moved == summaries[1]
+        assert client.patch(path, json={'group_id': 'missing', 'pinned': False}).status_code == 404
+        assert client.get('/api/conversations').json() == summaries
+        assert client.patch('/api/conversations/missing', json={'pinned': True}).status_code == 404
+
+        unassigned = client.patch(path, json={'group_id': None}).json()
+        assert unassigned['group_id'] is None and unassigned['group_name'] is None
+        assert unassigned['pinned_at'] == original_pinned_at
+        assert client.patch(path, json={'group_id': stock['id']}).status_code == 200
+        unpinned = client.patch(path, json={'pinned': False}).json()
+        assert unpinned['pinned'] is False and unpinned['pinned_at'] is None
+        assert unpinned['group_id'] == stock['id'] and unpinned['updated_at'] == original_updated_at
+        assert unpinned['source_id'] == source['id'] and unpinned['source_name'] == source['name']
+        assert client.patch(path, json={'group_id': '  '}).json()['group_id'] is None
+        assert store.context(session)[0] == revision
+
+        followup = post_query(client, source['id'], '继续分析', session_id=session)
+        assert followup.status_code == 200, followup.text
+        detail = client.get(path).json()
+        assert detail['turns'] == [first.json(), followup.json()]
+        assert detail['source_id'] == source['id'] and detail['source_name'] == source['name']
+
+
+def test_conversation_group_counts_and_deletions_persist_across_restarts(tmp_path):
+    store = HistoryStore(tmp_path / 'history.db')
+    groups = '/api/conversation-groups'
+    sessions = '/api/conversations'
+    store.initialize()
+    saved = [store.append(None, None, name, '回答', [], [], source_id='a' * 32, source_name='数据源')
+             for name in ('保留会话', '删除会话', '删除最后一轮')]
+    retained, deleted, last_turn = [row['session_id'] for row in saved]
+
+    with TestClient(create_app(store.path), base_url='http://localhost') as client:
+        group_id = client.post(groups, json={'name': '同一分组'}).json()['group']['id']
+        for session in (retained, deleted, last_turn):
+            assert client.patch(f'{sessions}/{session}', json={'group_id': group_id, 'pinned': True}).status_code == 200
+        with store.connect() as db:
+            db.execute('INSERT INTO conversations(id,title,source_id,source_name,group_id) VALUES(?,?,?,?,?)',
+                       ('empty-session', '无问答', 'a' * 32, '数据源', group_id))
+        assert client.get(groups).json()['items'][0]['conversation_count'] == 3
+        assert len(client.get(sessions).json()) == 3
+
+    with TestClient(create_app(store.path), base_url='http://localhost') as client:
+        detail = client.get(f'{sessions}/{retained}').json()
+        assert detail['pinned'] is True and detail['pinned_at']
+        assert detail['group_id'] == group_id and detail['group_name'] == '同一分组'
+        assert client.get(groups).json()['items'][0]['conversation_count'] == 3
+        assert client.delete(f'{sessions}/{deleted}').status_code == 200
+        assert client.get(groups).json()['items'][0]['conversation_count'] == 2
+        assert client.delete(f"/api/history/{saved[2]['id']}").status_code == 200
+        assert client.get(f'{sessions}/{last_turn}').status_code == 404
+        assert client.get(groups).json()['items'][0]['conversation_count'] == 1
+        assert client.delete(f'{groups}/{group_id}').json() == {'deleted': True, 'unassigned_count': 2}
+
+    with TestClient(create_app(store.path), base_url='http://localhost') as client:
+        assert client.get(groups).json() == {'items': []}
+        assert client.get(f'{sessions}/{deleted}').status_code == 404
+        assert client.get(f'{sessions}/{retained}').json() == {**detail, 'group_id': None, 'group_name': None}
+        assert client.get('/api/history').json() == [saved[0]]
+
+
+def test_legacy_conversations_migrate_and_accept_group_metadata(tmp_path):
+    history = tmp_path / 'history.db'
+    source_id = 'c' * 32
+    with closing(sqlite3.connect(history)) as db, db:
+        db.execute("""CREATE TABLE conversations (
+            id TEXT PRIMARY KEY, title TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+            revision INTEGER NOT NULL DEFAULT 0,
+            source_id TEXT NOT NULL, source_name TEXT NOT NULL)""")
+        db.execute('INSERT INTO conversations(id,title,revision,source_id,source_name) VALUES(?,?,1,?,?)',
+                   ('legacy-session', '旧会话', source_id, '原始数据源'))
+        db.execute("""CREATE TABLE query_history (
+            id INTEGER PRIMARY KEY, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            question TEXT NOT NULL, answer TEXT NOT NULL, sql_json TEXT NOT NULL,
+            query_results_json TEXT NOT NULL DEFAULT '[]', run_stats_json TEXT NOT NULL DEFAULT '{}',
+            conversation_id TEXT)""")
+        db.execute('INSERT INTO query_history(question,answer,sql_json,conversation_id) VALUES(?,?,?,?)',
+                   ('旧问题', '旧答案', '[]', 'legacy-session'))
+
+    path = '/api/conversations/legacy-session'
+    with TestClient(create_app(history), base_url='http://localhost') as client:
+        summary, = client.get('/api/conversations').json()
+        detail = client.get(path).json()
+        for item in (summary, detail):
+            assert item['source_id'] == source_id and item['source_name'] == '原始数据源'
+            assert item['pinned'] is False and item['pinned_at'] is None
+            assert item['group_id'] is None and item['group_name'] is None
+        assert detail['turns'][0]['question'] == '旧问题'
+        group_id = client.post('/api/conversation-groups', json={'name': '历史分组'}).json()['group']['id']
+        updated = client.patch(path, json={'pinned': True, 'group_id': group_id})
+        assert updated.status_code == 200, updated.text
+        assert updated.json()['source_id'] == source_id
+        assert updated.json()['pinned'] is True and updated.json()['group_name'] == '历史分组'
+
+
+def test_conversation_metadata_routes_reject_cross_origin_and_unsafe_request_formats(tmp_path):
+    with TestClient(create_app(tmp_path / 'history.db'), base_url='http://localhost') as client:
+        groups = '/api/conversation-groups'
+        session = '/api/conversations/missing'
+        invalid_name = 'private input ' * 10
+        cases = [
+            (client.get(groups, headers={'Origin': 'https://foreign.example'}), 403),
+            (client.delete(f'{groups}/missing', headers={'Origin': 'https://foreign.example'}), 403),
+            (client.patch(session, content='{"pinned":true}', headers={'Content-Type': 'text/plain'}), 415),
+            (client.patch(f'{groups}/missing', content='{"name":"test"}'), 415),
+            (client.post(groups, json={'name': invalid_name}), 422),
+            (client.patch(f'{groups}/missing', json={'name': invalid_name}), 422),
+            (client.patch(session, json={'group_id': invalid_name}), 422),
+            (client.patch(session, json={}), 400),
+            (client.patch(session, json={'pinned': None}), 400),
+        ]
+        for response, status in cases:
+            assert response.status_code == status, response.text
+            assert response.headers['Cache-Control'] == 'no-store'
+            assert set(response.json()) == {'detail'}
+            assert 'private' not in response.text
+            if status == 422:
+                assert response.json()['detail'] == '会话请求格式不正确，请检查输入。'
+
+
+@pytest.mark.parametrize(('method', 'path', 'kwargs', 'location'), [
+    ('GET', '/api/conversations/abc?before_id=0', {}, ['query', 'before_id']),
+    ('POST', '/api/conversations/abc/turns/1/ai-tables/1/xlsx',
+     {'json': {'rows': []}}, ['body', 'rows']),
+])
+def test_existing_conversation_routes_keep_structured_validation_errors(tmp_path, method, path, kwargs, location):
+    with TestClient(create_app(tmp_path / 'history.db'), base_url='http://localhost') as client:
+        response = client.request(method, path, **kwargs)
+
+    assert response.status_code == 422, response.text
+    assert response.headers['Cache-Control'] == 'no-store'
+    detail = response.json()['detail']
+    assert isinstance(detail, list)
+    assert [error['loc'] for error in detail] == [location]
+
+
+@pytest.mark.parametrize(('error', 'status'), [
+    (sqlite3.OperationalError('database is locked: private details'), 503),
+    (sqlite3.OperationalError('private database details'), 500),
+    (OSError('private file details'), 500),
+])
+def test_conversation_group_errors_hide_storage_details(tmp_path, monkeypatch, error, status):
+    def fail(*args):
+        raise error
+
+    monkeypatch.setattr(HistoryStore, 'list_groups', fail, raising=False)
+    with TestClient(create_app(tmp_path / 'history.db'), base_url='http://localhost') as client:
+        response = client.get('/api/conversation-groups')
+        assert response.status_code == status, response.text
+        assert response.headers['Cache-Control'] == 'no-store'
+        assert 'private' not in response.text

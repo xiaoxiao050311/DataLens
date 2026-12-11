@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [main, feature/v1.9-agent-workbench]
+    branches: [main, feature/datalens-spa-navigation]
   pull_request:
-    branches: [main, feature/v1.9-ui-shell, feature/v1.9-agent-workbench]
+    branches: [main, feature/datalens-spa-navigation]
 
 permissions:
   contents: read
@@ -39,10 +39,10 @@ jobs:
 
       - name: Custom dataset evaluation and live MCP safety regression
         run: |
-          python -m sql_agent.evaluation --guardrails-only
+          python -m sql_agent.evaluation --guardrails-only --output "$RUNNER_TEMP/sql-agent-safety"
 
-      - name: Test visualization data model
-        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+      - name: Test frontend logic (charts, SPA navigation and lifecycle)
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
 
       - name: Browser smoke test
         run: |
@@ -52,9 +52,49 @@ jobs:
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fi
           if ! command -v google-chrome >/dev/null; then python -m playwright install --with-deps chromium; fi
+          python tests/spa_navigation_smoke.py
           python tests/browser_smoke.py
           python tests/evaluation_browser_smoke.py
           python tests/sources_browser_smoke.py
+
+      - name: Build and verify wheel package
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir dist
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheels = list(Path("dist").glob("sql_analyst_agent-2.0.0-*.whl"))
+          assert len(wheels) == 1, f"Expected one 2.0.0 wheel, found: {wheels}"
+          with ZipFile(wheels[0]) as wheel:
+              names = set(wheel.namelist())
+              expected = {
+                  "sql_agent/static/index.html",
+                  "sql_agent/static/sources.html",
+                  "sql_agent/static/evaluation.html",
+                  "sql_agent/static/settings.html",
+                  "sql_agent/static/styles/base.css",
+                  "sql_agent/static/icons/sprite.svg",
+                  "sql_agent/static/js/core/spa-app.js",
+                  "sql_agent/static/js/core/spa-request-guard.js",
+                  "sql_agent/static/js/core/spa-route.js",
+                  "sql_agent/static/js/core/spa-router.js",
+                  "sql_agent/static/js/core/spa-outlet.js",
+                  "sql_agent/static/js/core/spa-page-scope.js",
+                  "sql_agent/static/js/core/spa-secondary.js",
+                  "sql_agent/static/js/pages/workspace.js",
+                  "sql_agent/static/js/pages/sources-page.js",
+                  "sql_agent/static/js/pages/evaluation-page.js",
+                  "sql_agent/static/js/pages/settings-page.js",
+                  "sql_agent/static/js/components/sidebar.js",
+              }
+              missing = sorted(expected - names)
+              assert not missing, f"Wheel is missing runtime assets: {missing}"
+              metadata_path = next(name for name in names if name.endswith(".dist-info/METADATA"))
+              metadata = wheel.read(metadata_path).decode("utf-8")
+              assert "Version: 2.0.0" in metadata.splitlines(), "Wheel metadata version is not 2.0.0"
+          print(f"Wheel package verification passed: {wheels[0].name}")
+          PY
 
   windows-evaluation:
     name: pytest + Node (Windows / Python 3.11)
@@ -71,11 +111,11 @@ jobs:
           python -m pip install -e .
       - name: Full Python test suite
         run: python -m pytest -ra
-      - name: Test visualization data model
-        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+      - name: Test frontend logic (charts, SPA navigation and lifecycle)
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         run: |
-          python -m sql_agent.evaluation --guardrails-only
+          python -m sql_agent.evaluation --guardrails-only --output "$env:RUNNER_TEMP/sql-agent-safety"
 
   windows-python313:
     name: Windows cold start (Python 3.13.7)
@@ -97,11 +137,11 @@ jobs:
       - name: Full Python test suite
         shell: pwsh
         run: '& ".\.venv\Scripts\python.exe" -m pytest -ra'
-      - name: Test visualization data model
-        run: node --test tests/test_charts.cjs tests/test_chart_rendering.cjs
+      - name: Test frontend logic (charts, SPA navigation and lifecycle)
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         shell: pwsh
-        run: '& ".\.venv\Scripts\python.exe" -m sql_agent.evaluation --guardrails-only'
+        run: '& ".\.venv\Scripts\python.exe" -m sql_agent.evaluation --guardrails-only --output "$env:RUNNER_TEMP/sql-agent-safety"'
       - name: Cold-start the actual Windows launcher
         shell: pwsh
         run: pwsh -NoProfile -File tests/windows_startup_smoke.ps1

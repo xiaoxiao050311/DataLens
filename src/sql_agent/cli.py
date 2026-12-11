@@ -7,7 +7,8 @@ import asyncio
 import sys
 from pathlib import Path
 
-from .agent import MODEL, run_agent
+from . import __version__
+from .agent import run_agent
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print only the final answer, hiding the step-by-step trace.",
     )
-    parser.add_argument("--version", action="version", version=f"sql-analyst-agent (model: {MODEL})")
+    parser.add_argument("--version", action="version", version=f"sql-analyst-agent {__version__}")
     return parser
 
 

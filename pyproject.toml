@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sql-analyst-agent"
-version = "1.9.0"
+version = "2.0.0"
 description = "A LangGraph agent that answers natural-language questions by writing and running read-only SQL against an explicitly selected SQLite database, with tools served over MCP."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -20,7 +20,6 @@ dependencies = [
     "fastmcp>=3.4.7",
     "httpx>=0.27,<1",
     "langgraph>=1.2.10",
-    "pandas>=2.2",
     "openpyxl>=3.1.5,<4",
     "python-dotenv>=1.0",
     "sqlparse>=0.5.0",
@@ -37,7 +36,14 @@ sql-agent = "sql_agent.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sql_agent = ["static/*"]
+sql_agent = [
+    "static/*",
+    "static/icons/*",
+    "static/styles/*.css",
+    "static/js/core/*.js",
+    "static/js/components/*.js",
+    "static/js/pages/*.js",
+]
 "sql_agent.evaluation" = ["*.json"]
 
 [tool.pytest.ini_options]

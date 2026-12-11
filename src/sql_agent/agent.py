@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import suppress
 from time import perf_counter
 from .execution import check_stop, GenerationStopped, token_usage
 from pathlib import Path
@@ -457,83 +458,94 @@ async def run_agent(user_question: str, llm_client: Any | None = None, verbose: 
     # Validate credentials before printing anything, so a missing key produces a
     # clean one-line error rather than a banner followed by a traceback.
     settings = model_settings or ModelSettings.from_environment()
-    client = llm_client or create_llm_client(settings)
+    owns_client = llm_client is None
+    client = create_llm_client(settings) if owns_client else llm_client
 
-    if verbose:
-        print(f"\n{'=' * 60}\nUser: {user_question}\n{'=' * 60}")
+    try:
+        if verbose:
+            print(f"\n{'=' * 60}\nUser: {user_question}\n{'=' * 60}")
 
-    check_stop(cancelled)
-    if event_sink:
-        event_sink({'type': 'schema_start'})
-    started = perf_counter()
-    tools = await load_mcp_tools(db_path)
-    check_stop(cancelled)
-    if event_sink:
-        event_sink({'type': 'schema_end', 'duration_ms': round((perf_counter()-started)*1000, 1)})
-    query_results: list[dict] = []
+        check_stop(cancelled)
+        if event_sink:
+            event_sink({'type': 'schema_start'})
+        started = perf_counter()
+        tools = await load_mcp_tools(db_path)
+        check_stop(cancelled)
+        if event_sink:
+            event_sink({'type': 'schema_end', 'duration_ms': round((perf_counter()-started)*1000, 1)})
+        query_results: list[dict] = []
 
-    async def record_tool(name: str, arguments: dict) -> str:
-        if name != "run_sql" or not isinstance(arguments.get("query"), str):
-            return await mcp_tool_runner(name, arguments, db_path)
+        async def record_tool(name: str, arguments: dict) -> str:
+            if name != "run_sql" or not isinstance(arguments.get("query"), str):
+                return await mcp_tool_runner(name, arguments, db_path)
 
-        # Capture the outcome of the actual tool invocation, not the model's
-        # prose or a second execution of its SQL. A failed attempt remains failed.
-        try:
-            raw = await mcp_tool_runner(name, arguments, db_path)
-        except Exception:
-            raw = encode_sql_result(status="error", duration_ms=None,
-                                    error="SQL tool unavailable.", error_code="TOOL_UNAVAILABLE", retryable=False)
-        try:
-            outcome = decode_sql_result(raw)
-        except (ValueError, TypeError, KeyError, OverflowError):
-            raw = encode_sql_result(status="error", duration_ms=None,
-                                    error="Invalid SQL tool response.", error_code="INVALID_TOOL_RESPONSE", retryable=False)
-            outcome = decode_sql_result(raw)
-        query_results.append({"sql": arguments["query"], **outcome})
-        return raw
+            # Capture the outcome of the actual tool invocation, not the model's
+            # prose or a second execution of its SQL. A failed attempt remains failed.
+            try:
+                raw = await mcp_tool_runner(name, arguments, db_path)
+            except Exception:
+                raw = encode_sql_result(status="error", duration_ms=None,
+                                        error="SQL tool unavailable.", error_code="TOOL_UNAVAILABLE", retryable=False)
+            try:
+                outcome = decode_sql_result(raw)
+            except (ValueError, TypeError, KeyError, OverflowError):
+                raw = encode_sql_result(status="error", duration_ms=None,
+                                        error="Invalid SQL tool response.", error_code="INVALID_TOOL_RESPONSE", retryable=False)
+                outcome = decode_sql_result(raw)
+            query_results.append({"sql": arguments["query"], **outcome})
+            return raw
 
-    initial_state: AgentState = {
-        "messages": [*(conversation_history or []), {"role": "user", "content": user_question}],
-        "database_schema": "",
-        "sql_retry_count": 0,
-        "tool_call_count": 0,
-        "sql_blocked": False,
-        "schema_failed": False,
-        "sql_requested": False,
-        "tools": tools,
-        "turn_count": 0,
-    }
+        initial_state: AgentState = {
+            "messages": [*(conversation_history or []), {"role": "user", "content": user_question}],
+            "database_schema": "",
+            "sql_retry_count": 0,
+            "tool_call_count": 0,
+            "sql_blocked": False,
+            "schema_failed": False,
+            "sql_requested": False,
+            "tools": tools,
+            "turn_count": 0,
+        }
 
-    base_system_prompt = SYSTEM_PROMPT
-    if semantic_context:
-        base_system_prompt = base_system_prompt + "\n\n" + semantic_context
+        base_system_prompt = SYSTEM_PROMPT
+        if semantic_context:
+            base_system_prompt = base_system_prompt + "\n\n" + semantic_context
 
-    graph = build_graph(client, tool_runner=record_tool, verbose=verbose, model=settings.model,
-                        system_prompt=base_system_prompt,
-                        event_sink=event_sink, cancelled=cancelled)
-    final_state = await graph.ainvoke(initial_state)
-    check_stop(cancelled)
-    # A model stopped while requesting tools has not produced a final answer.
-    # Never present a failed-only query as a verified numeric conclusion.
-    last = final_state["messages"][-1].get("content", [])
-    unfinished = final_state["turn_count"] >= MAX_MODEL_TURNS and any(
-        getattr(b, "type", None) == "tool_use" for b in last)
-    failed_only = bool(query_results or final_state.get("sql_requested")) and not any(q["status"] == "success" for q in query_results)
-    if unfinished or failed_only or (final_state.get("schema_failed") and not query_results):
-        if unfinished:
-            fallback = "已达到本轮分析步数上限，未生成完整结论。请缩小问题范围后重试；已执行的查询可在下方核对。"
-        else:
-            fallback = "本轮未获得成功的数据库查询结果，无法提供可靠的数据结论。请查看下方实际查询错误或检查数据源后重试。"
-        final_state["messages"].append({"role": "assistant", "content": [{"type": "text", "text": fallback}]})
-    final_state["query_results"] = query_results
-    # Leave the legacy list in place for clients and old history records.
-    final_state["executed_sql"] = [result["sql"] for result in query_results]
+        graph = build_graph(client, tool_runner=record_tool, verbose=verbose, model=settings.model,
+                            system_prompt=base_system_prompt,
+                            event_sink=event_sink, cancelled=cancelled)
+        final_state = await graph.ainvoke(initial_state)
+        check_stop(cancelled)
+        # A model stopped while requesting tools has not produced a final answer.
+        # Never present a failed-only query as a verified numeric conclusion.
+        last = final_state["messages"][-1].get("content", [])
+        unfinished = final_state["turn_count"] >= MAX_MODEL_TURNS and any(
+            getattr(b, "type", None) == "tool_use" for b in last)
+        failed_only = bool(query_results or final_state.get("sql_requested")) and not any(q["status"] == "success" for q in query_results)
+        if unfinished or failed_only or (final_state.get("schema_failed") and not query_results):
+            if unfinished:
+                fallback = "已达到本轮分析步数上限，未生成完整结论。请缩小问题范围后重试；已执行的查询可在下方核对。"
+            else:
+                fallback = "本轮未获得成功的数据库查询结果，无法提供可靠的数据结论。请查看下方实际查询错误或检查数据源后重试。"
+            final_state["messages"].append({"role": "assistant", "content": [{"type": "text", "text": fallback}]})
+        final_state["query_results"] = query_results
+        # Leave the legacy list in place for clients and old history records.
+        final_state["executed_sql"] = [result["sql"] for result in query_results]
 
-    if verbose:
-        print(f"\n{'=' * 60}\nAgent Final Answer:\n{'=' * 60}")
-        print(extract_final_text(final_state))
+        if verbose:
+            print(f"\n{'=' * 60}\nAgent Final Answer:\n{'=' * 60}")
+            print(extract_final_text(final_state))
 
-    return final_state
+        return final_state
+    finally:
+        # Injected clients remain owned by their caller. Close only the client
+        # created for this analysis, without masking an earlier exception.
+        if owns_client:
+            close = getattr(client, "close", None)
+            if close:
+                with suppress(Exception):
+                    close()
+
 
 
 def test_model_connection(settings: ModelSettings) -> dict:

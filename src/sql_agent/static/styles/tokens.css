@@ -1,0 +1,96 @@
+@layer tokens {
+  :root {
+    /* Surfaces */
+    --bg-canvas: #ffffff;
+    --bg-page: #f7f7f8;
+    --bg-subtle: #f3f4f6;
+    --bg-hover: rgba(24, 24, 27, 0.045);
+    --bg-selected: #eef2f6;
+    --bg-selected-accent: #eff6ff;
+
+    /* Ink */
+    --ink-primary: #18181b;
+    --ink-secondary: #3f3f46;
+    --ink-muted: #71717a;
+    --ink-faint: #a1a1aa;
+
+    /* Borders & Controls */
+    --border-hairline: #e5e7eb;
+    --border-input: #d4d4d8;
+    --border-strong: #a1a1aa;
+
+    /* Primary CTA & Accent */
+    --cta-primary: #18181b;
+    --cta-primary-hover: #27272a;
+    --cta-primary-fg: #ffffff;
+    --accent: #0066cc;
+    --accent-hover: #0052a3;
+    --accent-soft: #eff6ff;
+    --accent-ring: rgba(0, 102, 204, 0.22);
+
+    /* Semantic Status */
+    --status-success-fg: #15803d;
+    --status-success-bg: #f0fdf4;
+    --status-success-border: #bbf7d0;
+    --status-warning-fg: #b45309;
+    --status-warning-bg: #fffbeb;
+    --status-warning-border: #fde68a;
+    --status-danger-fg: #b91c1c;
+    --status-danger-bg: #fef2f2;
+    --status-danger-border: #fecaca;
+    --status-info-fg: #1d4ed8;
+    --status-info-bg: #eff6ff;
+    --status-info-border: #bfdbfe;
+
+    /* Typography */
+    --font-sans: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+    /* Shared visual roles */
+    --text-page-title: 22px;
+    --text-section-title: 15px;
+    --text-control: 13.5px;
+    --text-menu: 13px;
+    --text-meta: 12px;
+    --text-status: 11.5px;
+    --control-height: 36px;
+    --button-height: 34px;
+    --menu-row-height: 32px;
+    --menu-padding: 5px;
+    --menu-gap: 2px;
+    --menu-row-padding: 7px 10px;
+    --tab-gap: 24px;
+    --tab-gap-compact: 14px;
+    --tab-padding: 10px 2px;
+    --dialog-inline: 22px;
+    --dialog-head-padding: 18px var(--dialog-inline) 14px;
+    --dialog-body-padding: 18px var(--dialog-inline);
+    --dialog-foot-padding: 14px var(--dialog-inline) 18px;
+    --page-content-width: 1180px;
+    --page-padding: 28px 32px 48px;
+    --page-padding-compact: 18px 16px 36px;
+    --scrollbar-thumb: #d4d4d8;
+    --danger-hover: #991b1b;
+
+    /* Radii */
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --radius-xl: 16px;
+    --radius-full: 9999px;
+
+    /* Elevation */
+    --shadow-0: none;
+    --shadow-1: 0 1px 2px rgba(24, 24, 27, 0.04), 0 6px 18px rgba(24, 24, 27, 0.06);
+    --shadow-2: 0 8px 24px rgba(24, 24, 27, 0.08), 0 20px 48px rgba(24, 24, 27, 0.12);
+
+    /* Motion & Layout */
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --duration-fast: 180ms;
+    --sidebar-width: 252px;
+    --sidebar-collapsed-width: 52px;
+    --chat-max-width: 800px;
+    --inspector-width: 520px;
+  }
+}
