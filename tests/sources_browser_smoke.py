@@ -70,12 +70,18 @@ def run():
                     if menu.get_attribute('open') is None:
                         menu.locator('summary').click()
                     expect(menu.locator('.source-action-list')).to_be_visible()
+
+                def assert_empty_analysis_home():
+                    expect(page.locator('#chat-empty')).to_be_visible()
+                    expect(page.get_by_role('heading', name='今天想分析什么？', exact=True)).to_be_visible()
+                    # The three suggested-prompt cards were intentionally removed from the UI.
+                    expect(page.locator('#analysis-suggestions')).to_have_count(0)
                 page.goto(url+'/#analysis')
                 expect(page.locator('#chat-title-btn')).to_be_hidden()
                 expect(page.locator('#topbar-source-pill')).to_have_count(0)
                 expect(page.locator('#chat-source')).to_be_disabled()
                 expect(page.locator('#chat-import-cta')).to_be_visible()
-                expect(page.locator('#analysis-suggestions')).to_be_hidden()
+                assert_empty_analysis_home()
                 expect(page.locator('#question')).to_be_disabled()
                 expect(page.locator('#send')).to_be_disabled()
                 page.goto(url+'/sources')
@@ -176,7 +182,7 @@ def run():
                 assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth')=='none'
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source-name')).to_have_text('库存表')
-                expect(page.locator('#analysis-suggestions')).to_be_visible()
+                assert_empty_analysis_home()
                 expect(page.locator('#chat-source')).to_be_enabled()
                 expect(page.locator('#chat-source-chevron')).to_be_visible()
                 page.locator('#chat-source').press('Enter')
@@ -208,7 +214,7 @@ def run():
                 page.locator('#new-session').click()
                 expect(page.locator('#chat-source')).to_be_enabled()
                 expect(page.locator('#chat-source-name')).to_have_text('库存表')
-                expect(page.locator('#analysis-suggestions')).to_be_visible()
+                assert_empty_analysis_home()
                 page.goto(url+'/sources')
                 page.locator('.source-item[title="库存表"]').click()
                 expect(page.locator('#detail-title')).to_have_text('库存表')
@@ -306,7 +312,7 @@ def run():
                 page.locator('#chat-source').click()
                 page.locator('#source-menu').get_by_role('button', name='Capital Bikeshare').click()
                 expect(page.locator('#chat-source-name')).to_have_text('Capital Bikeshare')
-                expect(page.locator('#analysis-suggestions')).to_be_visible()
+                assert_empty_analysis_home()
                 page.locator('#question').fill('统计总租赁量')
                 page.locator('#send').click()
                 expect(page.locator('.answer-content')).to_contain_text('总租赁量为')
