@@ -98,7 +98,7 @@ export function createSpaOutlet({ doc = document, shell = doc.getElementById('ap
     return {
       commit() {
         if (disposed || current !== previous) throw new Error('Stale view transaction');
-        if (previous.dialogs.some(dialog => dialog.open) || previous.main.querySelector('dialog[open]')) throw new Error('Close active dialogs before navigation');
+        if (previous.controller?.canDeactivate?.() === false || doc.querySelector('dialog[open]')) throw new Error('Current page cannot be left yet');
         previous.controller?.deactivate?.();
         previous.main.replaceWith(next.main);
         previous.dialogs.forEach(node => node.remove());
@@ -122,5 +122,6 @@ export function createSpaOutlet({ doc = document, shell = doc.getElementById('ap
       },
     };
   }
-  return { prepare, get main() { return current.main; }, sidebar };
+  return { prepare, canLeave: () => current.controller?.canLeave?.() ?? true,
+    get main() { return current.main; }, sidebar };
 }
