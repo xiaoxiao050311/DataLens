@@ -40,7 +40,7 @@
         ? resolve(blob) : reject(new Error('PNG 生成失败，请尝试 SVG。')), 'image/png'));
     } finally { URL.revokeObjectURL(url); }
   }
-  const baseName = turn => 'sql-analyst-agent-analysis-'+turn.id;
+  const baseName = turn => 'datalens-analysis-'+turn.id;
   const turnPath = (session,turn) => '/api/conversations/'+encodeURIComponent(session)+'/turns/'+encodeURIComponent(turn.id);
   async function chartExport(turn, spec, format, chartIndex, generic, fieldUnits = {}) {
     const svg = root.SalesCharts.exportSVG(spec,generic,fieldUnits);

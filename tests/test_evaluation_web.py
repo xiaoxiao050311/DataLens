@@ -517,6 +517,7 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         export = client.get(f"/api/evaluation/run/{run_id}/report/json")
         assert export.status_code == 200 and export.json()["run_id"] == run_id
         assert "attachment" in export.headers["content-disposition"]
+        assert "datalens-evaluation-" in export.headers["content-disposition"]
         assert client.get(f"/api/evaluation/run/{run_id}/report/md").status_code == 200
         assert client.get("/api/evaluation/history").json()["items"][0]["id"] == run_id
         historical = client.get(f"/api/evaluation/history/{run_id}")

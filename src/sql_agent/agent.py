@@ -126,7 +126,7 @@ def create_llm_client(settings: ModelSettings | None = None, timeout: float = 12
     import anthropic  # imported lazily so importing agent needs no key
 
     if not settings.api_key:
-        raise RuntimeError("ANTHROPIC_API_KEY is not set. Configure the model in SQL Analyst Agent settings or .env.")
+        raise RuntimeError("ANTHROPIC_API_KEY is not set. Configure the model in DataLens settings or .env.")
     settings = settings.validated()
     http_client = None
     if not should_trust_env(settings.base_url):

@@ -53,6 +53,7 @@ class ExportTests(unittest.TestCase):
                 ["=1+1","123456789012345678","<script>","@SUM(A1)"]]
         book=load_workbook(io.BytesIO(export_ai_table(rows)))
         self.assertEqual(book.sheetnames,["AI整理表格"])
+        self.assertEqual(book.properties.title,"DataLens · AI 整理的表格")
         sheet=book.active
         self.assertEqual([list(row) for row in sheet.values],rows)
         self.assertTrue(all(cell.data_type=="s" for row in sheet for cell in row))
@@ -65,6 +66,9 @@ class ExportTests(unittest.TestCase):
         saved=sample()
         md=export_markdown(saved).decode()
         report=export_html(saved).decode()
+        self.assertTrue(md.startswith("# DataLens · 分析报告"))
+        self.assertIn("<title>DataLens 分析报告</title>",report)
+        self.assertIn("<h1>DataLens · 分析报告</h1>",report)
         for value in ("数据库查询证据","AI 分析（模型生成）","测试数据源","仅部分数据","广州","NULL","SELECT city"):
             self.assertIn(value,md)
             self.assertIn(value,report)
@@ -88,16 +92,19 @@ class ExportTests(unittest.TestCase):
             async def forbidden(*args, **kwargs):
                 raise AssertionError("export must not call a model")
             with TestClient(create_app(history,agent_runner=forbidden),base_url='http://localhost') as client:
+                self.assertEqual(client.app.title,"DataLens")
                 path=f"/api/conversations/{turn['session_id']}/turns/{turn['id']}"
                 for fmt in ("md","html"):
                     response=client.get(f"{path}/export/{fmt}")
                     self.assertEqual(response.status_code,200,response.text[:100])
                     self.assertIn("attachment;",response.headers["content-disposition"])
+                    self.assertIn("datalens-analysis-",response.headers["content-disposition"])
                     self.assertEqual(response.headers["cache-control"],"no-store")
                 rows=[["月份","客单价","环比变化"],["2025-02","¥500.61","+20.8%"]]
                 table_path=f"{path}/ai-tables/1/xlsx"
                 response=client.post(table_path,json={"rows":rows})
                 self.assertEqual(response.status_code,200)
+                self.assertIn("datalens-analysis-",response.headers["content-disposition"])
                 self.assertIn("-ai-table-1.xlsx",response.headers["content-disposition"])
                 self.assertEqual([list(row) for row in load_workbook(io.BytesIO(response.content)).active.values],rows)
                 self.assertEqual(client.get(f"{path}/export/xlsx").status_code,422)
@@ -105,6 +112,7 @@ class ExportTests(unittest.TestCase):
                 self.assertEqual(client.post(f"/api/conversations/{other['session_id']}/turns/{turn['id']}/ai-tables/1/xlsx",json={"rows":rows}).status_code,404)
                 response=client.get(f"{path}/queries/2/csv")
                 self.assertEqual(response.status_code,200)
+                self.assertIn("datalens-analysis-",response.headers["content-disposition"])
                 self.assertIn("-partial.csv",response.headers["content-disposition"])
                 self.assertEqual(client.get(f"{path}/queries/1/csv").status_code,409)
                 self.assertEqual(client.get(f"/api/conversations/{other['session_id']}/turns/{turn['id']}/export/md").status_code,404)

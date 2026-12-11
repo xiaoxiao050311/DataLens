@@ -318,7 +318,7 @@ async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = N
 def write_report(report: dict, directory: Path) -> None:
     def cell(value):
         return str(value).replace("|", "\\|").replace("\n", " ")
-    lines = ["# SQL Analyst Agent 自定义数据集评估报告", "",
+    lines = ["# DataLens 自定义数据集评估报告", "",
              f"模式：{cell(report['mode'])}；数据集：{cell(report['dataset'])}",
              "", "仅针对用户导入的数据源与已确认的测试集；没有参考标准的指标显示 N/A。", ""]
     if report.get("dataset_id"):

@@ -15,7 +15,7 @@
   <img alt="License" src="https://img.shields.io/badge/License-MIT-green">
 </p>
 
-DataLens（SQL Analyst Agent）是一款基于 **LangGraph、FastMCP 和 FastAPI** 的本地 AI 数据分析工具。导入 CSV、Excel 或 SQLite 文件后，即可通过自然语言提问，由 Agent 获取真实数据库结构、生成并执行只读 SQL，再以分析结论、原始结果、图表和执行记录呈现答案。
+DataLens 是一款基于 **LangGraph、FastMCP 和 FastAPI** 的本地 AI 数据分析工具。导入 CSV、Excel 或 SQLite 文件后，即可通过自然语言提问，由 Agent 获取真实数据库结构、生成并执行只读 SQL，再以分析结论、原始结果、图表和执行记录呈现答案。
 
 它将自然语言交互与可核验的 SQL 证据分开，适用于探索性数据分析、日常问数、数据理解及 Text-to-SQL 模型评估。应用不依赖预置行业数据，也不需要前端构建流程。
 
@@ -96,8 +96,8 @@ flowchart LR
 ### 安装
 
 ~~~bash
-git clone https://github.com/xiaoxiao050311/SQL-Analyst-Agent.git
-cd SQL-Analyst-Agent
+git clone https://github.com/xiaoxiao050311/SQL-Analyst-Agent.git DataLens
+cd DataLens
 ~~~
 
 Windows PowerShell：
@@ -173,7 +173,7 @@ CLI 直接分析指定 SQLite 文件。复制 `.env.example` 为 `.env`，填写
 python -m sql_agent --database path/to/database.sqlite "Summarize the available data"
 ~~~
 
-安装后也可使用 `sql-agent` 命令。独立 MCP Server 通过 `SQL_AGENT_DB` 接收数据库路径，不自动寻找或创建业务数据库。
+为兼容现有安装与集成，Python 包名 `sql-analyst-agent`、模块名 `sql_agent` 和 CLI 命令 `sql-agent` 保持不变。安装后也可使用 `sql-agent` 命令。独立 MCP Server 通过 `SQL_AGENT_DB` 接收数据库路径，不自动寻找或创建业务数据库。
 
 ## 测试与质量保障
 
@@ -214,7 +214,7 @@ python -m pip wheel . --no-deps --wheel-dir dist
 ## 项目结构
 
 ~~~text
-SQL-Analyst-Agent/
+DataLens/
 ├── src/sql_agent/
 │   ├── agent.py                # LangGraph Agent
 │   ├── web.py                  # FastAPI / SSE
