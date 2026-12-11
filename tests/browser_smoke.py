@@ -562,12 +562,21 @@ def run():
                 confirm.get_by_role('button', name='放弃修改', exact=True).click()
                 expect(page.locator('#provider-create-dialog')).not_to_be_visible()
                 expect(page.locator('#provider-name')).to_have_value('Cloud Lab')
+                expect(page.locator('.page-header-actions #add-provider')).to_be_visible()
+                expect(page.locator('.settings-model-actions #toggle-batch-models')).to_be_visible()
+                expect(page.locator('.settings-model-actions #discover-models')).to_be_visible()
+                expect(page.locator('#settings-editor-pane .settings-privacy-note')).to_be_visible()
                 expect(page.locator('#provider-list .provider-item')).to_have_count(2)
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
                 expect(page.locator('#test-model-settings')).to_be_visible()
                 expect(page.locator('#settings-tab-defaults, #defaults-runtime-panel, #provider-active-badge')).to_have_count(0)
                 expect(page.locator('.provider-live-dot, .configured-model-active')).to_have_count(0)
                 assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth') == '1180px'
+                for width, height in [(1440,900), (1024,768), (390,844), (320,568)]:
+                    page.set_viewport_size({'width':width, 'height':height})
+                    assert page.locator('.page-inner').evaluate('el=>el.scrollWidth<=el.clientWidth+1'), width
+                    assert page.locator('#settings-editor-pane').evaluate('el=>el.scrollWidth<=el.clientWidth+1'), width
+                page.set_viewport_size({'width':1440, 'height':900})
 
                 page.get_by_role('link', name='DataLens 首页', exact=True).click()
                 expect(page.locator('#analysis')).to_be_visible()

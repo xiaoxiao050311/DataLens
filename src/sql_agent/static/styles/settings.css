@@ -38,11 +38,6 @@
     color: var(--ink-primary);
   }
 
-  .provider-add-btn {
-    width: 100%;
-    justify-content: center;
-  }
-
   .provider-list {
     display: flex;
     flex-direction: column;
@@ -296,11 +291,12 @@
     border: 1px dashed var(--border-input);
   }
 
-  .batch-edit-bar {
+  .settings-model-actions {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
+    max-width: 100%;
   }
 
   .compact-btn {
@@ -443,14 +439,27 @@
 @layer pages {
   .page-settings [hidden] { display:none!important; }
   .page-settings .page-inner { max-width:var(--page-content-width); margin-inline:auto; }
-  .settings-panel { border:0; border-radius:0; overflow:visible; }
-  .settings-master-detail { grid-template-columns:200px minmax(0,1fr); min-height:0; }
-  .provider-rail { background:transparent; padding:4px 16px 12px 0; }
+  .settings-panel { border:0; border-top:1px solid var(--border-hairline); border-radius:0; overflow:visible; background:transparent; }
+  .settings-master-detail { grid-template-columns:232px minmax(0,1fr); min-height:0; align-items:start; }
+  .provider-rail { background:transparent; padding:18px 16px 0 0; border-right:0; min-width:0; gap:12px; }
+  .provider-rail-head { min-height:28px; }
+  .provider-rail-head h2 { font-size:var(--text-section-title); }
+  .settings-editor-pane { container-type:inline-size; }
+  .settings-master-detail > .settings-editor-pane { border-left:1px solid var(--border-hairline); }
   .provider-item.selected { background:var(--bg-hover); border-color:transparent; box-shadow:none; }
   .provider-item { padding:10px 8px; }
-  .settings-editor-head { padding:4px 0 16px; margin-inline:24px; }
-  .settings-section { padding:18px 0; margin-inline:24px; gap:12px; }
-  .settings-action-bar { background:transparent; border-top:0; padding:16px 24px; }
+  .settings-editor-head { padding:18px 0 16px; margin-inline:24px 0; min-height:64px; }
+  .settings-section { padding:20px 0; margin-inline:24px 0; gap:16px; }
+  .settings-section:last-child { border-bottom:0; }
+  .provider-grid { gap:16px; align-items:start; }
+  .provider-grid > .form-field { min-width:0; }
+  .password-field .form-input { min-width:0; }
+  .settings-action-bar { background:transparent; border-top:1px solid var(--border-hairline); margin-inline:24px 0; padding:16px 0 0; }
+  .settings-privacy-note { margin:12px 0 0 24px; line-height:1.5; overflow-wrap:anywhere; }
+  .settings-create-dialog .settings-editor-head,.settings-create-dialog .settings-section { margin-inline:var(--dialog-inline); }
+  .settings-create-dialog .settings-action-bar { margin-inline:0; padding:var(--dialog-foot-padding); }
+  .settings-create-dialog .settings-privacy-note { margin:0 var(--dialog-inline) 16px; }
+  @container (max-width:600px) { .provider-grid { grid-template-columns:minmax(0,1fr); } }
   .provider-actions { position:relative; }
   .provider-actions summary { list-style:none; cursor:pointer; }
   .provider-actions summary::-webkit-details-marker { display:none; }
@@ -477,8 +486,9 @@
   .settings-batch-dialog textarea { width:100%; resize:vertical; min-height:150px; }
   @media(max-width:960px) {
     .settings-master-detail { grid-template-columns:minmax(0,1fr); }
-    .provider-rail { padding:0 0 12px; border-right:0; }
-    .settings-editor-head,.settings-section { margin-inline:0; }
+    .provider-rail { padding:14px 0; border-right:0; }
+    .settings-master-detail > .settings-editor-pane { border-left:0; }
+    .settings-editor-head,.settings-section,.settings-action-bar,.settings-privacy-note { margin-inline:0; }
     .settings-editor-head { padding-top:16px; }
     .settings-action-bar { padding-inline:0; }
     .settings-create-dialog .settings-editor-head,.settings-create-dialog .settings-section { margin-inline:20px; }
@@ -488,6 +498,7 @@
     .settings-modal-head,.settings-modal-body,.settings-modal-foot { padding-inline:14px; }
     .settings-create-dialog .settings-editor-head,.settings-create-dialog .settings-section { margin-inline:14px; }
     .settings-create-dialog .settings-action-bar { padding-inline:14px; }
+    .settings-create-dialog .settings-privacy-note { margin-inline:14px; }
   }
 }
 
@@ -527,6 +538,8 @@
     .settings-create-dialog #model-settings-feedback { margin-inline:var(--dialog-inline); }
     .discovery-toolbar { flex-wrap:wrap; }
     .discovery-toolbar .form-input { flex-basis:100%; }
-    .settings-action-buttons > button { white-space:normal; }
+    .settings-action-buttons > button,.settings-model-actions > button { white-space:normal; }
+    .settings-model-actions { gap:6px; }
+    .settings-master-detail .settings-section { padding-block:16px; }
   }
 }

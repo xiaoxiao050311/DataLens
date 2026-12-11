@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.20">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
-  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.6">
+  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.7">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -113,6 +113,12 @@
               </div>
               
             </div>
+            <div class="page-header-actions">
+              <button id="add-provider" class="btn-primary" type="button" disabled>
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.11#icon-plus"></use></svg>
+                <span>添加供应商</span>
+              </button>
+            </div>
           </header>
           <section id="providers-section" class="settings-panel" aria-label="模型与供应商">
             <div id="settings-master-detail" class="settings-master-detail">
@@ -121,10 +127,6 @@
                   <h2>供应商</h2>
                   <span id="provider-count" class="count-chip">0</span>
                 </div>
-                <button id="add-provider" class="btn-secondary provider-add-btn" type="button" disabled>
-                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.11#icon-plus"></use></svg>
-                  <span>添加供应商</span>
-                </button>
                 <div id="provider-list" class="provider-list"></div>
                 <p id="provider-empty" class="provider-empty">暂无供应商</p>
               </aside>
@@ -150,11 +152,7 @@
 
                   <section class="settings-section" aria-labelledby="connection-title">
                     <div class="settings-section-head">
-                      <div>
-                        <h3 id="connection-title">接口连接</h3>
-                        
-                      </div>
-                      
+                      <h3 id="connection-title">接口连接</h3>
                     </div>
 
                     <div class="provider-grid">
@@ -169,9 +167,8 @@
                           <option value="anthropic">Anthropic Messages</option>
                         </select>
                       </div>
-                    </div>
 
-                    <div class="form-field">
+                      <div class="form-field">
                       <label class="form-label" for="model-base-url">API Base URL</label>
                       <input id="model-base-url" class="form-input mono" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
                       <p id="base-url-hint" class="form-hint">不含 /chat/completions。</p>
@@ -191,6 +188,7 @@
                         <span>沿用该供应商的已有密钥</span>
                       </label>
                       <p id="model-key-hint" class="form-hint">本地兼容接口可留空。</p>
+                      </div>
                     </div>
                   </section>
 
@@ -203,22 +201,21 @@
                         </div>
                         
                       </div>
+                      <div class="settings-model-actions">
+                        <button id="toggle-batch-models" type="button" class="btn-secondary" aria-expanded="false" aria-haspopup="dialog" aria-controls="batch-model-editor">
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.11#icon-plus"></use></svg>
+                        <span>批量编辑</span>
+                      </button>
                       <button id="discover-models" class="btn-secondary" type="button">
                         <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.11#icon-refresh"></use></svg>
                         <span>获取模型列表</span>
                       </button>
+                      </div>
                     </div>
 
                     <div id="configured-model-list" class="configured-model-list" aria-label="已添加模型"></div>
                     <p id="configured-model-empty" class="configured-model-empty">暂无模型</p>
 
-                    <div class="batch-edit-bar">
-                      <button id="toggle-batch-models" type="button" class="btn-secondary compact-btn" aria-expanded="false" aria-haspopup="dialog" aria-controls="batch-model-editor">
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.11#icon-plus"></use></svg>
-                        <span>批量编辑</span>
-                      </button>
-                      
-                    </div>
 
                     <textarea id="model-id" hidden aria-label="已配置模型 ID"></textarea>
                   </section>
@@ -237,10 +234,10 @@
                     <button id="save-model-settings" class="btn-primary" type="submit" form="model-settings-form">保存供应商</button>
                   </div>
                 </div>
+                <p class="form-hint settings-privacy-note">配置保存在本机，API Key 不回传网页；分析时问题、Schema 和查询结果可能发送至所选模型服务。</p>
               </div>
             </div>
           </section>
-          <p class="form-hint">配置保存在本机，API Key 不回传网页；分析时问题、Schema 和查询结果可能发送至所选模型服务。</p>
         </div>
       </div>
     </main>

@@ -34,6 +34,9 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'datalens-star-grad' in logo.text
         assert 'id="model-settings-form"' in html
         assert 'id="provider-list"' in html
+        assert 'id="add-provider" class="btn-primary"' in html
+        assert 'class="settings-model-actions"' in html
+        assert 'class="form-hint settings-privacy-note"' in html
         assert 'id="test-model-settings"' in html
         assert '测试首个模型' in html
         assert 'id="discover-models"' in html
