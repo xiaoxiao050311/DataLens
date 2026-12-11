@@ -40,6 +40,7 @@ where = ["src"]
 sql_agent = [
     "static/*",
     "static/icons/*.svg",
+    "static/icons/*.png",
     "static/styles/*.css",
     "static/js/core/*.js",
     "static/js/components/*.js",

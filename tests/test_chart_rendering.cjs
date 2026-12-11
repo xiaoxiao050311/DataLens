@@ -45,6 +45,9 @@ class Element {
     this.attributes[key] = String(value);
     if (key === 'class') this.className = String(value);
   }
+  getAttribute(key) { return Object.hasOwn(this.attributes, key) ? this.attributes[key] : null; }
+  removeAttribute(key) { delete this.attributes[key]; }
+  hasAttribute(key) { return Object.hasOwn(this.attributes, key); }
   addEventListener(name, fn) { this.handlers[name] = fn; }
 }
 
@@ -927,6 +930,7 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
   const prevLocation = globalThis.location;
   const prevHistory = globalThis.history;
   const prevGetComputedStyle = globalThis.getComputedStyle;
+  const prevCSS = globalThis.CSS;
   const prevGetById = mockDocument.getElementById;
 
   const elements = new Map();
@@ -934,13 +938,17 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
     if (!elements.has(id)) {
       const node = new Element(id === 'question' ? 'textarea' : id === 'chat-source' ? 'select' : 'div');
       node.id = id;
+      // WorkspaceApp owns a page root; this fixture supplies its existing ID-indexed nodes.
+      if (id === 'analysis') {
+        node.querySelector = selector => /^#[a-zA-Z][\w-]*$/.test(selector) ? getEl(selector.slice(1)) : null;
+      }
       elements.set(id, node);
     }
     return elements.get(id);
   };
 
   try {
-    // Keep getElementById('app-shell') returning null during import so auto-boot does not run automatically
+    // The unified SPA entry owns boot; importing WorkspaceApp is inert.
     const {WorkspaceApp} = await import('../src/sql_agent/static/js/pages/workspace.js');
 
     globalThis.window = {
@@ -949,6 +957,11 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
       getComputedStyle: () => ({maxHeight: '200px'}),
     };
     globalThis.getComputedStyle = globalThis.window.getComputedStyle;
+    // Fixture IDs are simple ASCII identifiers; reject unexpected inputs rather than mask selector errors.
+    globalThis.CSS = {escape(value) {
+      assert.match(value, /^[a-zA-Z][\w-]*$/);
+      return value;
+    }};
     globalThis.history = {replaceState: () => {}};
     globalThis.location = {search: '', pathname: '/', hash: ''};
     mockDocument.getElementById = getEl;
@@ -1264,6 +1277,8 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
     globalThis.location = prevLocation;
     globalThis.history = prevHistory;
     globalThis.getComputedStyle = prevGetComputedStyle;
+    if (prevCSS === undefined) delete globalThis.CSS;
+    else globalThis.CSS = prevCSS;
     hook.deregister();
   }
 });
