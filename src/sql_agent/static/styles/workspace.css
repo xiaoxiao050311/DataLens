@@ -588,7 +588,8 @@
   }
 
   .model-group-name {
-    padding: 4px 6px 2px;
+    padding: var(--menu-row-padding);
+    padding-block: 4px 2px;
     font-size: 11px;
     font-weight: 600;
     color: var(--ink-faint);
@@ -676,15 +677,6 @@
     color: var(--status-danger-fg);
     font-size: 12.5px;
     font-weight: 600;
-  }
-
-  .composer-model-disclosure {
-    padding: 6px 10px 4px;
-    border-top: 1px solid var(--border-hairline);
-    color: var(--ink-muted);
-    font-size: var(--text-meta);
-    line-height: 1.5;
-    overflow-wrap: anywhere;
   }
 
   /* Inspector Splitter & Right Analysis Workspace */

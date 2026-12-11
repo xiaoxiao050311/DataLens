@@ -431,6 +431,9 @@ def run():
                 page.goto(base_url + '/#analysis')
                 page.get_by_role('button', name='选择模型', exact=True).click()
                 expect(page.locator('#model-menu')).to_be_visible()
+                expect(page.locator('#model-menu .composer-picker-title')).to_have_text('模型')
+                expect(page.locator('#model-menu #source-disclosure')).to_have_count(0)
+                expect(page.locator('#model-menu .composer-model-disclosure')).to_have_count(0)
                 menu_style = page.locator('#model-menu').evaluate("el=>{const s=getComputedStyle(el);return [s.padding,s.borderRadius,s.boxShadow]}")
                 assert menu_style[0:2] == ['5px','12px']
                 # A clean test profile has no model providers yet; verify the empty state
@@ -520,6 +523,15 @@ def run():
                 page.get_by_role('button', name='选择模型', exact=True).click()
                 expect(page.locator('#model-menu .composer-picker-item')).to_have_count(2)
                 assert page.locator('#model-menu .composer-picker-item').first.evaluate("el=>getComputedStyle(el).minHeight") == '32px'
+                assert page.locator('#model-menu').evaluate("""menu => {
+                    const groups = [...menu.querySelectorAll('.model-menu-group')];
+                    return groups.length > 0 && groups.every(group => {
+                        const heading = group.querySelector('.model-group-name');
+                        const labels = [...group.querySelectorAll('.model-menu-label')];
+                        const x = heading.getBoundingClientRect().left + parseFloat(getComputedStyle(heading).paddingLeft);
+                        return labels.length > 0 && labels.every(label => Math.abs(label.getBoundingClientRect().left - x) < 1);
+                    });
+                }"""), 'Provider headings and model names must align'
                 page.get_by_role('link', name='配置自定义模型', exact=True).click()
                 expect(page.get_by_role('heading', name='设置', exact=True)).to_be_visible()
 
@@ -903,7 +915,7 @@ def run():
                     assert bounds['inside'] and not bounds['overflow'], bounds
                     assert bounds['offset'] <= max(40,bounds['available']*0.12), bounds
                 page.set_viewport_size({'width':1440,'height':900})
-                # Composer controls are embedded; the privacy disclosure lives in the model menu.
+                # Composer controls are embedded; privacy disclosure remains accessible without visual menu clutter.
                 expect(page.locator('.composer-hint')).to_have_count(0)
                 expect(page.locator('#current-model .model-dot')).to_have_count(0)
                 assert page.locator('#send').evaluate("el=>{const r=el.getBoundingClientRect();return Math.abs(r.width-r.height)<1 && parseFloat(getComputedStyle(el).borderTopLeftRadius)>=r.width/2}")
@@ -911,7 +923,8 @@ def run():
                 expect(page.locator('#send')).to_be_disabled()
                 assert page.locator('#send').evaluate("el=>getComputedStyle(el).cursor") == 'default'
                 assert page.locator('.composer-right').evaluate("el=>parseFloat(getComputedStyle(el).gap)") == 14
-                expect(page.locator('#source-disclosure')).to_be_hidden()
+                expect(page.locator('#source-disclosure')).to_have_class('sr-only')
+                expect(page.locator('#question')).to_have_attribute('aria-describedby', 'source-disclosure')
                 assert page.locator('#question').evaluate("el=>el.getBoundingClientRect().height") >= 46
                 page.mouse.move(500,40)
                 page.locator('#question').focus()
@@ -948,7 +961,8 @@ def run():
                         return trigger.dataset.menuPlacement==='above' ? rotate==='180deg' : ['none','0deg'].includes(rotate);
                     }""", arg=trigger_id)
                     if menu_id=='model-menu':
-                        expect(page.locator('#source-disclosure')).to_be_visible()
+                        expect(page.locator('#model-menu #source-disclosure')).to_have_count(0)
+                        expect(page.locator('#model-menu .composer-picker-title')).to_have_text('模型')
                     page.keyboard.press('Escape')
                     expect(trigger).to_have_attribute('aria-expanded','false')
                     expect(trigger).to_be_focused()

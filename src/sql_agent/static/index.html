@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.20">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
-  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.14">
+  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.15">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -139,6 +139,7 @@
           <div class="composer-wrap">
             <form id="query-form" class="composer-box">
               <label class="sr-only" for="question">输入数据分析问题</label>
+              <p id="source-disclosure" class="sr-only">问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。</p>
               <textarea id="question" class="composer-textarea" aria-describedby="source-disclosure" rows="1" maxlength="2000" required placeholder="向当前数据源提问…"></textarea>
               <div class="composer-toolbar">
                 <div class="composer-left">
@@ -167,13 +168,12 @@
                       <svg class="ui-icon picker-chevron" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.11#icon-chevron-down"></use></svg>
                     </button>
                     <div id="model-menu" class="composer-picker-menu" hidden>
-                      <div class="composer-picker-title">选择分析模型</div>
+                      <div class="composer-picker-title">模型</div>
                       <div id="model-menu-list" class="model-menu-list"></div>
                       <a id="manage-models" href="/settings" class="composer-picker-manage">
                         <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.11#icon-settings"></use></svg>
                         <span>配置自定义模型</span>
                       </a>
-                      <p id="source-disclosure" class="composer-model-disclosure">问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。</p>
                     </div>
                   </div>
                   <button type="submit" id="send" class="send-icon-btn" aria-label="发送" title="发送" disabled>
