@@ -163,11 +163,12 @@ export function createEvaluationController(env = {}) {
     $('eval-view-history').setAttribute('aria-pressed', String(view === 'history'));
     $('eval-view-datasets').setAttribute('aria-pressed', String(view === 'datasets'));
     $('eval-back').hidden = library;
+    $('eval-back').disabled = Boolean(state.datasetMutation);
     $('eval-back').textContent = view === 'dataset' ? '‹ 测试集' : '‹ 返回实验记录';
     $('eval-active-run').hidden = !active() || (results && run.id === state.activeRun?.id);
     $('eval-new').hidden = !library || !live || view === 'datasets';
-    $('eval-new').disabled = Boolean(!state.initialized || active() || state.busy || state.datasetLoading);
-    for (const id of ['eval-view-history','eval-view-datasets','eval-tab-live','eval-tab-safety']) $(id).disabled = !state.initialized;
+    $('eval-new').disabled = Boolean(!state.initialized || active() || state.busy || state.datasetLoading || state.datasetMutation);
+    for (const id of ['eval-view-history','eval-view-datasets','eval-tab-live','eval-tab-safety']) $(id).disabled = !state.initialized || Boolean(state.datasetMutation);
     $('eval-history-toggle').hidden = library;
     $('eval-exports').hidden = !results || !run.report_available;
     $('eval-config-panel').hidden = view !== 'config' && view !== 'dataset';
@@ -196,14 +197,14 @@ export function createEvaluationController(env = {}) {
     $('eval-safety-panel').hidden = !results || !safety || resultTab !== 'overview' || !run.safety?.length;
     if (results && safety && resultTab === 'overview') $('eval-safety-panel').open = true;
     const create = $('eval-library-create');
-    create.disabled = Boolean(!state.initialized || active() || state.busy || state.datasetLoading || !state.sources.some(s => !s.archived && !s.deleted && !s.unavailable));
+    create.disabled = Boolean(!state.initialized || active() || state.busy || state.datasetLoading || state.datasetMutation || !state.sources.some(s => !s.archived && !s.deleted && !s.unavailable));
     for (const button of $('eval-dataset-rows').querySelectorAll('button')) {
-      button.disabled = Boolean(state.busy || state.datasetLoading);
+      button.disabled = Boolean(state.busy || state.datasetLoading || state.datasetMutation);
     }
   }
 
   function setWorkbenchView(view, focus = true) {
-    if (!workbench) return;
+    if (!workbench || state.datasetMutation) return;
     if ((view === 'history' || view === 'datasets') && state.view !== view) state.generation += 1;
     state.view = view;
     if (view === 'result') state.resultTab = 'overview';
@@ -249,7 +250,7 @@ export function createEvaluationController(env = {}) {
   }
 
   async function openDatasetWorkspace(dataset) {
-    if (state.busy || state.datasetLoading) return;
+    if (state.busy || state.datasetLoading || state.datasetMutation) return;
     if (active() && state.sourceId !== dataset.source_id) {
       notice('评估正在运行，请结束任务后切换测试集。'); return;
     }
@@ -264,7 +265,7 @@ export function createEvaluationController(env = {}) {
   }
 
   async function createDatasetFromLibrary() {
-    if (active() || state.busy || state.datasetLoading) return;
+    if (active() || state.busy || state.datasetLoading || state.datasetMutation) return;
     const preferred = $('eval-dataset-filter-source').value || state.sourceId;
     const source = state.sources.find(s=>s.id===preferred && !s.archived && !s.deleted && !s.unavailable) || state.sources.find(s=>!s.archived && !s.deleted && !s.unavailable);
     if (!source) return;
@@ -1956,6 +1957,7 @@ export function createEvaluationController(env = {}) {
   }
 
   async function selectMode(mode) {
+    if (state.datasetMutation) return;
     state.generation += 1;
     state.followRun = false;
     applyMode(mode);
@@ -1980,6 +1982,7 @@ export function createEvaluationController(env = {}) {
   }
 
   function newEvaluation() {
+    if (state.datasetMutation) return;
     if (workbench && !active() && !state.busy) {
       state.generation += 1; state.selectedHistoryId = null; state.followRun = false;
       applyMode('live'); setWorkbenchView('config'); render(null); return;
@@ -2039,7 +2042,7 @@ export function createEvaluationController(env = {}) {
   }
 
   async function start(mode) {
-    if (state.busy || active()) return;
+    if (state.busy || state.datasetMutation || active()) return;
     if (mode === 'live' && (!state.dataset || state.dataset.stale || (workbench && (state.datasetLoading || state.dataset.source_id !== state.sourceId)) || !pickedCases().length)) {
       notice('请选择可用的自定义测试集和已确认的测试题。');
       return;
@@ -2121,9 +2124,13 @@ export function createEvaluationController(env = {}) {
     $('eval-history-mode').value = 'live';
     $('eval-view-history').addEventListener('click', () => setWorkbenchView('history'));
     $('eval-view-datasets').addEventListener('click', () => { setWorkbenchView('datasets'); renderDatasetLibrary(); });
-    $('eval-back').addEventListener('click', () => { setWorkbenchView(state.view === 'dataset' ? 'datasets' : 'history'); if (state.view === 'datasets') renderDatasetLibrary(); else renderHistory(); });
+    $('eval-back').addEventListener('click', () => {
+      if (state.datasetMutation) return;
+      setWorkbenchView(state.view === 'dataset' ? 'datasets' : 'history');
+      if (state.view === 'datasets') renderDatasetLibrary(); else renderHistory();
+    });
     $('eval-active-run').addEventListener('click', () => {
-      if (!active()) return;
+      if (state.datasetMutation || !active()) return;
       state.generation += 1; state.followRun = true; state.selectedHistoryId = null;
       applyMode(state.activeRun.mode); $('eval-history-mode').value = state.mode;
       setWorkbenchView('result'); render(state.activeRun);

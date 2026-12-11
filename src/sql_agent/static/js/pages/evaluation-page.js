@@ -10,7 +10,7 @@ export function mountEvaluationPage({ scope = createPageScope(), sharedShell = n
   let controller = null;
   const blocking = () => {
     const state = controller?.state;
-    return Boolean(state && (state.busy || state.historyDeleting || state.datasetDeleting || state.caseDeleting || state.suggestPending));
+    return Boolean(state && (state.busy || state.datasetMutation || state.historyDeleting || state.datasetDeleting || state.caseDeleting || state.suggestPending));
   };
   controller = createEvaluationController({
     document: scope.document,

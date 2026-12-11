@@ -137,6 +137,32 @@ def run():
                 page.locator("#eval-dataset-rows").get_by_role("button", name="管理题目 ›").first.click()
                 expect(page.locator("#eval-config-panel")).to_be_visible()
                 expect(page.locator("#eval-model-column")).to_be_hidden()
+                # Dataset-library navigation must stay locked throughout a write.
+                # Delay a duplicate response without creating persistent test data.
+                page.evaluate("""() => {
+                    const original = window.fetch.bind(window);
+                    window.__restoreDatasetFetch = () => { window.fetch = original; };
+                    window.fetch = (input, init) => {
+                        if (typeof input === 'string' && input.endsWith('/duplicate') && init?.method === 'POST') {
+                            return new Promise(resolve => { window.__releaseDatasetWrite = () => resolve(
+                                new Response(JSON.stringify({detail:'测试复制取消'}), {
+                                    status: 409, headers: {'Content-Type': 'application/json'}
+                                })
+                            ); });
+                        }
+                        return original(input, init);
+                    };
+                }""")
+                page.locator("#eval-dataset-duplicate").click()
+                page.wait_for_function("typeof window.__releaseDatasetWrite === 'function'")
+                for control in ("eval-back", "eval-tab-live", "eval-tab-safety", "eval-view-datasets", "eval-library-create"):
+                    expect(page.locator("#" + control)).to_be_disabled()
+                page.locator("#eval-back").evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
+                page.locator("#eval-tab-safety").evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
+                expect(page.locator("#eval-config-panel")).to_be_visible()
+                expect(page.locator("#eval-tab-live")).to_have_attribute("aria-selected", "true")
+                page.evaluate("window.__releaseDatasetWrite(); window.__restoreDatasetFetch()")
+                expect(page.locator("#eval-back")).to_be_enabled()
                 page.locator("#eval-back").click()
                 expect(page.locator("#eval-datasets-library")).to_be_visible()
                 page.locator("#eval-view-history").click()
