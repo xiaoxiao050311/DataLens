@@ -28,6 +28,14 @@ function createSvgIcon(href, className) {
   return svg;
 }
 
+export function createInspectorTabIcon(key) {
+  const svg = createSvgIcon(`/static/icons/sprite.svg?v=2.0.10#icon-inspector-${key}`, 'ui-icon');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  return svg;
+}
+
 function sidebarToggleHref(expanded) {
   return `/static/icons/sprite.svg?v=2.0.8#icon-sidebar-${expanded ? 'collapse' : 'expand'}`;
 }

@@ -720,6 +720,14 @@ def run():
                 first_turn.locator('.evidence-bar').get_by_role('button', name='图表').click()
                 expect(page.locator('#inspector-panel')).to_be_visible()
                 expect(page.locator('#inspector-panel .query-chart-card')).to_have_count(1)
+                for key, label in [('results', '数据结果'), ('charts', '图表视图'), ('sql', 'SQL 与执行')]:
+                    tab = page.locator(f'#inspector-panel [data-tab="{key}"]')
+                    expect(tab).to_have_text(label)
+                    icon = tab.locator('svg.ui-icon')
+                    expect(icon).to_have_count(1)
+                    expect(icon).to_have_css('width', '16px')
+                    expect(icon).to_have_css('height', '16px')
+                    expect(icon.locator('use')).to_have_attribute('href', f'/static/icons/sprite.svg?v=2.0.10#icon-inspector-{key}')
                 expect(page.locator('#inspector-turn-label')).to_have_text('第 1 / 2 轮')
                 expect(page.locator('.inspector-readonly-badge')).to_have_count(0)
                 assert page.locator('#inspector-turn-label').evaluate("el=>getComputedStyle(el).whiteSpace") == 'nowrap'
