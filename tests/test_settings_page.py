@@ -26,6 +26,7 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert response.status_code == 200
         html = response.text
         assert '<title>设置 · DataLens</title>' in html
+        assert '查询结果可能发送至所选模型服务' in html
         assert 'id="model-settings-form"' in html
         assert 'id="provider-list"' in html
         assert 'id="default-provider-select"' in html

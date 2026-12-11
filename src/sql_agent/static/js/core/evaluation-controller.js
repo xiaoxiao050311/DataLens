@@ -397,7 +397,7 @@ export function createEvaluationController(env = {}) {
       target.append(
         make(
           'p',
-          state.catalog?.providers?.length ? '没有匹配的模型。' : '暂无可用模型，请先在系统设置中配置供应商。',
+          state.catalog?.providers?.length ? '没有匹配的模型。' : '暂无可用模型，请先在设置中配置供应商。',
           'muted'
         )
       );
