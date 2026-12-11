@@ -300,8 +300,9 @@ async def test_disconnected_stream_keeps_same_session_and_source_leased_until_sa
                 disconnect.set()
                 await asyncio.wait_for(stream, 2)
                 assert (await client.get(dependencies)).json()['active'] == {'analysis': 1}
-                conflict = await client.post(path, json={'question': '并行追问', 'session_id': session_id})
-                assert conflict.status_code == 409, conflict.text
+                for endpoint in (path, '/api/query'):
+                    conflict = await client.post(endpoint, json={'question': '并行追问', 'session_id': session_id})
+                    assert conflict.status_code == 409, conflict.text
             finally:
                 blocker.rollback()
                 disconnect.set()
@@ -409,3 +410,44 @@ async def test_lifespan_waits_for_disconnected_stream_save(tmp_path, monkeypatch
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail", [False, True])
+async def test_buffered_query_shares_stream_and_delete_guards(tmp_path, fail):
+    history = HistoryStore(tmp_path / 'history.db')
+    source = SourceStore(tmp_path / 'sources').import_file('metrics.csv', b'value\n1\n')
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def runner(question, **kwargs):
+        if question == '普通接口追问':
+            entered.set()
+            await asyncio.wait_for(release.wait(), 5)
+            if fail:
+                raise RuntimeError('test provider failure')
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    app = create_app(history.path, runner)
+    async with app.router.lifespan_context(app), httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url='http://localhost'
+    ) as client:
+        initial = await client.post('/api/query', json={'question': '首轮', 'source_id': source['id']})
+        assert initial.status_code == 200, initial.text
+        session_id, turn_id = initial.json()['session_id'], initial.json()['id']
+        pending = asyncio.create_task(client.post('/api/query', json={
+            'question': '普通接口追问', 'session_id': session_id,
+        }))
+        try:
+            await asyncio.wait_for(entered.wait(), 3)
+            for endpoint in ('/api/query', '/api/query/stream'):
+                response = await client.post(endpoint, json={'question': '并行追问', 'session_id': session_id})
+                assert response.status_code == 409, response.text
+            assert (await client.delete(f'/api/conversations/{session_id}')).status_code == 409
+            assert (await client.delete(f'/api/history/{turn_id}')).status_code == 409
+        finally:
+            release.set()
+            result = await asyncio.wait_for(pending, 5)
+        assert result.status_code == (502 if fail else 200), result.text
+        assert (await client.post('/api/query', json={'question': '再次追问', 'session_id': session_id})).status_code == 200
+        assert (await client.delete(f'/api/history/{turn_id}')).status_code == 200
+        assert (await client.delete(f'/api/conversations/{session_id}')).status_code == 200

@@ -236,8 +236,23 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     # Acquire before any job, dataset, or source lock.
     evaluation_mutation_lock = threading.Lock()
     active_streams = {}
+    active_queries = {}
     active_streams_lock = asyncio.Lock()
     completed_stream_results = {}
+
+    # Both query transports share the same concurrency/deletion guard.
+    # Call these helpers only while holding active_streams_lock.
+    def session_is_active(session_id):
+        return bool(session_id) and (
+            session_id in active_queries.values()
+            or any(item['session_id'] == session_id for item in active_streams.values())
+        )
+
+    def check_analysis_available(session_id):
+        if session_is_active(session_id):
+            raise HTTPException(409, '此会话已有分析正在进行。')
+        if len(active_streams) + len(active_queries) >= 4:
+            raise HTTPException(429, '同时运行的分析过多，请等待已有分析结束。')
 
     def remember_stream_result(run_id, outcome):
         now = asyncio.get_running_loop().time()
@@ -984,7 +999,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     @app.delete('/api/conversations/{session_id}', dependencies=[Depends(local_only)])
     async def delete_conversation(session_id: str):
         async with active_streams_lock:
-            if any(item['session_id'] == session_id for item in active_streams.values()):
+            if session_is_active(session_id):
                 raise HTTPException(409, '此会话正在分析，请等待分析结束后再删除。')
             if not await run_in_threadpool(store.delete_session, session_id):
                 raise HTTPException(404, '会话不存在。')
@@ -994,7 +1009,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     async def delete_history(entry_id: int):
         async with active_streams_lock:
             session_id = await run_in_threadpool(store.session_id_for_entry, entry_id)
-            if session_id and any(item['session_id'] == session_id for item in active_streams.values()):
+            if session_is_active(session_id):
                 raise HTTPException(409, '此问答所属会话正在分析，请等待分析结束后再删除。')
             if not await run_in_threadpool(store.delete, entry_id):
                 raise HTTPException(404, '查询记录不存在。')
@@ -1112,17 +1127,22 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     @app.post('/api/query', dependencies=[Depends(local_settings_only)])
     async def query(body: Question, response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        prepared = await run_in_threadpool(prepare_query, body)
-        return await execute_query(body, prepared)
+        async with active_streams_lock:
+            check_analysis_available(body.session_id)
+            prepared = await run_in_threadpool(prepare_query, body)
+            run_id = str(uuid4())
+            active_queries[run_id] = body.session_id
+        try:
+            return await execute_query(body, prepared)
+        finally:
+            async with active_streams_lock:
+                active_queries.pop(run_id, None)
 
     @app.post('/api/query/stream', dependencies=[Depends(local_settings_only)])
     async def stream_query(body: Question):
         async with active_streams_lock:
+            check_analysis_available(body.session_id)
             prepared = await run_in_threadpool(prepare_query, body)
-            if len(active_streams) >= 4:
-                raise HTTPException(429, '同时运行的分析过多，请等待已有分析结束。')
-            if body.session_id and any(item['session_id'] == body.session_id for item in active_streams.values()):
-                raise HTTPException(409, '此会话已有分析正在进行。')
             run_id = str(uuid4())
             stop = threading.Event()
             queue = asyncio.Queue()
