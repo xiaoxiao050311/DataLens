@@ -2,6 +2,8 @@ export function createEvaluationController(env = {}) {
   const doc = env.document ?? globalThis.document;
   const win = env.window ?? globalThis.window;
   const fetchFn = env.fetch ?? globalThis.fetch;
+  const runRequest = env.runRequest ?? ((fn, _method, options) => fn(options));
+  let destroyed = false;
   const setIntervalFn = env.setInterval ?? globalThis.setInterval;
   const clearIntervalFn = env.clearInterval ?? globalThis.clearInterval;
   const confirmDialogFn = env.showConfirmDialog ?? win?.showConfirmDialog ?? null;
@@ -96,22 +98,28 @@ export function createEvaluationController(env = {}) {
       options.headers = { 'Content-Type': 'application/json' };
       options.body = JSON.stringify(body);
     }
-    const response = await fetchFn(path, options);
-    let data;
-    try {
-      data = await response.json();
-    } catch (_) {
-      throw new Error('服务暂不可用，请检查本地工作台。');
-    }
-    if (!response.ok) {
-      const error = new Error(typeof data.detail === 'string' ? data.detail : '请求失败，请检查输入。');
-      error.status = response.status;
-      throw error;
-    }
-    return data;
+    if (destroyed) throw new DOMException('Evaluation page destroyed', 'AbortError');
+    return runRequest(async (requestOptions) => {
+      const response = await fetchFn(path, requestOptions);
+      let data;
+      try {
+        data = await response.json();
+      } catch (error) {
+        if (error?.name === 'AbortError') throw error;
+        throw new Error('服务暂不可用，请检查本地工作台。');
+      }
+      if (destroyed) throw new DOMException('Evaluation page destroyed', 'AbortError');
+      if (!response.ok) {
+        const error = new Error(typeof data.detail === 'string' ? data.detail : '请求失败，请检查输入。');
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }, verb, options);
   }
 
   function notice(message,tone='warning') {
+    if (destroyed) return;
     const el = $('eval-notice');
     if (!el) return;
     if (env.showFeedback) { env.showFeedback(el,message,tone); return; }
@@ -636,6 +644,7 @@ export function createEvaluationController(env = {}) {
   const dialogTriggers = new Map();
 
   function openDialogWithTrigger(dialogId, trigger) {
+    if (destroyed) return;
     dialogTriggers.set(dialogId, trigger || doc.activeElement || null);
     $(dialogId).showModal();
   }
@@ -1926,6 +1935,7 @@ export function createEvaluationController(env = {}) {
   }
 
   function requestStatusRefresh() {
+    if (destroyed) return;
     if (state.pollBusy || state.busy || state.historyDeleting) {
       state.statusRefreshQueued = true;
       return;
@@ -1934,7 +1944,7 @@ export function createEvaluationController(env = {}) {
   }
 
   async function refreshStatus(preserveNotice = false) {
-    if (state.pollBusy || state.busy || state.historyDeleting) return;
+    if (destroyed || state.pollBusy || state.busy || state.historyDeleting) return;
     const keepNotice = preserveNotice || state.statusRefreshQueued;
     state.statusRefreshQueued = false;
     state.pollBusy = true;
@@ -1954,11 +1964,13 @@ export function createEvaluationController(env = {}) {
       if (!keepNotice && !state.statusRefreshQueued) notice('无法读取评估状态：' + error.message);
     } finally {
       state.pollBusy = false;
-      updateConfig();
-      updateHistoryActions();
-      if (state.statusRefreshQueued && !state.busy && !state.historyDeleting) {
-        state.statusRefreshQueued = false;
-        void refreshStatus(true);
+      if (!destroyed) {
+        updateConfig();
+        updateHistoryActions();
+        if (state.statusRefreshQueued && !state.busy && !state.historyDeleting) {
+          state.statusRefreshQueued = false;
+          void refreshStatus(true);
+        }
       }
     }
   }
@@ -2198,6 +2210,7 @@ export function createEvaluationController(env = {}) {
     loadSafetyCases(),
     refreshStatus(),
   ]).then((results) => {
+    if (destroyed) return;
     for (const result of results) if (result.status === 'rejected') notice(result.reason.message);
     if (workbench) {
       state.initialized = true;
@@ -2218,6 +2231,10 @@ export function createEvaluationController(env = {}) {
   });
 
   function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    state.generation++;
+    state.statusRefreshQueued = false;
     clearIntervalFn(pollInterval);
     clearIntervalFn(elapsedInterval);
     doc.removeEventListener?.('click', onDocClick);

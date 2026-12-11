@@ -161,3 +161,17 @@ test('recheck target guard after async preparation, discard blocked stage', asyn
   assert.equal(h.length, 1);
   h.router.destroy();
 });
+
+test('denied unmarked history entry restores the current visible URL', async () => {
+  let allow = true;
+  const h = await setup({canLeave: () => allow});
+  h.win.history.pushState(null, '', '/#native-fragment');
+  await h.router.navigate('/sources');
+  allow = false;
+  h.win.history.go(-1); await tick();
+  assert.equal(h.router.current.href, '/sources');
+  assert.equal(h.win.location.pathname, '/sources');
+  assert.equal(h.win.location.hash, '');
+  assert.deepEqual(h.log, ['sources']);
+  h.router.destroy();
+});

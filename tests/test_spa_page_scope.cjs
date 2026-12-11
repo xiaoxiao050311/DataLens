@@ -61,3 +61,22 @@ test('guard rejects busy, modal and denied draft; approval invalidates on edits'
   const event=new Event('input');Object.defineProperty(event,'target',{value:h.item});h.doc.dispatchEvent(event);
   assert.equal(guard.canDeactivate(),false);dirty=false;assert.equal(guard.canDeactivate(),true);scope.destroy();
 });
+
+test('write guard remains locked until asynchronous response body is parsed',async()=>{
+  const {createPageScope,createLeaveGuard}=await mod,h=setup(),scope=createPageScope(h);
+  let releaseBody, headersReceived=false;
+  const guard=createLeaveGuard({scope});
+  const result=scope.run(async()=>{
+    headersReceived=true;
+    return await new Promise(resolve=>releaseBody=resolve);
+  },'POST');
+  assert.equal(headersReceived,true);
+  assert.equal(scope.pendingWrites,1);
+  assert.equal(await guard.canLeave(),false);
+  assert.equal(guard.canDeactivate(),false);
+  releaseBody({ok:true});
+  assert.deepEqual(await result,{ok:true});
+  assert.equal(scope.pendingWrites,0);
+  assert.equal(await guard.canLeave(),true);
+  scope.destroy();
+});

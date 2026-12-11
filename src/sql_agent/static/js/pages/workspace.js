@@ -189,6 +189,7 @@ export class WorkspaceApp {
         await this.applySession(null, 'bottom', {preserveDraft: true});
       } else {
         this.renderHeader();
+        if (this.active?.source_deleted) this.setQueryMessage('原数据源已永久删除。历史会话仍可查看和导出，但不能继续分析。');
         await this.loadSourceUnits(this.sourceId, Boolean(this.active?.source_deleted));
         if (this.visible && this.inspectorOpen) this.inspector.render();
       }
@@ -689,6 +690,8 @@ export class WorkspaceApp {
           this.active.pinned_at = latest.pinned_at || null;
           this.active.group_id = latest.group_id || null;
           this.active.group_name = latest.group_name || null;
+          this.active.source_deleted = Boolean(latest.source_deleted);
+          this.active.source_name = latest.source_name || this.active.source_name;
         }
       }
       this.setSidebarNotice('');
