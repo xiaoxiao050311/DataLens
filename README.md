@@ -171,6 +171,7 @@ python -m sql_agent.evaluation --guardrails-only
 ~~~bash
 python -m pip install playwright
 python -m playwright install chromium
+python tests/spa_navigation_smoke.py
 python tests/browser_smoke.py
 python tests/evaluation_browser_smoke.py
 python tests/sources_browser_smoke.py
