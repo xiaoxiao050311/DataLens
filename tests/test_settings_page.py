@@ -25,7 +25,7 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         response = client.get('/settings')
         assert response.status_code == 200
         html = response.text
-        assert '<title>系统设置 · DataLens</title>' in html
+        assert '<title>设置 · DataLens</title>' in html
         assert 'id="model-settings-form"' in html
         assert 'id="provider-list"' in html
         assert 'id="default-provider-select"' in html
@@ -117,7 +117,7 @@ def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
         '/': ('<title>AI 数据分析 · DataLens</title>', '#analysis', 'app-sidebar'),
         '/sources': ('<title>数据源管理 · DataLens</title>', '/sources', 'app-sidebar'),
         '/evaluation': ('<title>模型评估 · DataLens</title>', '/evaluation', 'app-sidebar'),
-        '/settings': ('<title>系统设置 · DataLens</title>', '/settings', 'app-sidebar'),
+        '/settings': ('<title>设置 · DataLens</title>', '/settings', 'app-sidebar'),
     }
     with TestClient(create_app(tmp_path/'history.db'),
                     base_url='http://localhost') as client:
@@ -138,8 +138,8 @@ def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
             settings_links = [link for link in nav.links if link['href'] == '/settings']
             assert len(settings_links) == 1, (path, nav.links)
             settings_link = settings_links[0]
-            assert settings_link['title'] == '系统设置'
-            assert settings_link['aria-label'] == '系统设置'
+            assert settings_link['title'] == '设置'
+            assert settings_link['aria-label'] == '设置'
             assert settings_link['has_status_dot'] is True
             current_links = [link for link in nav.links if link['aria-current'] == 'page']
             assert [link['href'] for link in current_links] == [current_href], (path, nav.links)

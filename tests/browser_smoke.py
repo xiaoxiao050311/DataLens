@@ -189,12 +189,15 @@ def run():
                         const b = sidebar.getBoundingClientRect();
                         return Math.abs(footer.getBoundingClientRect().bottom - b.bottom) < 1 &&
                             getComputedStyle(footer).borderTopWidth === '1px' &&
+                            getComputedStyle(footer).borderTopColor === 'rgba(0, 0, 0, 0)' &&
                             Math.abs(center(button)[0] - center(sidebar)[0]) < 1 &&
                             center(logo).every((value, i) => Math.abs(value - center(icon)[i]) < 1);
                     }""")
 
                 # 1. DataLens 2.0 unified sidebar & CSS @layer tokens on homepage
                 assert_sidebar_nav()
+                expect(page.locator('#open-model-settings')).to_have_attribute('aria-label', '设置')
+                assert page.locator('.sidebar-footer').evaluate("el => getComputedStyle(el).borderTopColor === 'rgba(0, 0, 0, 0)'")
                 # Sidebar entries share press feedback in expanded and collapsed layouts.
                 page.emulate_media(reduced_motion='no-preference')
                 for selector in ['#new-session','#sidebar a[href="/sources"]','#evaluation-link','#open-model-settings']:
@@ -391,7 +394,7 @@ def run():
                 expect(page.locator('#model-menu-list .model-menu-empty')).to_be_visible()
                 expect(page.locator('#model-menu .composer-picker-item')).to_have_count(0)
                 page.get_by_role('link', name='配置自定义模型', exact=True).click()
-                expect(page.get_by_role('heading', name='系统设置', exact=True)).to_be_visible()
+                expect(page.get_by_role('heading', name='设置', exact=True)).to_be_visible()
 
                 page.get_by_role('button', name='添加供应商', exact=True).click()
                 expect(page.locator('#provider-create-dialog')).to_be_visible()
@@ -474,7 +477,7 @@ def run():
                 expect(page.locator('#model-menu .composer-picker-item')).to_have_count(2)
                 assert page.locator('#model-menu .composer-picker-item').first.evaluate("el=>getComputedStyle(el).minHeight") == '32px'
                 page.get_by_role('link', name='配置自定义模型', exact=True).click()
-                expect(page.get_by_role('heading', name='系统设置', exact=True)).to_be_visible()
+                expect(page.get_by_role('heading', name='设置', exact=True)).to_be_visible()
 
                 page.get_by_role('button', name='添加供应商', exact=True).click()
                 page.locator('#provider-name').fill('Cloud Lab')
