@@ -80,3 +80,19 @@ test('write guard remains locked until asynchronous response body is parsed',asy
   assert.equal(await guard.canLeave(),true);
   scope.destroy();
 });
+
+test('settings host dialog does not block its own leave guard but nested dialogs do',async()=>{
+  const {createPageScope,createLeaveGuard}=await mod,h=setup(),host={id:'settings-modal'};
+  h.view.hostDialog=host;
+  let dialogs=[host];
+  h.doc.querySelectorAll=()=>dialogs;
+  const scope=createPageScope(h),guard=createLeaveGuard({scope});
+  assert.equal(await guard.canLeave(),true);
+  assert.equal(guard.canDeactivate(),true);
+  dialogs=[host,h.dialog];
+  assert.equal(await guard.canLeave(),false);
+  assert.equal(guard.canDeactivate(),false);
+  dialogs=[host];
+  assert.equal(await guard.canLeave(),true);
+  scope.destroy();
+});
