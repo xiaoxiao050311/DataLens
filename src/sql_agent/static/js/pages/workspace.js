@@ -185,6 +185,7 @@ export class WorkspaceApp {
     this.resizeComposer();
     if (this.inspectorOpen) this.inspector.render();
     this.syncInteractiveControls();
+    if (this.refreshWhenIdle && !this.busy) void this.refreshOnReturn();
   }
 
   async refreshOnReturn() {
@@ -193,8 +194,8 @@ export class WorkspaceApp {
     this.setBusy(true);
     try {
       this.sources = await request('/api/sources');
-      await this.refreshSidebarLists();
-      if (this.active && !this.sidebarStore.sessions.some(s => s.session_id === this.active.session_id)) {
+      const sidebarReady = await this.refreshSidebarLists();
+      if (sidebarReady && this.active && !this.sidebarStore.sessions.some(s => s.session_id === this.active.session_id)) {
         await this.applySession(null, 'bottom', {preserveDraft: true});
       } else {
         this.renderHeader();

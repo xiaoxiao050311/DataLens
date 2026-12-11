@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.7">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.8">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.7">
   <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.7">
   <link rel="expect" href="#app-shell" blocking="render">
@@ -17,27 +17,38 @@
     "imports": {
       "@core/api": "/static/js/core/api.js?v=2.0.0",
       "/static/js/core/api.js": "/static/js/core/api.js?v=2.0.0",
+      "@core/sse": "/static/js/core/sse.js?v=2.0.0",
+      "@core/markdown": "/static/js/core/markdown.js?v=2.0.0",
+      "/static/js/core/markdown.js": "/static/js/core/markdown.js?v=2.0.0",
       "@core/layout-state": "/static/js/core/layout-state.js?v=2.0.0",
-      "/static/js/core/layout-state.js": "/static/js/core/layout-state.js?v=2.0.0",
+      "@core/evidence-store": "/static/js/core/evidence-store.js?v=2.0.0",
       "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.0",
-      "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
       "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
-      "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.6",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.6",
+      "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
       "@components/icons": "/static/js/components/icons.js?v=2.0.2",
-      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.2",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
       "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.7",
+      "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
+      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.5",
+      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.5",
+      "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.2",
+      "/static/js/core/layout-state.js": "/static/js/core/layout-state.js?v=2.0.0",
+      "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
+      "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
+      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.2",
+      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
       "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.7",
       "@components/page-shell": "/static/js/components/page-shell.js?v=2.0.1",
-      "/static/js/components/page-shell.js": "/static/js/components/page-shell.js?v=2.0.1"
+      "/static/js/components/page-shell.js": "/static/js/components/page-shell.js?v=2.0.1",
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.6",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.6"
     }
   }
   </script>
-  <script type="module" src="/static/js/components/select-menu.js?v=2.0.3"></script>
-  <script type="module" src="/static/js/pages/evaluation.js?v=2.0.3"></script>
+  <script defer src="/static/charts.js?v=2.0.0"></script>
+  <script defer src="/static/exports.js?v=2.0.0"></script>
+  <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.0"></script>
 </head>
 <body class="page-evaluation">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">

@@ -3,7 +3,7 @@ import { showConfirmDialog } from '@components/confirm-dialog';
 import { mountPageShell } from '@components/page-shell';
 import { createEvaluationController } from '@core/evaluation-controller';
 
-import { createPageScope, createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.0';
+import { createPageScope, createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.1';
 
 export function mountEvaluationPage({ scope = createPageScope(), sharedShell = null } = {}) {
   const pageShell = sharedShell || mountPageShell({activePage: 'evaluation'});

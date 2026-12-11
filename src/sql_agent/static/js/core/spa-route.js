@@ -1,4 +1,4 @@
-// Pure routing contract. Not wired to document navigation until page lifecycle migration.
+// Pure routing contract shared by the application and navigation tests.
 const APP_ROUTES = Object.freeze({
   '/': 'workspace',
   '/sources': 'sources',

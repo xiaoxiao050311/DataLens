@@ -5,7 +5,7 @@ import { showConfirmDialog } from '@components/confirm-dialog';
 import { createIcon } from '@components/icons';
 import { mountPageShell } from '@components/page-shell';
 
-import { createPageScope, createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.0';
+import { createPageScope, createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.1';
 
 export function mountSettingsPage({ scope = createPageScope(), sharedShell = null } = {}) {
 const document = scope.document;
