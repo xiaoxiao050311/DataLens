@@ -8,9 +8,9 @@
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.3">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.21">
-  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.10">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.22">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.9">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.11">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -27,7 +27,7 @@
       "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
       "@components/icons": "/static/js/components/icons.js?v=2.0.13",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.22",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.23",
       "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
       "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.6",
       "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.6",
@@ -37,7 +37,7 @@
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.5",
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.22",
+      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.23",
       "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.10",
       "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.10"
     }
@@ -165,7 +165,7 @@
       <button id="eval-history-clear-all" class="btn-secondary compact-btn is-danger-text" type="button" disabled>清空</button>
     </div>
     <div id="eval-history-controls" class="eval-history-controls" hidden>
-      <input id="eval-history-search" class="form-input" type="search" placeholder="搜索测试集、模型或日期" aria-label="搜索评估历史" autocomplete="off">
+      <div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="eval-history-search" class="form-input" type="search" placeholder="搜索测试集、模型或日期" aria-label="搜索评估历史" autocomplete="off"></div>
       <div class="eval-history-filters">
         <select hidden id="eval-history-mode" class="form-select compact-select" aria-label="筛选评估类型">
           <option value="all">全部类型</option>
@@ -189,7 +189,7 @@
   </aside>
           <section id="eval-datasets-library" hidden aria-label="测试集">
             <div class="eval-library-toolbar">
-              <input id="eval-dataset-search" class="form-input" type="search" placeholder="搜索测试集…" aria-label="搜索测试集">
+              <div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="eval-dataset-search" class="form-input" type="search" placeholder="搜索测试集…" aria-label="搜索测试集"></div>
               <select id="eval-dataset-filter-source" class="form-select" aria-label="筛选数据源"><option value="">全部数据源</option></select>
               <button id="eval-library-create" class="btn-primary" type="button">＋ 新建测试集</button>
             </div>
@@ -213,7 +213,7 @@
                   </button>
                 </div>
                 <label class="sr-only" for="eval-model-search">搜索模型</label>
-                <input id="eval-model-search" class="form-input" placeholder="搜索模型或供应商…" type="search" autocomplete="off">
+                <div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="eval-model-search" class="form-input" placeholder="搜索模型或供应商…" type="search" autocomplete="off"></div>
                 <div id="eval-model-list" class="model-list" aria-label="可用模型">
                   <p class="muted">正在读取模型配置…</p>
                 </div>
@@ -448,7 +448,7 @@
                     <option value="unscored">仅统计执行</option>
                   </select>
                   <label class="sr-only" for="eval-filter-query">搜索问题</label>
-                  <input id="eval-filter-query" class="form-input" type="search" placeholder="搜索题号或问题">
+                  <div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="eval-filter-query" class="form-input" type="search" placeholder="搜索题号或问题"></div>
                 </div>
                 <div class="data-table-wrap">
                   <table id="eval-case-table" class="data-table">

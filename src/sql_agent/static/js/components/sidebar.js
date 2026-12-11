@@ -128,7 +128,7 @@ export class SidebarView {
     // Inline Search Box
     this.searchBox = el('div', 'sidebar-search-box');
     this.searchBox.hidden = true;
-    const searchWrap = el('div', 'sidebar-search-input-wrap');
+    const searchWrap = el('div', 'sidebar-search-input-wrap search-field');
     this.searchInput = el('input');
     this.searchInput.id = 'session-search';
     this.searchInput.type = 'search';

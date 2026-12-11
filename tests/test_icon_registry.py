@@ -41,3 +41,17 @@ def test_search_icon_matches_approved_geometry():
         ("path", {"d": "m20.5 20.5-4.15-4.15"}),
         ("path", {"d": "M7.5 11a3.5 3.5 0 0 1 3.5-3.5", "stroke-opacity": "0.45"}),
     ]
+
+
+def test_every_static_search_input_has_shared_leading_icon():
+    for path in STATIC.glob("*.html"):
+        source = path.read_text(encoding="utf-8")
+        inputs = re.findall(r'<input\b[^>]*\btype="search"[^>]*>', source)
+        wrapped = re.findall(
+            r'<(?:div|label)\b[^>]*class="[^"]*\bsearch-field\b[^"]*"[^>]*>\s*'
+            r'<svg\b[^>]*class="[^"]*\bsearch-icon\b[^"]*"[^>]*>\s*'
+            r'<use\b[^>]*href="/static/icons/sprite\.svg\?v=[\d.]+#icon-search"[^>]*>'
+            r'\s*</use>\s*</svg>\s*(<input\b[^>]*\btype="search"[^>]*>)',
+            source,
+        )
+        assert sorted(wrapped) == sorted(inputs), path

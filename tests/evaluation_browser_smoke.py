@@ -228,6 +228,12 @@ def run():
                 page.locator("#eval-case-question").fill("概括指标")
                 page.locator("#eval-case-save-unscored").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("探索题")
+                for search_id in ("eval-history-search", "eval-dataset-search", "eval-model-search", "eval-filter-query"):
+                    field = page.locator(".search-field").filter(has=page.locator("#" + search_id))
+                    expect(field.locator(".search-icon use")).to_have_attribute("href", "/static/icons/sprite.svg?v=2.0.12#icon-search")
+                    if field.is_visible():
+                        expect(field.locator(".search-icon")).to_be_visible()
+                        expect(field.locator(".search-icon")).to_have_css("width", "18px")
                 for name in ("create", "rename", "duplicate", "delete"):
                     icon = page.locator("#eval-dataset-" + name + " svg use")
                     expect(icon).to_have_count(1)

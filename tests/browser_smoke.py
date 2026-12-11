@@ -351,6 +351,17 @@ def run():
                 expect(search_icon).to_have_css('width', '18px')
                 expect(search_icon).to_have_css('height', '18px')
                 expect(search_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-search')
+                session_search = page.locator('#session-search')
+                was_search_visible = session_search.is_visible()
+                if not was_search_visible:
+                    page.locator('.sidebar-search-trigger').click()
+                expect(session_search).to_be_visible()
+                session_search_icon = page.locator('.search-field').filter(has=session_search).locator('.search-icon')
+                expect(session_search_icon).to_be_visible()
+                expect(session_search_icon).to_have_css('width', '18px')
+                expect(session_search_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-search')
+                if not was_search_visible:
+                    page.locator('.sidebar-search-trigger').click()
                 group = page.locator('.sidebar-group[data-group-key="datasets"]')
                 toggle = group.locator('.sidebar-group-toggle')
                 for _ in range(2):
@@ -543,6 +554,10 @@ def run():
                 page.locator('#model-api-key').fill('fake-browser-test-key')
                 page.get_by_role('button', name='获取模型列表', exact=True).click()
                 expect(page.locator('#discovery-panel')).to_be_visible()
+                discovery_search_icon = page.locator('.search-field').filter(has=page.locator('#discovery-search')).locator('.search-icon')
+                expect(discovery_search_icon).to_be_visible()
+                expect(discovery_search_icon).to_have_css('width', '18px')
+                expect(discovery_search_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-search')
                 page.get_by_role('checkbox', name='导入 demo-custom-model', exact=True).check()
                 page.get_by_role('checkbox', name='导入 demo-second-model', exact=True).check()
                 page.get_by_role('button', name='导入所选模型（2）', exact=True).click()

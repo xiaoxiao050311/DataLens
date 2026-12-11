@@ -8,9 +8,9 @@
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.3">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.21">
-  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
-  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.9">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.22">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.9">
+  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.10">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -27,7 +27,7 @@
       "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
       "@components/icons": "/static/js/components/icons.js?v=2.0.13",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.22",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.23",
       "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
       "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.6",
       "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.6",
@@ -37,7 +37,7 @@
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.5",
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.22",
+      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.23",
       "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.10",
       "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.10"
     }
@@ -130,7 +130,7 @@
           <div id="sources-workspace" class="sources-workspace" data-view="library">
             <section id="source-library" class="sources-browser-pane" aria-label="数据源列表">
               <div class="source-library-tabs" aria-label="数据源分类"><button id="library-active" type="button" aria-pressed="true">可用 <span id="source-active-count">0</span></button><button id="library-archived" type="button" aria-pressed="false">已归档 <span id="source-archived-count">0</span></button></div>
-              <label class="sources-search-wrap">
+              <label class="sources-search-wrap search-field">
                 <svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg>
                 <input id="source-search" type="search" placeholder="搜索数据源名称或类型…" aria-label="搜索数据源" autocomplete="off">
               </label>

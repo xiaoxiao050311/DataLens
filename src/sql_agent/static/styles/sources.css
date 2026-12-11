@@ -25,18 +25,11 @@
   }
 
   .sources-search-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
     height: 34px;
     padding: 0 10px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-input);
     background: var(--bg-canvas);
-  }
-
-  .sources-search-wrap .ui-icon {
-    color: var(--ink-muted);
   }
 
   .sources-search-wrap input {

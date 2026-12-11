@@ -475,6 +475,34 @@
     padding: 0 10px;
   }
 
+  /* Shared search field: preserve native input focus, clear and keyboard behavior. */
+  .search-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .search-field > .search-icon {
+    color: var(--ink-muted);
+    flex: none;
+  }
+
+  .search-field--inset {
+    position: relative;
+    width: 100%;
+  }
+
+  .search-field--inset > .search-icon {
+    position: absolute;
+    inset-inline-start: 10px;
+    pointer-events: none;
+  }
+
+  .search-field--inset > .form-input {
+    padding-inline-start: 36px;
+  }
+
   .form-textarea {
     padding: 8px 10px;
     line-height: 1.5;

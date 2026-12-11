@@ -189,9 +189,6 @@
   }
 
   .sidebar-search-input-wrap {
-    display: flex;
-    align-items: center;
-    gap: 6px;
     height: 32px;
     padding: 0 8px;
     border-radius: var(--radius-sm);
