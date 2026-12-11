@@ -130,3 +130,34 @@ test('destroy invalidates pending work and detaches pop listener', async () => {
   assert.equal(await h.router.navigate('/settings'), false);
   assert.equal(h.length, 1);
 });
+
+test('consume a deep link without adding history and reject stale consumption', async () => {
+  const h = await setup();
+  const command = '/?source=orders#analysis';
+  assert.equal(await h.router.navigate(command), true);
+  assert.equal(h.router.replaceCurrent('/#analysis', command), true);
+  assert.equal(h.length, 2);
+  assert.equal(h.router.current.href, '/#analysis');
+  assert.equal(await h.router.navigate('/settings'), true);
+  assert.equal(h.router.replaceCurrent('/#analysis', command), false);
+  h.win.history.go(-1); await tick();
+  assert.equal(h.router.current.href, '/#analysis');
+  assert.equal(h.win.location.search, '');
+  h.router.destroy();
+});
+
+test('recheck target guard after async preparation, discard blocked stage', async () => {
+  let allow = true, release, discarded = 0;
+  const h = await setup({
+    canEnter: () => allow,
+    prepare: () => new Promise(resolve => { release = resolve; }),
+  });
+  const pending = h.router.navigate('/sources'); await tick();
+  allow = false;
+  release({commit: () => assert.fail('blocked commit'), discard: () => discarded++});
+  assert.equal(await pending, false);
+  assert.equal(h.router.current.page, 'workspace');
+  assert.equal(discarded, 1);
+  assert.equal(h.length, 1);
+  h.router.destroy();
+});

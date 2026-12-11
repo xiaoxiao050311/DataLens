@@ -76,8 +76,9 @@ export function createSpaRouter({ win = window, prepare, canLeave = () => true, 
       onError(error, route);
       return false;
     } finally {
-      if (!committed) stage?.discard?.();
-      if (pending === tx) pending = null;
+      try { if (!committed) stage?.discard?.(); }
+      catch (error) { onError(error, route); }
+      finally { if (pending === tx) pending = null; }
     }
   }
 

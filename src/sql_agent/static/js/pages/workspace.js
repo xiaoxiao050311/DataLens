@@ -24,8 +24,6 @@ import { InspectorPanel } from '@components/inspector-panel';
 const ACTIVE_SESSION_STORAGE_KEY = 'sales-studio-active-session';
 const INSPECTOR_WIDTH_STORAGE_KEY = 'datalens:v2:inspector-width';
 
-const byId = (id) => document.getElementById(id);
-
 function readInspectorWidth() {
   try {
     const raw = localStorage.getItem(INSPECTOR_WIDTH_STORAGE_KEY);
@@ -48,13 +46,6 @@ function writeInspectorWidth(width) {
 function isNearBottom(panel, threshold = 48) {
   if (!panel || typeof panel.clientHeight !== 'number') return true;
   return panel.scrollHeight - panel.clientHeight - (panel.scrollTop || 0) <= threshold;
-}
-
-function scrollBottom(force = false) {
-  const panel = byId('chat-scroll');
-  if (!panel) return;
-  if (!force && !isNearBottom(panel)) return;
-  panel.scrollTop = panel.scrollHeight;
 }
 
 export class WorkspaceApp {
@@ -185,7 +176,6 @@ export class WorkspaceApp {
     this.resizeComposer();
     if (this.inspectorOpen) this.inspector.render();
     this.syncInteractiveControls();
-    if (this.refreshWhenIdle && !this.busy) void this.refreshOnReturn();
   }
 
   async refreshOnReturn() {

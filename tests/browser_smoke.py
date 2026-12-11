@@ -99,6 +99,7 @@ def run():
             add(None, q)
         calls = []
         chosen_models = []
+        release_spa_run = threading.Event()
 
         async def runner(question, **kwargs):
             calls.append(kwargs['conversation_history'])
@@ -112,7 +113,11 @@ def run():
             emit({'type': 'tool_start', 'tool': 'run_sql', 'sql': sql[0]})
             emit({'type': 'tool_end', 'tool': 'run_sql', 'status': 'success', 'duration_ms': 1.4, 'row_count': len(results[0]['rows'])})
             emit({'type': 'delta', 'text': a[:5]})
-            await asyncio.sleep(10 if question == '停止生成测试' else 0.6)
+            if question == '跨页流式测试':
+                while not release_spa_run.is_set():
+                    await asyncio.sleep(.05)
+            else:
+                await asyncio.sleep(30 if question == '停止生成测试' else 0.6)
             emit({'type': 'delta', 'text': a[5:]})
             emit({'type': 'model_end', 'mode': 'stream', 'duration_ms': 600, 'usage': None, 'has_tools': False})
             return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text=a)]}],
@@ -213,30 +218,53 @@ def run():
                     expect(toggle).to_have_attribute('aria-expanded', 'false' if before == 'true' else 'true')
 
 
-                # Cross-document navigation: real links, history and initial sidebar preference.
+                # SPA navigation: document/sidebar/workspace identity and unchanged draft.
+                expect(page.locator('#app-shell')).to_have_attribute('data-navigation', 'spa')
+                expect(page.locator('#question')).to_be_enabled()
+                page.locator('#question').fill('跨页保留的未发送草稿')
+                page.evaluate("""() => {
+                    window.__spaDocument = document;
+                    window.__spaSidebar = document.querySelector('#sidebar');
+                    window.__spaQuestion = document.querySelector('#question');
+                }""")
+                document_requests = []
+                page.on('request', lambda req: document_requests.append(req.url) if req.resource_type == 'document' else None)
+
+                def assert_same_spa_document():
+                    assert page.evaluate("""() => window.__spaDocument === document &&
+                        window.__spaSidebar === document.querySelector('#sidebar')""")
+                    assert not document_requests, document_requests
+
                 page.locator('#sidebar-collapse-btn').click()
                 expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'collapsed')
                 page.wait_for_timeout(220)
                 for target, route in [('#sidebar a[href="/sources"]', '/sources'),
                                       ('#evaluation-link', '/evaluation'),
                                       ('#open-model-settings', '/settings')]:
+                    expect(page.locator('#new-session')).to_be_enabled()
                     page.locator(target).click()
                     page.wait_for_url(base_url + route)
                     expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'collapsed')
-                    assert page.locator('#sidebar').evaluate("el=>getComputedStyle(el).viewTransitionName") == 'dl-page-sidebar'
-                    assert page.locator('main').evaluate("el=>getComputedStyle(el).viewTransitionName") == 'dl-page-content'
+                    assert_same_spa_document()
                     page.wait_for_timeout(180)
                     assert abs(page.locator('#sidebar').bounding_box()['width'] - 52) < 1.5
                 page.go_back()
                 page.wait_for_url(base_url + '/evaluation')
-                expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'collapsed')
+                assert_same_spa_document()
                 page.go_forward()
                 page.wait_for_url(base_url + '/settings')
+                assert_same_spa_document()
                 page.emulate_media(reduced_motion='reduce')
-                page.locator('#new-session').click()
-                page.wait_for_url(re.compile(re.escape(base_url) + r'/(?:\?new=1)?(?:#analysis)?$'))
+                expect(page.locator('#new-session')).to_be_enabled()
+                page.locator('#analysis-link').click()
+                page.wait_for_url(re.compile(re.escape(base_url) + r'/#analysis$'))
+                expect(page.locator('#question')).to_have_value('跨页保留的未发送草稿')
+                assert page.evaluate("window.__spaQuestion===document.querySelector('#question')")
+                assert_same_spa_document()
                 expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'collapsed')
-                assert page.locator('main').evaluate("el=>getComputedStyle(el).viewTransitionName") == 'none'
+                expect(page.locator('#new-session')).to_be_enabled()
+                page.locator('#new-session').click()
+                expect(page.locator('#question')).to_have_value('')
                 page.emulate_media(reduced_motion='no-preference')
                 page.locator('#sidebar-collapse-btn').click()
                 expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'expanded')
@@ -748,10 +776,38 @@ def run():
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(2)
 
+                # A live SSE request completes while the retained workspace is detached.
+                document_requests.clear()
+                page.evaluate("""() => {
+                    window.__spaDocument = document;
+                    window.__spaSidebar = document.querySelector('#sidebar');
+                    window.__spaQuestion = document.querySelector('#question');
+                }""")
+                before_calls = len(calls)
+                expect(page.locator('#question')).to_be_enabled()
+                page.locator('#question').fill('跨页流式测试')
+                page.locator('#send').click()
+                expect(page.locator('.pending-turn')).to_be_visible()
+                page.locator('#open-model-settings').click()
+                page.wait_for_url(base_url + '/settings')
+                assert_same_spa_document()
+                release_spa_run.set()
+                page.locator('#analysis-link').click()
+                page.wait_for_url(re.compile(re.escape(base_url) + r'/#analysis$'))
+                expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(3)
+                expect(page.locator('.pending-turn')).to_have_count(0)
+                assert len(calls) == before_calls + 1, calls
+                assert page.evaluate("window.__spaQuestion===document.querySelector('#question')")
+                assert_same_spa_document()
+                page.reload()
+                expect(page.locator('.chat-turn')).to_have_count(3)
+                assert len(calls) == before_calls + 1
+
                 assert not errors, errors
                 browser.close()
             print('DataLens 2.0 browser smoke passed across all breakpoints, Route P1 SQLite persistence, and 6 exports')
         finally:
+            release_spa_run.set()
             server.should_exit = True
             thread.join(5)
 

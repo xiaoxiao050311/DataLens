@@ -145,16 +145,21 @@ function routeChrome(route) {
 }
 function afterNavigate(route) {
   showFeedback(notice,'');
-  if (lastPage === 'sources' && route.page !== 'sources') workspaceNeedsRefresh = true;
+  const leftSources = lastPage === 'sources' && route.page !== 'sources';
+  if (leftSources) workspaceNeedsRefresh = true;
   const returned = lastPage !== 'workspace' && route.page === 'workspace';
   lastPage = route.page;
-  if (route.page !== 'workspace') return;
+  if (route.page !== 'workspace') {
+    if (leftSources) void refreshSidebar();
+    return;
+  }
   if (!workspaceInitialized || isCommand(route)) {
     if (workspaceInitialized && isCommand(route)) workspace.byId('question').value = '';
     workspaceInitialized = true;
     workspaceNeedsRefresh = false;
+    workspace.refreshWhenIdle = false;
     void workspace.initialize(route);
-  } else if (returned && workspaceNeedsRefresh) {
+  } else if (returned && (workspaceNeedsRefresh || workspace.refreshWhenIdle)) {
     workspaceNeedsRefresh = false;
     void workspace.refreshOnReturn();
   }

@@ -289,3 +289,7 @@ scope: DataLens / SQL Analyst Agent 2.0 Full-Site Redesign (No-build Native ES M
 
 - 用户实测方案 B 仍明显闪动，确认方案 C：独立分支迁移原生 SPA；常驻侧栏、右侧路由工作区、保留四个 URL 和既有视觉。详细生命周期、守卫和验收要求见 `docs/redesign/SPA_NAVIGATION_PLAN.md`。
 - 当前仅 F4.S1 路由契约和单元测试完成，尚未接入页面；原 MPA 与已确认的 UI 不变，真实无刷新切换仍待实现和验证。
+
+### Phase 4 · 原生 SPA 接入
+
+四个页面之间采用客户端路由，而非整页加载或额外转场动画。常驻侧栏、模型目录及工作区状态，按需切换右侧页面；加载失败保留原页面，业务导航守卫继续生效。当前专项分支已接入真实页面，浏览器与业务验收尚待 F4.S5。

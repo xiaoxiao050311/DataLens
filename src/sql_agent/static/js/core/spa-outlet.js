@@ -54,7 +54,7 @@ function preloadStyle(doc, href, signal) {
   });
 }
 
-// One shell, one sidebar, one visible main. The caller supplies migrated page controllers later.
+// One shell, one sidebar, one visible main; optionally retain a detached workbench.
 // No HTML scripts or page entry modules are executed by this host.
 export function createSpaOutlet({ doc = document, shell = doc.getElementById('app-shell'), sidebar,
   initialStyle, initialDialogs = [], initialController = null, load = loadRouteView,
@@ -93,7 +93,8 @@ export function createSpaOutlet({ doc = document, shell = doc.getElementById('ap
       } catch (error) { style.remove(); controller?.destroy?.(); throw error; }
       next = { ...view, style, controller };
     }
-    abortCheck(signal);
+    try { abortCheck(signal); }
+    catch (error) { if (!reused) { next.style.remove(); next.controller?.destroy?.(); } throw error; }
     let switched = false, disposed = false;
     function rollback() {
       if (!switched) return;
