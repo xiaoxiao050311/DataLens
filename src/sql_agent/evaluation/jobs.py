@@ -19,7 +19,7 @@ import sqlite3
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event, RLock, Thread
+from threading import Event, RLock, Thread, current_thread
 from uuid import uuid4
 
 from . import summarize, write_report, error_hint, load_attacks, evaluate_case
@@ -303,7 +303,7 @@ class EvaluationJobs:
             new_worker = Thread(
                 target=self._run,
                 args=(selected, cases, dataset, Path(source_path) if source_path is not None else None, source_release),
-                name="sql-analyst-evaluation", daemon=True,
+                name="sql-analyst-evaluation", daemon=False,
             )
             initial = self._snapshot_from_job(new_job, False)
             prev_job, prev_saved, prev_stop, prev_worker = self._job, self._saved, self._stop, self._worker
@@ -326,6 +326,10 @@ class EvaluationJobs:
     def shutdown(self):
         with self.lock:
             self._stop.set()
+            worker = self._worker
+        if worker is not None and worker is not current_thread():
+            worker.join()
+        return worker is None or not worker.is_alive()
 
     def detail(self, run_id, model_index, case_id):
         with self.lock:

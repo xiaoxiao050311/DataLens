@@ -235,6 +235,20 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     # Acquire before any job, dataset, or source lock.
     evaluation_mutation_lock = threading.Lock()
     active_streams = {}
+    active_streams_lock = asyncio.Lock()
+    completed_stream_results = {}
+
+    def remember_stream_result(run_id, outcome):
+        now = asyncio.get_running_loop().time()
+        for cached_id, cached in list(completed_stream_results.items()):
+            if cached['expires_at'] <= now:
+                completed_stream_results.pop(cached_id, None)
+        completed_stream_results[run_id] = {
+            'expires_at': now + 120.0,
+            'outcome': outcome,
+        }
+        while len(completed_stream_results) > 32:
+            completed_stream_results.pop(next(iter(completed_stream_results)), None)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -242,14 +256,15 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         try:
             yield
         finally:
-            jobs.shutdown()
-            pending = []
-            for item in list(active_streams.values()):
-                task = item.get('task')
-                if not item.get('saving'):
-                    item['stop'].set()
-                if task is not None and not task.done():
-                    pending.append(task)
+            await run_in_threadpool(jobs.shutdown)
+            async with active_streams_lock:
+                pending = []
+                for item in list(active_streams.values()):
+                    task = item.get('task')
+                    if not item.get('saving'):
+                        item['stop'].set()
+                    if task is not None and not task.done():
+                        pending.append(task)
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
 
@@ -966,15 +981,22 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             raise HTTPException(409, str(exc)) from None
 
     @app.delete('/api/conversations/{session_id}', dependencies=[Depends(local_only)])
-    def delete_conversation(session_id: str):
-        if not store.delete_session(session_id):
-            raise HTTPException(404, '会话不存在。')
+    async def delete_conversation(session_id: str):
+        async with active_streams_lock:
+            if any(item['session_id'] == session_id for item in active_streams.values()):
+                raise HTTPException(409, '此会话正在分析，请等待分析结束后再删除。')
+            if not await run_in_threadpool(store.delete_session, session_id):
+                raise HTTPException(404, '会话不存在。')
         return {'deleted': True}
 
     @app.delete('/api/history/{entry_id}', dependencies=[Depends(local_only)])
-    def delete_history(entry_id: int):
-        if not store.delete(entry_id):
-            raise HTTPException(404, '查询记录不存在。')
+    async def delete_history(entry_id: int):
+        async with active_streams_lock:
+            session_id = await run_in_threadpool(store.session_id_for_entry, entry_id)
+            if session_id and any(item['session_id'] == session_id for item in active_streams.values()):
+                raise HTTPException(409, '此问答所属会话正在分析，请等待分析结束后再删除。')
+            if not await run_in_threadpool(store.delete, entry_id):
+                raise HTTPException(404, '查询记录不存在。')
         return {'deleted': True}
 
     def prepare_query(body: Question):
@@ -1094,19 +1116,20 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
 
     @app.post('/api/query/stream', dependencies=[Depends(local_settings_only)])
     async def stream_query(body: Question):
-        prepared = await run_in_threadpool(prepare_query, body)
-        if len(active_streams) >= 4:
-            raise HTTPException(429, '同时运行的分析过多，请等待已有分析结束。')
-        if body.session_id and any(item['session_id'] == body.session_id for item in active_streams.values()):
-            raise HTTPException(409, '此会话已有分析正在进行。')
-        run_id = str(uuid4())
-        stop = threading.Event()
-        queue = asyncio.Queue()
-        loop = asyncio.get_running_loop()
-        trace = ExecutionTrace()
-        job = {'stop': stop, 'queue': queue, 'session_id': body.session_id, 'done': False,
-               'saving': False, 'task': None}
-        active_streams[run_id] = job
+        async with active_streams_lock:
+            prepared = await run_in_threadpool(prepare_query, body)
+            if len(active_streams) >= 4:
+                raise HTTPException(429, '同时运行的分析过多，请等待已有分析结束。')
+            if body.session_id and any(item['session_id'] == body.session_id for item in active_streams.values()):
+                raise HTTPException(409, '此会话已有分析正在进行。')
+            run_id = str(uuid4())
+            stop = threading.Event()
+            queue = asyncio.Queue()
+            loop = asyncio.get_running_loop()
+            trace = ExecutionTrace()
+            job = {'stop': stop, 'queue': queue, 'session_id': body.session_id, 'done': False,
+                   'saving': False, 'task': None}
+            active_streams[run_id] = job
 
         def emit(event):
             if stop.is_set():
@@ -1130,19 +1153,30 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             job['saving'] = True
 
         async def work():
+            outcome = {'status': 'cancelled'}
             try:
                 result = await execute_query(body, prepared, event_sink=emit, cancelled=stop.is_set,
                                              trace=trace, before_save=before_save)
+                outcome = {
+                    'status': 'completed',
+                    'session_id': result['session_id'],
+                    'turn_id': result['id'],
+                }
                 queue.put_nowait({'type': 'finished', 'result': result})
             except GenerationStopped:
+                outcome = {'status': 'cancelled'}
                 queue.put_nowait({'type': 'cancelled'})
             except HTTPException as exc:
+                outcome = {'status': 'failed', 'detail': str(exc.detail)}
                 queue.put_nowait({'type': 'error', 'detail': exc.detail})
             except Exception:
-                queue.put_nowait({'type': 'error', 'detail': '分析未完成，请检查本地服务后重试。'})
+                outcome = {'status': 'failed', 'detail': '分析未完成，请检查本地服务后重试。'}
+                queue.put_nowait({'type': 'error', 'detail': outcome['detail']})
             finally:
-                job['done'] = True
-                active_streams.pop(run_id, None)
+                async with active_streams_lock:
+                    job['done'] = True
+                    remember_stream_result(run_id, outcome)
+                    active_streams.pop(run_id, None)
 
         def frame(event):
             return 'data: ' + json.dumps(event, ensure_ascii=False, allow_nan=False) + '\n\n'
@@ -1172,19 +1206,35 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                         task.cancel()
                         with suppress(asyncio.CancelledError):
                             await task
-                    active_streams.pop(run_id, None)
+                    async with active_streams_lock:
+                        active_streams.pop(run_id, None)
 
         return StreamingResponse(events(), media_type='text/event-stream',
                                  headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
     @app.post('/api/query/stream/{run_id}/cancel', dependencies=[Depends(local_settings_only)])
     async def cancel_query(run_id: str):
-        job = active_streams.get(run_id)
-        if job is None or job['done'] or job['saving']:
-            return {'stopped': False}
-        job['stop'].set()
-        job['queue'].put_nowait({'type': 'cancelled'})
-        return {'stopped': True}
+        async with active_streams_lock:
+            job = active_streams.get(run_id)
+            if job is None or job['done'] or job['saving']:
+                return {'stopped': False}
+            job['stop'].set()
+            job['queue'].put_nowait({'type': 'cancelled'})
+            return {'stopped': True}
+
+    @app.get('/api/query/stream/{run_id}/result', dependencies=[Depends(local_only)])
+    async def query_stream_result(run_id: str):
+        async with active_streams_lock:
+            now = asyncio.get_running_loop().time()
+            for cached_id, cached in list(completed_stream_results.items()):
+                if cached['expires_at'] <= now:
+                    completed_stream_results.pop(cached_id, None)
+            if run_id in active_streams:
+                return {'status': 'running'}
+            cached = completed_stream_results.get(run_id)
+            if cached is not None:
+                return dict(cached['outcome'])
+        raise HTTPException(404, '分析任务不存在或结果已过期。')
 
     @app.get('/')
     def index():
