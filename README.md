@@ -167,7 +167,7 @@ MCP Server 通过 `SQL_AGENT_DB` 接收明确指定的数据库路径。没有�
 ~~~bash
 python -m pytest -ra
 node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs
-python -m sql_agent.evaluation --guardrails-only
+python -m sql_agent.evaluation --guardrails-only --output "$(mktemp -d)"
 python -m pip wheel . --no-deps --wheel-dir dist
 ~~~
 

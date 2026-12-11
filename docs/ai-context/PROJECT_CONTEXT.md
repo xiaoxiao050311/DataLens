@@ -7,7 +7,8 @@
 ## 1. 项目定位与当前版本
 
 - **项目名称**：SQL Analyst Agent（`sql-analyst-agent`）
-- **当前版本**：`1.9.0`（`pyproject.toml`）
+- **当前版本**：`2.0.0`（`pyproject.toml` 与 `sql_agent.__version__` 一致）
+- **当前发布状态**：Phase 0–4 已完成；Phase 5 最终质量验收进行中。候选分支 `feature/datalens-spa-navigation` 尚未合并 `main`。当前执行功能冻结，只接受审查或测试发现的必要缺陷修复。
 - **Python 要求**：`>= 3.11`（CI 覆盖 Python `3.11` 与 Windows `3.13.7`）
 - **核心定位**：基于 **LangGraph + FastMCP + FastAPI** 的本地 AI 数据分析工作台。支持用户导入 CSV、XLSX 或 SQLite 数据源，通过自然语言提出问题，将其转化为可验证的**只读 SQL**，并分开呈现 AI 分析、确定性生成图表、数据库真实查询结果及执行过程；同时内置数据源画像与语义管理、自定义 Text-to-SQL 模型评估与独立 SQL 安全回归能力。
 
@@ -17,11 +18,11 @@
 
 | 模块 | 核心能力 | 关键实现 |
 | :--- | :--- | :--- |
-| **AI 数据分析** | 多轮对话、Schema 感知 SQL 生成、SSE 流式输出、协作式停止、执行事件记录、会话历史与检索、多格式报告/数据导出 | `web.py`, `agent.py`, `history.py`, `execution.py`, `exports.py`, `static/chat.js` |
+| **AI 数据分析** | 多轮对话、Schema 感知 SQL 生成、SSE 流式输出、协作式停止、执行事件记录、会话历史与检索、多格式报告/数据导出 | `web.py`, `agent.py`, `history.py`, `execution.py`, `exports.py`, `static/js/pages/workspace.js`, `static/js/core/spa-app.js` |
 | **数据可视化** | 基于真实 SQL 查询结果确定性生成图表（非模型捏造）、支持时间序列与类别图、PNG/SVG 导出 | `static/charts.js`, `static/exports.js` |
-| **数据源管理** | CSV/XLSX/SQLite 导入、表结构浏览、数据预览、本地数据画像与字段语义编辑、归档/恢复、租约保护下的永久删除、SQLite/ZIP 完整备份与原子恢复 | `sources.py`, `sqlite_import.py`, `profiling.py`, `semantic_context.py`, `source_backup.py`, `static/sources.js` |
-| **模型评估** | 自定义测试集管理、参考 SQL 预览与真实结果显式确认、最多 4 个模型同库对比、结果级评分、独立 22 项 SQL 安全回归、历史评估报告 | `evaluation/datasets.py`, `evaluation/jobs.py`, `evaluation/__main__.py`, `static/evaluation.js` |
-| **系统设置** | OpenAI 兼容协议与 Anthropic Messages API 多供应商管理、模型自动发现/手动批量录入、连接与工具调用测试、本机回环自动绕过代理 | `model_catalog.py`, `model_settings.py`, `openai_compat.py`, `static/settings-page.js` |
+| **数据源管理** | CSV/XLSX/SQLite 导入、表结构浏览、数据预览、本地数据画像与字段语义编辑、归档/恢复、租约保护下的永久删除、SQLite/ZIP 完整备份与原子恢复 | `sources.py`, `sqlite_import.py`, `profiling.py`, `semantic_context.py`, `source_backup.py`, `static/js/pages/sources-page.js` |
+| **模型评估** | 自定义测试集管理、参考 SQL 预览与真实结果显式确认、最多 4 个模型同库对比、结果级评分、独立 22 项 SQL 安全回归、历史评估报告 | `evaluation/datasets.py`, `evaluation/jobs.py`, `evaluation/__main__.py`, `static/js/pages/evaluation-page.js`, `static/js/core/evaluation-controller.js` |
+| **系统设置** | OpenAI 兼容协议与 Anthropic Messages API 多供应商管理、模型自动发现/手动批量录入、连接与工具调用测试、本机回环自动绕过代理 | `model_catalog.py`, `model_settings.py`, `openai_compat.py`, `static/js/pages/settings-page.js` |
 
 ---
 
@@ -81,12 +82,13 @@ FastAPI Web API (src/sql_agent/web.py)
 
 ### 5.2 前端目录（`src/sql_agent/static/`）
 
-4 个核心页面对应后端页面路由：
-- `/` → `index.html`，入口为 `js/pages/workspace.js`，页面样式为 `styles/workspace.css`，图表与导出共用 `charts.js`、`exports.js`。
-- `/sources` → `sources.html`，入口与样式为 `js/pages/sources.js`、`styles/sources.css`。
-- `/evaluation` → `evaluation.html`，入口与样式为 `js/pages/evaluation.js`、`styles/evaluation.css`，运行状态由 `js/core/evaluation-controller.js` 协调。
-- `/settings` → `settings.html`，入口与样式为 `js/pages/settings.js`、`styles/settings.css`。
-- **共享壳层**：`styles/shell.css`、`js/components/sidebar.js` 与次级页共用的 `js/components/page-shell.js`。四页共用 CSS 分层和 SVG Sprite。
+四个 HTML 入口保留原 URL 的直接访问和刷新能力，均加载同一个 `js/core/spa-app.js`；应用内切换通过原生 History API 在同一 Document 中替换主视图，不创建新的 Document。
+- `/` → `index.html`，工作区由 `js/pages/workspace.js` 中的 `WorkspaceApp` 管理；SPA 在离开次级页面时保留工作区实例与活动 SSE。
+- `/sources` → `sources.html`，业务控制器工厂为 `js/pages/sources-page.js`。
+- `/evaluation` → `evaluation.html`，页面工厂为 `js/pages/evaluation-page.js`，评估状态与业务交互由 `js/core/evaluation-controller.js` 管理。
+- `/settings` → `settings.html`，业务控制器工厂为 `js/pages/settings-page.js`。
+- **SPA 核心**：`js/core/spa-router.js`（事务式导航与 History API）、`spa-outlet.js`（页面模板装载、CSS 切换、失败回滚与工作区保留）、`spa-secondary.js`（次级页面生命周期适配）、`spa-page-scope.js`（页面 DOM、监听、轮询、读取取消及离开保护）、`spa-request-guard.js`（并发刷新代次守卫）。
+- **共享状态与组件**：`js/components/sidebar.js`、`js/core/sidebar-store.js`、`js/core/model-catalog.js`、`js/components/select-menu.js`、`js/components/feedback.js`；样式集中在 `styles/`，使用共享 Design Tokens 与 CSS 分层。
 
 ---
 
@@ -144,3 +146,11 @@ FastAPI Web API (src/sql_agent/web.py)
 - **纯本机工具**：默认监听 `127.0.0.1`，无账号认证、无多租户权限隔离，业务与设置 API 校验本机 Host / Origin，禁止直接暴露公网。
 - **单源分析**：每个会话严格绑定单一数据源，不支持跨数据源联合查询。
 - **本地存储与数据外发提示**：运行时数据集中存放在 `.gitignore` 排除的 `data/` 目录；分析时仅用户问题、受限历史、Schema、字段语义及查询结果可能发送至所选模型服务商。
+
+
+## 11. Phase 5 发布候选状态（2026-12-11）
+
+- **功能冻结**：不主动增加业务功能、动画或页面设计；只修复代码审查、自动化回归和人工验收中确认的问题。
+- **SPA 生命周期**：工作区活动 SSE 在站内切换时继续运行；浏览器关闭或刷新会终止当前页面连接，因此 `beforeunload` 同时检查当前页面离开保护与保留的 `workspace.activeRun`。空闲与已完成状态不应阻止离开。
+- **发布门禁**：完整 pytest、完整 Node 回归、四份 Playwright/浏览器 Smoke Test、SQL Guardrails、Wheel 资源验证、Codex 独立 Review、全站人工验收。Codex Review 尚未由 Codex 实际执行前，不得标记 Phase 5 完成。
+- **分支策略**：所有修复只在 `feature/datalens-spa-navigation` 上进行；暂不创建 PR、不合并 `main`。

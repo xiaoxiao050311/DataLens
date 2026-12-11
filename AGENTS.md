@@ -6,9 +6,9 @@
 
 ## 1. 项目定位与当前开发目标
 
-- **项目名称**：SQL Analyst Agent（当前基线版本 `1.9.0`）
+- **项目名称**：SQL Analyst Agent（用户可见产品名 DataLens；当前稳定交付版本 `2.0.0`）
 - **项目定位**：基于 LangGraph、FastMCP 与 FastAPI 的本地 AI 数据分析工作台，面向 CSV / XLSX / SQLite 数据源的自然语言问数、确定性图表渲染、结果导出与 Text-to-SQL 模型评估。
-- **当前阶段目标**：以 `feature/stage-3-product-polish`（`033e337`）为稳定功能基线，推进 **SQL Analyst Agent 2.0 全站产品重设计**（AI-native Conversation-Centric Workspace）。**业务功能范围仍冻结，不再新增业务功能**。
+- **当前阶段目标**：DataLens 2.0 的 Phase 0–4 已完成；当前发布候选分支为 `feature/datalens-spa-navigation`，进入 **Phase 5 · 最终质量验收与版本收束**。Phase 4 已冻结，Phase 5 只处理独立审查、自动化/浏览器回归、必要缺陷修复、文档和打包验证；禁止主动新增业务功能或调整已验收设计。当前分支尚未合并 `main`。
 
 ---
 
@@ -89,7 +89,7 @@
 - **视觉规范**：遵循项目根目录 `DESIGN.md` 2.0（Refined AI Tool Aesthetic）；`DESIGN-notion.md` 保持只读历史参考，禁止覆盖。
 - **交互优先、最少必要文案**：四个页面及公共组件统一执行。避免不必要的辅助标签和说明；能通过图标、布局、交互明确表达的功能不重复解释；不要逐个说明按钮。优先投入 UI 排版、状态反馈与交互体验。保留可访问名称、非显然的输入约束、数据安全、不可逆操作、错误和真实运行状态；不得以精简文案为由删减功能或隐藏重要风险。
 - **壳层与导航**：废除旧 `68px + 212px` 双侧栏，采用 `252px / 52px` 统一可折叠侧栏，移动端采用抽屉导航。右侧分析工作区展开时，优先保证对话区与分析区的可用宽度，必要时自动折叠左侧栏，绝不为了同时展示多个区域而牺牲内容可读性。
-- **前端技术栈（路线 A）**：坚持零构建原生 Web 技术栈（原生 HTML / CSS `@layer` / ES Modules `<script type="module">` / SVG），保留 `/`、`/sources`、`/evaluation`、`/settings` 四路由及零构建原生技术栈，不引入 Vite、React 或 Tailwind。已验收 MPA 分支保持不变；用户确认在 `feature/datalens-spa-navigation` 独立分支专项迁移原生 SPA，遵循 `docs/redesign/SPA_NAVIGATION_PLAN.md`，完成生命周期与回归前不宣称无刷新导航已实现。
+- **前端技术栈**：坚持零构建原生 Web 技术栈（原生 HTML / CSS `@layer` / ES Modules / SVG），不引入 Vite、React 或 Tailwind。最终发布候选已采用原生 SPA：四个既有入口 `/`、`/sources`、`/evaluation`、`/settings` 均可直接访问或刷新；应用内导航由 `js/core/spa-app.js`、`spa-router.js` 与 `spa-outlet.js` 管理，复用同一 Document 和共享 SidebarView。次级页面通过 `spa-page-scope.js` 管理读取请求、监听、轮询与离开保护。详细设计与历史检查点见 `docs/redesign/SPA_NAVIGATION_PLAN.md`。
 - **单一权威证据容器**：对话区仅负责交流、结论和证据锚点（不重复维护完整 SQL、原始数据表格和复杂图表）；右侧可展开分析工作区负责完整 SQL、数据库原始结果、AI 整理表格和图表核查。
 - **流式与契约边界**：流式执行期间遵循现有 SSE 契约，严禁将 `columns/rows` 塞入 `tool_end`；完整保留既有业务功能、API 契约、SQL 安全策略与历史数据兼容性。
 
@@ -100,12 +100,13 @@
 每次代码改动后须按影响范围运行对应验证，只有观察到全部用例真实通过才可宣称通过：
 
 - **Python 单元测试与集成测试**：`python -m pytest -ra`
-- **前端图表与渲染测试**：`node --test tests/test_charts.cjs tests/test_chart_rendering.cjs`
+- **前端 Node 回归**：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs`
 - **SQL 安全回归（22 项）**：`python -m sql_agent.evaluation --guardrails-only --output <隔离临时目录>`（默认会写入 `data/evaluation_reports/`，必须通过 `--output` 重定向至隔离临时目录，且仅在允许执行命令/产生临时文件的验收阶段运行）
 - **浏览器冒烟测试（涉及前端页面/样式/交互修改时）**：
   - `python tests/browser_smoke.py`
   - `python tests/sources_browser_smoke.py`
   - `python tests/evaluation_browser_smoke.py`
+  - `python tests/spa_navigation_smoke.py`
 
 ---
 
@@ -113,7 +114,7 @@
 
 - **分支工作流**：禁止直接在 `main` 上进行开发修改，所有改动必须在独立分支完成。
 - **仓库级 HTTPS 配置**：当前仓库已配置 `git config --local http.sslbackend openssl`；禁止在没有用户明确许可的情况下修改全局 Git 配置、关闭 `http.sslVerify` 或向系统根证书库安装证书。
-- **人工验收门禁**：**严禁**在未获得用户明确验收与推送指令前执行 `git push`、创建 PR 或合并 `main`；所有任务均先在本地分支完成验证并交付用户确认。
+- **人工验收门禁**：**严禁**在未获得用户明确授权前执行 `git push`、创建 PR 或合并 `main`。即使已授权在当前开发分支修复并推送，也不得据此推定用户已批准创建 PR 或合并 `main`。Phase 5 的 Codex 独立 Review 必须由 Codex 实际执行；ChatGPT 或其他 Agent 的自审不能替代该门禁。
 
 ---
 
