@@ -28,6 +28,24 @@ function createSvgIcon(href, className) {
   return svg;
 }
 
+function sidebarToggleHref(expanded) {
+  return `/static/icons/sprite.svg?v=2.0.8#icon-sidebar-${expanded ? 'collapse' : 'expand'}`;
+}
+
+export function createSidebarToggleIcon(expanded = true) {
+  const svg = createSvgIcon(sidebarToggleHref(expanded), 'ui-icon sidebar-collapse-icon');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  return svg;
+}
+
+export function setSidebarToggleIcon(icon, expanded) {
+  const use = icon.children[0];
+  const href = sidebarToggleHref(expanded);
+  if (use.getAttribute('href') !== href) use.setAttribute('href', href);
+}
+
 export function createSourceNavIcon() {
   const svg = createSvgIcon('/static/icons/sprite.svg?v=2.0.6#icon-sidebar-source', 'ui-icon source-nav-icon');
   svg.setAttribute('width', '18');

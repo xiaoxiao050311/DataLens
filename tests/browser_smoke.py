@@ -258,7 +258,11 @@ def run():
                 section_order = page.locator('#session-list > .sidebar-group .sidebar-group-toggle')
                 expect(section_order).to_have_text(['置顶', '数据集', '会话列表'])
 
-                # Collapse & expand sidebar; both states use the same custom tooltip.
+                # Collapse & expand sidebar; action-specific glyphs share the same custom tooltip.
+                toggle_icon = page.locator('#sidebar-collapse-btn .sidebar-collapse-icon')
+                expect(toggle_icon).to_have_css('width', '18px')
+                expect(toggle_icon).to_have_css('height', '18px')
+                expect(toggle_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.8#icon-sidebar-collapse')
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-label','显示/隐藏侧边栏')
                 page.locator('#sidebar-collapse-btn').hover()
@@ -279,12 +283,14 @@ def run():
                 collapse.hover()
                 expect(mark).to_have_css('opacity', '0')
                 expect(glyph).to_have_css('opacity', '1')
+                expect(glyph.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.8#icon-sidebar-expand')
                 expect(page.locator('.sidebar-tooltip')).to_have_text('显示/隐藏侧边栏')
                 page.locator('#sidebar-collapse-btn').click()
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 252) < 1.5
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
                 expect(mark).to_be_hidden()
+                expect(glyph.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.8#icon-sidebar-collapse')
                 expect(page.locator('.sidebar-header .sidebar-brand')).to_be_visible()
                 expect(page.locator('.sidebar-search-trigger')).to_be_visible()
                 group = page.locator('.sidebar-group[data-group-key="datasets"]')

@@ -78,6 +78,11 @@
     display: none;
   }
 
+  .sidebar-collapse-toggle .sidebar-collapse-icon {
+    width: 18px;
+    height: 18px;
+  }
+
   .app-shell[data-sidebar-effective="collapsed"] .sidebar-collapse-toggle {
     position: relative;
   }

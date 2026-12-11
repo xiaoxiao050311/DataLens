@@ -1,4 +1,4 @@
-import { createIcon, createBrandMark, createFolderIcon, setFolderIcon, createSettingsIcon, createSourceNavIcon, createEvaluationNavIcon } from '@components/icons';
+import { createIcon, createBrandMark, createFolderIcon, setFolderIcon, createSettingsIcon, createSourceNavIcon, createEvaluationNavIcon, createSidebarToggleIcon, setSidebarToggleIcon } from '@components/icons';
 import { bindSidebarDrag } from './sidebar-drag.js?v=3';
 
 function el(tag, className, text) {
@@ -83,7 +83,8 @@ export class SidebarView {
     this.collapseBtn.setAttribute('aria-label', '显示/隐藏侧边栏');
     const collapsedMark = createBrandMark();
     collapsedMark.classList.add('sidebar-collapse-mark');
-    this.collapseBtn.append(collapsedMark, createIcon('sidebar-toggle', 'ui-icon sidebar-collapse-icon'));
+    this.collapseIcon = createSidebarToggleIcon();
+    this.collapseBtn.append(collapsedMark, this.collapseIcon);
     this.collapseBtn.addEventListener('click', () => this.callbacks.onToggleCollapse?.());
     this._bindTooltip(this.collapseBtn, '显示/隐藏侧边栏');
 
@@ -513,6 +514,7 @@ export class SidebarView {
       this.drag.cancel();
     }
     this.collapseBtn?.setAttribute('aria-expanded', String(expanded));
+    if (this.collapseIcon) setSidebarToggleIcon(this.collapseIcon, expanded);
   }
 
   _renderFolder(group, pinnedEntry = false) {
