@@ -2,10 +2,11 @@ import { request } from '@core/api';
 import { createLatestRequestGuard } from './spa-request-guard.js?v=2.0.0';
 import { ModelCatalogStore } from '@core/model-catalog';
 import { SidebarStore } from '@core/sidebar-store';
-import { readSidebarPreference, writeSidebarPreference } from '@core/layout-state';
+import { readSidebarPreference, writeSidebarPreference, readSidebarWidth, writeSidebarWidth } from '@core/layout-state';
+import { bindSidebarResize } from './sidebar-resize.js?v=1';
 import { SidebarView } from '@components/sidebar';
 import { showFeedback } from '../components/feedback.js?v=2.0.0';
-import { WorkspaceApp } from '../pages/workspace.js?v=2.0.18';
+import { WorkspaceApp } from '../pages/workspace.js?v=2.0.19';
 import { prepareSecondaryController } from './spa-secondary.js?v=2.0.7';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
 import { createSpaOutlet } from './spa-outlet.js?v=2.0.2';
@@ -44,11 +45,12 @@ function renderSidebar() {
   });
   sidebar.groupsContainer.scrollTop = scroll;
 }
-function syncSecondaryLayout() {
+function syncSecondaryLayout({width = readSidebarWidth(), collapsed = readSidebarPreference()} = {}) {
   if (activePage === 'workspace') return;
   const mobile = innerWidth <= 768;
   if (!mobile) drawerOpen = false;
-  shell.dataset.sidebarEffective = mobile ? 'drawer' : readSidebarPreference() ? 'collapsed' : 'expanded';
+  shell.style.setProperty('--sidebar-width', width + 'px');
+  shell.dataset.sidebarEffective = mobile ? 'drawer' : collapsed ? 'collapsed' : 'expanded';
   shell.dataset.drawerOpen = String(drawerOpen);
   shell.dataset.inspectorMode = 'docked';
   shell.dataset.inspectorOpen = 'false';
@@ -140,6 +142,7 @@ function controllerFor(route,view) {
   return prepareSecondaryController(route,view,{sharedShell:secondaryShell(route.page)});
 }
 function routeChrome(route) {
+  sidebarResize.cancel();
   sidebarRefreshGuard.invalidate();
   activePage = route.page;
   drawerOpen = false;
@@ -169,6 +172,18 @@ function afterNavigate(route) {
     void workspace.refreshOnReturn();
   }
 }
+const sidebarResize = bindSidebarResize({shell, sidebar: sidebar.root,
+  getState: () => ({width: readSidebarWidth(), collapsed: readSidebarPreference()}),
+  apply(state, persist) {
+    if (persist) { writeSidebarWidth(state.width); writeSidebarPreference(state.collapsed); }
+    if (activePage === 'workspace' && workspace) {
+      workspace.desiredSidebarWidth = state.width;
+      workspace.manualCollapsed = state.collapsed;
+      workspace.syncLayout();
+      if (persist && !state.collapsed && shell.dataset.sidebarEffective === 'collapsed' && workspace.inspectorOpen) workspace.closeInspector();
+    } else syncSecondaryLayout(state);
+  },
+});
 const initialView = { main, dialogs:[...document.querySelectorAll('body > dialog')] };
 const initialController = controllerFor(initial,initialView);
 outlet = createSpaOutlet({

@@ -802,3 +802,20 @@
 @layer utilities {
   .app-shell[data-sidebar-effective="collapsed"] .sidebar-search-trigger { display: none; }
 }
+
+/* Shared desktop sidebar resize edge. Hidden in the mobile drawer. */
+@layer shell {
+  .sidebar-resizer {
+    position:absolute; inset:0 0 0 auto; width:7px; z-index:35;
+    cursor:col-resize; touch-action:none; outline:none;
+  }
+  .sidebar-resizer::after {
+    content:""; position:absolute; inset:0 0 0 auto; width:2px;
+    background:transparent; transition:background var(--duration-fast) var(--ease-standard);
+  }
+  .sidebar-resizer:is(:hover,:focus-visible,.is-dragging)::after { background:var(--accent); }
+  .app-shell[data-sidebar-resizing="true"] .app-sidebar { transition:none; }
+  .app-shell[data-sidebar-resizing="true"] { cursor:col-resize; user-select:none; }
+  @media(max-width:768px) { .sidebar-resizer { display:none; } }
+  @media(prefers-reduced-motion:reduce) { .sidebar-resizer::after { transition:none; } }
+}

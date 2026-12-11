@@ -252,7 +252,7 @@ def run():
                 page.mouse.up()
                 page.emulate_media(reduced_motion='no-preference')
                 sidebar_box = page.locator('#sidebar').bounding_box()
-                assert abs(sidebar_box['width'] - 252) < 1.5, sidebar_box
+                assert abs(sidebar_box['width'] - 294) < 1.5, sidebar_box
                 assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--chat-max-width').trim()") == '800px'
                 expect(page.locator('#sidebar')).to_contain_text('DataLens')
                 expect(page.locator('.session-link')).to_have_count(4)
@@ -289,10 +289,62 @@ def run():
                 expect(page.locator('.sidebar-tooltip')).to_have_text('显示/隐藏侧边栏')
                 page.locator('#sidebar-collapse-btn').click()
                 page.wait_for_timeout(220)
-                assert abs(page.locator('#sidebar').bounding_box()['width'] - 252) < 1.5
+                assert abs(page.locator('#sidebar').bounding_box()['width'] - 294) < 1.5
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
                 expect(mark).to_be_hidden()
                 expect(glyph.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.11#icon-sidebar-collapse')
+
+                # Shared sidebar resizing: pointer capture, threshold, remembered width and cancellation.
+                sidebar_resizer = page.locator('#sidebar-resizer')
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow', '294')
+                rect = sidebar_resizer.bounding_box()
+                page.mouse.move(rect['x']+3, rect['y']+200)
+                page.mouse.down()
+                page.mouse.move(rect['x']+43, rect['y']+200, steps=4)
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow', '334')
+                assert page.evaluate("localStorage.getItem('datalens:v2:sidebar-width')") is None
+                page.mouse.up()
+                assert page.evaluate("localStorage.getItem('datalens:v2:sidebar-width')") == '334'
+                rect = sidebar_resizer.bounding_box()
+                page.mouse.move(rect['x']+3, rect['y']+200)
+                page.mouse.down()
+                page.mouse.move(140, rect['y']+200, steps=6)
+                expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective','collapsed')
+                page.mouse.up()
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow','52')
+                assert page.evaluate("localStorage.getItem('datalens:v2:sidebar-width')") == '334'
+                collapse.click()
+                page.wait_for_timeout(220)
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow','334')
+                sidebar_resizer.focus()
+                sidebar_resizer.press('ArrowLeft')
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow','318')
+                # Cancel a preview without committing its width.
+                page.wait_for_timeout(220)
+                rect = sidebar_resizer.bounding_box()
+                page.mouse.move(rect['x']+3, rect['y']+200)
+                page.mouse.down()
+                page.mouse.move(rect['x']+35, rect['y']+200)
+                page.keyboard.press('Escape')
+                page.mouse.up()
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow','318')
+                assert page.evaluate("localStorage.getItem('datalens:v2:sidebar-width')") == '318'
+                # Resize state survives secondary-page navigation and reload.
+                page.locator('#evaluation-link').click()
+                page.wait_for_url(base_url + '/evaluation')
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow','318')
+                page.reload()
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow','318')
+                page.get_by_role('link', name='DataLens 首页', exact=True).click()
+                page.wait_for_url(base_url + '/#analysis')
+                sidebar_resizer.press('Home')
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow','52')
+                collapse.click()
+                expect(sidebar_resizer).to_have_attribute('aria-valuenow','318')
+                # Restore default width for remaining layout assertions.
+                page.evaluate("localStorage.setItem('datalens:v2:sidebar-width','294')")
+                page.reload()
+                expect(page.locator('#sidebar-resizer')).to_have_attribute('aria-valuenow','294')
                 expect(page.locator('.sidebar-header .sidebar-brand')).to_be_visible()
                 expect(page.locator('.sidebar-search-trigger')).to_be_visible()
                 group = page.locator('.sidebar-group[data-group-key="datasets"]')
@@ -408,7 +460,7 @@ def run():
                     scroll_locator.evaluate('(el) => el.scrollTop = el.scrollHeight')
                     page.wait_for_timeout(40)
                     assert abs(sidebar_locator.bounding_box()['y']) < 1
-                    assert abs(sidebar_locator.bounding_box()['width'] - 252) < 1.5
+                    assert abs(sidebar_locator.bounding_box()['width'] - 294) < 1.5
                     # Empty library states need not overflow; long states must scroll without moving the sidebar.
                     assert scroll_locator.evaluate('(el) => el.scrollHeight <= el.clientHeight + 1 || el.scrollTop > 0'), route
                     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
@@ -830,13 +882,13 @@ def run():
                 expect(page.locator('#inspector-panel .sql-card')).to_have_count(1)
                 assert not calls
 
-                # 6. Responsive Breakpoints Matrix (1920 / 1440 / 1280 / 1216 / 1215 / 1024 / 1016 / 1015 / 768 / 390)
+                # 6. Responsive Breakpoints Matrix (1920 / 1440 / 1280 / 1258 / 1257 / 1024 / 1016 / 1015 / 768 / 390)
                 for w, h, expected_sidebar, expected_mode in [
                     (1920, 1080, 'expanded', 'docked'),
                     (1440, 900, 'expanded', 'docked'),
                     (1280, 800, 'expanded', 'docked'),
-                    (1216, 800, 'expanded', 'docked'),
-                    (1215, 800, 'collapsed', 'docked'),
+                    (1258, 800, 'expanded', 'docked'),
+                    (1257, 800, 'collapsed', 'docked'),
                     (1024, 768, 'collapsed', 'docked'),
                     (1016, 768, 'collapsed', 'docked'),
                     (1015, 768, 'expanded', 'sheet'),

@@ -88,7 +88,7 @@
     /* Motion & Layout */
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
     --duration-fast: 180ms;
-    --sidebar-width: 252px;
+    --sidebar-width: 294px;
     --sidebar-collapsed-width: 52px;
     --chat-max-width: 800px;
     --inspector-width: 520px;

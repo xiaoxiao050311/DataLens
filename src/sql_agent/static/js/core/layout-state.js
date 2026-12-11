@@ -16,7 +16,36 @@ export function writeSidebarPreference(collapsed) {
   }
 }
 
-export const SIDEBAR_EXPANDED_WIDTH = 252;
+export const SIDEBAR_EXPANDED_WIDTH = 294;
+export const MIN_SIDEBAR_WIDTH = 220;
+export const MAX_SIDEBAR_WIDTH = 420;
+export const SIDEBAR_COLLAPSE_THRESHOLD = 180;
+const SIDEBAR_WIDTH_KEY = 'datalens:v2:sidebar-width';
+
+export function clampSidebarWidth(width) {
+  return Number.isFinite(width)
+    ? Math.round(Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, width)))
+    : SIDEBAR_EXPANDED_WIDTH;
+}
+
+export function readSidebarWidth() {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_WIDTH_KEY);
+    return raw && Number(raw) >= MIN_SIDEBAR_WIDTH ? clampSidebarWidth(Number(raw)) : SIDEBAR_EXPANDED_WIDTH;
+  } catch (_) { return SIDEBAR_EXPANDED_WIDTH; }
+}
+
+export function writeSidebarWidth(width) {
+  try { localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clampSidebarWidth(width))); }
+  catch (_) { /* ignore storage failures */ }
+}
+
+// Preserve the last committed expanded width when crossing the collapse threshold.
+export function sidebarDragState(raw, originalWidth) {
+  return raw < SIDEBAR_COLLAPSE_THRESHOLD
+    ? {width:clampSidebarWidth(originalWidth), collapsed:true}
+    : {width:clampSidebarWidth(raw), collapsed:false};
+}
 export const SIDEBAR_COLLAPSED_WIDTH = 52;
 export const MIN_CHAT_WIDTH = 520;
 export const MIN_INSPECTOR_WIDTH = 420;
@@ -27,8 +56,10 @@ export function computeLayout({
   inspectorOpen,
   manualCollapsed,
   desiredInspectorWidth = null,
+  desiredSidebarWidth = SIDEBAR_EXPANDED_WIDTH,
 }) {
   const widthPx = Math.floor(viewportWidth);
+  const sidebarWidth = clampSidebarWidth(desiredSidebarWidth);
   const isMobile = widthPx <= 768;
   const inspectorMode = widthPx < 1016 ? 'sheet' : 'docked';
 
@@ -51,7 +82,7 @@ export function computeLayout({
   }
 
   // Docked inspector (widthPx >= 1016)
-  if (widthPx < 1216) {
+  if (widthPx < sidebarWidth + MIN_CHAT_WIDTH + MIN_INSPECTOR_WIDTH + SEPARATOR_BUFFER) {
     const availM = widthPx - SIDEBAR_COLLAPSED_WIDTH - SEPARATOR_BUFFER;
     const maxInspector = Math.max(MIN_INSPECTOR_WIDTH, availM - MIN_CHAT_WIDTH);
     const defaultW = Math.round(Math.max(MIN_INSPECTOR_WIDTH, Math.min(0.44 * availM, maxInspector)));
@@ -65,8 +96,8 @@ export function computeLayout({
     };
   }
 
-  // widthPx >= 1216: try manual preference first; auto-collapse if chat < 520px
-  const expandedM = widthPx - SIDEBAR_EXPANDED_WIDTH - SEPARATOR_BUFFER;
+  // Use the chosen sidebar width when deciding whether three columns fit.
+  const expandedM = widthPx - sidebarWidth - SEPARATOR_BUFFER;
   const maxWithExpandedSidebar = expandedM - MIN_CHAT_WIDTH;
   const defaultExpandedW = Math.round(Math.max(MIN_INSPECTOR_WIDTH, Math.min(0.44 * expandedM, maxWithExpandedSidebar)));
   const targetExpandedW = desiredInspectorWidth ?? defaultExpandedW;

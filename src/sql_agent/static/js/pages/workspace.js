@@ -4,6 +4,7 @@ import { cancelStreamRun, recoverStreamRun, streamQuery } from '@core/sse';
 import {
   computeLayout,
   readSidebarPreference,
+  readSidebarWidth,
   writeSidebarPreference,
 } from '@core/layout-state';
 import {
@@ -69,6 +70,7 @@ export class WorkspaceApp {
     this.serverSyncNeeded = false;
 
     this.manualCollapsed = readSidebarPreference();
+    this.desiredSidebarWidth = readSidebarWidth();
     this.drawerOpen = false;
     this.inspectorOpen = false;
     this.desiredInspectorWidth = readInspectorWidth();
@@ -161,6 +163,7 @@ export class WorkspaceApp {
     if (this.visible) return;
     this.visible = true;
     this.manualCollapsed = readSidebarPreference();
+    this.desiredSidebarWidth = readSidebarWidth();
     this.drawerOpen = false;
     this.syncLayout();
     const panel = this.byId('chat-scroll');
@@ -350,12 +353,14 @@ export class WorkspaceApp {
       inspectorOpen: this.inspectorOpen,
       manualCollapsed: this.manualCollapsed,
       desiredInspectorWidth: this.desiredInspectorWidth,
+      desiredSidebarWidth: this.desiredSidebarWidth,
     });
 
     if (!layout.isMobile) {
       this.drawerOpen = false;
     }
 
+    this.shell.style.setProperty('--sidebar-width', this.desiredSidebarWidth + 'px');
     this.shell.dataset.sidebarEffective = layout.sidebarEffective;
     this.shell.dataset.inspectorMode = layout.inspectorMode;
     this.shell.dataset.inspectorOpen = String(this.inspectorOpen);
@@ -372,7 +377,7 @@ export class WorkspaceApp {
     this.inspector.setVisible(this.inspectorOpen, {
       mode: layout.inspectorMode,
       width: layout.inspectorWidth,
-      maxWidth: layout.inspectorMode === 'docked' ? computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredInspectorWidth:window.innerWidth}).inspectorWidth : layout.inspectorWidth,
+      maxWidth: layout.inspectorMode === 'docked' ? computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredSidebarWidth:this.desiredSidebarWidth,desiredInspectorWidth:window.innerWidth}).inspectorWidth : layout.inspectorWidth,
     });
   }
 
@@ -437,7 +442,7 @@ export class WorkspaceApp {
 
   resizeInspector(desiredWidth) {
     if (!this.inspectorOpen || this.shell.dataset.inspectorMode !== 'docked') return;
-    const maximum = computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredInspectorWidth:window.innerWidth}).inspectorWidth;
+    const maximum = computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredSidebarWidth:this.desiredSidebarWidth,desiredInspectorWidth:window.innerWidth}).inspectorWidth;
     this.desiredInspectorWidth = Math.round(Math.max(420, Math.min(maximum, desiredWidth)));
     this.syncLayout();
   }
