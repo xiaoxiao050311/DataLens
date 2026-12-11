@@ -25,7 +25,7 @@
 | F4.S2 | 单一 App Shell、客户端路由、模板装载及统一资源 | 路由及容器基础已实现，7/7 Node 测试通过；实际页面接入与浏览器验证待完成 |
 | F4.S3 | 数据源、模型评估、设置生命周期与草稿守卫 | 三页控制器工厂、作用域、守卫及适配器已实现；6/6 作用域测试通过；真实页面回归待完成 |
 | F4.S4 | AI 对话生命周期、会话深链接、SSE 和跨页状态 | 四个真实入口已接入 SPA；25/25 专项 Node 测试通过，真实业务浏览器回归待执行 |
-| F4.S5 | 全路由浏览器实测、完整回归与 Phase 4 收尾 | 待实施 |
+| F4.S5 | 全路由浏览器实测、完整回归与 Phase 4 收尾 | 用户确认 F4.S4 切换体验；专项复核修复、27/27 Node 测试通过；真实业务浏览器及全量回归待执行 |
 
 ## 迁移契约
 
@@ -68,3 +68,24 @@ F4.S1 验证命令：`node --test tests/test_spa_route.cjs`。在独立 Node v22
 - 次级页保留独立 mount/destroy、draft guard、写保护及评估轮询生命周期；共享目录与侧栏接入。下拉组件 observer 在节点脱离文档时断开，重接时恢复。
 - 更新真实 browser_smoke 回归，检查 Document 与侧栏身份不变、导航请求计数、未发送草稿与工作区节点保留，以及 SSE 切换期间完成且只执行一次。当前环境 Chromium 访问本地服务仍被策略拒绝（ERR_BLOCKED_BY_ADMINISTRATOR），上述真实浏览器用例尚未执行。F4.S5 必须验证实际业务、历史边界、草稿拒绝、评估任务恢复、移动抽屉、泄漏与完整回归。
 - F4.S4 独立 Node v22.16.0 实际运行 `node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs`，25/25 通过（10 路径 + 9 路由 + 6 作用域），测试及被测模块的 Git blob SHA 与候选提交一致。四页 import map 一致、入口数 4/4、工作区静态 ID 与主要模块导入静态检查无缺项；未执行完整项目 pytest 或 Playwright 业务测试。
+
+## F4.S5 专项复核检查点
+
+- 用户在 F4.S4 实际体验后反馈“可以了”，确认正常页面切换体验；不能据此推断所有业务及自动化用例通过。
+- 修复评估控制器请求生命周期：通过 scope.run 覆盖请求及 JSON 解析全过程，写保护不在响应头到达时提前解除；已销毁控制器停止状态刷新/通知/弹窗，初始化完成回调不再渲染。保留独立控制器默认 fetch 契约及后端评估任务。
+- 工作区返回数据源管理后同步服务端会话的 source_deleted/source_name 元信息，保留历史分析、未发送文字，明确已删除源不可继续查询。
+- 新增响应阶段守卫及未标记历史条目拒绝回退测试。未标记条目保守使用 replaceState 保持当前视图与 URL 一致，无法保证完整保留原生片段历史；普通 SPA 标记历史仍按索引回退。
+- 独立 Node v22.16.0 实际执行 node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs，27/27 通过（10+10+7），三份测试及三个被测模块 Git blob SHA 与远端候选提交一致。新增业务代码做静态语法检查，未执行真实评估及删除源跨页集成测试。
+- 隔离浏览器脚本通过 Python 语法检查；以系统 Chromium 重试上一轮隔离测试副本（outlet 与当前远端不完全一致），在首个本地导航即被 ERR_BLOCKED_BY_ADMINISTRATOR 拦截，未执行页面断言，不能视为浏览器通过。F4.S4 检查点 push/pull_request CI 查询均无工作流运行。专项分支暂不合并；F4.S5 全量回归及 Phase 5 独立验收仍为发布门禁。
+
+### 本地复核命令
+
+- node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs
+- python -m pytest -ra
+- python tests/spa_navigation_smoke.py
+- python tests/browser_smoke.py
+- python tests/sources_browser_smoke.py
+- python tests/evaluation_browser_smoke.py
+- python -m sql_agent.evaluation --guardrails-only --output <独立临时输出路径>
+
+真实浏览器回归必须补充验证 SSE 跨页执行一次、评估运行离开恢复、数据源删除后保留历史、草稿拒绝/确认、前进后退、折叠及移动布局等；按实际测试结果记录，不提前标记验收通过。
