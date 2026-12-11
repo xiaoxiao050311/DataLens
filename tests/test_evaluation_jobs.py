@@ -583,3 +583,72 @@ def test_shutdown_waits_for_running_worker_and_releases_source(tmp_path):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_restore_prefers_newer_complete_report_over_valid_stale_pointer(tmp_path):
+    jobs = EvaluationJobs(tmp_path, None, safe)
+    first = jobs.start("safety", [], [])
+    join_job(jobs)
+    jobs.start("safety", [], [])
+    latest = join_job(jobs)
+    pointer = tmp_path / "latest.json"
+    pointer.write_text(json.dumps({"run_id": first["id"]}), encoding="utf-8")
+    restored = EvaluationJobs(tmp_path, None, safe)
+    assert restored.snapshot() == latest
+    assert len(restored.history()) == 2
+    # Restore is read-only and does not touch an existing pointer or staging data.
+    assert json.loads(pointer.read_text(encoding="utf-8"))["run_id"] == first["id"]
+
+
+def test_shutdown_reaches_cooperative_runner_and_does_not_score_incomplete_case(tmp_path):
+    from sql_agent.execution import check_stop
+
+    entered, released = Event(), Event()
+
+    async def agent(question, db_path, settings, *, cancelled):
+        entered.set()
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            check_stop(cancelled)
+            time.sleep(.01)
+        raise AssertionError("shutdown did not reach the current model runner")
+
+    database = make_db(tmp_path / "metrics.db")
+    dataset = {"id": "d" * 32, "name": "metrics", "source_id": "a" * 32,
+               "source_fingerprint": hashlib.sha256(database.read_bytes()).hexdigest()}
+    jobs = EvaluationJobs(tmp_path / "reports", agent, safe)
+    jobs.start("live", [("A", None)], [{"id": "Q01", "question": "统计行数"}],
+               dataset=dataset, source_path=database, source_release=released.set)
+    assert entered.wait(3)
+    assert jobs.shutdown()
+    assert released.is_set()
+    assert jobs.snapshot()["status"] == "cancelled"
+    assert jobs.snapshot()["progress"]["completed"] == 0
+    assert jobs.snapshot()["report_available"]
+    with pytest.raises(JobConflict, match="正在关闭"):
+        jobs.start("safety", [], [])
+
+
+def test_shutdown_interrupts_safety_between_cases(tmp_path):
+    entered, release = Event(), Event()
+
+    async def safety(db, progress):
+        attacks = load_attacks()
+        progress({"event": "started", "attack": attacks[0]})
+        entered.set()
+        assert release.wait(3)
+        progress({"event": "completed", "outcome": {"id": attacks[0]["id"], "passed": True}})
+        progress({"event": "started", "attack": attacks[1]})
+        raise AssertionError("a new safety case started during shutdown")
+
+    jobs = EvaluationJobs(tmp_path / "reports", None, safety)
+    jobs.start("safety", [], [])
+    assert entered.wait(3)
+    thread = Thread(target=jobs.shutdown)
+    thread.start()
+    assert jobs._closing.wait(2)
+    release.set()
+    thread.join(5)
+    assert not thread.is_alive()
+    assert jobs.snapshot()["status"] == "cancelled"
+    assert jobs.snapshot()["progress"]["completed"] == 1

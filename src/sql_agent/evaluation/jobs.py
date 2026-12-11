@@ -23,6 +23,7 @@ from threading import Event, RLock, Thread, current_thread
 from uuid import uuid4
 
 from . import summarize, write_report, error_hint, load_attacks, evaluate_case
+from ..execution import GenerationStopped
 
 TERMINAL = frozenset(("completed", "failed", "cancelled"))
 MAX_MODELS_PER_RUN = 4
@@ -51,30 +52,36 @@ class EvaluationJobs:
         self.lock = RLock()
         self._job = None
         self._stop = Event()
+        self._closing = Event()
         self._worker = None
         self._saved = False
         self._restore()
 
     def _restore(self):
+        # The pointer is a hint, not a commit marker: a crash after the
+        # report directory rename but before the pointer rename can leave it stale.
+        report = None
         try:
             run_id = json.loads((self.directory / "latest.json").read_text(encoding="utf-8"))["run_id"]
-            report = self._read_saved_report(run_id)
-            self._snapshot_from_job(report, True)
+            candidate = self._read_saved_report(run_id)
+            self._snapshot_from_job(candidate, True)
+            if isinstance(candidate["created_at"], str):
+                report = candidate
         except (JobNotFound, OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
-            report = None
-            with suppress(OSError):
-                for folder in self.directory.iterdir():
-                    if not re.fullmatch(r"[a-f0-9]{32}", folder.name):
+            pass
+        with suppress(OSError):
+            for folder in self.directory.iterdir():
+                if not re.fullmatch(r"[a-f0-9]{32}", folder.name) or (report and folder.name == report["run_id"]):
+                    continue
+                try:
+                    candidate = self._read_saved_report(folder.name)
+                    created_at = candidate["created_at"]
+                    if not isinstance(created_at, str) or (report and created_at <= report["created_at"]):
                         continue
-                    try:
-                        candidate = self._read_saved_report(folder.name)
-                        created_at = candidate["created_at"]
-                        if not isinstance(created_at, str) or (report and created_at <= report["created_at"]):
-                            continue
-                        self._snapshot_from_job(candidate, True)
-                    except (JobNotFound, OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
-                        continue
-                    report = candidate
+                    self._snapshot_from_job(candidate, True)
+                except (JobNotFound, OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
+                    continue
+                report = candidate
         self._job, self._saved = report, report is not None
 
     def _read_saved_report(self, run_id):
@@ -279,6 +286,8 @@ class EvaluationJobs:
         cases = deepcopy(cases)
         dataset = deepcopy(dataset) if dataset else None
         with self.lock:
+            if self._closing.is_set():
+                raise JobConflict("工作台正在关闭，无法开始新的评估。")
             if self._job and self._job["status"] not in TERMINAL:
                 raise JobConflict("已有评估任务在运行，请等待完成或停止。")
             new_job = {
@@ -325,6 +334,7 @@ class EvaluationJobs:
 
     def shutdown(self):
         with self.lock:
+            self._closing.set()
             self._stop.set()
             worker = self._worker
         if worker is not None and worker is not current_thread():
@@ -361,6 +371,8 @@ class EvaluationJobs:
             if not self._job:
                 return
             if event.get("event") == "started":
+                if self._closing.is_set():
+                    raise GenerationStopped()
                 attack = event.get("attack") or {}
                 self._job["current"] = {
                     "type": "safety", "case_id": attack.get("id"),
@@ -391,6 +403,8 @@ class EvaluationJobs:
             status, message = "completed", None
             try:
                 status, message = asyncio.run(self._evaluate(selected, cases, dataset, source_path))
+            except GenerationStopped:
+                status, message = "cancelled", None
             except Exception as exc:
                 phase = {"preparing": "准备评估数据", "safety": "SQL 安全回归",
                          "evaluating": "模型评估", "cleanup": "清理临时数据库"}.get(self._job["phase"], "评估")
@@ -481,6 +495,17 @@ class EvaluationJobs:
                         })
 
                         async def runner(question):
+                            # Shutdown can stop further model/tool turns, while an ordinary
+                            # user cancellation still finishes the current evaluation case.
+                            try:
+                                parameters = inspect.signature(self.runner).parameters
+                                supports_cancel = "cancelled" in parameters or any(
+                                    p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+                                )
+                            except (TypeError, ValueError):
+                                supports_cancel = False
+                            if supports_cancel:
+                                return await self.runner(question, db, settings, cancelled=self._closing.is_set)
                             return await self.runner(question, db, settings)
 
                         outcome = await evaluate_case(case, db, runner)

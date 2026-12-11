@@ -225,9 +225,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     probe = model_tester or test_model_connection
     discover = model_discoverer or discover_models
 
-    async def evaluation_runner(question, db_path, settings):
+    async def evaluation_runner(question, db_path, settings, *, cancelled=None):
+        options = {"cancelled": cancelled} if agent_runner is None else {}
         result = await runner(question, db_path=db_path, verbose=False,
-                              conversation_history=[], model_settings=settings)
+                              conversation_history=[], model_settings=settings, **options)
         return {'answer': extract_final_text(result), 'query_results': result.get('query_results', [])}
 
     jobs = EvaluationJobs(history_path.parent / 'evaluation_reports' / 'web',
@@ -256,7 +257,6 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         try:
             yield
         finally:
-            await run_in_threadpool(jobs.shutdown)
             async with active_streams_lock:
                 pending = []
                 for item in list(active_streams.values()):
@@ -265,6 +265,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                         item['stop'].set()
                     if task is not None and not task.done():
                         pending.append(task)
+            await run_in_threadpool(jobs.shutdown)
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
 

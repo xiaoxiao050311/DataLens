@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 from .datasets import execute_reference_sql
+from ..execution import GenerationStopped
 import itertools
 import json
 import math
@@ -223,6 +224,8 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         else:
             # Exploratory questions contribute execution and latency metrics only.
             outcome["status"] = "unscored" if successful else "failed"
+    except GenerationStopped:
+        raise
     except Exception as exc:
         outcome["status"] = "error"
         outcome["passed"] = False if scored else None
