@@ -1,4 +1,4 @@
-import { createIcon, createBrandMark, createFolderIcon, setFolderIcon, createSettingsIcon } from '@components/icons';
+import { createIcon, createBrandMark, createFolderIcon, setFolderIcon, createSettingsIcon, createSourceNavIcon } from '@components/icons';
 import { bindSidebarDrag } from './sidebar-drag.js?v=3';
 
 function el(tag, className, text) {
@@ -109,7 +109,7 @@ export class SidebarView {
     sourcesLink.title = '数据源';
     sourcesLink.setAttribute('aria-label', '数据源');
     if (this.activePage === 'sources') sourcesLink.setAttribute('aria-current', 'page');
-    sourcesLink.append(createIcon('source'), el('span', 'sidebar-nav-label', '数据源'));
+    sourcesLink.append(createSourceNavIcon(), el('span', 'sidebar-nav-label', '数据源'));
     this._bindNavLink(sourcesLink);
 
     const evalLink = el('a', 'sidebar-nav-link');

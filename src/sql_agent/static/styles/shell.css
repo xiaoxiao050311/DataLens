@@ -152,6 +152,11 @@
     transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
   }
 
+  .sidebar-nav-link .source-nav-icon {
+    width: 18px;
+    height: 18px;
+  }
+
   .sidebar-nav-link:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--ink-primary);

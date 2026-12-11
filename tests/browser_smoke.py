@@ -161,6 +161,11 @@ def run():
                     nav = page.locator('#sidebar .sidebar-nav')
                     expect(nav.locator(':scope > .sidebar-nav-link')).to_have_count(3)
                     expect(nav.locator('#new-session use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.1#icon-compose')
+                    source_icon = nav.locator('a[href="/sources"] .source-nav-icon')
+                    expect(source_icon).to_have_count(1)
+                    expect(source_icon).to_have_css('width', '18px')
+                    expect(source_icon).to_have_css('height', '18px')
+                    expect(source_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.5#icon-sidebar-source')
                     page.mouse.move(500, 40)
                     page.wait_for_function("""() => {
                         const rows = [...document.querySelectorAll('#sidebar .sidebar-nav > .sidebar-nav-link')];
