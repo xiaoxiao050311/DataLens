@@ -89,7 +89,7 @@
 - **视觉规范**：遵循项目根目录 `DESIGN.md` 2.0（Refined AI Tool Aesthetic）；`DESIGN-notion.md` 保持只读历史参考，禁止覆盖。
 - **交互优先、最少必要文案**：四个页面及公共组件统一执行。避免不必要的辅助标签和说明；能通过图标、布局、交互明确表达的功能不重复解释；不要逐个说明按钮。优先投入 UI 排版、状态反馈与交互体验。保留可访问名称、非显然的输入约束、数据安全、不可逆操作、错误和真实运行状态；不得以精简文案为由删减功能或隐藏重要风险。
 - **壳层与导航**：废除旧 `68px + 212px` 双侧栏，采用 `252px / 52px` 统一可折叠侧栏，移动端采用抽屉导航。右侧分析工作区展开时，优先保证对话区与分析区的可用宽度，必要时自动折叠左侧栏，绝不为了同时展示多个区域而牺牲内容可读性。
-- **前端技术栈（路线 A）**：坚持零构建原生 Web 技术栈（原生 HTML / CSS `@layer` / ES Modules `<script type="module">` / SVG），保留 `/`、`/sources`、`/evaluation`、`/settings` 四路由 MPA，不引入 Vite、React 或 Tailwind。
+- **前端技术栈（路线 A）**：坚持零构建原生 Web 技术栈（原生 HTML / CSS `@layer` / ES Modules `<script type="module">` / SVG），保留 `/`、`/sources`、`/evaluation`、`/settings` 四路由及零构建原生技术栈，不引入 Vite、React 或 Tailwind。已验收 MPA 分支保持不变；用户确认在 `feature/datalens-spa-navigation` 独立分支专项迁移原生 SPA，遵循 `docs/redesign/SPA_NAVIGATION_PLAN.md`，完成生命周期与回归前不宣称无刷新导航已实现。
 - **单一权威证据容器**：对话区仅负责交流、结论和证据锚点（不重复维护完整 SQL、原始数据表格和复杂图表）；右侧可展开分析工作区负责完整 SQL、数据库原始结果、AI 整理表格和图表核查。
 - **流式与契约边界**：流式执行期间遵循现有 SSE 契约，严禁将 `columns/rows` 塞入 `tool_end`；完整保留既有业务功能、API 契约、SQL 安全策略与历史数据兼容性。
 
