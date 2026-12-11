@@ -593,7 +593,7 @@
   }
 }
 
-/* F4.4: preserve checkbox geometry and emphasize real selection. */
+/* Preserve checkbox geometry and emphasize real selection. */
 @layer pages {
   .page-settings button[aria-busy="true"],
   .settings-create-dialog button[aria-busy="true"] { cursor:progress; }

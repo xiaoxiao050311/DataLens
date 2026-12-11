@@ -624,7 +624,7 @@
   }
 }
 
-/* F4.2 — navigation: only user-triggered expansion animates, never list refresh. */
+/* Navigation: only user-triggered expansion animates, never list refresh. */
 @layer shell {
   .sidebar-folder-chevron { transition: transform var(--motion-control) var(--ease-standard); }
   .sidebar-folder[data-collapsed="true"] .sidebar-folder-chevron { transform: rotate(-90deg); }

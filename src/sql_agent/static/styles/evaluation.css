@@ -1241,7 +1241,7 @@
   }
 }
 
-/* F4.4: real progress and unobtrusive table focus. */
+/* Real progress and unobtrusive table focus. */
 @layer pages {
   #eval-cancel { min-inline-size: 96px; }
   .page-evaluation button[aria-busy="true"] { cursor:progress; }
@@ -1277,7 +1277,7 @@
   }
 }
 
-/* Phase 4: sliding mode indicator and direction-aware source picker. */
+/* Sliding mode indicator and direction-aware source picker. */
 @layer pages {
   .eval-mode-segment {
     position:relative;

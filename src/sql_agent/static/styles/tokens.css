@@ -46,7 +46,7 @@
     --font-sans: Inter, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 
-    /* Shared visual roles — F4.5 */
+    /* Shared visual roles */
     --text-page-title: 22px;
     --text-section-title: 15px;
     --text-control: 13.5px;

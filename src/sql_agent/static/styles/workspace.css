@@ -1204,7 +1204,7 @@
   }
 }
 
-/* F4.2 — keep the splitter responsive and the evidence surface stable. */
+/* Keep the splitter responsive and the evidence surface stable. */
 @layer pages {
   .inspector-resizer { touch-action: none; position: relative; }
   .inspector-resizer::after {
@@ -1226,7 +1226,7 @@
   }
 }
 
-/* F4.3 — stable composer controls and deliberate transcript navigation. */
+/* Stable composer controls and deliberate transcript navigation. */
 @layer pages {
   .composer-area { position: relative; }
   .jump-latest-btn {

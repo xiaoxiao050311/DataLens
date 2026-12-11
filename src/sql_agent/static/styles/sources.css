@@ -952,7 +952,7 @@
   #source-search { min-width:0; }
 }
 
-/* F4.4: stable local loading and readable field interactions. */
+/* Stable local loading and readable field interactions. */
 @layer pages {
   #profile-save { min-inline-size: 112px; }
   .page-sources button[aria-busy="true"] { cursor: progress; }

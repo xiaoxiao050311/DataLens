@@ -654,7 +654,7 @@
 }
 
 
-/* F4.1 — interaction-first motion. Keep layout and business state independent. */
+/* Interaction-first motion. Keep layout and business state independent. */
 @layer tokens {
   :root {
     --motion-press: 100ms;
@@ -727,7 +727,7 @@
   }
 }
 
-/* F4.5 shared visual roles. Specific compact controls keep their own dimensions. */
+/* Shared visual roles. Specific compact controls keep their own dimensions. */
 @layer components {
   :is(.form-input,.form-select,.form-textarea,.datalens-dialog-input,.datalens-dialog-select,.dl-select-trigger) { font-size:var(--text-control); border-radius:var(--radius-md); }
   :is(.floating-menu,.dl-select-menu) { padding:var(--menu-padding); border-radius:var(--radius-lg); box-shadow:var(--shadow-2); }
@@ -740,7 +740,7 @@
   @media(max-width:640px) { .datalens-dialog { --dialog-inline:14px; } }
 }
 
-/* F4.6: viewport-bounded floating surfaces, without clipping table data. */
+/* Viewport-bounded floating surfaces without clipping table data. */
 @layer components {
   .floating-menu { overflow:auto; min-width:min(176px,calc(100vw - 16px)); }
   .floating-menu-item > span { min-width:0; overflow-wrap:anywhere; }
