@@ -430,6 +430,32 @@ export class SidebarView {
     return section;
   }
 
+  // SPA-only route synchronization: never rebuild the header, search input or nav nodes.
+  setActivePage(page, { activeSessionId = null, allowSessionMutations = page === 'workspace' } = {}) {
+    if (this._destroyed) return;
+    if (!['workspace', 'sources', 'evaluation', 'settings'].includes(page)) throw new Error('Unknown sidebar page');
+    const nextSession = page === 'workspace' ? activeSessionId : null;
+    const needsRender = this.activeSessionId !== nextSession || this.allowSessionMutations !== Boolean(allowSessionMutations);
+    this.activePage = page;
+    this.activeSessionId = nextSession;
+    this.allowSessionMutations = Boolean(allowSessionMutations);
+    this._closeMenu();
+    const brand = this.root.querySelector('#analysis-link');
+    if (brand) brand.href = page === 'workspace' ? '#analysis' : '/#analysis';
+    for (const [name, selector] of [['workspace', '#analysis-link'], ['sources', 'a[href="/sources"]'],
+      ['evaluation', '#evaluation-link'], ['settings', '#open-model-settings']]) {
+      const link = this.root.querySelector(selector);
+      if (name === page) link?.setAttribute('aria-current', 'page');
+      else link?.removeAttribute('aria-current');
+    }
+    this._syncNewSessionCurrent();
+    if (needsRender) {
+      const scroll = this.groupsContainer.scrollTop;
+      this.renderSessions();
+      this.groupsContainer.scrollTop = scroll;
+    }
+  }
+
   _syncNewSessionCurrent() {
     if (this.activePage === 'workspace' && this.activeSessionId === null) {
       this.newBtn.setAttribute('aria-current', 'page');

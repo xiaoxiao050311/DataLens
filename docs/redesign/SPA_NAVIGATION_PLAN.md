@@ -22,7 +22,7 @@
 | 批次 | 内容 | 状态 |
 | --- | --- | --- |
 | F4.S1 | URL/链接纯函数契约、测试、迁移决策 | 基础代码实现；未接入页面 |
-| F4.S2 | 单一 App Shell、客户端路由、模板装载及统一资源 | 待实施 |
+| F4.S2 | 单一 App Shell、客户端路由、模板装载及统一资源 | 路由及容器基础已实现，7/7 Node 测试通过；实际页面接入与浏览器验证待完成 |
 | F4.S3 | 数据源、模型评估、设置生命周期与草稿守卫 | 待实施 |
 | F4.S4 | AI 对话生命周期、会话深链接、SSE 和跨页状态 | 待实施 |
 | F4.S5 | 全路由浏览器实测、完整回归与 Phase 4 收尾 | 待实施 |
@@ -46,3 +46,10 @@
 - 执行 Node 路由测试与既有 Node、pytest、三份 Playwright、SQL guardrails 回归。Phase 5 正式全量验收、独立审查与合并另行进行。
 
 F4.S1 验证命令：`node --test tests/test_spa_route.cjs`。在独立 Node v22.16.0 环境实际 10/10 通过；未运行项目完整服务或真实 SPA 导航。
+
+## F4.S2 基础设施检查点
+
+- `spa-router.js` 提供事务式客户端路由，先异步 prepare 再同步 commit；通过 AbortController 取消过期准备，失败保留旧页面。应用内已标记历史记录支持拒绝 pop 后按索引恢复；未标记的原生 hash/history 记录采用 replaceState 回退，混合历史边界仍需 F4.S5 实测。
+- `spa-outlet.js` 从同源固定静态文档提取主区和独立弹窗，预加载页面 CSS，切换时复用现有壳层；不执行文档内脚本，不持久缓存用户数据。页面控制器通过显式 prepare/activate/deactivate/destroy 契约接入；当前未接入真实业务控制器，尚不具备工作区跨页 SSE 保留能力。
+- SidebarView 增加 setActivePage，保留导航、搜索节点与折叠偏好，必要时重绘会话组并恢复滚动；实际共享 store、移动抽屉和业务控制器统一接入留待后续批次。四个生产 HTML 入口及后端未改；原 MPA 导航仍生效。
+- `node --test tests/test_spa_router.cjs` 在独立 Node v22.16.0 环境实际 7/7 通过，测试文件和两个基础模块的远程 blob 与执行版本一致。新增 `python tests/spa_navigation_smoke.py`，测试隔离临时目录，不读写业务数据。当前 Chromium 启动成功但本地站点访问被 ERR_BLOCKED_BY_ADMINISTRATOR 拦截，浏览器验证未通过执行门禁，不能据此宣称无刷新已实现。后续需补充真实四页模板、业务生命周期和浏览器历史边界验证。
