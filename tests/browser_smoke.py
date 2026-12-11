@@ -820,6 +820,8 @@ def run():
                 page.wait_for_url(re.compile(re.escape(base_url) + r'/#analysis$'))
                 expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(3)
                 expect(page.locator('.pending-turn')).to_have_count(0)
+                # The turn is rendered before post-submit reconciliation and finally cleanup finish.
+                expect(page.locator('#stop-answer')).to_be_hidden()
                 assert not unload_is_prevented(), 'Completed SSE runs must release page-unload protection'
                 assert len(calls) == before_calls + 1, calls
                 assert page.evaluate("window.__spaQuestion===document.querySelector('#question')")
