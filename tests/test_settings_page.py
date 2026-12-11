@@ -27,6 +27,11 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         html = response.text
         assert '<title>设置 · DataLens</title>' in html
         assert '查询结果可能发送至所选模型服务' in html
+        logo = client.get('/static/icons/datalens-logo.svg?v=1')
+        assert logo.status_code == 200
+        assert 'image/svg+xml' in logo.headers['content-type']
+        assert 'datalens-ring-mask' in logo.text
+        assert 'datalens-star-grad' in logo.text
         assert 'id="model-settings-form"' in html
         assert 'id="provider-list"' in html
         assert 'id="default-provider-select"' in html
@@ -127,6 +132,8 @@ def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
             assert response.status_code == 200
             html = response.text
             assert title_tag in html
+            assert 'type="image/svg+xml" href="/static/icons/datalens-logo.svg?v=1"' in html
+            assert '/static/icons/datalens-logo.png' not in html
             assert 'fill="white"' not in html
             scripts = ScriptReferences()
             scripts.feed(html)

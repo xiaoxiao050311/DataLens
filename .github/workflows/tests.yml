@@ -75,6 +75,7 @@ jobs:
                   "sql_agent/static/settings.html",
                   "sql_agent/static/styles/base.css",
                   "sql_agent/static/icons/sprite.svg",
+                  "sql_agent/static/icons/datalens-logo.svg",
                   "sql_agent/static/js/core/spa-app.js",
                   "sql_agent/static/js/core/spa-request-guard.js",
                   "sql_agent/static/js/core/spa-route.js",

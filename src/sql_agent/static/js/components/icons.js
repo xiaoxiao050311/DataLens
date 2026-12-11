@@ -6,7 +6,7 @@ const FOLDER_SPRITE = '/static/icons/sprite.svg?v=2.0.2';
 export function createBrandMark() {
   const img = document.createElement('img');
   img.className = 'brand-mark-svg';
-  img.src = '/static/icons/datalens-logo.png?v=1';
+  img.src = '/static/icons/datalens-logo.svg?v=1';
   img.alt = '';
   img.setAttribute('aria-hidden', 'true');
   img.width = 20;

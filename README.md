@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/sql_agent/static/icons/datalens-logo.png" width="72" alt="DataLens">
+  <img src="src/sql_agent/static/icons/datalens-logo.svg" width="72" alt="DataLens">
 </p>
 
 <h1 align="center">DataLens</h1>

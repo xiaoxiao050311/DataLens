@@ -402,8 +402,8 @@ def run():
                     expect(page.locator('#new-session')).not_to_have_attribute('aria-current', 'page')
                     brand = sidebar_locator.locator('.sidebar-brand img.brand-mark-svg')
                     expect(brand).to_be_visible()
-                    expect(brand).to_have_attribute('src','/static/icons/datalens-logo.png?v=1')
-                    assert brand.evaluate("el=>el.complete && el.naturalWidth === 96")
+                    expect(brand).to_have_attribute('src','/static/icons/datalens-logo.svg?v=1')
+                    assert brand.evaluate("el=>el.complete && el.naturalWidth === 32 && el.naturalHeight === 32")
                     scroll_locator.evaluate('(el) => el.scrollTop = el.scrollHeight')
                     page.wait_for_timeout(40)
                     assert abs(sidebar_locator.bounding_box()['y']) < 1
@@ -977,7 +977,7 @@ def run():
                             return !node||Math.abs(node.getBoundingClientRect().left-x)<=1;
                         });
                         const label=turn.querySelector('.assistant-brand > span');
-                        return aligned && logo && label && logo.complete && logo.naturalWidth===96 &&
+                        return aligned && logo && label && logo.complete && logo.naturalWidth===32 &&
                             Math.abs(logo.getBoundingClientRect().left-x)<=1 &&
                             label.getBoundingClientRect().left>=logo.getBoundingClientRect().right;
                     }""")
@@ -1026,7 +1026,7 @@ def run():
                     const brand=turn.querySelector('.assistant-brand > span');
                     const logo=turn.querySelector('.assistant-brand img');
                     const pill=turn.querySelector('.live-pill');
-                    return brand&&pill&&logo&&logo.complete&&logo.naturalWidth===96&&
+                    return brand&&pill&&logo&&logo.complete&&logo.naturalWidth===32&&
                         Math.abs(logo.getBoundingClientRect().left-x)<=1&&
                         brand.getBoundingClientRect().left>=logo.getBoundingClientRect().right&&
                         Math.abs(pill.getBoundingClientRect().left-x)<=1;
