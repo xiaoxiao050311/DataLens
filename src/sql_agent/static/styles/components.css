@@ -720,7 +720,7 @@
     .datalens-dialog[open],.datalens-dialog[open]::backdrop,.dl-feedback:not([hidden]) {
       animation: none !important;
     }
-    :is(.btn-primary,.btn-secondary,.btn-danger,.icon-btn,.pill-btn,.dl-select-trigger,.dl-feedback-close):active:not(:disabled) {
+    :is(.btn-primary,.btn-secondary,.btn-danger,.icon-btn,.pill-btn,.dl-select-trigger,.dl-feedback-close):active:not(:disabled):not([aria-disabled="true"]) {
       scale: 1;
     }
     :is(.dl-select-chevron,.picker-chevron) { transition: none; }
@@ -767,7 +767,7 @@
     :is(.composer-picker-trigger,.source-switch-button,.segmented-tab,.inspector-tab,.source-library-tabs button,.eval-line-tabs button,#eval-result-tabs button,.provider-item,.sidebar-nav-link,.sidebar-settings-link) {
       transition: none;
     }
-    :is(.composer-picker-trigger,.source-switch-button,.segmented-tab,.inspector-tab,.source-library-tabs button,.eval-line-tabs button,#eval-result-tabs button,.provider-item,.sidebar-nav-link,.sidebar-settings-link):active:not(:disabled) {
+    :is(.composer-picker-trigger,.source-switch-button,.segmented-tab,.inspector-tab,.source-library-tabs button,.eval-line-tabs button,#eval-result-tabs button,.provider-item,.sidebar-nav-link,.sidebar-settings-link):active:not(:disabled):not([aria-disabled="true"]):not([aria-busy="true"]) {
       scale: 1;
     }
   }
