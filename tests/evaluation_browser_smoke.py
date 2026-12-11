@@ -172,6 +172,11 @@ def run():
                 # Both analysis and evaluation see every imported source, regardless of industry.
                 page.locator("#eval-source-switch").click()
                 expect(page.locator("#eval-source-menu")).to_contain_text("电商数据（用户导入）")
+                page.wait_for_function("""() => {
+                    const button = document.querySelector('#eval-source-switch').getBoundingClientRect();
+                    const menu = document.querySelector('#eval-source-menu').getBoundingClientRect();
+                    return Math.abs(menu.left - button.left) < 1;
+                }""")
                 page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()
                 expect(page.locator("#eval-source-switch")).to_contain_text("Metrics")
                 api = page.evaluate("fetch('/api/evaluation/cases').then(r=>r.json())")
@@ -181,6 +186,15 @@ def run():
                 # Exercise the actual editor rather than only checking the REST API.
                 expect(page.locator("#eval-dataset-create")).to_be_enabled()
                 page.locator("#eval-dataset-create").click()
+                description = page.locator("#eval-dataset-description")
+                prefix = "记录测试集用途"
+                wrapped_description = prefix + "1" * 350
+                description.fill(wrapped_description)
+                description.press("ControlOrMeta+Home")
+                description.press("End")
+                assert len(prefix) < description.evaluate("el => el.selectionStart") < len(wrapped_description)
+                expect(description).to_have_value(wrapped_description)
+                description.fill("")
                 page.locator("#eval-dataset-name").fill("Browser UI set")
                 page.locator("#eval-dataset-save").click()
                 expect(page.locator("#eval-dataset-dialog")).not_to_be_visible()

@@ -99,6 +99,10 @@ def run():
                 page.set_viewport_size({'width':1440,'height':900})
                 expect(page.locator('#source-empty')).to_be_visible()
                 expect(page.locator('#source-list .source-item')).to_have_count(0)
+                page.locator('#library-archived').click()
+                expect(page.locator('#source-empty')).to_have_text('暂无已归档数据源。')
+                assert page.locator('#source-empty').evaluate('el => getComputedStyle(el).textAlign') == 'center'
+                page.locator('#library-active').click()
                 page.locator('#open-import-dialog').click()
                 page.locator('#source-file').set_input_files({'name':'inventory.csv','mimeType':'text/csv','buffer':b'item,amount\nTea,4\nCoffee,7'})
                 expect(page.locator('#source-file-name')).to_have_text('inventory.csv')

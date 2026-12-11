@@ -176,7 +176,6 @@ export function createEvaluationController(env = {}) {
     $('eval-model-column').hidden = view === 'dataset';
     $('eval-config-footer').hidden = view === 'dataset';
     $('eval-config-title').textContent = view === 'dataset' ? '测试集与题目' : '新建评估';
-    $('eval-config-description').hidden = view === 'dataset';
     $('eval-safety-config').hidden = live || view !== 'history';
     $('eval-run-panel').hidden = !results;
     $('eval-results').hidden = !results;

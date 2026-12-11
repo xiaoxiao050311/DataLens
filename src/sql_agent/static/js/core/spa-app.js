@@ -5,7 +5,7 @@ import { SidebarStore } from '@core/sidebar-store';
 import { readSidebarPreference, writeSidebarPreference } from '@core/layout-state';
 import { SidebarView } from '@components/sidebar';
 import { showFeedback } from '../components/feedback.js?v=2.0.0';
-import { WorkspaceApp } from '../pages/workspace.js?v=2.0.14';
+import { WorkspaceApp } from '../pages/workspace.js?v=2.0.17';
 import { prepareSecondaryController } from './spa-secondary.js?v=2.0.4';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
 import { createSpaOutlet } from './spa-outlet.js?v=2.0.1';
@@ -98,9 +98,10 @@ const sidebar = new SidebarView(document.getElementById('sidebar'), {
     // Other same-origin links are delegated to the router's one document listener.
   },
   onNewSession: newSession, onSelectSession: selectSession, onRetry: () => void refreshSidebar(),
+  onNewSessionInGroup: group => activePage === 'workspace' && void workspace?.selectSession(null, group.id),
   onCreateGroup: action('handleCreateGroup'), onRenameGroup: action('handleRenameGroup'),
   onDeleteGroup: action('handleDeleteGroup'), onTogglePin: action('handleTogglePin'),
-  onAssignGroup: action('handleAssignGroup'), onRemoveFromGroup: action('handleRemoveFromGroup'),
+  onUpdateSession: action('handleSidebarSessionUpdate'), onRenameSession: action('handleRenameSession'),
   onDeleteSession: action('handleDeleteSession'),
 });
 modelCatalogStore.subscribe(snap => {

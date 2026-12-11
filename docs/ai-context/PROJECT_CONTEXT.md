@@ -12,7 +12,7 @@ DataLens 是本地自然语言数据分析工作台；仓库 `xiaoxiao050311/Dat
 
 ## 工程摘要
 
-- Web：FastAPI，默认回环地址 127.0.0.1:8010，四个直接 URL 与统一 SPA 入口；无账号认证及多租户权限系统。
+- Web：FastAPI，默认回环地址 127.0.0.1:8010，四个直接 URL 分别返回页面 HTML，加载同一 SPA 应用；无账号认证及多租户权限系统。
 - Agent：LangGraph 编排，OpenAI 兼容协议或 Anthropic Messages API；独立 FastMCP stdio 工具读取 Schema、执行只读 SQL。
 - 持久化：SQLite 会话、每个数据源独立数据库、服务端模型配置、字段画像、自定义测试集及评估报告。所有运行数据均位于 Git 忽略的本机目录。
 - 并发：普通与 SSE 分析共享同会话互斥和四个任务预算，保存阶段保留源租约；活动会话不可删除。SSE 断连使用短时回执核对结果；未知结果不得视为确定失败。

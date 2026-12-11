@@ -177,17 +177,13 @@
   /* Source Switcher */
   .eval-source-switcher {
     position: relative;
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     gap: 10px;
   }
 
-  .eval-source-switcher .form-label {
-    flex: none;
-  }
-
   .source-switch-button {
-    flex: 1;
     min-width: 0;
     height: 36px;
     padding: 0 12px;
@@ -213,6 +209,7 @@
 
   .source-switch-menu {
     position: absolute;
+    grid-column: 2;
     top: calc(100% + 4px);
     left: 0;
     right: 0;
@@ -885,12 +882,6 @@
 
   .attack-reason {
     color: var(--status-danger-fg);
-  }
-
-  .eval-foot {
-    font-size: 12px;
-    color: var(--ink-muted);
-    padding-top: 4px;
   }
 
   /* History Slide-over Drawer */

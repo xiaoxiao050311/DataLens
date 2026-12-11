@@ -173,6 +173,26 @@ def run():
                             rows[0].querySelector('svg').getBBox().width > 0;
                     }""")
 
+                def assert_collapsed_sidebar():
+                    expect(page.locator('.sidebar-header .sidebar-brand')).to_be_hidden()
+                    expect(page.locator('.sidebar-search-trigger')).to_be_hidden()
+                    assert page.evaluate("""() => {
+                        const sidebar = document.querySelector('#sidebar');
+                        const footer = sidebar.querySelector('.sidebar-footer');
+                        const button = sidebar.querySelector('#sidebar-collapse-btn');
+                        const center = el => {
+                            const r = el.getBoundingClientRect();
+                            return [r.left + r.width / 2, r.top + r.height / 2];
+                        };
+                        const logo = button.querySelector('.sidebar-collapse-mark');
+                        const icon = button.querySelector('.sidebar-collapse-icon');
+                        const b = sidebar.getBoundingClientRect();
+                        return Math.abs(footer.getBoundingClientRect().bottom - b.bottom) < 1 &&
+                            getComputedStyle(footer).borderTopWidth === '1px' &&
+                            Math.abs(center(button)[0] - center(sidebar)[0]) < 1 &&
+                            center(logo).every((value, i) => Math.abs(value - center(icon)[i]) < 1);
+                    }""")
+
                 # 1. DataLens 2.0 unified sidebar & CSS @layer tokens on homepage
                 assert_sidebar_nav()
                 # Sidebar entries share press feedback in expanded and collapsed layouts.
@@ -198,6 +218,9 @@ def run():
                 assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--chat-max-width').trim()") == '800px'
                 expect(page.locator('#sidebar')).to_contain_text('DataLens')
                 expect(page.locator('.session-link')).to_have_count(4)
+                expect(page.locator('.session-link svg')).to_have_count(0)
+                section_order = page.locator('#session-list > .sidebar-group .sidebar-group-toggle')
+                expect(section_order).to_have_text(['置顶', '数据集', '会话列表'])
 
                 # Collapse & expand sidebar
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
@@ -206,10 +229,23 @@ def run():
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 52) < 1.5
                 assert_sidebar_nav()
+                assert_collapsed_sidebar()
+                collapse = page.locator('#sidebar-collapse-btn')
+                mark = collapse.locator('.sidebar-collapse-mark')
+                glyph = collapse.locator('.sidebar-collapse-icon')
+                expect(mark).to_have_css('opacity', '1')
+                expect(glyph).to_have_css('opacity', '0')
+                collapse.hover()
+                expect(mark).to_have_css('opacity', '0')
+                expect(glyph).to_have_css('opacity', '1')
+                expect(page.locator('.sidebar-tooltip')).to_have_text('显示/隐藏侧边栏')
                 page.locator('#sidebar-collapse-btn').click()
                 page.wait_for_timeout(220)
                 assert abs(page.locator('#sidebar').bounding_box()['width'] - 252) < 1.5
                 expect(page.locator('#sidebar-collapse-btn')).to_have_attribute('aria-expanded','true')
+                expect(mark).to_be_hidden()
+                expect(page.locator('.sidebar-header .sidebar-brand')).to_be_visible()
+                expect(page.locator('.sidebar-search-trigger')).to_be_visible()
                 group = page.locator('.sidebar-group[data-group-key="datasets"]')
                 toggle = group.locator('.sidebar-group-toggle')
                 for _ in range(2):
@@ -217,10 +253,46 @@ def run():
                     toggle.click()
                     expect(toggle).to_have_attribute('aria-expanded', 'false' if before == 'true' else 'true')
 
+                for key, action_id in [('datasets', 'create-group-btn'), ('pinned', None),
+                                       ('recent', 'sidebar-recent-new-session')]:
+                    section = page.locator(f'.sidebar-group[data-group-key="{key}"]')
+                    header = section.locator('.sidebar-group-header')
+                    arrow = header.locator('.sidebar-group-chevron')
+                    action = header.locator('#' + action_id) if action_id else None
+                    page.mouse.move(500, 40)
+                    expect(arrow).to_have_css('opacity', '0')
+                    if action is not None:
+                        expect(action).to_have_css('pointer-events', 'none')
+                    header.hover()
+                    expect(arrow).to_have_css('opacity', '1')
+                    if action is not None:
+                        expect(action).to_have_css('opacity', '1')
+                        expect(action).to_have_css('pointer-events', 'auto')
+                    section.locator('.sidebar-fold-content').hover()
+                    expect(arrow).to_have_css('opacity', '1')
+                    if action is not None:
+                        expect(action).to_have_css('opacity', '0')
+                        expect(action).to_have_css('pointer-events', 'none')
+                recent_shortcut = page.locator('#sidebar-recent-new-session')
+                expect(recent_shortcut.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.1#icon-compose')
+                page.mouse.move(500, 40)
+                page.get_by_role('button', name='会话列表', exact=True).press('Tab')
+                expect(recent_shortcut).to_be_focused()
+                expect(recent_shortcut).to_have_css('opacity', '1')
 
                 # SPA navigation: document/sidebar/workspace identity and unchanged draft.
                 expect(page.locator('#app-shell')).to_have_attribute('data-navigation', 'spa')
                 expect(page.locator('#question')).to_be_enabled()
+                question = page.locator('#question')
+                prompt_prefix = '向数据源提问'
+                wrapped_prompt = prompt_prefix + '1' * 350
+                question.fill(wrapped_prompt)
+                question.press('ControlOrMeta+Home')
+                question.press('End')
+                assert len(prompt_prefix) < question.evaluate('el => el.selectionStart') < len(wrapped_prompt)
+                question.press('ControlOrMeta+End')
+                question.press('Shift+Enter')
+                expect(question).to_have_value(wrapped_prompt + '\n')
                 page.locator('#question').fill('跨页保留的未发送草稿')
                 page.evaluate("""() => {
                     window.__spaDocument = document;
@@ -248,6 +320,7 @@ def run():
                     assert_same_spa_document()
                     page.wait_for_timeout(180)
                     assert abs(page.locator('#sidebar').bounding_box()['width'] - 52) < 1.5
+                    assert_collapsed_sidebar()
                 page.go_back()
                 page.wait_for_url(base_url + '/evaluation')
                 assert_same_spa_document()
@@ -256,8 +329,9 @@ def run():
                 assert_same_spa_document()
                 page.emulate_media(reduced_motion='reduce')
                 expect(page.locator('#new-session')).to_be_enabled()
-                page.locator('#analysis-link').click()
-                page.wait_for_url(re.compile(re.escape(base_url) + r'/#analysis$'))
+                for route in ('/evaluation', '/sources', '/#analysis'):
+                    page.go_back()
+                    page.wait_for_url(base_url + route)
                 expect(page.locator('#question')).to_have_value('跨页保留的未发送草稿')
                 assert page.evaluate("window.__spaQuestion===document.querySelector('#question')")
                 assert_same_spa_document()
@@ -443,6 +517,7 @@ def run():
                 expect(page.locator('#current-model-name')).to_have_text('demo-custom-model')
 
                 # 4. Route P1 SQLite persistence: custom dataset group + pin + section collapse
+                page.locator('.sidebar-group[data-group-key="datasets"] .sidebar-group-header').hover()
                 page.locator('#create-group-btn').click()
                 page.locator('.datalens-dialog-input').fill('年度经营分析')
                 page.locator('.datalens-dialog button[type="submit"]').click()
@@ -452,6 +527,7 @@ def run():
                 recent_group = page.locator('.sidebar-group[data-group-key="recent"]')
                 pinned_group = page.locator('.sidebar-group[data-group-key="pinned"]')
                 pinned_title = recent_group.locator('.session-title').first.inner_text()
+                recent_group.locator('.sidebar-session-row').first.hover()
                 recent_group.locator('.session-row-more').first.click()
                 page.get_by_role('menuitem', name='置顶会话').click()
                 expect(pinned_group.get_by_role('button', name=pinned_title, exact=True)).to_be_visible()
@@ -462,10 +538,93 @@ def run():
                 recent_toggle.click()
                 expect(recent_toggle).to_have_attribute('aria-expanded', 'true')
 
+                datasets_group = page.locator('.sidebar-group[data-group-key="datasets"]')
+                folder = datasets_group.locator('.sidebar-folder')
+                folder_toggle = folder.locator('.sidebar-folder-toggle')
+                folder_icon = folder_toggle.locator('.folder-icon use')
+                datasets_toggle = datasets_group.get_by_role('button', name='数据集', exact=True)
+                folder_toggle.click()
+                expect(folder_icon).to_have_attribute('href', re.compile(r'#icon-folder-closed$'))
+                datasets_toggle.click()
+                expect(datasets_toggle).to_have_attribute('aria-expanded', 'false')
+
+                pinned_group.locator('.sidebar-session-row').hover()
+                pinned_group.locator('.session-row-more').hover()
+                expect(page.locator('.sidebar-tooltip')).to_have_text('更多')
                 pinned_group.locator('.session-row-more').click()
-                page.get_by_role('menuitem', name='归类到数据集…').click()
-                page.locator('.datalens-dialog button[type="submit"]').click()
-                expect(page.locator('.sidebar-group[data-group-key="datasets"] .sidebar-folder .session-link')).to_have_count(1)
+                move = page.get_by_role('menuitem', name='移至数据集')
+                expect(move.locator('.folder-icon use')).to_have_attribute('href', re.compile(r'#icon-folder-closed$'))
+                move.hover()
+                expect(move.locator('.folder-icon use')).to_have_attribute('href', re.compile(r'#icon-folder-open$'))
+                choice = page.get_by_role('menuitem', name='年度经营分析')
+                expect(choice.locator('.folder-icon use')).to_have_attribute('href', re.compile(r'#icon-folder-closed$'))
+                choice.press('Escape')
+                expect(move.locator('.folder-icon use')).to_have_attribute('href', re.compile(r'#icon-folder-closed$'))
+                move.press('ArrowRight')
+                choice.click()
+                expect(datasets_toggle).to_have_attribute('aria-expanded', 'true')
+                expect(folder_toggle).to_have_attribute('aria-expanded', 'true')
+                expect(folder.locator('.session-link')).to_have_count(1)
+                expect(folder.locator('.sidebar-folder-count')).to_have_count(0)
+                assert folder.evaluate("""el => {
+                    const name = el.querySelector('.sidebar-folder-name').getBoundingClientRect();
+                    const title = el.querySelector('.session-title').getBoundingClientRect();
+                    return Math.abs(name.left - title.left) < 1;
+                }""")
+                expect(folder_toggle.locator('svg')).to_have_count(1)
+                expect(folder_icon).to_have_attribute('href', re.compile(r'#icon-folder-open$'))
+                folder_toggle.click()
+                expect(folder_toggle).to_have_attribute('aria-expanded', 'false')
+                expect(folder_icon).to_have_attribute('href', re.compile(r'#icon-folder-closed$'))
+                folder_toggle.press('Enter')
+                expect(folder_toggle).to_have_attribute('aria-expanded', 'true')
+                expect(folder_icon).to_have_attribute('href', re.compile(r'#icon-folder-open$'))
+
+                def drag_sidebar(source, target, highlight, fraction=.5):
+                    start, end = source.bounding_box(), target.bounding_box()
+                    page.mouse.move(start['x'] + 20, start['y'] + start['height'] / 2)
+                    page.mouse.down()
+                    page.mouse.move(start['x'] + 24, start['y'] + start['height'] / 2)
+                    expect(page.locator('.sidebar-drag-ghost')).to_have_count(0)
+                    page.mouse.move(end['x'] + min(20, end['width'] / 2), end['y'] + end['height'] * fraction, steps=10)
+                    expect(page.locator('.sidebar-drag-ghost')).to_be_visible()
+                    expect(page.locator(highlight)).to_be_visible()
+                    page.mouse.up()
+                    expect(page.locator('.sidebar-drag-ghost')).to_have_count(0)
+                    expect(page.locator('.sidebar-drop-line')).to_have_count(0)
+
+                drag_title = recent_group.locator('.session-title').first.inner_text()
+                folder_toggle.click()
+                expect(folder.locator('.sidebar-folder-sessions')).to_have_css('grid-template-rows', '0px')
+                drag_sidebar(recent_group.get_by_role('button', name=drag_title, exact=True),
+                             folder.locator('.sidebar-folder-row'), '.sidebar-folder-row.is-drop-target')
+                expect(folder_icon).to_have_attribute('href', re.compile(r'#icon-folder-open$'))
+                expect(folder.locator('.session-link')).to_have_count(2)
+                drag_sidebar(folder.get_by_role('button', name=drag_title, exact=True),
+                             pinned_group.get_by_role('button', name=pinned_title, exact=True), '.sidebar-drop-line', .25)
+                expect(pinned_group.locator('.session-title').first).to_have_text(drag_title)
+                drag_sidebar(pinned_group.get_by_role('button', name=drag_title, exact=True),
+                             pinned_group.get_by_role('button', name=pinned_title, exact=True), '.sidebar-drop-line', .75)
+                expect(pinned_group.locator('.session-title').first).to_have_text(pinned_title)
+                page.reload()
+                expect(pinned_group.locator('.session-title')).to_have_text([pinned_title, drag_title])
+                restored_pin = pinned_group.get_by_role('button', name=drag_title, exact=True)
+                expect(restored_pin).to_be_enabled()
+                drag_sidebar(restored_pin,
+                             recent_group.locator('.sidebar-group-header'), '.sidebar-group-header.is-drop-target')
+                expect(pinned_group.locator('.session-link')).to_have_count(1)
+                folder.locator('.sidebar-session-row').filter(has_text=drag_title).hover()
+                folder.locator('.sidebar-session-row').filter(has_text=drag_title).locator('.session-row-more').click()
+                page.get_by_role('menuitem', name='从数据集中移除').click()
+                expect(folder.locator('.session-link')).to_have_count(1)
+
+                drag_sidebar(folder.locator('.sidebar-folder-toggle'),
+                             pinned_group.locator('.sidebar-group-header'), '.sidebar-drop-line')
+                expect(pinned_group.locator('.sidebar-folder')).to_have_count(1)
+                expect(folder).to_have_count(0)
+                drag_sidebar(pinned_group.locator('.sidebar-folder-toggle'),
+                             datasets_group.locator('.sidebar-group-header'), '.sidebar-group-header.is-drop-target')
+                expect(folder).to_have_count(1)
 
                 page.reload()
                 expect(page.locator('.sidebar-group[data-group-key="pinned"] .session-link')).to_have_count(1)
@@ -473,16 +632,33 @@ def run():
                 expect(recent_group.get_by_role('button', name=pinned_title, exact=True)).to_have_count(0)
 
                 # Delete group must NOT delete the conversation
+                page.locator('.sidebar-folder-row').first.hover()
                 page.locator('.folder-row-more').first.click()
                 page.get_by_role('menuitem', name='删除数据集分组').click()
                 page.locator('.datalens-dialog button[type="submit"]').click()
                 expect(page.locator('.sidebar-folder')).to_have_count(0)
                 expect(recent_group.locator('.session-link')).to_have_count(3)
+                pinned_group.locator('.sidebar-session-row').hover()
                 pinned_group.locator('.session-row-more').click()
                 page.get_by_role('menuitem', name='取消置顶').click()
                 expect(pinned_group.locator('.session-link')).to_have_count(0)
                 expect(recent_group.get_by_role('button', name=pinned_title, exact=True)).to_be_visible()
                 expect(recent_group.locator('.session-link')).to_have_count(4)
+
+                datasets_title = datasets_group.get_by_role('button', name='数据集', exact=True)
+                datasets_title.click()
+                expect(datasets_title).to_have_attribute('aria-expanded', 'false')
+                drag_sidebar(datasets_title, pinned_group.locator('.sidebar-group-header'), '.sidebar-drop-line', .25)
+                expect(section_order).to_have_text(['数据集', '置顶', '会话列表'])
+                drag_sidebar(datasets_title, recent_group.locator('.sidebar-group-header'), '.sidebar-drop-line', .75)
+                expect(section_order).to_have_text(['置顶', '会话列表', '数据集'])
+                page.reload()
+                expect(section_order).to_have_text(['置顶', '会话列表', '数据集'])
+                expect(datasets_title).to_have_attribute('aria-expanded', 'false')
+                datasets_title.press('Alt+ArrowUp')
+                expect(section_order).to_have_text(['置顶', '数据集', '会话列表'])
+                expect(datasets_title).to_be_focused()
+                datasets_title.click()
 
                 # 5. Single Authoritative Evidence Container + Right 3-Tab Inspector + 6 Exports
                 recent_group.get_by_role('button', name='哪个城市的销售额最高？', exact=True).click()
@@ -562,8 +738,19 @@ def run():
                     assert attrs['mode'] == expected_mode, (w, attrs)
                     assert attrs['ox'] <= 0, (w, attrs)
 
+                # Explicitly expanding the sidebar in a two-column viewport frees the docked panel.
+                page.set_viewport_size({'width': 1024, 'height': 768})
+                expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'collapsed')
+                expect(collapse).to_be_visible()
+                expect(collapse).to_have_attribute('aria-expanded', 'false')
+                expect(page.locator('#toggle-inspector-btn')).to_have_attribute('aria-expanded', 'true')
+                collapse.press('Enter')
+                expect(collapse).to_have_attribute('aria-expanded', 'true')
+                expect(page.locator('#toggle-inspector-btn')).to_have_attribute('aria-expanded', 'false')
+
                 # F4.2: docked splitter supports keyboard and captured pointer; only final width persists.
                 page.set_viewport_size({'width': 1440, 'height': 900})
+                page.locator('#toggle-inspector-btn').click()
                 splitter = page.locator('#inspector-resizer')
                 expect(splitter).to_be_visible()
                 expect(page.locator('#toggle-inspector-btn')).to_have_attribute('aria-expanded','true')
@@ -620,7 +807,8 @@ def run():
                 expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'expanded')
 
                 # 7. Streaming, multi-turn, stop generation & anti-focus-stealing check
-                page.locator('#new-session').click()
+                page.locator('.sidebar-group[data-group-key="recent"] .sidebar-group-header').hover()
+                recent_shortcut.click()
                 expect(page.locator('#chat-empty')).to_be_visible()
                 expect(page.locator('#new-session')).to_have_attribute('aria-current', 'page')
                 expect(page.locator('.session-link[aria-current="true"]')).to_have_count(0)
@@ -889,6 +1077,38 @@ def run():
                 expect(page.locator('#query-message')).to_contain_text('不要重复提交')
                 page.evaluate('window.__restoreFetch?.()')
                 assert any(item['title'] == '断连状态未知' for item in store.sessions())
+
+                sidebar_group = store.create_group('侧栏建会话')
+                topbar_group = store.create_group('顶栏归类测试')
+                page.reload()
+                sidebar_folder = page.locator('.sidebar-folder').filter(has_text='侧栏建会话')
+                sidebar_folder.locator('.sidebar-folder-toggle').click()
+                sidebar_folder.locator('.sidebar-folder-row').hover()
+                sidebar_folder.locator('.folder-row-new').click()
+                expect(sidebar_folder.locator('.folder-icon use')).to_have_attribute('href', re.compile(r'#icon-folder-open$'))
+                expect(page.locator('#question')).to_be_focused()
+                page.locator('#question').fill('组内首次分析')
+                page.locator('#send').click()
+                expect(sidebar_folder.locator('.session-title')).to_have_text('组内首次分析')
+                assert next(item for item in store.sessions() if item['title'] == '组内首次分析')['group_id'] == sidebar_group['id']
+                sidebar_folder.locator('.sidebar-session-row').hover()
+                sidebar_folder.locator('.session-row-more').click()
+                page.keyboard.press('r')
+                page.get_by_role('textbox', name='会话标题').fill('侧栏重命名')
+                page.locator('.datalens-dialog button[type="submit"]').click()
+                expect(sidebar_folder.locator('.session-title')).to_have_text('侧栏重命名')
+                expect(page.locator('#chat-title')).to_have_text('侧栏重命名')
+
+                topbar_folder = page.locator('.sidebar-folder').filter(has_text='顶栏归类测试')
+                topbar_folder.locator('.sidebar-folder-toggle').click()
+                page.locator('#chat-title-btn').click()
+                topbar_move = page.locator('#topbar-session-menu button').filter(has_text='移动到其他数据集')
+                expect(topbar_move.locator('.folder-icon use')).to_have_attribute('href', re.compile(r'#icon-folder-closed$'))
+                topbar_move.click()
+                page.locator('.datalens-dialog-select').select_option(topbar_group['id'])
+                page.locator('.datalens-dialog button[type="submit"]').click()
+                expect(topbar_folder.locator('.folder-icon use')).to_have_attribute('href', re.compile(r'#icon-folder-open$'))
+                expect(topbar_folder.locator('.session-title')).to_have_text('侧栏重命名')
 
                 assert not errors, errors
                 browser.close()

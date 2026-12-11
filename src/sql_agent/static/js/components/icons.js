@@ -1,5 +1,6 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SPRITE_BASE = '/static/icons/sprite.svg?v=2.0.1';
+const FOLDER_SPRITE = '/static/icons/sprite.svg?v=2.0.2';
 
 // The approved brand mark is a full-color image, not a monochrome UI glyph.
 export function createBrandMark() {
@@ -14,13 +15,29 @@ export function createBrandMark() {
 }
 
 export function createIcon(name, className = 'ui-icon') {
+  return createSvgIcon(`${SPRITE_BASE}#icon-${name}`, className);
+}
+
+function createSvgIcon(href, className) {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', className);
   svg.setAttribute('aria-hidden', 'true');
   const use = document.createElementNS(SVG_NS, 'use');
-  use.setAttribute('href', `${SPRITE_BASE}#icon-${name}`);
+  use.setAttribute('href', href);
   svg.append(use);
   return svg;
+}
+
+function folderHref(expanded) {
+  return `${FOLDER_SPRITE}#icon-folder-${expanded ? 'open' : 'closed'}`;
+}
+
+export function createFolderIcon(expanded = false) {
+  return createSvgIcon(folderHref(expanded), 'ui-icon folder-icon');
+}
+
+export function setFolderIcon(icon, expanded) {
+  icon.children[0].setAttribute('href', folderHref(expanded));
 }
 
 export async function copyTextSafe(text) {

@@ -33,6 +33,10 @@ class SessionChanged(Exception):
     pass
 
 
+class InvalidSessionTitle(ValueError):
+    pass
+
+
 class HistoryBusyError(RuntimeError):
     pass
 
@@ -124,6 +128,8 @@ class HistoryStore:
                 db.execute('ALTER TABLE conversations ADD COLUMN pinned_at TEXT')
             if 'group_id' not in conversation_columns:
                 db.execute('ALTER TABLE conversations ADD COLUMN group_id TEXT')
+            if 'custom_title' not in conversation_columns:
+                db.execute('ALTER TABLE conversations ADD COLUMN custom_title INTEGER NOT NULL DEFAULT 0')
             db.execute('CREATE INDEX IF NOT EXISTS idx_conversations_group ON conversations(group_id)')
             db.execute('CREATE INDEX IF NOT EXISTS idx_conversations_pinned ON conversations(pinned, pinned_at)')
             db.execute('UPDATE conversations SET source_name=? WHERE source_id=? AND source_name=?',
@@ -195,7 +201,16 @@ class HistoryStore:
             db.execute('DELETE FROM conversation_groups WHERE id=?', (group_id,))
             return {'deleted': True, 'unassigned_count': unassigned}
 
-    def update_session_meta(self, session_id: str, *, pinned=_UNSET, group_id=_UNSET) -> dict:
+    def require_group(self, group_id: str) -> None:
+        with self.connect() as db:
+            if db.execute('SELECT 1 FROM conversation_groups WHERE id=?', (group_id,)).fetchone() is None:
+                raise GroupNotFound()
+
+    def update_session_meta(self, session_id: str, *, pinned=_UNSET, group_id=_UNSET, title=_UNSET) -> dict:
+        if title is not _UNSET:
+            title = (title or '').strip()
+            if not title or len(title) > 80:
+                raise InvalidSessionTitle('会话标题须为 1 至 80 个字符。')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT pinned, pinned_at, group_id FROM conversations WHERE id=?',
@@ -220,6 +235,8 @@ class HistoryStore:
 
             db.execute('UPDATE conversations SET pinned=?, pinned_at=?, group_id=? WHERE id=?',
                        (pinned, pinned_at, group_id, session_id))
+            if title is not _UNSET:
+                db.execute('UPDATE conversations SET title=?, custom_title=1 WHERE id=?', (title, session_id))
             updated = db.execute(_SESSION_SUMMARY_SQL + """
                 LEFT JOIN query_history h ON h.conversation_id=c.id
                 WHERE c.id=? GROUP BY c.id""", (session_id,)).fetchone()
@@ -300,16 +317,19 @@ class HistoryStore:
                               (session_id, CONTEXT_TURNS)).fetchall()
             return session['revision'], context_messages([self.entry(r) for r in reversed(rows)])
 
-    def append(self, session_id, revision, question, answer, sql, results, *, source_id=None, source_name=None, run_stats=None):
+    def append(self, session_id, revision, question, answer, sql, results, *, source_id=None, source_name=None,
+               run_stats=None, group_id=None):
         if session_id is None and (not source_id or source_id == LEGACY_SOURCE_ID or not source_name):
             raise ValueError('新会话必须绑定有效的数据源。')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if session_id is None:
+                if group_id and db.execute('SELECT 1 FROM conversation_groups WHERE id=?', (group_id,)).fetchone() is None:
+                    raise GroupNotFound()
                 session_id = str(uuid4())
                 title = self.title(question)
-                db.execute('INSERT INTO conversations(id,title,source_id,source_name) VALUES(?,?,?,?)',
-                           (session_id, title, source_id, source_name))
+                db.execute('INSERT INTO conversations(id,title,source_id,source_name,group_id) VALUES(?,?,?,?,?)',
+                           (session_id, title, source_id, source_name, group_id))
             else:
                 current = db.execute('SELECT revision,source_id FROM conversations WHERE id=?', (session_id,)).fetchone()
                 if current is None:
@@ -345,7 +365,8 @@ class HistoryStore:
                 if first is None:
                     db.execute('DELETE FROM conversations WHERE id=?', (session_id,))
                 else:
-                    db.execute("""UPDATE conversations SET revision=revision+1, title=?,
+                    db.execute("""UPDATE conversations SET revision=revision+1,
+                        title=CASE WHEN custom_title=0 THEN ? ELSE title END,
                         updated_at=datetime('now') WHERE id=?""", (self.title(first['question']), session_id))
             return True
 

@@ -36,6 +36,10 @@
 }
 
 @layer base {
+  textarea {
+    word-break: break-all;
+  }
+
   html {
     font-family: var(--font-sans);
     font-size: 14px;

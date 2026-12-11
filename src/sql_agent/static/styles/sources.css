@@ -134,10 +134,11 @@
   }
 
   .sources-empty-hint {
-    font-size: 12.5px;
+    font-size: 13px;
     color: var(--ink-muted);
     line-height: 1.5;
-    padding: 6px 4px;
+    text-align: center;
+    padding: 56px 12px;
   }
 
   /* Right Full-Width Detail Pane */

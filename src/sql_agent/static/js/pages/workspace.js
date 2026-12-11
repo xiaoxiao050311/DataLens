@@ -13,7 +13,7 @@ import {
 } from '@core/evidence-store';
 import { ModelCatalogStore } from '@core/model-catalog';
 import { SidebarStore } from '@core/sidebar-store';
-import { createIcon } from '@components/icons';
+import { createIcon, createFolderIcon } from '@components/icons';
 import { showConfirmDialog, showPromptDialog, showSelectDialog } from '@components/confirm-dialog';
 import { openSchemaModal } from '@components/schema-popover';
 import { bindComposerPicker, ModelPicker } from '@components/model-picker';
@@ -88,14 +88,15 @@ export class WorkspaceApp {
       onToggleCollapse: () => this.toggleSidebarCollapse(),
       onCloseDrawer: () => this.setDrawer(false, false),
       onNewSession: () => this.selectSession(null),
+      onNewSessionInGroup: (group) => this.selectSession(null, group.id),
       onSelectSession: (id) => this.selectSession(id),
       onRetry: () => this.retrySidebarLoad(),
-      onCreateGroup: (trigger) => this.handleCreateGroup(trigger),
+      onCreateGroup: (trigger, session) => this.handleCreateGroup(trigger, session),
       onRenameGroup: (grp, trigger) => this.handleRenameGroup(grp, trigger),
       onDeleteGroup: (grp, trigger) => this.handleDeleteGroup(grp, trigger),
       onTogglePin: (session) => this.handleTogglePin(session),
-      onAssignGroup: (session, trigger) => this.handleAssignGroup(session, trigger),
-      onRemoveFromGroup: (session) => this.handleRemoveFromGroup(session),
+      onUpdateSession: (...args) => this.handleSidebarSessionUpdate(...args),
+      onRenameSession: (session, trigger) => this.handleRenameSession(session, trigger),
       onDeleteSession: (session, trigger) => this.handleDeleteSession(session, trigger),
     });
 
@@ -381,9 +382,13 @@ export class WorkspaceApp {
       this.setDrawer(!this.drawerOpen, true);
       return;
     }
-    this.manualCollapsed = !this.manualCollapsed;
+    const expanding = this.shell.dataset.sidebarEffective === 'collapsed';
+    this.manualCollapsed = !expanding;
     writeSidebarPreference(this.manualCollapsed);
     this.syncLayout();
+    if (expanding && this.inspectorOpen && this.shell.dataset.sidebarEffective === 'collapsed') {
+      this.closeInspector();
+    }
   }
 
   setDrawer(open, returnFocus = false) {
@@ -637,6 +642,7 @@ export class WorkspaceApp {
   async applySession(session, scrollBehavior = 'bottom', options = {}) {
     this.closeTopbarSessionMenu();
     this.active = session;
+    this.newSessionGroupId = session ? null : options.groupId ?? null;
     if (session) {
       this.sourceId = session.source_id || '';
     } else if (!this.sources.some((s) => s.id === this.sourceId && !s.archived)) {
@@ -686,6 +692,10 @@ export class WorkspaceApp {
       if (this.active?.session_id) {
         const latest = this.sidebarStore.sessions.find((s) => s.session_id === this.active.session_id);
         if (latest) {
+          if (this.active.title !== latest.title) {
+            this.active.title = latest.title;
+            this.renderHeader();
+          }
           this.active.pinned = Boolean(latest.pinned);
           this.active.pinned_at = latest.pinned_at || null;
           this.active.group_id = latest.group_id || null;
@@ -709,7 +719,7 @@ export class WorkspaceApp {
     }
   }
 
-  async selectSession(id) {
+  async selectSession(id, groupId = null) {
     if (this.busy) return;
     if (id && id === this.active?.session_id && !this.serverSyncNeeded) {
       this.setDrawer(false, false);
@@ -720,7 +730,8 @@ export class WorkspaceApp {
     this.setBusy(true);
     try {
       const data = id ? await request('/api/conversations/' + encodeURIComponent(id)) : null;
-      await this.applySession(data, 'bottom', { preserveDraft });
+      await this.applySession(data, 'bottom', { preserveDraft, groupId });
+      if (groupId) this.sidebarStore.revealFolder(groupId);
       this.setDrawer(false, false);
       this.scrollBottom();
     } catch (error) {
@@ -728,6 +739,7 @@ export class WorkspaceApp {
     } finally {
       this.setBusy(false);
     }
+    if (groupId && this.newSessionGroupId === groupId) this.byId('question')?.focus();
   }
 
   async retrySidebarLoad() {
@@ -946,24 +958,28 @@ export class WorkspaceApp {
     }
   }
 
-  async handleCreateGroup(trigger = null) {
+  async handleCreateGroup(trigger = null, session = null) {
     if (this.busy) return;
     const name = await showPromptDialog({
-      title: '新建数据集分组',
-      message: '数据集用于归类多个相关的分析会话（不影响会话绑定的底层数据源）。',
+      title: session ? '创建并归类到数据集' : '新建数据集分组',
+      message: session ? `将会话「${session.title}」归入新数据集。` : '数据集用于归类多个相关的分析会话（不影响会话绑定的底层数据源）。',
       label: '分组名称',
       placeholder: '例如：电商销售分析',
-      confirmText: '创建',
+      confirmText: session ? '创建并归类' : '创建',
       trigger,
     });
     if (!name || this.busy) return;
     this.setBusy(true);
+    let group;
     try {
-      await this.sidebarStore.createGroup(name);
+      group = await this.sidebarStore.createGroup(name);
+      if (session) await this.sidebarStore.updateSessionMeta(session.session_id, { group_id: group.id });
+      this.sidebarStore.revealFolder(group.id);
       this.showNotice('');
       await this.refreshSidebarLists();
     } catch (error) {
-      this.showNotice('创建数据集分组失败：' + error.message);
+      if (group) await this.refreshSidebarLists();
+      this.showNotice((group ? '数据集分组已创建，但会话归类失败：' : '创建数据集分组失败：') + error.message);
     } finally {
       this.setBusy(false);
     }
@@ -1007,6 +1023,7 @@ export class WorkspaceApp {
     this.setBusy(true);
     try {
       await this.sidebarStore.deleteGroup(group.id);
+      this.sidebarStore.removePin('folder:' + group.id);
       if (this.active?.group_id === group.id) {
         this.active.group_id = null;
         this.active.group_name = null;
@@ -1021,20 +1038,41 @@ export class WorkspaceApp {
   }
 
   async handleTogglePin(session) {
+    if (session) await this.handleSidebarSessionUpdate(session, { pinned: !session.pinned });
+  }
+
+  async handleRenameSession(session, trigger = null) {
+    if (this.busy || !session) return;
+    const title = await showPromptDialog({
+      title: '重命名会话',
+      label: '会话标题',
+      initialValue: session.title,
+      trigger,
+    });
+    if (title && title !== session.title) await this.handleSidebarSessionUpdate(session, { title });
+  }
+
+  async handleSidebarSessionUpdate(session, patch, position = null) {
     if (this.busy || !session) return;
     this.setBusy(true);
     try {
-      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, {
-        pinned: !session.pinned,
-      });
+      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, patch);
+      if (patch.group_id && updated.group_id === patch.group_id) this.sidebarStore.revealFolder(updated.group_id);
+      const key = 'session:' + session.session_id;
+      if (position) this.sidebarStore.movePin(key, position.key, position.after);
+      else if (patch.pinned === false) this.sidebarStore.removePin(key);
       if (this.active?.session_id === session.session_id) {
+        this.active.title = updated.title;
         this.active.pinned = updated.pinned;
         this.active.pinned_at = updated.pinned_at;
+        this.active.group_id = updated.group_id;
+        this.active.group_name = updated.group_name;
+        this.renderHeader();
       }
       this.showNotice('');
       await this.refreshSidebarLists();
     } catch (error) {
-      this.showNotice('更新置顶状态失败：' + error.message);
+      this.showNotice('更新会话失败：' + error.message);
     } finally {
       this.setBusy(false);
     }
@@ -1042,40 +1080,7 @@ export class WorkspaceApp {
 
   async handleAssignGroup(session, trigger = null) {
     if (this.busy || !session) return;
-    if (!this.sidebarStore.groups.length) {
-      const newName = await showPromptDialog({
-        title: '创建并归类到数据集',
-        message: '当前还没有自定义数据集分组，创建一个新分组并将此会话归类进去。',
-        label: '分组名称',
-        placeholder: '例如：年度经营分析',
-        confirmText: '创建并归类',
-        trigger,
-      });
-      if (!newName || this.busy) return;
-      let created = null;
-      this.setBusy(true);
-      try {
-        created = await this.sidebarStore.createGroup(newName);
-        const updated = await this.sidebarStore.updateSessionMeta(session.session_id, { group_id: created.id });
-        if (this.active?.session_id === session.session_id) {
-          this.active.group_id = updated.group_id;
-          this.active.group_name = updated.group_name;
-        }
-        this.showNotice('');
-        await this.refreshSidebarLists();
-      } catch (error) {
-        if (created) {
-          this.showNotice('数据集分组已创建，但会话归类失败：' + error.message);
-          await this.refreshSidebarLists();
-        } else {
-          this.showNotice('归类会话失败：' + error.message);
-        }
-      } finally {
-        this.setBusy(false);
-      }
-      return;
-    }
-
+    if (!this.sidebarStore.groups.length) return this.handleCreateGroup(trigger, session);
     const options = [
       ...this.sidebarStore.groups.map((g) => ({ value: g.id, label: g.name })),
       { value: '', label: '（不归类 / 移出数据集）' },
@@ -1089,41 +1094,7 @@ export class WorkspaceApp {
       confirmText: '保存归类',
       trigger,
     });
-    if (picked === null || this.busy) return;
-    this.setBusy(true);
-    try {
-      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, {
-        group_id: picked || null,
-      });
-      if (this.active?.session_id === session.session_id) {
-        this.active.group_id = updated.group_id;
-        this.active.group_name = updated.group_name;
-      }
-      this.showNotice('');
-      await this.refreshSidebarLists();
-    } catch (error) {
-      this.showNotice('归类会话失败：' + error.message);
-    } finally {
-      this.setBusy(false);
-    }
-  }
-
-  async handleRemoveFromGroup(session) {
-    if (this.busy || !session) return;
-    this.setBusy(true);
-    try {
-      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, { group_id: null });
-      if (this.active?.session_id === session.session_id) {
-        this.active.group_id = updated.group_id;
-        this.active.group_name = updated.group_name;
-      }
-      this.showNotice('');
-      await this.refreshSidebarLists();
-    } catch (error) {
-      this.showNotice('移出数据集失败：' + error.message);
-    } finally {
-      this.setBusy(false);
-    }
+    if (picked !== null) await this.handleSidebarSessionUpdate(session, { group_id: picked || null });
   }
 
   closeTopbarSessionMenu(expectedMenu = null) {
@@ -1159,7 +1130,7 @@ export class WorkspaceApp {
         action: () => this.handleTogglePin(session),
       },
       {
-        icon: 'folder',
+        folder: true,
         label: session.group_id ? '移动到其他数据集…' : '归类到数据集…',
         action: () => this.handleAssignGroup(session, anchorBtn),
       },
@@ -1188,7 +1159,8 @@ export class WorkspaceApp {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'floating-menu-item' + (item.danger ? ' is-danger' : '');
-      btn.append(createIcon(item.icon), Object.assign(document.createElement('span'), { textContent: item.label }));
+      btn.append(item.folder ? createFolderIcon() : createIcon(item.icon),
+        Object.assign(document.createElement('span'), { textContent: item.label }));
       btn.addEventListener('click', () => {
         if (this._topbarMenuEl !== menu) return;
         this.closeTopbarSessionMenu(menu);
@@ -1316,6 +1288,7 @@ export class WorkspaceApp {
         question,
         session_id: sessionId,
         source_id: this.sourceId,
+        ...(!sessionId && this.newSessionGroupId ? { group_id: this.newSessionGroupId } : {}),
         ...this.modelCatalogStore.getSelectedModelPayload(),
       };
       let result;
@@ -1402,6 +1375,8 @@ export class WorkspaceApp {
 
       finishPending();
       stopBtn.disabled = true;
+      if (this.newSessionGroupId) this.sidebarStore.revealFolder(this.newSessionGroupId);
+      this.newSessionGroupId = null;
       this.active = {
         ...this.active,
         session_id: result.session_id,

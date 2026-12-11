@@ -39,4 +39,8 @@ DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `sql-analyst-agent`）�
 - 不直接修改 main；使用任务分支，检查当前 HEAD 与工作树。
 - 提交、推送须获得授权；已授权推送任务分支不等同于授权创建 PR、合并 main、创建标签或发布 Release。
 - 保留 Git 历史与原作者许可声明。禁止强推改写历史、关闭 TLS 校验、修改全局 Git 或系统证书配置，除非用户明确授权相应操作。
-- `.agent-context/` 可作为本地临时上下文，保持 Git 忽略。跨会话优先读取 README、架构说明、DESIGN、[技术基线](docs/ai-context/PROJECT_CONTEXT.md) 与 [维护决策](docs/ai-context/DECISIONS.md)，再依据 Git 状态确认实际进度。
+
+## 跨会话上下文
+
+- `.agent-context/` 保持 Git 忽略。存在时先读 `CURRENT_STATE.md` 获取状态快照，再读 `HANDOFF.md` 和 `TASK_BRIEF.md` 获取源码导航与当前任务，并用 Git、源码和实际验证证据核对。
+- 新检出没有本地记忆时，按 [文档索引](docs/README.md) 读取 README、架构说明、DESIGN、[技术基线](docs/ai-context/PROJECT_CONTEXT.md) 和 [维护决策](docs/ai-context/DECISIONS.md)，再从 Git 和实际 CI 恢复状态。长期文档保存稳定规则和契约。
