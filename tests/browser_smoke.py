@@ -562,9 +562,11 @@ def run():
                 confirm.get_by_role('button', name='放弃修改', exact=True).click()
                 expect(page.locator('#provider-create-dialog')).not_to_be_visible()
                 expect(page.locator('#provider-name')).to_have_value('Cloud Lab')
-                page.locator('#settings-tab-defaults').click()
-                expect(page.locator('#settings-runtime-status')).to_have_text('已连接')
-                expect(page.locator('#settings-model-total')).to_have_text('4')
+                expect(page.locator('#provider-list .provider-item')).to_have_count(2)
+                expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
+                expect(page.locator('#test-model-settings')).to_be_visible()
+                expect(page.locator('#settings-tab-defaults, #defaults-runtime-panel, #provider-active-badge')).to_have_count(0)
+                expect(page.locator('.provider-live-dot, .configured-model-active')).to_have_count(0)
                 assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth') == '1180px'
 
                 page.get_by_role('link', name='DataLens 首页', exact=True).click()

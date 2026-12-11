@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.20">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
-  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.5">
+  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.6">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -46,7 +46,7 @@
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.10"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.11"></script>
 </head>
 <body class="page-settings">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -114,12 +114,7 @@
               
             </div>
           </header>
-          <nav class="settings-line-tabs" role="tablist" aria-label="设置视图">
-                <button id="settings-tab-providers" class="segmented-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="providers-section">模型与供应商</button>
-                <button id="settings-tab-defaults" class="segmented-tab" type="button" role="tab" aria-selected="false" aria-controls="defaults-runtime-panel">默认模型与运行状态</button>
-          </nav>
-
-          <section id="providers-section" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-providers">
+          <section id="providers-section" class="settings-panel" aria-label="模型与供应商">
             <div id="settings-master-detail" class="settings-master-detail">
               <aside class="provider-rail" aria-label="模型供应商">
                 <div class="provider-rail-head">
@@ -142,9 +137,8 @@
                       <div class="provider-editor-title-wrap">
                         <div class="provider-title-line">
                           <h2 id="provider-editor-title">添加供应商</h2>
-                          <span id="provider-active-badge" class="status-badge is-success" hidden>默认供应商</span>
                         </div>
-                        <p id="provider-editor-subtitle" class="sr-only">配置接口并添加可用模型。</p>
+                        <p id="provider-editor-subtitle" class="sr-only">配置接口并添加模型。</p>
                       </div>
                     </div>
                     <details id="provider-actions" class="provider-actions" hidden><summary class="icon-btn" aria-label="供应商更多操作">···</summary><div class="provider-actions-menu"><button id="delete-provider" type="button" class="btn-secondary is-danger-text" hidden>
@@ -204,7 +198,7 @@
                     <div class="settings-section-head">
                       <div>
                         <div class="section-title-line">
-                          <h3 id="models-section-title">可用模型</h3>
+                          <h3 id="models-section-title">已配置模型</h3>
                           <span id="model-count" class="count-chip">0 个</span>
                         </div>
                         
@@ -246,62 +240,7 @@
               </div>
             </div>
           </section>
-
-          <section id="defaults-runtime-panel" class="defaults-runtime-panel" role="tabpanel" aria-labelledby="settings-tab-defaults" hidden>
-            <section id="default-model-section" class="settings-card-section" aria-labelledby="default-model-title">
-              <div class="settings-section-head">
-                <div>
-                  <h2 id="default-model-title">默认模型</h2>
-                  
-                </div>
-                
-              </div>
-              <div class="settings-current-row"><span>当前默认模型</span><strong id="default-model-current" class="default-current-label">未设置</strong></div>
-              <div class="settings-default-grid">
-                <div class="form-field">
-                  <label class="form-label" for="default-provider-select">默认供应商</label>
-                  <select id="default-provider-select" class="form-select" aria-label="默认供应商"></select>
-                </div>
-                <div class="form-field">
-                  <label class="form-label" for="default-model-select">默认模型</label>
-                  <select id="default-model-select" class="form-select" aria-label="默认模型"></select>
-                </div>
-                <div class="default-activate-wrap">
-                  <button id="activate-default-model" type="button" class="btn-primary">设为默认模型</button>
-                </div>
-              </div>
-              <div id="default-model-feedback" class="page-notice" role="status" aria-live="polite" hidden></div>
-            </section>
-
-            <section id="runtime-section" class="settings-card-section" aria-labelledby="runtime-title">
-              <div class="settings-section-head">
-                <div>
-                  <h2 id="runtime-title">运行状态</h2>
-
-                </div>
-              </div>
-              <div class="settings-runtime-list">
-                <div class="settings-runtime-row">
-                  <span class="settings-runtime-label">本地模型目录</span>
-                  <strong id="settings-runtime-status" class="settings-runtime-value">连接中</strong>
-                </div>
-                <div class="settings-runtime-row">
-                  <span class="settings-runtime-label">供应商</span>
-                  <strong id="settings-provider-total" class="settings-runtime-value">0</strong>
-                </div>
-                <div class="settings-runtime-row">
-                  <span class="settings-runtime-label">已配置模型</span>
-                  <strong id="settings-model-total" class="settings-runtime-value">0</strong>
-                </div>
-                <div class="settings-runtime-row">
-                  <span class="settings-runtime-label">当前默认模型</span>
-                  <strong id="settings-active-model" class="settings-runtime-value">未设置</strong>
-                </div>
-              </div>
-              <p class="form-hint">目录连接状态不代表各供应商的 API 已通过测试。</p>
-              <p class="form-hint">配置保存在本机，API Key 不回传网页；分析时问题、Schema 和查询结果可能发送至所选模型服务。</p>
-            </section>
-          </section>
+          <p class="form-hint">配置保存在本机，API Key 不回传网页；分析时问题、Schema 和查询结果可能发送至所选模型服务。</p>
         </div>
       </div>
     </main>

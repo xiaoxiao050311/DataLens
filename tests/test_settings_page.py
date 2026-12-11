@@ -34,10 +34,14 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'datalens-star-grad' in logo.text
         assert 'id="model-settings-form"' in html
         assert 'id="provider-list"' in html
-        assert 'id="default-provider-select"' in html
-        assert 'id="default-model-select"' in html
-        assert 'id="activate-default-model"' in html
-        assert 'id="settings-runtime-status"' in html
+        assert 'id="test-model-settings"' in html
+        assert '测试首个模型' in html
+        assert 'id="discover-models"' in html
+        for retired in ('default-provider-select', 'default-model-select',
+                        'activate-default-model', 'settings-runtime-status',
+                        'defaults-runtime-panel', 'settings-tab-defaults',
+                        'provider-active-badge'):
+            assert f'id="{retired}"' not in html
         assert 'id="settings-nav-status"' not in html
         assert 'model-settings-dialog' not in html
         assert '<dialog id="provider-create-dialog"' in html
@@ -64,6 +68,9 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         controller = client.get('/static/js/pages/settings-page.js')
         assert controller.status_code == 200
         assert 'export function mountSettingsPage' in controller.text
+        assert '/api/model-catalog/test' in controller.text
+        assert '/api/model-catalog/active' not in controller.text
+        assert 'renderDefaultModelControls' not in controller.text
 
 
 class NavStructureParser(HTMLParser):

@@ -35,7 +35,6 @@ const state = {
   discovered: [],
   selectedDiscovered: new Set(),
   modelRowsKey: '',
-  activeTab: 'providers',
   initialized: false,
   createReturnId: null,
   closingCreate: false,
@@ -44,9 +43,6 @@ const state = {
 const pageShell = sharedShell;
 
 const form = byId('model-settings-form');
-const defaultProviderSelect = byId('default-provider-select');
-const defaultModelSelect = byId('default-model-select');
-const activateDefaultBtn = byId('activate-default-model');
 const providerNameInput = byId('provider-name');
 const protocolSelect = byId('model-provider');
 const baseUrlInput = byId('model-base-url');
@@ -58,11 +54,6 @@ const keyToggleBtn = byId('toggle-model-key');
 
 function getCatalog() {
   return catalogStore.catalog || { providers: [], active: null };
-}
-
-function activeMatch(provider, model) {
-  const active = getCatalog().active;
-  return Boolean(active && active.provider_id === provider.id && active.model === model);
 }
 
 function activeProvider() {
@@ -80,10 +71,6 @@ function setFeedback(targetEl, text, tone = '') {
 
 function showEditorMessage(text, tone = '') {
   setFeedback(feedbackEl, text, tone);
-}
-
-function showDefaultMessage(text, tone = '') {
-  setFeedback(byId('default-model-feedback'), text, tone);
 }
 
 function normalizedUrl(value) {
@@ -113,19 +100,6 @@ function parseModels() { return parseModelIds(modelsInput.value); }
 function providerInitial(name) {
   const cleaned = name.trim().replace(/^[^\p{L}\p{N}]+/u, '');
   return Array.from(cleaned || name.trim() || '+')[0].toUpperCase();
-}
-
-function setActiveTab(tab) {
-  if (state.working) return;
-  hideKey();
-  state.activeTab = tab === 'defaults' ? 'defaults' : 'providers';
-  const isProviders = state.activeTab === 'providers';
-  byId('settings-tab-providers').setAttribute('aria-selected', String(isProviders));
-  byId('settings-tab-providers').classList.toggle('is-active', isProviders);
-  byId('settings-tab-defaults').setAttribute('aria-selected', String(!isProviders));
-  byId('settings-tab-defaults').classList.toggle('is-active', !isProviders);
-  byId('providers-section').hidden = !isProviders;
-  byId('defaults-runtime-panel').hidden = isProviders;
 }
 
 function setBatchEditor(open) {
@@ -185,8 +159,7 @@ function closeDiscovery() {
 
 function renderModelRows() {
   const ids = parseModels();
-  const catalog = getCatalog();
-  const signature = JSON.stringify([ids, state.editing, catalog.active, state.working]);
+  const signature = JSON.stringify([ids, state.editing, state.working]);
   if (signature === state.modelRowsKey) return;
   state.modelRowsKey = signature;
 
@@ -200,10 +173,6 @@ function renderModelRows() {
     name.title = id;
     const modelIcon = createIcon('sparkles'); modelIcon.setAttribute('aria-hidden','true');
     row.append(modelIcon, name);
-
-    if (catalog.active?.provider_id === state.editing && catalog.active?.model === id) {
-      row.append(el('span', 'configured-model-active', '当前模型'));
-    }
 
     const remove = el('button', 'remove-configured-model');
     remove.type = 'button';
@@ -263,80 +232,6 @@ function updateFields() {
   byId('test-model-settings').disabled = state.working || !parseModels().length;
 }
 
-function updateSettingsSummary() {
-  const catalog = getCatalog();
-  const runtimeEl = byId('settings-runtime-status');
-  if (runtimeEl) {
-    runtimeEl.textContent = catalogStore.loading ? '连接中' : catalogStore.loadError ? '连接失败' : '已连接';
-  }
-  const providerTotal = byId('settings-provider-total');
-  if (providerTotal) providerTotal.textContent = String(catalog.providers.length);
-  const modelTotal = byId('settings-model-total');
-  if (modelTotal) {
-    modelTotal.textContent = String(catalog.providers.reduce((sum, p) => sum + p.models.length, 0));
-  }
-  const active = activeProvider();
-  const configured = Boolean(active && catalog.active);
-  const activeText = configured ? `${active.name} · ${catalog.active.model}` : '未设置';
-
-  const activeModelEl = byId('settings-active-model');
-  if (activeModelEl) {
-    activeModelEl.textContent = activeText;
-    activeModelEl.title = activeText;
-  }
-  const currentEl = byId('default-model-current');
-  if (currentEl) {
-    currentEl.textContent = activeText;
-    currentEl.classList.toggle('is-set', configured);
-  }
-}
-
-function renderDefaultModels() {
-  const catalog = getCatalog();
-  const provider = catalog.providers.find((p) => p.id === defaultProviderSelect.value);
-  const previousModel = defaultModelSelect.value;
-  defaultModelSelect.replaceChildren();
-
-  if (!provider || !provider.models.length) {
-    defaultModelSelect.append(el('option', '', '暂无可用模型'));
-    defaultModelSelect.disabled = true;
-    activateDefaultBtn.disabled = true;
-    return;
-  }
-
-  for (const model of provider.models) {
-    defaultModelSelect.append(el('option', '', model));
-  }
-  const preferred = provider.models.includes(previousModel)
-    ? previousModel
-    : catalog.active?.provider_id === provider.id
-      ? catalog.active.model
-      : provider.models[0];
-  defaultModelSelect.value = provider.models.includes(preferred) ? preferred : provider.models[0];
-  defaultModelSelect.disabled = state.working;
-  activateDefaultBtn.disabled = state.working || activeMatch(provider, defaultModelSelect.value);
-}
-
-function renderDefaultModelControls() {
-  const catalog = getCatalog();
-  const previous = defaultProviderSelect.value;
-  defaultProviderSelect.replaceChildren();
-
-  for (const provider of catalog.providers) {
-    const option = el('option', '', provider.name);
-    option.value = provider.id;
-    defaultProviderSelect.append(option);
-  }
-
-  const selected = catalog.providers.some((p) => p.id === previous)
-    ? previous
-    : catalog.active?.provider_id || catalog.providers[0]?.id || '';
-  defaultProviderSelect.value = selected;
-  defaultProviderSelect.disabled = state.working || !catalog.providers.length;
-  renderDefaultModels();
-  updateSettingsSummary();
-}
-
 function renderProviders() {
   const catalog = getCatalog();
   const list = byId('provider-list');
@@ -360,13 +255,6 @@ function renderProviders() {
     );
     button.append(el('span', 'provider-avatar', providerInitial(p.name)), content);
 
-    if (activeProvider()?.id === p.id) {
-      const dot = el('span', 'provider-live-dot');
-      dot.title = '当前默认供应商';
-      dot.setAttribute('aria-label', '使用中');
-      button.append(dot);
-    }
-
     button.addEventListener('click', () => {
       void switchEditingProvider(p.id, button);
     });
@@ -388,9 +276,8 @@ function edit(pid) {
   state.dirty = false;
   setBatchEditor(false);
   byId('editor-provider-icon').textContent = p ? providerInitial(p.name) : '+';
-  byId('provider-active-badge').hidden = !(p && activeProvider()?.id === p.id);
   byId('provider-editor-title').textContent = p?.name || '添加供应商';
-  byId('provider-editor-subtitle').textContent = p ? '编辑接口连接与可用模型列表' : '添加一个模型供应商并配置接口';
+  byId('provider-editor-subtitle').textContent = p ? '编辑接口连接与已配置模型列表' : '添加一个模型供应商并配置接口';
   byId('delete-provider').hidden = !p;
   byId('provider-actions').hidden = !p;
   byId('provider-actions').open = false;
@@ -460,8 +347,7 @@ function setWorking(value, action = null) {
   for (const id of [
     'provider-name', 'model-provider', 'model-base-url', 'model-id', 'model-api-key',
     'toggle-model-key', 'add-provider', 'delete-provider', 'discover-models',
-    'save-model-settings', 'toggle-batch-models', 'default-provider-select',
-    'default-model-select', 'activate-default-model', 'settings-tab-providers', 'settings-tab-defaults', 'cancel-provider-create', 'cancel-provider-create-footer', 'close-discovery',
+    'save-model-settings', 'toggle-batch-models', 'cancel-provider-create', 'cancel-provider-create-footer', 'close-discovery',
   ]) {
     const control = byId(id);
     if (control) control.disabled = state.working;
@@ -472,9 +358,7 @@ function setWorking(value, action = null) {
   byId('cancel-discovery').disabled = state.working;
   byId('discovery-search').disabled = state.working;
   byId('discovery-list').querySelectorAll('input').forEach((b) => { b.disabled = state.working || b.dataset.configured === 'true'; });
-  defaultProviderSelect.disabled = state.working || !getCatalog().providers.length;
   updateFields();
-  renderDefaultModels();
 }
 
 function applyWriteCatalog(data) {
@@ -486,11 +370,7 @@ function applyWriteCatalog(data) {
 }
 
 function renderCatalogViews() {
-  renderDefaultModelControls();
   renderProviders();
-  const badge = byId('provider-active-badge');
-  const current = editingProvider();
-  if (badge) badge.hidden = !(current && activeProvider()?.id === current.id);
 }
 
 function payload() {
@@ -582,9 +462,6 @@ function renderDiscovery() {
 }
 
 // Event bindings
-byId('settings-tab-providers').addEventListener('click', () => setActiveTab('providers'));
-byId('settings-tab-defaults').addEventListener('click', () => setActiveTab('defaults'));
-
 byId('add-provider').addEventListener('click', (event) => {
   void openProviderCreate(event.currentTarget);
 });
@@ -637,34 +514,6 @@ keyToggleBtn.addEventListener('click', () => {
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   void saveProvider();
-});
-
-defaultProviderSelect.addEventListener('change', () => {
-  showDefaultMessage('');
-  renderDefaultModels();
-});
-
-defaultModelSelect.addEventListener('change', () => renderDefaultModels());
-
-activateDefaultBtn.addEventListener('click', async () => {
-  if (state.working) return;
-  const provider = getCatalog().providers.find((p) => p.id === defaultProviderSelect.value);
-  const model = defaultModelSelect.value;
-  if (!provider || !model) return;
-  setWorking(true, 'activate-default-model');
-  showDefaultMessage('正在更新默认模型…', 'pending');
-  try {
-    const data = await jsonRequest('/api/model-catalog/active', 'PUT', {
-      provider_id: provider.id,
-      model,
-    });
-    applyWriteCatalog(data);
-    showDefaultMessage('默认模型已更新。', 'success');
-  } catch (error) {
-    showDefaultMessage(error.message, 'error');
-  } finally {
-    setWorking(false);
-  }
 });
 
 byId('delete-provider').addEventListener('click', async () => {

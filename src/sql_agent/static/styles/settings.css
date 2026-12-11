@@ -118,14 +118,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .provider-live-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: var(--radius-full);
-    background: var(--status-success-fg);
-    flex: none;
-  }
-
   .provider-empty {
     font-size: 12.5px;
     color: var(--ink-muted);
@@ -280,17 +272,6 @@
     max-width: 240px;
   }
 
-  .configured-model-active {
-    padding: 1px 6px;
-    border-radius: var(--radius-full);
-    background: var(--status-success-bg);
-    color: var(--status-success-fg);
-    border: 1px solid var(--status-success-border);
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
   .remove-configured-model {
     display: inline-flex;
     align-items: center;
@@ -424,52 +405,6 @@
     flex-wrap: wrap;
   }
 
-  /* Tab 2: Default Model & Runtime */
-  .defaults-runtime-panel {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-  }
-
-  .settings-card-section {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    padding: 20px 24px;
-    border: 1px solid var(--border-hairline);
-    border-radius: var(--radius-lg);
-    background: var(--bg-canvas);
-  }
-
-  .default-current-label {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--ink-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .default-current-label.is-set {
-    color: var(--ink-primary);
-  }
-
-  .page-settings #settings-active-model {
-    font-size: 15px;
-    white-space: normal;
-    word-break: break-word;
-  }
-
-  .settings-default-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-    gap: 14px;
-    align-items: end;
-  }
-
-  .default-activate-wrap {
-    display: flex;
-    align-items: center;
-  }
-
   @media (max-width: 960px) {
     .settings-master-detail {
       grid-template-columns: 1fr;
@@ -484,10 +419,6 @@
       max-height: 220px;
     }
 
-    .settings-default-grid {
-      grid-template-columns: 1fr;
-      align-items: stretch;
-    }
   }
 
   @media (max-width: 640px) {
@@ -497,8 +428,7 @@
 
     .settings-editor-head,
     .settings-section,
-    .settings-action-bar,
-    .settings-card-section {
+    .settings-action-bar {
       padding-left: 16px;
       padding-right: 16px;
     }
@@ -513,9 +443,6 @@
 @layer pages {
   .page-settings [hidden] { display:none!important; }
   .page-settings .page-inner { max-width:var(--page-content-width); margin-inline:auto; }
-  .settings-line-tabs { display:flex; gap:24px; border-bottom:1px solid var(--border-hairline); overflow-x:auto; }
-  .settings-line-tabs .segmented-tab { border:0; border-radius:0; padding:12px 2px; background:transparent; box-shadow:none; border-bottom:2px solid transparent; color:var(--ink-muted); white-space:nowrap; }
-  .settings-line-tabs .segmented-tab.is-active { border-bottom-color:var(--ink-primary); color:var(--ink-primary); font-weight:600; }
   .settings-panel { border:0; border-radius:0; overflow:visible; }
   .settings-master-detail { grid-template-columns:200px minmax(0,1fr); min-height:0; }
   .provider-rail { background:transparent; padding:4px 16px 12px 0; }
@@ -535,16 +462,8 @@
   .configured-model-row:last-child { border-bottom:0; }
   .configured-model-row > .ui-icon { flex:none; color:var(--ink-muted); }
   .configured-model-name { flex:1; min-width:0; max-width:none; white-space:normal; overflow-wrap:anywhere; }
-  .configured-model-active { background:transparent; border:0; font-weight:500; }
   .remove-configured-model { flex:none; width:28px; height:28px; }
   .configured-model-empty { border:0; background:transparent; padding:12px 0; }
-  .settings-card-section { border:0; border-radius:0; padding:8px 0 24px; border-bottom:1px solid var(--border-hairline); }
-  .settings-current-row { display:flex; justify-content:space-between; gap:16px; align-items:center; padding:14px 0; border-bottom:1px solid var(--border-hairline); font-size:13px; }
-  .default-current-label { text-align:right; overflow-wrap:anywhere; min-width:0; }
-  .settings-runtime-list { display:flex; flex-direction:column; border-top:1px solid var(--border-hairline); }
-  .settings-runtime-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:14px 0; border-bottom:1px solid var(--border-hairline); font-size:13px; }
-  .settings-runtime-value { text-align:right; font-weight:500; min-width:0; overflow-wrap:anywhere; }
-  .page-settings #settings-active-model { font-size:13px; }
   .settings-modal-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:20px 24px 16px; border-bottom:1px solid var(--border-hairline); }
   .settings-modal-body { display:flex; flex-direction:column; gap:12px; padding:18px 24px; }
   .settings-modal-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; border-top:1px solid var(--border-hairline); padding:16px 24px; }
@@ -566,11 +485,9 @@
     .settings-create-dialog .settings-action-bar { padding-inline:20px; }
   }
   @media(max-width:640px) {
-    .settings-line-tabs { gap:14px; }
     .settings-modal-head,.settings-modal-body,.settings-modal-foot { padding-inline:14px; }
     .settings-create-dialog .settings-editor-head,.settings-create-dialog .settings-section { margin-inline:14px; }
     .settings-create-dialog .settings-action-bar { padding-inline:14px; }
-    .settings-current-row,.settings-runtime-row { gap:8px; }
   }
 }
 
@@ -588,9 +505,6 @@
 }
 
 @layer pages {
-  .settings-line-tabs { gap:var(--tab-gap); }
-  .settings-line-tabs .segmented-tab { padding:var(--tab-padding); font-weight:500; }
-  .settings-line-tabs .segmented-tab.is-active { font-weight:600; }
   .settings-section-head h2,.settings-section-head h3 { font-size:var(--text-section-title); }
   .provider-actions-menu { padding:var(--menu-padding); border-radius:var(--radius-lg); box-shadow:var(--shadow-2); }
   .provider-actions-menu button { min-height:var(--menu-row-height); padding:var(--menu-row-padding); border-radius:var(--radius-sm); font-size:var(--text-menu); }
@@ -598,18 +512,16 @@
   .settings-modal-head { padding:var(--dialog-head-padding); }
   .settings-modal-body { padding:var(--dialog-body-padding); gap:14px; }
   .settings-modal-foot { padding:var(--dialog-foot-padding); }
-  @media(max-width:768px) { .settings-line-tabs { gap:var(--tab-gap-compact); } }
 }
 
 @layer pages {
-  .provider-title-line h2,.settings-runtime-value,.configured-model-name { overflow-wrap:anywhere; min-width:0; }
-  .settings-line-tabs .segmented-tab { flex:none; }
+  .provider-title-line h2,.configured-model-name { overflow-wrap:anywhere; min-width:0; }
   .settings-action-buttons,.discovery-toolbar { min-width:0; max-width:100%; }
   .discovery-toolbar .form-input { flex:1; min-width:0; }
   .discovery-option { min-width:0; }
   .settings-modal-foot > .form-hint { overflow-wrap:anywhere; }
   @media(max-width:640px) {
-    .settings-editor-head,.settings-section,.settings-action-bar,.settings-card-section { padding-inline:0; }
+    .settings-editor-head,.settings-section,.settings-action-bar { padding-inline:0; }
     .settings-create-dialog .settings-action-bar { padding-inline:var(--dialog-inline); }
     #model-settings-feedback { margin-inline:0; }
     .settings-create-dialog #model-settings-feedback { margin-inline:var(--dialog-inline); }
