@@ -604,6 +604,7 @@ def run():
                     page.set_viewport_size({'width':width,'height':height})
                     open_source_menu()
                     page.locator('#source-delete').click()
+                    assert page.locator('#source-actions-menu').get_attribute('open') is None
                     check_dialog('#source-delete-dialog',['#source-delete-confirm','#source-delete-cancel'])
                     expect(page.locator('#source-delete-cancel')).to_be_focused()
                     page.locator('#source-delete-dialog').evaluate('(d)=>d.scrollTop=0')
@@ -612,12 +613,13 @@ def run():
                     expect(page.locator('#source-delete-confirm')).to_be_focused()
                     page.keyboard.press('Escape')
                     expect(page.locator('#source-delete-dialog')).to_be_hidden()
-                    expect(page.locator('#source-delete')).to_be_focused()
+                    expect(page.locator('#source-actions-menu > summary')).to_be_focused()
                     assert page.request.get(url+'/api/sources/'+recovered_id).ok
 
                     open_source_menu()
 
                     page.locator('#source-export').click()
+                    assert page.locator('#source-actions-menu').get_attribute('open') is None
                     check_dialog('#source-export-dialog',['#source-export-db','#source-export-zip','#source-export-cancel'])
                     expect(page.locator('#source-export-db')).to_be_focused()
                     page.locator('#source-export-dialog').evaluate('(d)=>d.scrollTop=0')
@@ -626,7 +628,7 @@ def run():
                     expect(page.locator('#source-export-zip')).to_be_focused()
                     page.keyboard.press('Escape')
                     expect(page.locator('#source-export-dialog')).to_be_hidden()
-                    expect(page.locator('#source-export')).to_be_focused()
+                    expect(page.locator('#source-actions-menu > summary')).to_be_focused()
 
                 # A pending semantic edit must never silently enter a complete backup.
                 page.set_viewport_size({'width':1440,'height':900})
