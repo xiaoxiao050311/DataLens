@@ -57,6 +57,45 @@ jobs:
           python tests/evaluation_browser_smoke.py
           python tests/sources_browser_smoke.py
 
+      - name: Build and verify wheel package
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir dist
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheels = list(Path("dist").glob("sql_analyst_agent-2.0.0-*.whl"))
+          assert len(wheels) == 1, f"Expected one 2.0.0 wheel, found: {wheels}"
+          with ZipFile(wheels[0]) as wheel:
+              names = set(wheel.namelist())
+              expected = {
+                  "sql_agent/static/index.html",
+                  "sql_agent/static/sources.html",
+                  "sql_agent/static/evaluation.html",
+                  "sql_agent/static/settings.html",
+                  "sql_agent/static/styles/base.css",
+                  "sql_agent/static/icons/sprite.svg",
+                  "sql_agent/static/js/core/spa-app.js",
+                  "sql_agent/static/js/core/spa-request-guard.js",
+                  "sql_agent/static/js/core/spa-route.js",
+                  "sql_agent/static/js/core/spa-router.js",
+                  "sql_agent/static/js/core/spa-outlet.js",
+                  "sql_agent/static/js/core/spa-page-scope.js",
+                  "sql_agent/static/js/core/spa-secondary.js",
+                  "sql_agent/static/js/pages/workspace.js",
+                  "sql_agent/static/js/pages/sources-page.js",
+                  "sql_agent/static/js/pages/evaluation-page.js",
+                  "sql_agent/static/js/pages/settings-page.js",
+                  "sql_agent/static/js/components/sidebar.js",
+              }
+              missing = sorted(expected - names)
+              assert not missing, f"Wheel is missing runtime assets: {missing}"
+              metadata_path = next(name for name in names if name.endswith(".dist-info/METADATA"))
+              metadata = wheel.read(metadata_path).decode("utf-8")
+              assert "Version: 2.0.0" in metadata.splitlines(), "Wheel metadata version is not 2.0.0"
+          print(f"Wheel package verification passed: {wheels[0].name}")
+          PY
+
   windows-evaluation:
     name: pytest + Node (Windows / Python 3.11)
     runs-on: windows-latest
