@@ -795,12 +795,20 @@ def run():
                 expect(collapse).to_have_attribute('aria-expanded', 'true')
                 expect(page.locator('#toggle-inspector-btn')).to_have_attribute('aria-expanded', 'false')
 
+                # The analysis panel toggle retains its icon in both states.
+                panel_icon = page.locator('#toggle-inspector-btn .analysis-panel-icon')
+                expect(panel_icon).to_have_count(1)
+                expect(panel_icon).to_have_css('width', '18px')
+                expect(panel_icon).to_have_css('height', '18px')
+                expect(panel_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.9#icon-analysis-panel')
+
                 # F4.2: docked splitter supports keyboard and captured pointer; only final width persists.
                 page.set_viewport_size({'width': 1440, 'height': 900})
                 page.locator('#toggle-inspector-btn').click()
                 splitter = page.locator('#inspector-resizer')
                 expect(splitter).to_be_visible()
                 expect(page.locator('#toggle-inspector-btn')).to_have_attribute('aria-expanded','true')
+                expect(panel_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.9#icon-analysis-panel')
                 original_width = int(splitter.get_attribute('aria-valuenow'))
                 original_pref = page.evaluate("localStorage.getItem('datalens:v2:inspector-width')")
                 splitter.focus()

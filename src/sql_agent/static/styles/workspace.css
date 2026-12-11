@@ -65,6 +65,11 @@
     flex: none;
   }
 
+  #toggle-inspector-btn .analysis-panel-icon {
+    width: 18px;
+    height: 18px;
+  }
+
   /* Scrollable Conversation Stream */
   .chat-scroll {
     flex: 1;
