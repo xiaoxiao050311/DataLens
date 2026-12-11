@@ -166,13 +166,9 @@ export class SidebarView {
     this.settingsLink.title = '设置';
     this.settingsLink.setAttribute('aria-label', '设置');
     if (this.activePage === 'settings') this.settingsLink.setAttribute('aria-current', 'page');
-    this.navStatusDot = el('span', 'model-dot unconfigured');
-    this.navStatusDot.id = 'settings-nav-status';
-    this.navStatusDot.setAttribute('aria-hidden', 'true');
     this.settingsLink.append(
       createIcon('settings'),
-      el('span', 'sidebar-nav-label', '设置'),
-      this.navStatusDot
+      el('span', 'sidebar-nav-label', '设置')
     );
     this._bindNavLink(this.settingsLink);
     footer.append(this.settingsLink);

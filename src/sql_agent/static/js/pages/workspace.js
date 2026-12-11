@@ -118,7 +118,6 @@ export class WorkspaceApp {
       menu: this.byId('model-menu'),
       list: this.byId('model-menu-list'),
       nameEl: this.byId('current-model-name'),
-      navStatusEl: sharedShell ? null : this.byId('settings-nav-status'),
       store: this.modelCatalogStore,
       isChatBusy: () => this.busy,
       onFocusComposer: () => this.byId('question')?.focus(),
@@ -132,7 +131,7 @@ export class WorkspaceApp {
   }
 
   byId(id) {
-    if (['app-shell', 'sidebar', 'sidebar-overlay', 'settings-nav-status'].includes(id)) return document.getElementById(id);
+    if (['app-shell', 'sidebar', 'sidebar-overlay'].includes(id)) return document.getElementById(id);
     return this.main?.querySelector('#' + CSS.escape(id)) || null;
   }
 

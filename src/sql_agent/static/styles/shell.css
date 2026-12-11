@@ -577,12 +577,6 @@
     background: var(--ink-faint);
   }
 
-  .app-shell[data-sidebar-effective="collapsed"] .sidebar-settings-link .model-dot {
-    position: absolute;
-    right: 6px;
-    bottom: 6px;
-  }
-
   .sidebar-backdrop {
     display: none;
     position: fixed;

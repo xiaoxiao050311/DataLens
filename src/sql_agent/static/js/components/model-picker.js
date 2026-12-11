@@ -54,12 +54,11 @@ export function bindComposerPicker(trigger, menu, onOpen) {
 }
 
 export class ModelPicker {
-  constructor({ trigger, menu, list, nameEl, navStatusEl, store, isChatBusy, onFocusComposer, onError }) {
+  constructor({ trigger, menu, list, nameEl, store, isChatBusy, onFocusComposer, onError }) {
     this.trigger = trigger;
     this.menu = menu;
     this.list = list;
     this.nameEl = nameEl;
-    this.navStatusEl = navStatusEl;
     this.store = store;
     this.isChatBusy = isChatBusy;
     this.onFocusComposer = onFocusComposer;
@@ -91,9 +90,6 @@ export class ModelPicker {
     const triggerDot = this.trigger.querySelector('.model-dot');
     if (triggerDot) {
       triggerDot.className = 'model-dot ' + (configured ? 'configured' : 'unconfigured');
-    }
-    if (this.navStatusEl) {
-      this.navStatusEl.className = 'model-dot ' + (configured ? 'configured' : 'unconfigured');
     }
 
     this.list.replaceChildren();

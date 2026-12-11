@@ -33,7 +33,7 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'id="default-model-select"' in html
         assert 'id="activate-default-model"' in html
         assert 'id="settings-runtime-status"' in html
-        assert 'id="settings-nav-status"' in html
+        assert 'id="settings-nav-status"' not in html
         assert 'model-settings-dialog' not in html
         assert '<dialog id="provider-create-dialog"' in html
         assert '<dialog id="discovery-panel"' in html
@@ -141,6 +141,6 @@ def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
             settings_link = settings_links[0]
             assert settings_link['title'] == '设置'
             assert settings_link['aria-label'] == '设置'
-            assert settings_link['has_status_dot'] is True
+            assert settings_link['has_status_dot'] is False
             current_links = [link for link in nav.links if link['aria-current'] == 'page']
             assert [link['href'] for link in current_links] == [current_href], (path, nav.links)

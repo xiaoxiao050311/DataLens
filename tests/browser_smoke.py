@@ -176,6 +176,7 @@ def run():
                 def assert_collapsed_sidebar():
                     expect(page.locator('.sidebar-header .sidebar-brand')).to_be_hidden()
                     expect(page.locator('.sidebar-search-trigger')).to_be_hidden()
+                    expect(page.locator('#open-model-settings .model-dot')).to_have_count(0)
                     assert page.evaluate("""() => {
                         const sidebar = document.querySelector('#sidebar');
                         const footer = sidebar.querySelector('.sidebar-footer');
@@ -197,6 +198,7 @@ def run():
                 # 1. DataLens 2.0 unified sidebar & CSS @layer tokens on homepage
                 assert_sidebar_nav()
                 expect(page.locator('#open-model-settings')).to_have_attribute('aria-label', '设置')
+                expect(page.locator('#open-model-settings .model-dot')).to_have_count(0)
                 assert page.locator('.sidebar-footer').evaluate("el => getComputedStyle(el).borderTopColor === 'rgba(0, 0, 0, 0)'")
                 # Sidebar entries share press feedback in expanded and collapsed layouts.
                 page.emulate_media(reduced_motion='no-preference')

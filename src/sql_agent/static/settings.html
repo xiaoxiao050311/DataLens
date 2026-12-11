@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.2">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.14">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.15">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
   <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.5">
   <link rel="expect" href="#app-shell" blocking="render">
@@ -27,9 +27,9 @@
       "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
       "@components/icons": "/static/js/components/icons.js?v=2.0.3",
       "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.16",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.17",
       "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
-      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.5",
+      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.6",
       "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.5",
       "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.2",
       "/static/js/core/layout-state.js": "/static/js/core/layout-state.js?v=2.0.0",
@@ -37,7 +37,7 @@
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.5",
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.3",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.16",
+      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.17",
       "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.10",
       "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.10"
     }
@@ -46,7 +46,7 @@
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.9"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.10"></script>
 </head>
 <body class="page-settings">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -88,7 +88,6 @@
         <a id="open-model-settings" class="sidebar-settings-link" href="/settings" title="设置" aria-label="设置" aria-current="page">
           <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-settings"></use></svg>
           <span class="sidebar-nav-label">设置</span>
-          <span id="settings-nav-status" class="model-dot unconfigured" aria-hidden="true"></span>
         </a>
       </div>
     </aside>
