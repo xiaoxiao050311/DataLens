@@ -4,6 +4,16 @@ export async function cancelStreamRun(runId) {
   return jsonRequest('/api/query/stream/' + encodeURIComponent(runId) + '/cancel', 'POST', {});
 }
 
+export async function recoverStreamRun(runId, intervalMs = 500) {
+  if (!runId) return {status: 'unknown'};
+  const endpoint = '/api/query/stream/' + encodeURIComponent(runId) + '/result';
+  while (true) {
+    const result = await jsonRequest(endpoint, 'GET');
+    if (result.status !== 'running') return result;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 export async function streamQuery(payload, handlers = {}) {
   const response = await fetch('/api/query/stream', {
     method: 'POST',
@@ -24,6 +34,7 @@ export async function streamQuery(payload, handlers = {}) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let runId = null;
 
   try {
     while (true) {
@@ -41,6 +52,7 @@ export async function streamQuery(payload, handlers = {}) {
         const dataText = lines.map((line) => line.slice(5).trimStart()).join('\n');
         const event = JSON.parse(dataText);
         if (event.type === 'started') {
+          runId = event.run_id || runId;
           await handlers.onStarted?.(event);
         } else if (event.type === 'finished') {
           return event.result;
@@ -57,8 +69,9 @@ export async function streamQuery(payload, handlers = {}) {
         }
       }
     }
-    const eofError = new Error('执行连接提前结束，请检查历史记录后重试');
+    const eofError = new Error('执行连接提前结束，正在核对后台保存状态');
     eofError.prematureEof = true;
+    eofError.runId = runId;
     throw eofError;
   } finally {
     await reader.cancel().catch(() => {});

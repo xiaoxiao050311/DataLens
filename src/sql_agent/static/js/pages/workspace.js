@@ -1,6 +1,6 @@
 import { showFeedback } from '../components/feedback.js?v=2.0.0';
 import { request } from '@core/api';
-import { cancelStreamRun, streamQuery } from '@core/sse';
+import { cancelStreamRun, recoverStreamRun, streamQuery } from '@core/sse';
 import {
   computeLayout,
   readSidebarPreference,
@@ -1318,7 +1318,9 @@ export class WorkspaceApp {
         source_id: this.sourceId,
         ...this.modelCatalogStore.getSelectedModelPayload(),
       };
-      const result = await streamQuery(payload, {
+      let result;
+      try {
+        result = await streamQuery(payload, {
         onStarted: async (ev) => {
           run.id = ev.run_id;
           this.evidenceStore.bindServerRunId(liveRec.key, ev.run_id);
@@ -1360,7 +1362,31 @@ export class WorkspaceApp {
           }
           if (pinned) this.scrollBottom(true);
         },
-      });
+        });
+      } catch (streamError) {
+        if (!streamError.prematureEof || !run.id) throw streamError;
+        pending.setStage('连接中断，正在核对保存结果');
+        const receipt = await recoverStreamRun(run.id);
+        if (receipt.status === 'completed') {
+          const detail = await request(
+            '/api/conversations/' + encodeURIComponent(receipt.session_id) +
+            '?before_id=' + (Number(receipt.turn_id) + 1)
+          );
+          const savedTurn = detail.turns?.find((turn) => Number(turn.id) === Number(receipt.turn_id));
+          if (!savedTurn) {
+            throw new Error('分析已保存，但暂时无法读取结果。请从左侧会话列表重新打开该会话。');
+          }
+          result = {...savedTurn, session_id: receipt.session_id};
+        } else if (receipt.status === 'failed') {
+          throw new Error(receipt.detail || '分析失败，请检查本地服务后重试。');
+        } else if (receipt.status === 'cancelled') {
+          const stopped = new Error('已停止生成，未保存不完整的问答');
+          stopped.stopped = true;
+          throw stopped;
+        } else {
+          throw new Error('无法确认后台分析结果，请从会话列表检查是否已保存，避免重复提交。');
+        }
+      }
 
       finishPending();
       stopBtn.disabled = true;
