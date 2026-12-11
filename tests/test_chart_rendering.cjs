@@ -6,6 +6,7 @@ const charts = require('../src/sql_agent/static/charts.js');
 class Element {
   constructor(tag) {
     this.tag = tag;
+    this.ownerDocument = globalThis.document ?? null;
     this.children = [];
     this.attributes = {};
     this.style = {};
@@ -1312,6 +1313,15 @@ test('SidebarView supports read-only secondary mode and idempotent destroy()', a
     },
   });
   const docListeners = [];
+  const viewportListeners = [];
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    addEventListener(type, fn) { viewportListeners.push({type, fn}); },
+    removeEventListener(type, fn) {
+      const idx = viewportListeners.findIndex((item) => item.type === type && item.fn === fn);
+      if (idx !== -1) viewportListeners.splice(idx, 1);
+    },
+  };
   const prevDocAdd = mockDocument.addEventListener;
   const prevDocRemove = mockDocument.removeEventListener;
   mockDocument.addEventListener = (type, fn) => { docListeners.push({type, fn}); };
@@ -1340,10 +1350,12 @@ test('SidebarView supports read-only secondary mode and idempotent destroy()', a
       const currentLinks = descendants(root).filter((n) => n.attributes['aria-current'] === 'page');
       assert.equal(currentLinks.length, 1);
       assert.equal(currentLinks[0].href, '/sources');
-      assert.equal(docListeners.length, 2);
+      assert.equal(docListeners.length, 3, 'pointer, keyboard and capture-phase scroll listeners are registered');
+      assert.equal(viewportListeners.length, 1, 'viewport resize listener is registered');
       view.destroy();
       view.destroy();
       assert.equal(docListeners.length, 0);
+      assert.equal(viewportListeners.length, 0);
       assert.equal(root.children.length, 0);
       view.setState({busy: true});
       view.renderSessions();
@@ -1352,6 +1364,7 @@ test('SidebarView supports read-only secondary mode and idempotent destroy()', a
   } finally {
     mockDocument.addEventListener = prevDocAdd;
     mockDocument.removeEventListener = prevDocRemove;
+    globalThis.window = prevWindow;
     hook.deregister();
   }
 });
