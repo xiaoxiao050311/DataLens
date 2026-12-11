@@ -42,7 +42,7 @@ jobs:
           python -m sql_agent.evaluation --guardrails-only
 
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
 
       - name: Browser smoke test
         run: |
@@ -112,7 +112,7 @@ jobs:
       - name: Full Python test suite
         run: python -m pytest -ra
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         run: |
           python -m sql_agent.evaluation --guardrails-only
@@ -138,7 +138,7 @@ jobs:
         shell: pwsh
         run: '& ".\.venv\Scripts\python.exe" -m pytest -ra'
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         shell: pwsh
         run: '& ".\.venv\Scripts\python.exe" -m sql_agent.evaluation --guardrails-only'

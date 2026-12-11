@@ -100,7 +100,7 @@
 每次代码改动后须按影响范围运行对应验证，只有观察到全部用例真实通过才可宣称通过：
 
 - **Python 单元测试与集成测试**：`python -m pytest -ra`
-- **前端 Node 回归**：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs`
+- **前端 Node 回归**：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs`
 - **SQL 安全回归（22 项）**：`python -m sql_agent.evaluation --guardrails-only --output <隔离临时目录>`（默认会写入 `data/evaluation_reports/`，必须通过 `--output` 重定向至隔离临时目录，且仅在允许执行命令/产生临时文件的验收阶段运行）
 - **浏览器冒烟测试（涉及前端页面/样式/交互修改时）**：
   - `python tests/browser_smoke.py`

@@ -679,9 +679,9 @@ export class WorkspaceApp {
     }
   }
 
-  async refreshSidebarLists() {
+  async refreshSidebarLists(fetchers = null) {
     try {
-      const res = await this.sidebarStore.refresh();
+      const res = await this.sidebarStore.refresh(fetchers);
       if (res?.stale) return true;
       if (this.active?.session_id) {
         const latest = this.sidebarStore.sessions.find((s) => s.session_id === this.active.session_id);
@@ -1364,7 +1364,7 @@ export class WorkspaceApp {
         },
         });
       } catch (streamError) {
-        if (!streamError.prematureEof || !run.id) throw streamError;
+        if (!streamError.prematureEof) throw streamError;
         pending.setStage('连接中断，正在核对保存结果');
         const receipt = await recoverStreamRun(run.id);
         if (receipt.status === 'completed') {
@@ -1372,7 +1372,8 @@ export class WorkspaceApp {
           try {
             detail = await request(
               '/api/conversations/' + encodeURIComponent(receipt.session_id) +
-              '?before_id=' + (Number(receipt.turn_id) + 1)
+              '?before_id=' + (Number(receipt.turn_id) + 1),
+              {signal: AbortSignal.timeout(10000)}
             );
           } catch (_) {
             const unknown = new Error('后台已报告回答保存成功，但暂时无法读取会话。请先检查左侧会话列表，不要重复提交。');
@@ -1526,7 +1527,12 @@ export class WorkspaceApp {
           : '分析失败：' + String(error.message || '').replace(/[。.]\s*$/, '');
       this.setQueryMessage(outcomeUnknown ? detail : detail + '。输入已保留，可重试。');
       if (error.prematureEof || outcomeUnknown) {
-        await this.refreshSidebarLists();
+        if (this.active?.session_id) this.serverSyncNeeded = true;
+        const signal = AbortSignal.timeout(10000);
+        await this.refreshSidebarLists({
+          fetchSessions: () => request('/api/conversations', {signal}),
+          fetchGroups: () => request('/api/conversation-groups', {signal}),
+        });
       }
       if (pinnedOnError) this.scrollBottom(true);
     } finally {
