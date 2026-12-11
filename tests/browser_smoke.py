@@ -855,6 +855,39 @@ def run():
                 page.evaluate('window.__restoreFetch?.()')
                 assert any(item['title'] == '断连恢复测试' for item in store.sessions())
 
+                # An expired/missing receipt must not restore the draft as if it were safe to retry.
+                page.locator('#new-session').click()
+                page.evaluate("""() => {
+                    const original = window.fetch.bind(window);
+                    window.__restoreFetch = () => { window.fetch = original; };
+                    window.fetch = async (input, init) => {
+                        const url = typeof input === 'string' ? input : input?.url;
+                        if (url === '/api/query/stream') {
+                            const response = await original(input, init);
+                            const body = await response.text();
+                            const started = body.split('\\n\\n').find(frame => frame.startsWith('data:'));
+                            if (!started) throw new Error('Missing SSE started frame');
+                            return new Response(started + '\\n\\n', {
+                                status: 200, headers: {'Content-Type': 'text/event-stream'}
+                            });
+                        }
+                        if (typeof url === 'string' && url.endsWith('/result')) {
+                            return new Response(JSON.stringify({detail: 'receipt unavailable'}), {
+                                status: 404, headers: {'Content-Type': 'application/json'}
+                            });
+                        }
+                        return original(input, init);
+                    };
+                }""")
+                page.locator('#question').fill('断连状态未知')
+                page.locator('#send').click()
+                expect(page.locator('.chat-turn:not(.pending-turn)')).to_have_count(0)
+                expect(page.locator('.pending-turn')).to_have_count(0)
+                expect(page.locator('#question')).to_have_value('')
+                expect(page.locator('#query-message')).to_contain_text('不要重复提交')
+                page.evaluate('window.__restoreFetch?.()')
+                assert any(item['title'] == '断连状态未知' for item in store.sessions())
+
                 assert not errors, errors
                 browser.close()
             print('DataLens 2.0 browser smoke passed across all breakpoints, Route P1 SQLite persistence, and 6 exports')

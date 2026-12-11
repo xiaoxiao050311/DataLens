@@ -1368,13 +1368,22 @@ export class WorkspaceApp {
         pending.setStage('连接中断，正在核对保存结果');
         const receipt = await recoverStreamRun(run.id);
         if (receipt.status === 'completed') {
-          const detail = await request(
-            '/api/conversations/' + encodeURIComponent(receipt.session_id) +
-            '?before_id=' + (Number(receipt.turn_id) + 1)
-          );
+          let detail;
+          try {
+            detail = await request(
+              '/api/conversations/' + encodeURIComponent(receipt.session_id) +
+              '?before_id=' + (Number(receipt.turn_id) + 1)
+            );
+          } catch (_) {
+            const unknown = new Error('后台已报告回答保存成功，但暂时无法读取会话。请先检查左侧会话列表，不要重复提交。');
+            unknown.outcomeUnknown = true;
+            throw unknown;
+          }
           const savedTurn = detail.turns?.find((turn) => Number(turn.id) === Number(receipt.turn_id));
           if (!savedTurn) {
-            throw new Error('分析已保存，但暂时无法读取结果。请从左侧会话列表重新打开该会话。');
+            const unknown = new Error('后台已报告回答保存成功，但暂时无法读取该问答。请先检查左侧会话列表，不要重复提交。');
+            unknown.outcomeUnknown = true;
+            throw unknown;
           }
           result = {...savedTurn, session_id: receipt.session_id};
         } else if (receipt.status === 'failed') {
@@ -1384,7 +1393,9 @@ export class WorkspaceApp {
           stopped.stopped = true;
           throw stopped;
         } else {
-          throw new Error('无法确认后台分析结果，请从会话列表检查是否已保存，避免重复提交。');
+          const unknown = new Error('无法确认后台分析结果。请先检查左侧会话列表，不要重复提交。');
+          unknown.outcomeUnknown = true;
+          throw unknown;
         }
       }
 
@@ -1505,13 +1516,16 @@ export class WorkspaceApp {
 
       pending.group.remove();
       this.byId('chat-empty').hidden = this.turns.length > 0;
-      input.value = question;
+      const outcomeUnknown = error.outcomeUnknown === true;
+      input.value = outcomeUnknown ? '' : question;
       this.resizeComposer();
       const detail = error.stopped
         ? '已停止生成，未保存不完整的问答'
-        : '分析失败：' + String(error.message || '').replace(/[。.]\s*$/, '');
-      this.setQueryMessage(detail + '。输入已保留，可重试。');
-      if (error.prematureEof) {
+        : outcomeUnknown
+          ? error.message
+          : '分析失败：' + String(error.message || '').replace(/[。.]\s*$/, '');
+      this.setQueryMessage(outcomeUnknown ? detail : detail + '。输入已保留，可重试。');
+      if (error.prematureEof || outcomeUnknown) {
         await this.refreshSidebarLists();
       }
       if (pinnedOnError) this.scrollBottom(true);

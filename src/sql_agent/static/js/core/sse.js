@@ -8,8 +8,14 @@ export async function recoverStreamRun(runId, intervalMs = 500) {
   if (!runId) return {status: 'unknown'};
   const endpoint = '/api/query/stream/' + encodeURIComponent(runId) + '/result';
   while (true) {
-    const result = await jsonRequest(endpoint, 'GET');
-    if (result.status !== 'running') return result;
+    try {
+      const result = await jsonRequest(endpoint, 'GET');
+      if (result.status !== 'running') return result;
+    } catch (error) {
+      if (error?.status === 404) return {status: 'unknown'};
+      // A transient local-server/network error must not release the composer
+      // while the original run may still be saving its answer.
+    }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
 }
