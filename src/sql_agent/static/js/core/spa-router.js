@@ -8,7 +8,9 @@ const stamp = (state, index) => ({ ...(state && typeof state === 'object' ? stat
 export function createSpaRouter({ win = window, prepare, canLeave = () => true, canEnter = () => true, afterNavigate = () => {}, onError = () => {} }) {
   let current = parseAppRoute(win.location.href, win.location.href);
   if (!current || typeof prepare !== 'function') throw new Error('Invalid SPA router configuration');
-  let index = 0, pending = null, guard = null, restoring = false, destroyed = false;
+  const savedIndex = win.history.state?.[HISTORY_KEY];
+  let index = Number.isSafeInteger(savedIndex) && savedIndex >= 0 ? savedIndex : 0;
+  let pending = null, guard = null, restoring = false, destroyed = false;
   win.history.replaceState(stamp(win.history.state, index), '', current.href);
 
   function restorePop(targetIndex) {

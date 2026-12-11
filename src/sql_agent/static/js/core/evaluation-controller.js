@@ -31,6 +31,7 @@ export function createEvaluationController(env = {}) {
     sourceId: null,
     datasets: [],
     dataset: null,
+    datasetMutation: null,
     caseSelections: new Map(),
     preview: null,
     editingCaseId: null,
@@ -85,6 +86,25 @@ export function createEvaluationController(env = {}) {
   };
 
   const active = () => state.activeRun && ['running', 'cancelling'].includes(state.activeRun.status);
+
+  function beginDatasetMutation(datasetId) {
+    if (state.datasetMutation) return null;
+    const token = {
+      datasetId: datasetId || null,
+      sourceId: state.sourceId,
+      generation: state.datasetGeneration,
+    };
+    state.datasetMutation = token;
+    updateConfig();
+    return token;
+  }
+
+  function finishDatasetMutation(token) {
+    if (state.datasetMutation !== token) return;
+    state.datasetMutation = null;
+    updateConfig();
+  }
+
   const key = (provider, model) => JSON.stringify([provider, model]);
   const pickedCases = () =>
     state.cases
@@ -286,7 +306,10 @@ export function createEvaluationController(env = {}) {
     const selected = state.cases.filter((c) => state.custom.has(c.id));
     const pending = selected.some((c) => c.needs_confirmation || (c.reference_sql && !c.expected_result));
     const stale = !state.dataset || state.dataset.stale || !state.dataset.source_available || state.dataset.source_archived;
-    const locked = Boolean(active() || state.busy || (workbench && (!state.initialized || state.datasetLoading)));
+    const locked = Boolean(
+      active() || state.busy || state.datasetMutation ||
+      (workbench && (!state.initialized || state.datasetLoading))
+    );
     const sourceMismatch = workbench && state.dataset && state.dataset.source_id !== state.sourceId;
     onBusyChange?.(locked);
 
@@ -306,6 +329,9 @@ export function createEvaluationController(env = {}) {
     $('eval-dataset-duplicate').disabled =
       locked || !state.dataset || !state.dataset.source_available || state.dataset.source_archived;
     $('eval-dataset-delete').disabled = locked || !state.dataset || state.datasetDeleting;
+    $('eval-dataset-save').disabled = Boolean(state.datasetMutation);
+    $('eval-case-confirm').disabled = Boolean(state.datasetMutation) || !state.preview;
+    $('eval-case-save-unscored').disabled = Boolean(state.datasetMutation);
     $('eval-case-add').disabled = locked || sourceMismatch || stale;
     $('eval-case-select-all').disabled = locked || stale || !state.cases.length;
 
@@ -444,6 +470,12 @@ export function createEvaluationController(env = {}) {
 
   async function switchSource(id) {
     if (!state.sources.some((source) => source.id === id)) return;
+    if (state.datasetMutation) {
+      renderSourceSwitcher();
+      closeSourceMenu();
+      notice('测试集正在保存，请稍候再切换数据源。');
+      return;
+    }
     if (state.sourceId === id) return;
     const previous = state.sourceId;
     state.sourceId = id;
@@ -573,6 +605,11 @@ export function createEvaluationController(env = {}) {
   }
 
   async function loadDataset(id) {
+    if (state.datasetMutation && id !== state.datasetMutation.datasetId) {
+      renderDatasetSelector();
+      updateConfig();
+      return;
+    }
     const generation = ++state.datasetGeneration;
     if (!id) {
       state.datasetLoading = false;
@@ -649,9 +686,12 @@ export function createEvaluationController(env = {}) {
     $(dialogId).showModal();
   }
 
-  function closeDialogAndRestoreFocus(dialogId) {
+  function closeDialogAndRestoreFocus(dialogId, allowPendingMutation = false) {
     const dialog = $(dialogId);
+    const mutationDialog = dialogId === 'eval-dataset-dialog' || dialogId === 'eval-case-dialog';
+    if (state.datasetMutation && mutationDialog && !allowPendingMutation) return false;
     if (dialog?.open) dialog.close();
+    return true;
   }
 
   function bindDialogFocusRestore(dialogId) {
@@ -668,8 +708,11 @@ export function createEvaluationController(env = {}) {
         }
       }
     });
+    dialog.addEventListener('cancel', (event) => {
+      if (state.datasetMutation) event.preventDefault();
+    });
     dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) dialog.close();
+      if (event.target === dialog && !state.datasetMutation) dialog.close();
     });
   }
 
@@ -695,33 +738,42 @@ export function createEvaluationController(env = {}) {
     const name = $('eval-dataset-name').value.trim();
     const description = $('eval-dataset-description').value.trim();
     if (!name) return dialogError('dataset', '请填写测试集名称。');
-    $('eval-dataset-save').disabled = true;
+    const editingId = state.editingDatasetId;
+    const sourceId = state.sourceId;
+    const token = beginDatasetMutation(editingId);
+    if (!token) return notice('另一个测试集操作正在保存，请稍候。');
     try {
       let id;
-      if (state.editingDatasetId) {
-        id = state.editingDatasetId;
+      if (editingId) {
+        id = editingId;
         await api('/api/evaluation/datasets/' + encodeURIComponent(id), { name, description }, 'PUT');
       } else {
-        const source_id = state.sourceId;
-        if (!source_id) return dialogError('dataset', '请先选择数据源。');
-        const data = await api('/api/evaluation/datasets', { source_id, name, description });
+        if (!sourceId) return dialogError('dataset', '请先选择数据源。');
+        const data = await api('/api/evaluation/datasets', { source_id: sourceId, name, description });
         id = data.dataset.id;
       }
-      closeDialogAndRestoreFocus('eval-dataset-dialog');
+      if (state.datasetMutation !== token || state.sourceId !== sourceId) return;
+      token.datasetId = id;
+      closeDialogAndRestoreFocus('eval-dataset-dialog', true);
       state.editingDatasetId = null;
       await loadDatasetCatalog(id);
       notice('');
     } catch (error) {
       dialogError('dataset', error.message);
     } finally {
-      $('eval-dataset-save').disabled = false;
+      finishDatasetMutation(token);
     }
   }
 
   async function duplicateDataset() {
-    if (!state.dataset) return;
+    const target = state.dataset;
+    if (!target) return;
+    const token = beginDatasetMutation(target.id);
+    if (!token) return notice('另一个测试集操作正在保存，请稍候。');
     try {
-      const data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/duplicate', {});
+      const data = await api('/api/evaluation/datasets/' + encodeURIComponent(target.id) + '/duplicate', {});
+      if (state.datasetMutation !== token || state.sourceId !== token.sourceId) return;
+      token.datasetId = data.dataset.id;
       await loadDatasetCatalog(data.dataset.id);
       notice(
         data.dataset.needs_confirmation_count
@@ -731,6 +783,8 @@ export function createEvaluationController(env = {}) {
       );
     } catch (error) {
       notice(error.message);
+    } finally {
+      finishDatasetMutation(token);
     }
   }
 
@@ -974,7 +1028,11 @@ export function createEvaluationController(env = {}) {
   }
 
   async function confirmCase() {
-    if (!state.preview || !state.dataset) return;
+    const target = state.dataset;
+    if (!state.preview || !target) return;
+    const datasetId = target.id;
+    const token = beginDatasetMutation(datasetId);
+    if (!token) return notice('另一个测试集操作正在保存，请稍候。');
     const body = {
       preview_id: state.preview.preview_id,
       confirmed: true,
@@ -984,26 +1042,29 @@ export function createEvaluationController(env = {}) {
       tolerance: Number($('eval-case-tolerance').value),
     };
     if (state.editingCaseId) body.case_id = state.editingCaseId;
-    $('eval-case-confirm').disabled = true;
     try {
       const data = await api(
-        '/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases/confirm',
+        '/api/evaluation/datasets/' + encodeURIComponent(datasetId) + '/cases/confirm',
         body
       );
+      if (state.datasetMutation !== token || state.sourceId !== token.sourceId) return;
       const id = data.case.id;
-      closeDialogAndRestoreFocus('eval-case-dialog');
-      await loadDatasetCatalog(state.dataset.id);
+      closeDialogAndRestoreFocus('eval-case-dialog', true);
+      await loadDatasetCatalog(datasetId);
       state.custom.add(id);
       renderCases();
       dialogError('case', '');
     } catch (error) {
-      $('eval-case-confirm').disabled = false;
       dialogError('case', error.message);
+    } finally {
+      finishDatasetMutation(token);
     }
   }
 
   async function saveUnscoredCase() {
-    if (!state.dataset) return;
+    const target = state.dataset;
+    if (!target) return;
+    const datasetId = target.id;
     const question = $('eval-case-question').value.trim();
     const category = $('eval-case-category').value.trim() || '自定义';
     if (!question) return dialogError('case', '请填写用户问题。');
@@ -1011,31 +1072,33 @@ export function createEvaluationController(env = {}) {
     if (existing?.reference_sql) {
       return dialogError('case', '已确认参考基准的题目不能直接改为探索题，请新建探索题。');
     }
-    $('eval-case-save-unscored').disabled = true;
+    const token = beginDatasetMutation(datasetId);
+    if (!token) return notice('另一个测试集操作正在保存，请稍候。');
     try {
       let data;
       if (state.editingCaseId) {
         data = await api(
-          '/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases/' + encodeURIComponent(state.editingCaseId),
+          '/api/evaluation/datasets/' + encodeURIComponent(datasetId) + '/cases/' + encodeURIComponent(state.editingCaseId),
           { question, category, answer_format: 'none' },
           'PUT'
         );
       } else {
-        data = await api('/api/evaluation/datasets/' + encodeURIComponent(state.dataset.id) + '/cases', {
+        data = await api('/api/evaluation/datasets/' + encodeURIComponent(datasetId) + '/cases', {
           question,
           category,
         });
       }
+      if (state.datasetMutation !== token || state.sourceId !== token.sourceId) return;
       const id = data.case.id;
-      closeDialogAndRestoreFocus('eval-case-dialog');
-      await loadDatasetCatalog(state.dataset.id);
+      closeDialogAndRestoreFocus('eval-case-dialog', true);
+      await loadDatasetCatalog(datasetId);
       state.custom.add(id);
       renderCases();
       dialogError('case', '');
     } catch (error) {
       dialogError('case', error.message);
     } finally {
-      $('eval-case-save-unscored').disabled = false;
+      finishDatasetMutation(token);
     }
   }
 
