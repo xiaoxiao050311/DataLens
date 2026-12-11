@@ -96,7 +96,7 @@ flowchart LR
 ### 安装
 
 ~~~bash
-git clone https://github.com/xiaoxiao050311/SQL-Analyst-Agent.git DataLens
+git clone https://github.com/xiaoxiao050311/DataLens.git
 cd DataLens
 ~~~
 
@@ -209,7 +209,7 @@ python tests/sources_browser_smoke.py
 python -m pip wheel . --no-deps --wheel-dir dist
 ~~~
 
-[GitHub Actions](https://github.com/xiaoxiao050311/SQL-Analyst-Agent/actions) 执行 Python、Node、四个浏览器场景、22 项 SQL 安全回归、Windows 启动及 Wheel 资源检查。测试使用隔离数据库、公开或合成测试数据和 Stub 模型，不需要真实模型凭据。真实模型准确率、延迟及成本取决于模型与数据集配置。
+[GitHub Actions](https://github.com/xiaoxiao050311/DataLens/actions) 执行 Python、Node、四个浏览器场景、22 项 SQL 安全回归、Windows 启动及 Wheel 资源检查。测试使用隔离数据库、公开或合成测试数据和 Stub 模型，不需要真实模型凭据。真实模型准确率、延迟及成本取决于模型与数据集配置。
 
 ## 项目结构
 

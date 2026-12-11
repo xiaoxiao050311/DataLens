@@ -1,6 +1,6 @@
 # AGENTS.md — DataLens 维护规范
 
-DataLens（仓库 SQL-Analyst-Agent，Python 包 `sql-analyst-agent`）是本地 AI 数据分析工作台。以实际源码、测试、[架构说明](docs/架构说明.md) 与 [设计规范](DESIGN.md) 为事实基线。
+DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `sql-analyst-agent`）是本地 AI 数据分析工作台。以实际源码、测试、[架构说明](docs/架构说明.md) 与 [设计规范](DESIGN.md) 为事实基线。
 
 ## 范围与执行
 
