@@ -6,7 +6,7 @@ import { readSidebarPreference, writeSidebarPreference, readSidebarWidth, writeS
 import { bindSidebarResize } from './sidebar-resize.js?v=1';
 import { SidebarView } from '@components/sidebar';
 import { showFeedback } from '../components/feedback.js?v=2.0.2';
-import { WorkspaceApp } from '../pages/workspace.js?v=2.0.23';
+import { WorkspaceApp } from '../pages/workspace.js?v=2.0.24';
 import { prepareSecondaryController } from './spa-secondary.js?v=2.0.26';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
 import { createSpaOutlet } from './spa-outlet.js?v=2.0.2';

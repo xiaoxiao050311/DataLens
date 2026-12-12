@@ -293,7 +293,7 @@ export class WorkspaceApp {
   setQueryMessage(text) {
     const el = this.byId('query-message');
     if (!el) return;
-    showFeedback(el,text,'error',{transient:true});
+    showFeedback(el,text,'error');
   }
 
   rememberSession() {
