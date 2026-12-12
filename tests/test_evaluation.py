@@ -247,7 +247,7 @@ class EvaluationTests(unittest.TestCase):
             {"model": "test/model", "summary": summary, "cases": [outcome]}
         ]}, report_dir)
         markdown = (report_dir / "latest.md").read_text(encoding="utf-8")
-        assert "| explore | free | unscored | 失败 |" in markdown
+        assert "| explore | free | 仅统计执行 | 失败 |" in markdown
 
     def test_unscored_refusal_is_not_misrepresented_as_reference_accuracy(self):
         case = {"id": "explore", "category": "free", "question": "不确定的问题", "answer_format": "none"}
@@ -271,7 +271,8 @@ class EvaluationTests(unittest.TestCase):
         scored = asyncio.run(evaluate_model("local/model", [self.case], self.db, runner))
         self.assertEqual(summarize(scored["cases"])["overall"]["passed"], 1)
         self.assertEqual(summarize(scored["cases"])["refusal_accuracy"]["total"], 0)
-        report = {"mode": "live", "dataset": "user-metrics", "models": [scored], "safety": []}
+        report = {"mode": "live", "dataset": "user-metrics", "status": "completed",
+                  "total": 1, "models": [scored], "safety": []}
         write_report(report, self.root / "reports")
         saved = json.loads((self.root / "reports" / "latest.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["models"][0]["model"], "local/model")
