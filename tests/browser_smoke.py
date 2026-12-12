@@ -687,7 +687,7 @@ def run():
                 expect(configured.locator('.configured-model-group-title')).to_have_text(['Anthropic','OpenAI','Google','DeepSeek','智谱','Meta','百度','阶跃星辰','商汤','其他'])
                 expect(configured.locator('section[aria-label="OpenAI"] .configured-model-name')).to_have_text(['auto/gpt-5','auto/gpt-5-mini'])
                 expect(configured.locator('section[aria-label="DeepSeek"] .configured-model-name')).to_have_text(['auto/deepseek-v4.1-flash','raccoon/sn-deepseek-v4-1-flash-1017'])
-                expect(configured.locator('section[aria-label="智谱"] .configured-model-name')).to_have_text(['webai2api/GLM-5.3','raccoon/sn-GLM-5.3', 'vercel/meta/muse-ember-1.1', 'raccoon/sn-muse-ember', 'meta/llama-3.3-70b'])
+                expect(configured.locator('section[aria-label="智谱"] .configured-model-name')).to_have_text(['webai2api/GLM-5.3','raccoon/sn-GLM-5.3'])
                 expect(configured.locator('section[aria-label="Meta"] .configured-model-name')).to_have_text(['vercel/meta/muse-ember-1.1','raccoon/sn-muse-ember','meta/llama-3.3-70b'])
                 expect(configured.locator('section[aria-label="百度"] .configured-model-name')).to_have_text(['kilo/baidu/ernie-5.5-flash-preview:free'])
                 expect(configured.locator('section[aria-label="阶跃星辰"] .configured-model-name')).to_have_text(['nvidia/stepfun-ai/step-5-preview'])
@@ -798,8 +798,21 @@ def run():
                 page.get_by_role('button', name='保存供应商', exact=True).click()
                 expect(page.locator('#provider-create-dialog')).not_to_be_visible()
                 expect(page.locator('#save-model-settings')).to_have_attribute('aria-busy','false')
-                expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
+                expect(page.locator('#model-settings-feedback .dl-feedback-text')).to_have_text('供应商已保存')
                 saved_notice = page.locator('#model-settings-feedback')
+                # Shared toast formatting preserves inner punctuation, strips only the ending.
+                assert page.evaluate("""async () => {
+                    const {showFeedback}=await import('/static/js/components/feedback.js?v=2.0.2');
+                    const node=document.createElement('div');
+                    showFeedback(node,'新增 1 个，移除 0 个模型，尚未保存。','info');
+                    const info=node.querySelector('.dl-feedback-text').textContent;
+                    showFeedback(node,'操作失败！？  ','error',{transient:true});
+                    const error=node.querySelector('.dl-feedback-text').textContent;
+                    showFeedback(node,'需要重试。','error');
+                    const inline=node.querySelector('.dl-feedback-text').textContent;
+                    showFeedback(node,'');
+                    return info==='新增 1 个，移除 0 个模型，尚未保存' && error==='操作失败' && inline==='需要重试。';
+                }""")
                 expect(saved_notice).to_have_class(re.compile(r'\bdl-toast\b'))
                 expect(saved_notice).to_have_css('position','fixed')
                 expect(saved_notice.locator('.dl-feedback-close')).to_have_count(0)
@@ -837,7 +850,7 @@ def run():
                 page.locator('#apply-batch').click()
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
                 page.get_by_role('button', name='保存供应商', exact=True).click()
-                expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
+                expect(page.locator('#model-settings-feedback .dl-feedback-text')).to_have_text('供应商已保存')
                 page.locator('#toggle-batch-models').click()
                 page.locator('#batch-model-input').fill('discard-this')
                 page.locator('#cancel-batch').click()

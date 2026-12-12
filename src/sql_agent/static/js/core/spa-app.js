@@ -5,13 +5,13 @@ import { SidebarStore } from '@core/sidebar-store';
 import { readSidebarPreference, writeSidebarPreference, readSidebarWidth, writeSidebarWidth } from '@core/layout-state';
 import { bindSidebarResize } from './sidebar-resize.js?v=1';
 import { SidebarView } from '@components/sidebar';
-import { showFeedback } from '../components/feedback.js?v=2.0.1';
-import { WorkspaceApp } from '../pages/workspace.js?v=2.0.21';
-import { prepareSecondaryController } from './spa-secondary.js?v=2.0.22';
+import { showFeedback } from '../components/feedback.js?v=2.0.2';
+import { WorkspaceApp } from '../pages/workspace.js?v=2.0.22';
+import { prepareSecondaryController } from './spa-secondary.js?v=2.0.23';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
 import { createSpaOutlet } from './spa-outlet.js?v=2.0.2';
 import { parseAppRoute, getInternalNavigation } from './spa-route.js?v=2.0.1';
-import { createSettingsModal } from './settings-modal.js?v=16';
+import { createSettingsModal } from './settings-modal.js?v=17';
 
 const initial = parseAppRoute(location.href, location.href);
 const shell = document.getElementById('app-shell');

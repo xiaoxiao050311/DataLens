@@ -13,7 +13,7 @@ export function showFeedback(node,text,tone='info',{
   node.classList.toggle('dl-toast',Boolean(text)&&floating);
   if(!text)return;
   node.classList.add('is-'+tone,'dl-feedback');
-  const content=node.ownerDocument.createElement('span');content.className='dl-feedback-text';content.textContent=text;node.append(content);
+  const content=node.ownerDocument.createElement('span');content.className='dl-feedback-text';content.textContent=floating ? String(text).trimEnd().replace(/[。！？；，、：…!?;,. :]+$/u,'') : text;node.append(content);
   const dismiss=()=>{clearTimeout(timers.get(node));timers.delete(node);node.hidden=true;node.replaceChildren();onDismiss?.();};
   if(dismissible){
     const close=node.ownerDocument.createElement('button');close.type='button';close.className='dl-feedback-close';close.setAttribute('aria-label','关闭提示');close.textContent='×';
