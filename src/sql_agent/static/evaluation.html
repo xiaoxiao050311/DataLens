@@ -223,55 +223,43 @@
                 </div>
               </div>
 
-              <div class="config-column">
+              <div class="config-column eval-data-column">
                 <div class="field-head">
                   <h3>测试数据</h3>
                   <a href="/sources" class="inline-link">管理数据源 ↗</a>
                 </div>
-
-                <div class="eval-source-switcher">
-                  <span class="form-label">当前数据源</span>
-                  <button id="eval-source-switch" class="source-switch-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="eval-source-menu">选择数据源</button>
-                  <div id="eval-source-menu" class="source-switch-menu" hidden></div>
-                </div>
-
-                <div class="dataset-manager">
-                  <div class="dataset-select-row">
-                    <label class="sr-only" for="eval-dataset-select">选择自定义测试集</label>
-                    <select id="eval-dataset-select" class="form-select"><option value="">选择自定义测试集</option></select>
-                    <div class="dataset-icon-actions">
-                      <button id="eval-dataset-create" class="icon-btn" type="button" title="新建测试集" aria-label="新建测试集">
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-plus"></use></svg>
-                      </button>
-                      <button id="eval-dataset-rename" class="icon-btn" type="button" title="编辑测试集" aria-label="编辑测试集" disabled>
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-edit"></use></svg>
-                      </button>
-                      <button id="eval-dataset-duplicate" class="icon-btn" type="button" title="复制测试集" aria-label="复制测试集" disabled>
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-copy"></use></svg>
-                      </button>
-                      <button id="eval-dataset-delete" class="icon-btn is-danger-icon" type="button" title="删除测试集" aria-label="删除测试集" disabled>
-                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-trash"></use></svg>
-                      </button>
+                <div class="eval-data-select-grid">
+                  <div class="form-field">
+                    <label class="form-label" for="eval-source-switch">数据源</label>
+                    <div class="eval-source-switcher">
+                      <button id="eval-source-switch" class="source-switch-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="eval-source-menu">选择数据源</button>
+                      <div id="eval-source-menu" class="source-switch-menu" hidden></div>
                     </div>
                   </div>
-
-                  <div id="eval-dataset-meta" class="dataset-meta" hidden></div>
-
-                  <div class="case-toolbar">
-                    <div class="case-toolbar-left">
-                      <span id="eval-case-count" class="count-chip">0 / 0 题</span>
-                      <label class="sr-only" for="eval-category">筛选题目类别</label>
-                      <select id="eval-category" class="form-select compact-select"><option value="all">全部分类</option></select>
-                    </div>
-                    <div class="case-toolbar-actions">
-                      <button id="eval-case-add" class="btn-secondary compact-btn" type="button" disabled>＋ 添加题目</button>
-                      <button id="eval-case-select-all" class="btn-secondary compact-btn" type="button" disabled>全选</button>
-                    </div>
+                  <div class="form-field">
+                    <label class="form-label" for="eval-dataset-select">测试集</label>
+                    <select id="eval-dataset-select" class="form-select"><option value="">选择测试集</option></select>
                   </div>
-
-                  <div id="eval-case-list" class="case-list"></div>
-                  <p id="eval-dataset-empty" class="form-hint">先导入数据源，再创建自定义测试集。</p>
                 </div>
+                <div id="eval-dataset-meta" class="dataset-meta" hidden></div>
+                <div class="eval-selection-heading">
+                  <div class="field-head-title">
+                    <h4>选择题目</h4>
+                    <span id="eval-case-count" class="count-chip">0 / 0 题</span>
+                  </div>
+                  <button id="eval-manage-questions" class="inline-link eval-manage-link" type="button" disabled>管理题目 ↗</button>
+                </div>
+                <div class="case-toolbar">
+                  <div class="case-toolbar-left">
+                    <label class="sr-only" for="eval-category">筛选题目类别</label>
+                    <select id="eval-category" class="form-select compact-select"><option value="all">全部分类</option></select>
+                  </div>
+                  <div class="case-toolbar-actions">
+                    <button id="eval-case-select-all" class="btn-secondary compact-btn" type="button" disabled>全选</button>
+                  </div>
+                </div>
+                <div id="eval-case-list-slot"><div id="eval-case-list" class="case-list"></div></div>
+                <p id="eval-dataset-empty" class="form-hint">选择测试集以加载题目。</p>
               </div>
             </div>
 
@@ -501,6 +489,46 @@
       </button>
     </div>
     <div id="eval-create-body" class="eval-create-body"></div>
+  </dialog>
+
+  <dialog id="eval-manage-dialog" class="datalens-dialog eval-manage-dialog" aria-labelledby="eval-manage-title">
+    <div class="dialog-head">
+      <div class="dialog-head-text">
+        <h2 id="eval-manage-title" class="datalens-dialog-title">管理题目</h2>
+        <p class="form-hint">维护当前测试集中的题目与评分基准。</p>
+      </div>
+      <button id="eval-manage-close" class="icon-btn" type="button" data-close="eval-manage-dialog" aria-label="关闭管理题目">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-close"></use></svg>
+      </button>
+    </div>
+    <div class="dialog-body eval-manage-body">
+      <div class="eval-manage-overview">
+        <div>
+          <h3 id="eval-manage-dataset-name"></h3>
+          <p id="eval-manage-source-name" class="form-hint"></p>
+        </div>
+        <span id="eval-manage-case-summary" class="form-hint"></span>
+      </div>
+      <div class="eval-manage-toolbar">
+        <div class="eval-manage-filters">
+          <label class="sr-only" for="eval-manage-category">筛选题目分类</label>
+          <select id="eval-manage-category" class="form-select compact-select"><option value="all">全部分类</option></select>
+          <label class="sr-only" for="eval-manage-status">筛选基准状态</label>
+          <select id="eval-manage-status" class="form-select compact-select">
+            <option value="all">全部状态</option>
+            <option value="confirmed">已确认</option>
+            <option value="exploratory">探索题</option>
+            <option value="pending">待确认</option>
+          </select>
+        </div>
+        <button id="eval-case-add" class="btn-primary compact-btn" type="button" disabled>＋ 添加题目</button>
+      </div>
+      <div id="eval-manage-case-slot" class="eval-manage-case-slot"></div>
+      <p id="eval-manage-empty" class="form-hint" role="status" hidden>暂无测试题目。</p>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn-secondary" type="button" data-close="eval-manage-dialog">关闭</button>
+    </div>
   </dialog>
 
   <!-- Dataset Modal -->

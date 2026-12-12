@@ -1480,3 +1480,88 @@
     #eval-dataset-error.dl-toast { inset:auto auto 12px 50%; }
   }
 }
+
+/* Evaluation setup: separate resource selection from dataset maintenance. */
+@layer pages {
+  .eval-create-body #eval-config-panel > .config-grid {
+    grid-template-columns:minmax(260px,.76fr) minmax(0,1.24fr);
+    gap:28px;
+  }
+  .eval-create-body #eval-config-panel .eval-data-column { gap:14px; }
+  .eval-data-select-grid {
+    display:grid;
+    grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);
+    gap:12px;
+    align-items:end;
+  }
+  .eval-data-select-grid .form-field { min-width:0; margin:0; }
+  .eval-data-select-grid .eval-source-switcher { display:block; }
+  .eval-data-select-grid .source-switch-button { width:100%; text-align:left; }
+  .eval-data-select-grid .form-select { width:100%; }
+  .eval-selection-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .eval-selection-heading h4 { margin:0; font-size:14px; font-weight:600; color:var(--ink-primary); }
+  .eval-selection-heading .field-head-title { gap:8px; }
+  .eval-manage-link { flex:none; }
+  #eval-config-panel .case-option-actions { display:none; }
+  #eval-config-panel .case-option { grid-template-columns:auto minmax(0,1fr) auto; }
+  #eval-config-panel .case-list { max-height:min(320px,38dvh); }
+  .eval-dataset-row-actions { display:flex; align-items:center; justify-content:flex-end; gap:10px; white-space:nowrap; }
+  .eval-dataset-row-actions .text-button { padding:4px 2px; }
+  .eval-dataset-row-actions .text-button.danger { color:var(--status-danger-fg); }
+  .eval-dataset-table { min-width:820px; }
+  .eval-manage-dialog.datalens-dialog {
+    width:min(960px,calc(100vw - 48px));
+    height:min(740px,calc(100dvh - 48px));
+    max-width:none; max-height:calc(100dvh - 48px);
+    margin:auto; overflow:hidden; border-radius:var(--radius-xl);
+  }
+  .eval-manage-dialog::backdrop { background:rgba(24,24,27,.30); }
+  .eval-manage-dialog[open] { display:flex; flex-direction:column; }
+  .eval-manage-dialog > .dialog-head,
+  .eval-manage-dialog > .dialog-foot { flex:none; }
+  .eval-manage-body { display:flex; flex:1; min-height:0; flex-direction:column; gap:16px; }
+  .eval-manage-overview { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+  .eval-manage-overview h3 { margin:0; font-size:17px; font-weight:600; color:var(--ink-primary); overflow-wrap:anywhere; }
+  .eval-manage-overview p { margin:4px 0 0; }
+  #eval-manage-case-summary { text-align:right; white-space:nowrap; }
+  .eval-manage-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .eval-manage-filters { display:flex; align-items:center; gap:8px; min-width:0; }
+  .eval-manage-case-slot { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+  #eval-manage-dialog .case-list {
+    max-height:none; min-height:100%; overflow:visible;
+    padding:0; gap:0; border:0; border-radius:0; background:transparent;
+  }
+  #eval-manage-dialog .case-option {
+    grid-template-columns:minmax(0,1fr) auto auto;
+    gap:16px; padding:13px 8px;
+    border:0; border-bottom:1px solid var(--border-hairline);
+    border-radius:0; background:transparent; font-size:13px;
+  }
+  #eval-manage-dialog .case-option > input[type="checkbox"] { display:none; }
+  #eval-manage-dialog .case-option-actions { display:flex; }
+  #eval-manage-dialog .case-option-main strong { font-size:11px; }
+  #eval-manage-dialog .case-option-main span { white-space:normal; overflow-wrap:anywhere; }
+  #eval-manage-dialog .case-option-meta { min-width:110px; justify-content:flex-start; }
+  #eval-manage-empty { margin:20px 8px; text-align:center; }
+  @media(max-width:900px) {
+    .eval-create-body #eval-config-panel > .config-grid { grid-template-columns:minmax(0,1fr); }
+    .eval-create-body #eval-config-panel .model-list,
+    .eval-create-body #eval-config-panel .case-list { max-height:260px; }
+  }
+  @media(max-width:640px) {
+    .eval-data-select-grid { grid-template-columns:minmax(0,1fr); gap:10px; }
+    .eval-selection-heading { align-items:flex-start; }
+    .eval-manage-dialog.datalens-dialog {
+      width:calc(100vw - 16px); height:calc(100dvh - 16px);
+      max-height:calc(100dvh - 16px); border-radius:var(--radius-lg);
+    }
+    .eval-manage-overview { align-items:flex-start; flex-direction:column; gap:6px; }
+    #eval-manage-case-summary { text-align:left; white-space:normal; }
+    .eval-manage-toolbar { align-items:flex-start; flex-direction:column; }
+    .eval-manage-filters { width:100%; }
+    .eval-manage-filters .form-select { min-width:0; flex:1; }
+    #eval-manage-dialog .case-option { grid-template-columns:minmax(0,1fr); gap:6px; }
+    #eval-manage-dialog .case-option-meta,
+    #eval-manage-dialog .case-option-actions { grid-column:1; }
+  }
+}
