@@ -435,7 +435,7 @@ function setWorking(value, action = null) {
     if (control) control.disabled = state.working;
   }
   syncDiscoveryRequest();
-  byId('add-provider').disabled = !state.initialized;
+  byId('add-provider').disabled = false;
   updateDiscoveryButtons();
   syncDiscoverySelection();
   updateFields();
@@ -891,7 +891,7 @@ async function initializeSettings() {
     edit(ok ? (activeProvider()?.id || getCatalog().providers[0]?.id || null) : null);
   }
   state.initialized = true;
-  byId('add-provider').disabled = !state.initialized;
+  byId('add-provider').disabled = false;
   renderCatalogViews();
   if (!ok && catalogStore.loadError) {
     showEditorMessage('加载模型目录失败：' + catalogStore.loadError, 'error');
