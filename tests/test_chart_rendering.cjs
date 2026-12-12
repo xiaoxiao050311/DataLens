@@ -1484,6 +1484,10 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   await suggest.handlers.click();
   const actionToast = ensure('eval-suggest-confirm-toast');
   assert.equal(actionToast.hidden, false);
+  ensure('eval-case-suggest-cancel').handlers.click();
+  assert.equal(actionToast.hidden, true, 'cancel closes the bottom action toast without starting a request');
+  await suggest.handlers.click();
+  assert.equal(actionToast.hidden, false);
   const firstFlight = ensure('eval-case-suggest-confirm').handlers.click();
   await flush();
   assert.equal(suggestCalls, 1);
