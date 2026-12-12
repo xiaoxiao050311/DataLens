@@ -12,7 +12,8 @@ export function createEvaluationController(env = {}) {
 
   const $ = (id) => doc.getElementById(id);
   const selectionToast = $('eval-selection-toast');
-  if (selectionToast && doc.body) doc.body.append(selectionToast);
+  const toastHost = doc.querySelector('.page-evaluation');
+  if (selectionToast && toastHost) toastHost.append(selectionToast);
 
   const make = (tag, text, cls) => {
     const el = doc.createElement(tag);
@@ -223,7 +224,7 @@ export function createEvaluationController(env = {}) {
       const anchor = $('eval-safety-config');
       anchor.before($('eval-config-panel'));
       $('eval-history-drawer').before($('eval-notice'));
-      doc.body.append($('eval-selection-toast'));
+      doc.querySelector('.page-evaluation')?.append($('eval-selection-toast'));
       env.showFeedback?.($('eval-selection-toast'), '');
     }
     if (view === 'config' && previous !== 'config') {
