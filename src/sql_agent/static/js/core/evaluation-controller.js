@@ -1082,6 +1082,10 @@ export function createEvaluationController(env = {}) {
     state.activeSuggestSeq = mySuggestSeq;
 
     state.suggestPending = true;
+    state.preview = null;
+    $('eval-case-preview-result').hidden = true;
+    $('eval-case-preview-result').replaceChildren();
+    $('eval-case-preview-state').textContent = '正在生成候选 SQL…';
     button.setAttribute('aria-busy', 'true');
     if (label) label.textContent = '生成中…';
     dialogError('case', '');
@@ -1114,6 +1118,7 @@ export function createEvaluationController(env = {}) {
 
   async function previewCase() {
     if (!state.dataset) return dialogError('case', '请先选择自定义测试集。');
+    if (state.suggestPending) return dialogError('case', 'SQL 正在生成，请稍候。');
     if (state.activePreviewSeq) return dialogError('case', '参考结果正在预览，请稍候。');
     const question = $('eval-case-question').value.trim();
     const reference_sql = $('eval-case-sql').value.trim();
@@ -1152,6 +1157,7 @@ export function createEvaluationController(env = {}) {
   async function confirmCase() {
     const target = state.dataset;
     if (!target) return dialogError('case', '请先选择自定义测试集。');
+    if (state.suggestPending) return dialogError('case', 'SQL 正在生成，请稍候。');
     if (!state.preview) return dialogError('case', '请先预览参考结果。');
     if (state.preview.expected_result.columns.length > 5) return dialogError('case', '评分基准必须包含 1–5 列，请调整参考 SQL 后重新预览。');
     if (active() || state.busy || state.datasetMutation) return dialogError('case', '当前评估或数据操作正在处理中，请稍候。');
