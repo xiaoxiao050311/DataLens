@@ -680,12 +680,18 @@ def run():
                 # Configured models use display-only family groups and wrapping chips.
                 expect(page.locator('#provider-count')).to_have_count(0)
                 page.locator('#toggle-batch-models').click()
-                grouped_ids = ['auto/gpt-5', 'webai2api/GLM-5.3', 'anthropic/claude-sonnet-4', 'auto/gpt-5-mini', 'custom-model', 'auto/deepseek-v4.1-flash', 'gemini-3-flash']
+                grouped_ids = ['auto/gpt-5', 'webai2api/GLM-5.3', 'anthropic/claude-sonnet-4', 'auto/gpt-5-mini', 'custom-model', 'auto/deepseek-v4.1-flash', 'gemini-3-flash', 'raccoon/sn-deepseek-v4-1-flash-1017', 'raccoon/sn-sensenova-6-8-flash', 'sensenova-token-plan/sensenova-6.8-flash', 'kilo/baidu/ernie-5.5-flash-preview:free', 'nvidia/stepfun-ai/step-5-preview', 'raccoon/notdeepseek-v4', 'raccoon/sn-deepseek-gpt-5', 'raccoon/sn-GLM-5.3']
                 page.locator('#batch-model-input').fill('\n'.join(grouped_ids))
                 page.locator('#apply-batch').click()
                 configured = page.locator('#configured-model-list')
-                expect(configured.locator('.configured-model-group-title')).to_have_text(['Anthropic','OpenAI','Google','DeepSeek','智谱','其他'])
+                expect(configured.locator('.configured-model-group-title')).to_have_text(['Anthropic','OpenAI','Google','DeepSeek','智谱','百度','阶跃星辰','商汤','其他'])
                 expect(configured.locator('section[aria-label="OpenAI"] .configured-model-name')).to_have_text(['auto/gpt-5','auto/gpt-5-mini'])
+                expect(configured.locator('section[aria-label="DeepSeek"] .configured-model-name')).to_have_text(['auto/deepseek-v4.1-flash','raccoon/sn-deepseek-v4-1-flash-1017'])
+                expect(configured.locator('section[aria-label="智谱"] .configured-model-name')).to_have_text(['webai2api/GLM-5.3','raccoon/sn-GLM-5.3'])
+                expect(configured.locator('section[aria-label="百度"] .configured-model-name')).to_have_text(['kilo/baidu/ernie-5.5-flash-preview:free'])
+                expect(configured.locator('section[aria-label="阶跃星辰"] .configured-model-name')).to_have_text(['nvidia/stepfun-ai/step-5-preview'])
+                expect(configured.locator('section[aria-label="商汤"] .configured-model-name')).to_have_text(['raccoon/sn-sensenova-6-8-flash','sensenova-token-plan/sensenova-6.8-flash'])
+                expect(configured.locator('section[aria-label="其他"] .configured-model-name')).to_have_text(['custom-model','raccoon/notdeepseek-v4','raccoon/sn-deepseek-gpt-5'])
                 expect(configured.locator('.configured-model-row > svg')).to_have_count(0)
                 expect(page.locator('#model-id')).to_have_value('\n'.join(grouped_ids))
                 assert configured.locator('section[aria-label="OpenAI"] .configured-model-group-chips').evaluate("""el => {const [a,b]=[...el.children].map(x=>x.getBoundingClientRect()); return getComputedStyle(el).flexWrap==='wrap' && Math.abs(a.top-b.top)<2 && b.left>=a.right;}""")

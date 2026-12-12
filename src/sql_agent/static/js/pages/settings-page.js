@@ -196,10 +196,21 @@ const modelFamilies = [
   ['小米', /^mimo(?:[-_. ]|$)/i],
   ['MiniMax', /^minimax(?:[-_. ]|$)/i],
   ['字节跳动', /^(?:doubao|seed)(?:[-_. ]|$)/i],
+  ['百度', /^ernie(?:[-_. :]|$)/i],
+  ['阶跃星辰', /^(?:stepfun|step)(?:[-_. :]|$)/i],
+  ['商汤', /^sensenova(?:[-_. :]|$)/i],
 ];
 function modelFamily(id) {
-  const leaf = id.trim().split('/').pop();
-  return modelFamilies.find(([, pattern]) => pattern.test(leaf))?.[0] || '其他';
+  // Gateway aliases may prepend a routing tag, e.g. sn-deepseek-v4-1.
+  // Prefer a recognizable leading family; otherwise inspect token boundaries,
+  // not arbitrary substrings. Ambiguous aliases remain unclassified.
+  const leaf = id.trim().split('/').pop().split(':')[0];
+  const direct = modelFamilies.find(([, pattern]) => pattern.test(leaf));
+  if (direct) return direct[0];
+  const suffixes = [...leaf.matchAll(/[-_.\s]+/g)]
+    .map(match => leaf.slice(match.index + match[0].length));
+  const matches = modelFamilies.filter(([, pattern]) => suffixes.some(part => pattern.test(part)));
+  return matches.length === 1 ? matches[0][0] : '其他';
 }
 
 function renderModelRows() {
