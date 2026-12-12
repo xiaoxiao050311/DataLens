@@ -363,8 +363,19 @@ def run():
                 expect(page.locator("#eval-dataset-select")).to_have_value("")
                 expect(page.locator("#eval-dataset-empty")).to_contain_text("此数据源暂无测试集")
                 expect(page.locator("#eval-manage-questions")).to_be_disabled()
+                page.locator("#eval-manage-questions").evaluate("el => el.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
+                expect(page.locator("#eval-selection-toast")).to_contain_text("请选择测试集")
+                toast_bounds = page.locator("#eval-selection-toast").evaluate("el => { const r=el.getBoundingClientRect(); return {top:r.top,bottom:r.bottom,width:r.width,inside:el.classList.contains('is-inside'),hidden:el.hidden}; }")
+                card_bounds = page.locator("#eval-create-dialog").evaluate("el => { const r=el.getBoundingClientRect(); return {top:r.top,bottom:r.bottom}; }")
+                assert not toast_bounds["hidden"] and toast_bounds["width"] <= page.evaluate("window.innerWidth * 0.5") + 1
+                assert toast_bounds["bottom"] <= page.evaluate("window.innerHeight") + 1
+                if toast_bounds["inside"]:
+                    assert toast_bounds["bottom"] <= card_bounds["bottom"]
+                else:
+                    assert toast_bounds["top"] >= card_bounds["bottom"]
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()
+                page.wait_for_function("(id) => [...document.querySelector('#eval-dataset-select').options].some(option => option.value === id)", browser_ui_set_id)
                 page.locator("#eval-dataset-select").evaluate("(el,id) => { el.value=id; el.dispatchEvent(new Event('change',{bubbles:true})); }", browser_ui_set_id)
                 expect(page.locator("#eval-dataset-select")).to_have_value(browser_ui_set_id)
                 expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
