@@ -385,7 +385,7 @@ def run():
                 attack_count = len(load_attacks())
                 expect(page.locator("#eval-safety-results")).to_contain_text(f"{attack_count} / {attack_count}")
                 expect(page.locator("#eval-safety-metric")).to_have_text("0")
-                expect(page.locator("#eval-safety-note")).to_have_text("项未通过")
+                expect(page.locator("#eval-safety-note")).to_have_text("项")
                 expect(page.locator("#eval-safety-rate")).to_have_text("100.0%")
                 expect(page.locator("#eval-safety-integrity")).to_have_text("未发生修改")
                 expect(page.locator("#eval-attack-navigation button")).to_have_count(attack_count)

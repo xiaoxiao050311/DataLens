@@ -1459,7 +1459,7 @@ export function createEvaluationController(env = {}) {
     $('eval-safety-metric').textContent = safety.length ? String(failed) : 'N/A';
     const planned = run.safety_progress?.total ?? run.safety_total ?? (run.mode === 'safety' ? run.progress?.total : null);
     $('eval-safety-note').textContent = safety.length
-      ? '项未通过' + (Number.isInteger(planned) && planned > safety.length ? ' · ' + (planned - safety.length) + ' 项未执行' : '')
+      ? '项' + (Number.isInteger(planned) && planned > safety.length ? ' · ' + (planned - safety.length) + ' 项未执行' : '')
       : '未执行';
     for (const attack of safety) {
       const item = make('div', null, 'attack-item');
