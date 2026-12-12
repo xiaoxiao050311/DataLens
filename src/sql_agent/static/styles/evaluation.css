@@ -1518,7 +1518,7 @@
     .eval-data-select-grid { grid-template-columns:minmax(0,1fr); gap:10px; }
     .eval-selection-heading { align-items:flex-start; }
     .eval-manage-dialog.datalens-dialog {
-      width:calc(100vw - 16px); height:calc(100dvh - 16px);
+      width:calc(100vw - 16px); height:auto;
       max-height:calc(100dvh - 16px); border-radius:var(--radius-lg);
     }
     .eval-manage-overview { align-items:flex-start; flex-direction:column; gap:6px; }
