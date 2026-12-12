@@ -81,7 +81,7 @@ const state = {
 
 const profileDrafts = new Map();
 
-const pageShell = sharedShell;
+
 
 function message(text, tone = 'info') {
   showFeedback(byId('source-message'),text,tone,tone === 'error' ? {transient:true} : {});
@@ -132,7 +132,7 @@ function setActiveTab(tab) {
 
 function setBusy(value) {
   state.busy = Boolean(value);
-  if (scope.active) pageShell.setBusy(state.busy);
+
 
   byId('open-import-dialog').disabled = state.busy;
   byId('source-upload-button').disabled = state.busy;
@@ -1443,7 +1443,7 @@ const guard = createLeaveGuard({
 });
 return {
   ready, ...guard,
-  activate() { scope.activate(); pageShell.setBusy(state.busy); },
+  activate() { scope.activate(); },
   deactivate() { scope.deactivate(); },
   destroy() {
     if (scope.destroyed) return;
