@@ -1415,7 +1415,9 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   const ensure = (id) => {
     if (!byId.has(id)) {
       const tag = id.includes('table') || id === 'eval-comparison' ? 'table' : 'div';
-      byId.set(id, makeFakeEl(tag, id));
+      const node = makeFakeEl(tag, id);
+      if (id === 'eval-suggest-confirm-toast') node.hidden = true;
+      byId.set(id, node);
     }
     return byId.get(id);
   };
@@ -1471,7 +1473,6 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
     document: doc,
     window: {},
     fetch: fetchFn,
-    showConfirmDialog: async () => true,
     setInterval: () => 1,
     clearInterval: () => {},
   });
@@ -1480,9 +1481,13 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   const suggest = ensure('eval-case-suggest');
   ensure('eval-case-dialog').open = true;
   ensure('eval-case-question').value = 'original question';
-  const firstFlight = suggest.handlers.click();
+  await suggest.handlers.click();
+  const actionToast = ensure('eval-suggest-confirm-toast');
+  assert.equal(actionToast.hidden, false);
+  const firstFlight = ensure('eval-case-suggest-confirm').handlers.click();
   await flush();
   assert.equal(suggestCalls, 1);
+  assert.equal(actionToast.hidden, true);
   assert.equal(suggest.disabled, false);
   assert.equal(suggest.getAttribute('aria-busy'), 'true');
   await ensure('eval-case-preview').handlers.click();
@@ -1507,7 +1512,9 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   assert.equal(suggest.disabled, false);
   assert.equal(suggest.getAttribute('aria-busy'), null);
 
-  const secondFlight = suggest.handlers.click();
+  await suggest.handlers.click();
+  assert.equal(actionToast.hidden, false);
+  const secondFlight = ensure('eval-case-suggest-confirm').handlers.click();
   await flush();
   assert.equal(suggestCalls, 2);
   assert.equal(suggest.disabled, false);
@@ -1525,7 +1532,9 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   assert.equal(previewCalls, 1);
   ensure('eval-case-question').value = 'third question';
   await ensure('eval-case-question').handlers.input();
-  const thirdFlight = suggest.handlers.click();
+  await suggest.handlers.click();
+  assert.equal(actionToast.hidden, false);
+  const thirdFlight = ensure('eval-case-suggest-confirm').handlers.click();
   await flush();
   assert.equal(suggestCalls, 3);
   rejectPreview(new Error('stale preview timeout'));
