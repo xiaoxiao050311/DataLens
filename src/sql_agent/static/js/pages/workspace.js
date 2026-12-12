@@ -317,7 +317,6 @@ export class WorkspaceApp {
   }
 
   syncSendAvailability() {
-    const input = this.byId('question');
     const send = this.byId('send');
     if (send) send.disabled = Boolean(this.activeRun);
   }
