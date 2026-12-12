@@ -1531,3 +1531,35 @@
     #eval-manage-dialog .case-option-actions { grid-column:1; }
   }
 }
+
+/* Bottom action toast for confirmations that require a user choice. */
+.eval-action-toast {
+  z-index: 80;
+  width: max-content;
+  max-width: min(50vw, 720px);
+  padding: 10px 14px;
+  border-radius: 14px;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  pointer-events: auto;
+}
+.eval-action-message {
+  flex: 1 1 260px;
+  min-width: 0;
+  text-align: left;
+}
+.eval-action-buttons {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+.eval-action-toast button { pointer-events: auto; white-space: nowrap; }
+@media (max-width: 640px) {
+  .eval-action-toast {
+    max-width: calc(100vw - 24px);
+    width: max-content;
+  }
+  .eval-action-message { flex-basis: 100%; }
+}
