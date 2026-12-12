@@ -57,7 +57,7 @@ def assert_selection_toast(page, message):
         return el.classList.contains('dl-toast') && el.classList.contains('is-error')
             && style.position === 'fixed' && style.pointerEvents === 'none'
             && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2
-            && r.bottom >= innerHeight - 30;
+            && Math.abs(r.top + r.height / 2 - innerHeight / 2) < 2;
     }""")
     expect(page.locator("dialog[open]")).to_have_count(0)
     expect(toast).to_be_hidden(timeout=3500)
