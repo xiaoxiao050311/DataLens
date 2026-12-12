@@ -138,7 +138,6 @@ function setBusy(value) {
   byId('source-upload-button').disabled = state.busy;
   byId('source-import-cancel').disabled = state.busy;
   byId('source-import-close').disabled = state.busy;
-  byId('source-refresh').disabled = state.busy;
   byId('source-table').disabled = state.busy;
   byId('source-archive').disabled = state.busy;
   byId('source-export').disabled = state.busy;
@@ -242,7 +241,6 @@ function renderList() {
   const active = state.sources.filter(s => !s.archived && sourceMatches(s, query));
   const archived = state.sources.filter(s => s.archived && sourceMatches(s, query));
   const totalArchived = state.sources.filter(s => s.archived).length;
-  byId('source-count').textContent = fmt(state.sources.length) + ' 个数据源';
   byId('source-active-count').textContent = fmt(state.sources.length - totalArchived);
   byId('source-archived-count').textContent = fmt(totalArchived);
   renderSourceItems(byId('source-list'), active);
@@ -266,7 +264,6 @@ function setWorkspaceView(view) {
   byId('sources-workspace').dataset.view = view;
   byId('source-library').hidden = view !== 'library';
   byId('source-detail-pane').hidden = view !== 'detail';
-  byId('source-count').hidden = view !== 'library';
   byId('sources-heading').textContent = view === 'library' ? '数据源' : '数据准备';
 }
 
@@ -1408,7 +1405,6 @@ async function refreshWithLock(errorPrefix) {
   catch (error) { message(errorPrefix + error.message, 'error'); }
   finally { setBusy(false); }
 }
-byId('source-refresh').addEventListener('click', () => void refreshWithLock('刷新失败：'));
 byId('source-search').addEventListener('input', renderList);
 // Fixed-position row menus escape the scroll clip; close when their anchor moves.
 const closeLibraryMenus = () => {

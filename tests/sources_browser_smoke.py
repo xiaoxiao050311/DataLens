@@ -87,6 +87,9 @@ def run():
                 expect(page.locator('#question')).to_be_disabled()
                 expect(page.locator('#send')).to_be_disabled()
                 page.goto(url+'/sources')
+                expect(page.locator('#source-count')).to_have_count(0)
+                expect(page.locator('#source-refresh')).to_have_count(0)
+                expect(page.locator('#open-import-dialog')).to_be_visible()
                 expect(page.locator('#source-library')).to_be_visible()
                 expect(page.locator('#source-detail-pane')).to_be_hidden()
                 # Asset library is centered at desktop sizes and remains within the viewport.
@@ -463,13 +466,13 @@ def run():
                 # Profile errors must preserve drafts but prevent saving against an unloaded table.
                 profile_route='**/api/sources/*/profile'
                 page.route(profile_route, lambda route: route.abort())
-                page.locator('#source-refresh').click()
+                page.locator('#source-table').select_option('Event_Log')
                 expect(page.locator('#profile-summary')).to_have_text('数据画像读取失败')
                 expect(page.locator('#profile-save')).to_be_disabled()
                 expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
-                expect(page.locator('#source-table')).to_have_value('Summary')
+                expect(page.locator('#source-table')).to_have_value('Event_Log')
                 page.unroute(profile_route)
-                page.locator('#source-refresh').click()
+                page.locator('#source-table').select_option('Summary')
                 expect(page.locator('#profile-save')).to_be_enabled()
                 expect(page.locator('#source-table')).to_have_value('Summary')
                 expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
