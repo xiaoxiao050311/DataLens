@@ -815,3 +815,13 @@
   @media(max-width:768px) { .sidebar-resizer { display:none; } }
   @media(prefers-reduced-motion:reduce) { .sidebar-resizer::after { transition:none; } }
 }
+
+@layer shell {
+  .session-link[data-run-state="running"]::after {
+    content:""; flex:none; width:10px; height:10px; border:1.5px solid var(--border-hairline);
+    border-top-color:var(--ink-secondary); border-radius:50%; animation:sidebar-run-spin 900ms linear infinite;
+  }
+  .session-link[data-run-state="failed"]::after { content:""; flex:none; width:6px; height:6px; border-radius:50%; background:var(--status-danger-fg); }
+  @keyframes sidebar-run-spin { to { transform:rotate(360deg); } }
+  @media(prefers-reduced-motion:reduce) { .session-link[data-run-state="running"]::after { animation:none; } }
+}

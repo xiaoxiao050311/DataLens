@@ -6,7 +6,7 @@ import { readSidebarPreference, writeSidebarPreference, readSidebarWidth, writeS
 import { bindSidebarResize } from './sidebar-resize.js?v=1';
 import { SidebarView } from '@components/sidebar';
 import { showFeedback } from '../components/feedback.js?v=2.0.1';
-import { WorkspaceApp } from '../pages/workspace.js?v=2.0.20';
+import { WorkspaceApp } from '../pages/workspace.js?v=2.0.21';
 import { prepareSecondaryController } from './spa-secondary.js?v=2.0.19';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
 import { createSpaOutlet } from './spa-outlet.js?v=2.0.2';
@@ -25,7 +25,7 @@ const modelCatalogStore = new ModelCatalogStore();
 const sidebarStore = new SidebarStore();
 let activePage = initial.page, lastPage = initial.page, router, outlet, workspace = null;
 let workspaceInitialized = false, workspaceNeedsRefresh = false;
-let drawerOpen = false, sourceList = [], workspaceState = {busy:false, activeSessionId:null, sources:[]};
+let drawerOpen = false, sourceList = [], workspaceState = {busy:false, mutationBusy:false, activeSessionId:null, sources:[], runningSessions:[]};
 const busyPages = new Map();
 const sidebarRefreshGuard = createLatestRequestGuard();
 const notice = document.createElement('div');
@@ -39,7 +39,9 @@ function report(error) {
 function renderSidebar() {
   const scroll = sidebar.groupsContainer.scrollTop;
   sidebar.setState({
-    busy: Boolean(workspaceState.busy || busyPages.get(activePage)),
+    busy: Boolean(activePage === 'workspace' ? workspaceState.busy : busyPages.get(activePage)),
+    mutationBusy: Boolean(activePage === 'workspace' ? workspaceState.mutationBusy : busyPages.get(activePage)),
+    runningSessions: workspaceState.runningSessions,
     activeSessionId: activePage === 'workspace' ? workspaceState.activeSessionId : null,
     sources: workspace ? workspaceState.sources : sourceList,
   });
@@ -89,7 +91,7 @@ async function refreshSidebar() {
   renderSidebar();
 }
 const action = method => (...args) => {
-  if (activePage === 'workspace' && workspace && !workspace.busy) void workspace[method](...args);
+  if (activePage === 'workspace' && workspace && !workspace.busy && !workspace.activeRun) void workspace[method](...args);
 };
 const sidebar = new SidebarView(document.getElementById('sidebar'), {
   store: sidebarStore, activePage, allowSessionMutations: activePage === 'workspace',
@@ -132,8 +134,8 @@ function workspaceController(view) {
       else workspace.resume();
     },
     deactivate() { workspace?.suspend(); },
-    needsProtection() { return Boolean(workspace?.activeRun); },
-    canLeave() { return !document.querySelector('dialog[open]') && (!workspace?.busy || Boolean(workspace.activeRun)); },
+    needsProtection() { return Boolean(workspace?.hasActiveRuns); },
+    canLeave() { return !document.querySelector('dialog[open]') && !workspace?.busy; },
     canDeactivate() { return this.canLeave(); },
   };
 }
@@ -161,12 +163,14 @@ function afterNavigate(route) {
     if (leftSources) void refreshSidebar();
     return;
   }
-  if (!workspaceInitialized || isCommand(route)) {
-    if (workspaceInitialized && isCommand(route)) workspace.byId('question').value = '';
+  if (!workspaceInitialized) {
     workspaceInitialized = true;
     workspaceNeedsRefresh = false;
     workspace.refreshWhenIdle = false;
     void workspace.initialize(route);
+  } else if (isCommand(route)) {
+    workspaceNeedsRefresh = false;
+    void workspace.navigateCommand(route);
   } else if (returned && (workspaceNeedsRefresh || workspace.refreshWhenIdle)) {
     workspaceNeedsRefresh = false;
     void workspace.refreshOnReturn();
@@ -194,7 +198,7 @@ outlet = createSpaOutlet({
 const settingsModal = createSettingsModal({
   sharedShell: secondaryShell('settings'),
   canOpen: () => activePage !== 'settings' && !router.busy && !busyPages.get(activePage) &&
-    (!workspaceState.busy || Boolean(workspace?.activeRun)),
+    !workspaceState.busy,
   beforeOpen: () => setDrawer(false),
   onError: report,
 });
@@ -213,7 +217,7 @@ router = createSpaRouter({
     return outlet.canLeave();
   },
   canEnter(route) {
-    if (isCommand(route) && workspace?.busy) { report('当前分析尚未结束，请先返回会话或等待任务完成。'); return false; }
+    if (isCommand(route) && workspace?.busy) { report('当前会话正在加载或保存，请稍后重试。'); return false; }
     return true;
   },
   afterNavigate,
@@ -237,7 +241,7 @@ document.addEventListener('keydown',event => {
 });
 window.addEventListener('resize',syncSecondaryLayout);
 window.addEventListener('beforeunload',event => {
-  if (outlet.needsProtection || settingsModal.needsProtection || Boolean(workspace?.activeRun)) { event.preventDefault(); event.returnValue = ''; }
+  if (outlet.needsProtection || settingsModal.needsProtection || Boolean(workspace?.hasActiveRuns)) { event.preventDefault(); event.returnValue = ''; }
 });
 window.addEventListener('pageshow',event => {
   if (event.persisted) { void modelCatalogStore.load(); void refreshSidebar(); }

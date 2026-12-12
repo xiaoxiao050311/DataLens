@@ -16,6 +16,8 @@ export class SidebarView {
     this.activePage = options.activePage || 'workspace';
     this.allowSessionMutations = options.allowSessionMutations !== false;
     this.busy = false;
+    this.mutationBusy = false;
+    this.runningSessions = [];
     this.activeSessionId = null;
     this.sources = [];
     this.searchVisible = false;
@@ -27,7 +29,7 @@ export class SidebarView {
     this._buildShell();
     this.drag = bindSidebarDrag(this.groupsContainer, {
       enabled: key => !this._destroyed &&
-        (key.startsWith('section:') || (!this.busy && this.allowSessionMutations && this.store.listReady)),
+        (key.startsWith('section:') || (!this.mutationBusy && this.allowSessionMutations && this.store.listReady && !this.runningSessions.some(run=>run.status==='running' && key==='session:'+run.sessionId))),
       onStart: () => { this._closeMenu(); this._hideTooltip(); },
       onDrop: (drag, target) => this._applyDrop(drag, target),
     });
@@ -238,7 +240,7 @@ export class SidebarView {
   _rowAction(className, icon, label, action, more = false) {
     const button = el('button', 'sidebar-row-action ' + className);
     button.type = 'button';
-    button.disabled = this.busy;
+    button.disabled = this.mutationBusy;
     button.setAttribute('aria-label', label);
     button.append(createIcon(icon));
     button.addEventListener('click', () => action(button));
@@ -313,7 +315,7 @@ export class SidebarView {
         const button = el('button', 'floating-menu-item' + (item.danger ? ' is-danger' : ''));
         button.type = 'button';
         button.setAttribute('role', 'menuitem');
-        button.disabled = Boolean(item.disabled || this.busy);
+        button.disabled = Boolean(item.disabled || this.mutationBusy);
         const folderIcon = item.folderExpanded === undefined ? null : createFolderIcon(item.folderExpanded);
         if (folderIcon) button.append(folderIcon);
         else if (item.icon) button.append(createIcon(item.icon));
@@ -432,7 +434,7 @@ export class SidebarView {
       return;
     }
     const session = this.store.sessions.find(item => item.session_id === id);
-    if (!session) return;
+    if (!session || this.runningSessions.some(run=>run.status==='running' && run.sessionId===id)) return;
     if (target.region === 'pinned') {
       this.store.setSectionCollapsed('pinned', false);
       if (session.pinned) {
@@ -460,6 +462,7 @@ export class SidebarView {
   }
 
   _renderSessionRow(session, pinnedEntry = false) {
+    const run = this.runningSessions.find(item=>item.sessionId===session.session_id);
     const isCurrent = session.session_id === this.activeSessionId;
     const row = el('div', 'sidebar-session-row' + (isCurrent ? ' is-selected' : ''));
     row.dataset.dragKey = 'session:' + session.session_id;
@@ -470,6 +473,11 @@ export class SidebarView {
     btn.type = 'button';
     btn.disabled = this.busy;
     btn.title = `${session.title} · ${sourceLabel} · ${session.turn_count} 轮`;
+    if (run) {
+      btn.dataset.runState = run.status;
+      if (run.status === 'running') btn.setAttribute('aria-busy','true');
+      if (run.status === 'failed') btn.title += ' · 分析未完成';
+    }
     if (isCurrent) btn.setAttribute('aria-current', 'true');
     btn.append(el('span', 'session-title', session.title));
     btn.addEventListener('click', () => this.callbacks.onSelectSession?.(session.session_id));
@@ -501,6 +509,7 @@ export class SidebarView {
         });
         this._openContextMenu(trigger, menuItems);
       }, true);
+      if (run?.status === 'running') { pin.disabled = true; more.disabled = true; }
       row.append(pin, more);
     }
     return row;
@@ -550,6 +559,7 @@ export class SidebarView {
           {
             icon: 'trash',
             label: '删除数据集分组',
+            disabled: this.runningSessions.some(run=>run.status==='running' && run.groupId===group.id),
             danger: true,
             action: () => this.callbacks.onDeleteGroup?.(group, trigger),
           },
@@ -557,6 +567,7 @@ export class SidebarView {
       }, true);
       const create = this._rowAction('folder-row-new', 'compose', `在「${group.name}」中新建会话`,
         () => this.callbacks.onNewSessionInGroup?.(group));
+      create.disabled = this.busy;
       actions.append(more, create);
       row.append(actions);
     }
@@ -673,9 +684,11 @@ export class SidebarView {
     }
   }
 
-  setState({ busy, activeSessionId, sources }) {
+  setState({ busy, mutationBusy = busy, activeSessionId, sources, runningSessions }) {
     if (this._destroyed) return;
     if (busy !== undefined) this.busy = Boolean(busy);
+    if (mutationBusy !== undefined) this.mutationBusy = Boolean(mutationBusy);
+    if (runningSessions !== undefined) this.runningSessions = runningSessions;
     if (activeSessionId !== undefined) this.activeSessionId = activeSessionId;
     if (sources !== undefined) this.sources = sources;
     this.newBtn.disabled = this.busy;
@@ -702,7 +715,7 @@ export class SidebarView {
       createGroupBtn = el('button', 'icon-btn');
       createGroupBtn.id = 'create-group-btn';
       createGroupBtn.type = 'button';
-      createGroupBtn.disabled = this.busy;
+      createGroupBtn.disabled = this.mutationBusy;
       createGroupBtn.title = '新建数据集分组';
       createGroupBtn.setAttribute('aria-label', '新建数据集分组');
       createGroupBtn.append(createIcon('plus'));
@@ -760,6 +773,21 @@ export class SidebarView {
     newSessionBtn.addEventListener('click', () => this.callbacks.onNewSession?.());
     sections.recent =
       this._renderSection('recent', '会话列表', (body) => {
+        const transient = this.runningSessions.filter(run=>!run.sessionId || !this.store.sessions.some(session=>session.session_id===run.sessionId));
+        for (const run of transient) {
+          const current = run.key === this.activeSessionId || (run.sessionId && run.sessionId===this.activeSessionId);
+          const row = el('div','sidebar-session-row' + (current ? ' is-selected' : ''));
+          const btn = el('button','session-link' + (current ? ' selected' : ''));
+          btn.type = 'button'; btn.disabled = this.busy;
+          btn.dataset.runState = run.status;
+          btn.dataset.pendingSession = run.key;
+          btn.title = run.title + (run.status==='failed' ? ' · 分析未完成' : run.status==='running' ? ' · 正在分析' : '');
+          if (run.status==='running') btn.setAttribute('aria-busy','true');
+          if (current) btn.setAttribute('aria-current','true');
+          btn.append(el('span','session-title',run.title));
+          btn.addEventListener('click',()=>this.callbacks.onSelectSession?.(run.key));
+          row.append(btn); body.append(row);
+        }
         if (!this.store.listReady) {
           if (!this.store.loadError) {
             body.append(el('p', 'sidebar-empty-hint', '正在加载…'));
@@ -776,6 +804,7 @@ export class SidebarView {
           return;
         }
         if (!view.recent.length) {
+          if (transient.length) return;
           body.append(el('p', 'sidebar-empty-hint', view.hasFilter ? '没有匹配的会话。' : '暂无未置顶会话'));
           return;
         }

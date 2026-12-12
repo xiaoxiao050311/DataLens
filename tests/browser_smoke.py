@@ -100,6 +100,7 @@ def run():
         calls = []
         chosen_models = []
         release_spa_run = threading.Event()
+        parallel_release = {name: threading.Event() for name in ('并行会话A', '并行会话B')}
 
         async def runner(question, **kwargs):
             calls.append(kwargs['conversation_history'])
@@ -115,6 +116,9 @@ def run():
             emit({'type': 'delta', 'text': a[:5]})
             if question == '跨页流式测试':
                 while not release_spa_run.is_set():
+                    await asyncio.sleep(.05)
+            elif question in parallel_release:
+                while not parallel_release[question].is_set():
                     await asyncio.sleep(.05)
             else:
                 await asyncio.sleep(30 if question == '停止生成测试' else 0.6)
@@ -1493,11 +1497,53 @@ def run():
                 expect(topbar_folder.locator('.folder-icon use')).to_have_attribute('href', re.compile(r'#icon-folder-open$'))
                 expect(topbar_folder.locator('.session-title')).to_have_text('侧栏重命名')
 
+                # Two independent chats can stream concurrently; finishing a parked run must
+                # not change the foreground transcript, inspector, composer, or stop control.
+                page.locator('#new-session').click()
+                page.locator('#question').fill('并行会话A')
+                page.locator('#send').click()
+                run_a = page.locator('.session-link[data-pending-session]').filter(has_text='并行会话A')
+                expect(run_a).to_have_attribute('aria-busy','true')
+                expect(page.locator('#new-session')).to_be_enabled()
+                page.locator('#new-session').click()
+                expect(page.locator('#question')).to_be_enabled()
+                expect(page.locator('.pending-turn')).to_have_count(0)
+                page.locator('#question').fill('并行会话B')
+                page.locator('#send').click()
+                run_b = page.locator('.session-link[data-pending-session]').filter(has_text='并行会话B')
+                expect(run_b).to_have_attribute('aria-busy','true')
+                run_a.click()
+                expect(page.locator('.pending-turn')).to_contain_text('并行会话A')
+                expect(page.locator('.pending-turn')).not_to_contain_text('并行会话B')
+                expect(page.locator('#stop-answer')).to_be_visible()
+                parallel_release['并行会话B'].set()
+                saved_b = page.locator('.session-link:not([data-pending-session])').filter(has_text='并行会话B')
+                expect(saved_b).to_have_count(1)
+                expect(page.locator('.pending-turn')).to_contain_text('并行会话A')
+                expect(page.locator('#stop-answer')).to_be_visible()
+                saved_b.click()
+                expect(page.locator('.chat-turn')).to_have_count(1)
+                expect(page.locator('.chat-turn')).to_contain_text('并行会话B')
+                expect(page.locator('#question')).to_be_enabled()
+                page.locator('#question').fill('保留当前草稿')
+                assert unload_is_prevented(), 'Parked run must retain unload protection'
+                parallel_release['并行会话A'].set()
+                saved_a = page.locator('.session-link:not([data-pending-session])').filter(has_text='并行会话A')
+                expect(saved_a).to_have_count(1)
+                expect(page.locator('.chat-turn')).to_contain_text('并行会话B')
+                expect(page.locator('#question')).to_have_value('保留当前草稿')
+                expect(page.locator('#stop-answer')).to_be_hidden()
+                saved_a.click()
+                expect(page.locator('.chat-turn')).to_have_count(1)
+                expect(page.locator('.chat-turn')).to_contain_text('并行会话A')
+                expect(page.locator('.chat-turn')).not_to_contain_text('并行会话B')
+                assert not unload_is_prevented()
                 assert not errors, errors
                 browser.close()
             print('DataLens 2.0 browser smoke passed across all breakpoints, Route P1 SQLite persistence, and 6 exports')
         finally:
             release_spa_run.set()
+            for event in parallel_release.values(): event.set()
             server.should_exit = True
             thread.join(5)
 
