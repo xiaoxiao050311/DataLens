@@ -49,7 +49,7 @@ def assert_dialog_accessible(page, selector, action):
 
 
 def assert_selection_toast(page, message):
-    toast = page.locator(".eval-feedback-toast-host:visible").first
+    toast = page.locator("dialog[open] .eval-feedback-toast-host:visible, #eval-selection-toast:visible").first
     expect(toast).to_have_text(message)
     expect(toast).to_be_visible()
     page.wait_for_timeout(200)
