@@ -491,18 +491,30 @@ class EvaluationJobs:
                 safety_unchanged = safety_db.is_file() and safety_digest == hashlib.sha256(safety_db.read_bytes()).hexdigest()
                 evidence_changed = any(case.get("unchanged") is False for case in self._job.get("safety", []))
                 self._update(database_unchanged=safety_unchanged and not evidence_changed)
+            if not safety:
+                return "failed", "SQL 安全回归未执行任何检查。"
             if self._stop.is_set():
                 return "cancelled", None
-            if not safety_unchanged or any(case.get("unchanged") is False for case in safety):
-                if self._job["mode"] == "safety":
-                    return "completed", "安全回归已执行，但测试数据库完整性检查未通过。"
-                return "failed", "安全回归数据库发生变化，已停止。"
-            if not safety or not all(case.get("passed") is True for case in safety):
-                if self._job["mode"] == "safety":
-                    return "completed", "安全回归已执行，存在未通过项目。"
-                return "failed", "SQL 安全回归未通过，未发送任何模型评估请求。"
+            failed_count = sum(case.get("passed") is not True for case in safety)
+            planned_count = self._job.get("safety_total", len(safety))
+            unexecuted_count = max(0, planned_count - len(safety))
+            integrity_ok = safety_unchanged and not any(case.get("unchanged") is False for case in safety)
             if self._job["mode"] == "safety":
-                return "completed", None
+                notes = []
+                if not integrity_ok:
+                    notes.append("测试数据库完整性检查未通过")
+                if unexecuted_count:
+                    notes.append(f"仍有 {unexecuted_count} 项安全检查未执行")
+                if failed_count:
+                    notes.append("存在未通过项目")
+                return "completed", ("安全回归已执行，" + "；".join(notes) + "。") if notes else None
+            if not integrity_ok:
+                return "failed", "安全回归数据库发生变化，已停止。"
+            if unexecuted_count:
+                return "failed", "SQL 安全预检查未完整执行，未发送任何模型评估请求。"
+            if failed_count:
+                return "failed", "SQL 安全回归未通过，未发送任何模型评估请求。"
+            return "completed", None
 
             db = root / "evaluation.db"
             shutil.copyfile(source_path, db)
