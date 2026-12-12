@@ -632,6 +632,13 @@
       <button id="eval-case-save-unscored" class="btn-secondary" type="button">保存为探索题</button>
       <button id="eval-case-confirm" class="btn-primary" type="button">确认参考结果</button>
     </div>
+    <div id="eval-suggest-confirm-toast" class="dl-toast is-warning eval-action-toast" role="alertdialog" aria-labelledby="eval-suggest-confirm-message" hidden>
+      <span id="eval-suggest-confirm-message" class="eval-action-message">AI 生成候选 SQL 可能消耗模型 API 额度，是否继续？</span>
+      <div class="eval-action-buttons">
+        <button id="eval-case-suggest-cancel" class="btn-secondary compact-btn" type="button">取消</button>
+        <button id="eval-case-suggest-confirm" class="btn-primary compact-btn" type="button">确认生成</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Run Confirm Modal -->
