@@ -377,7 +377,8 @@ async function switchEditingProvider(nextId, trigger = null) {
       danger: true,
       trigger,
     });
-    if (!ok || state.working) return false;
+    if (!ok) return false;
+    if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
   }
   edit(nextId);
   const scrollRoot = document.querySelector('.page-scroll');
@@ -691,7 +692,9 @@ byId('delete-provider').addEventListener('click', async () => {
   });
   byId('provider-actions').open = false;
   const current = editingProvider();
-  if (!ok || state.working || !current || current.id !== targetId) return;
+  if (!ok) return;
+  if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
+  if (!current || current.id !== targetId) return showEditorToast('供应商信息已发生变化，请重新选择');
   setWorking(true);
   try {
     const data = await request('/api/model-catalog/provider/' + encodeURIComponent(current.id), {
