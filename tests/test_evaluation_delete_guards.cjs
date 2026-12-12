@@ -961,7 +961,8 @@ test('deduplicates rapid dataset duplicate requests', async () => {
   await h.flush();
   await button.dispatch('click');
   assert.equal(h.calls.filter(c => c.method === 'POST' && c.url === '/api/evaluation/datasets/ds1/duplicate').length, 1);
-  assert.equal(button.disabled, true);
+  assert.equal(button.disabled, false);
+  assert.equal(h.el('eval-selection-toast').textContent, '另一个测试集操作正在保存，请稍候');
 
   datasets.set('ds4', {id: 'ds4', name: 'Copy of Set One', source_id: 'src1'});
   casesByDataset.set('ds4', [...casesByDataset.get('ds1')]);
