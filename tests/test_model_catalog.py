@@ -83,7 +83,7 @@ def test_env_migration_and_discovery_does_not_persist_or_transfer_secrets(tmp_pa
         return ['x','y','z']
     def probe(settings):
         seen.append(settings)
-        return {'ok':True,'tool_call_supported':True}
+        return {'ok':True}
     app=create_app(tmp_path/'history.db',model_tester=probe,model_discoverer=discover)
     with TestClient(app,base_url='http://localhost') as client:
         get=client.get('/api/model-catalog')
@@ -98,7 +98,7 @@ def test_env_migration_and_discovery_does_not_persist_or_transfer_secrets(tmp_pa
         assert client.post('/api/model-catalog/discover',json={**request,'base_url':'https://another.test/v1'}).status_code==400
         assert len(seen)==1
         r=client.post('/api/model-catalog/test',json={**request,'models':['x','y']})
-        assert r.json()['tool_call_supported'] and seen[-1].model=='x'
+        assert r.json()=={'ok':True} and seen[-1].model=='x'
         assert client.get('/api/history').json()==[]
         assert client.get('/api/model-catalog').json()['active']['model']=='env-model'
         assert client.put('/api/model-catalog/provider',json=draft(api_key={'secret':'do-not-echo'})).status_code==422

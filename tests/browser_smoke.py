@@ -128,7 +128,7 @@ def run():
             assert settings.model in ('demo-custom-model', 'demo-second-model', 'demo-third-model')
             if settings.model == 'demo-third-model':
                 raise TimeoutError('test fixture timeout')
-            return {'ok': True, 'tool_call_supported': settings.model == 'demo-custom-model'}
+            return {'ok': settings.model == 'demo-custom-model'}
 
         def discover(settings):
             assert settings.base_url == 'http://127.0.0.1:3425/v1'
@@ -701,7 +701,7 @@ def run():
                 def test_returned(route):
                     model = route.request.post_data_json['models'][0]
                     tested.append(model)
-                    route.fulfill(json={'ok':True,'tool_call_supported':model != 'demo-second-model'})
+                    route.fulfill(json={'ok':model != 'demo-second-model'})
                 page.route('**/api/model-catalog/test', test_returned)
                 page.locator('#test-discovered').click()
                 expect(page.locator('#discovery-list [data-test-state="success"]')).to_have_count(51)

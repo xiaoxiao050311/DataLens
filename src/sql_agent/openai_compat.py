@@ -21,8 +21,8 @@ class OpenAICompatibleClient:
         self.trust_env = should_trust_env(self.base_url)
         self.messages = self
 
-    def _payload(self, *, system, messages, tools, max_tokens, **_):
-        converted = [{'role': 'system', 'content': system}]
+    def _payload(self, *, messages, max_tokens, system=None, tools=None, **_):
+        converted = [] if system is None else [{'role': 'system', 'content': system}]
         for message in messages:
             content = message['content']
             if isinstance(content, str):
@@ -44,10 +44,12 @@ class OpenAICompatibleClient:
                     if block.get('type') == 'tool_result':
                         converted.append({'role': 'tool', 'tool_call_id': block['tool_use_id'],
                                           'content': str(block['content'])})
-        definitions = [{'type': 'function', 'function': {
-            'name': tool['name'], 'description': tool['description'],
-            'parameters': tool['input_schema']}} for tool in tools]
-        return {'model': self.model, 'messages': converted, 'tools': definitions, 'max_tokens': max_tokens}
+        payload = {'model': self.model, 'messages': converted, 'max_tokens': max_tokens}
+        if tools is not None:
+            payload['tools'] = [{'type': 'function', 'function': {
+                'name': tool['name'], 'description': tool['description'],
+                'parameters': tool['input_schema']}} for tool in tools]
+        return payload
 
     def _headers(self):
         return {'Authorization': f'Bearer {self.api_key}'} if self.api_key else {}

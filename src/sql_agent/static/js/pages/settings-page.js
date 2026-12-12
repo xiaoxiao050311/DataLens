@@ -667,10 +667,10 @@ byId('test-discovered').addEventListener('click', async () => {
           signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45000)]),
         });
         if (controller.signal.aborted) break;
-        const ok = result?.ok === true && result?.tool_call_supported === true;
+        const ok = result?.ok === true;
         if (ok) passed++; else failed++;
         state.probeResults.set(id, {state:ok?'success':'failure',
-          message:ok?'测试通过：连接成功且支持工具调用':'测试未通过：未验证工具调用能力'});
+          message:ok?'测试通过：收到有效回复':'测试未通过：未收到有效回复'});
       } catch (error) {
         if (controller.signal.aborted || scope.destroyed) break;
         failed++;

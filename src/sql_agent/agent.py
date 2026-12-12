@@ -549,24 +549,22 @@ async def run_agent(user_question: str, llm_client: Any | None = None, verbose: 
 
 
 def test_model_connection(settings: ModelSettings) -> dict:
-    """Send a harmless capability probe, never SQL, conversation or sales data."""
+    """Check basic text connectivity using only a single user greeting."""
     client = create_llm_client(settings, timeout=25)
     try:
         response = client.messages.create(
             model=settings.model,
-            system="You are testing function calling. Call check_connection with no arguments.",
-            messages=[{"role": "user", "content": "Call the check_connection tool now."}],
-            tools=[{"name": "check_connection", "description": "Check that function calling works.",
-                    "input_schema": {"type": "object", "properties": {}, "required": []}}],
+            messages=[{"role": "user", "content": "hi"}],
             max_tokens=800,
         )
-        blocks = response.content
-        if not blocks:
-            raise ValueError("Empty response")
-        return {"ok": True, "tool_call_supported": any(
-            getattr(block, "type", None) == "tool_use"
-            and getattr(block, "name", None) == "check_connection" for block in blocks
-        )}
+        if not any(
+            getattr(block, "type", None) == "text"
+            and isinstance(getattr(block, "text", None), str)
+            and block.text.strip()
+            for block in (response.content or [])
+        ):
+            raise ValueError("Empty text response")
+        return {"ok": True}
     finally:
         close = getattr(client, "close", None)
         if close:
