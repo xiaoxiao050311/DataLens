@@ -176,8 +176,8 @@
       </div>
       <div class="eval-history-action-group">
         <div id="eval-history-toolbar" class="eval-history-toolbar">
-          <button id="eval-history-select-all" class="btn-secondary" type="button" disabled>全选</button>
-          <button id="eval-history-delete-selected" class="btn-secondary" type="button" disabled>删除</button>
+          <button id="eval-history-select-all" class="btn-secondary" type="button">全选</button>
+          <button id="eval-history-delete-selected" class="btn-secondary" type="button">删除</button>
         </div>
         <button id="eval-new" class="btn-primary" type="button" hidden>
           <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-plus"></use></svg>
@@ -201,7 +201,7 @@
             <span class="status-badge is-neutral" hidden>自定义数据集</span>
 
             <div class="config-grid">
-              <div id="eval-model-column" class="config-column">
+              <div id="eval-model-column" class="config-column eval-setup-card">
                 <div class="field-head">
                   <div class="field-head-title">
                     <h3>选择模型</h3>
@@ -219,47 +219,51 @@
                 </div>
                 <div class="field-foot">
                   <a href="/settings" class="inline-link">管理模型 ↗</a>
-                  
                 </div>
               </div>
 
               <div class="config-column eval-data-column">
-                <div class="field-head">
-                  <h3>测试数据</h3>
-                  <a href="/sources" class="inline-link">管理数据源 ↗</a>
-                </div>
-                <div class="eval-data-select-grid">
-                  <div class="form-field">
-                    <label class="form-label" for="eval-source-switch">数据源</label>
-                    <div class="eval-source-switcher">
-                      <button id="eval-source-switch" class="source-switch-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="eval-source-menu">选择数据源</button>
-                      <div id="eval-source-menu" class="source-switch-menu" hidden></div>
+                <section class="eval-setup-card eval-data-section">
+                  <div class="field-head">
+                    <h3>测试数据</h3>
+                    <a href="/sources" class="inline-link">管理数据源 ↗</a>
+                  </div>
+                  <div class="eval-data-select-grid">
+                    <div class="form-field">
+                      <label class="form-label" for="eval-source-switch">数据源</label>
+                      <div class="eval-source-switcher">
+                        <button id="eval-source-switch" class="source-switch-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="eval-source-menu">选择数据源</button>
+                        <div id="eval-source-menu" class="source-switch-menu" hidden></div>
+                      </div>
+                    </div>
+                    <div class="form-field">
+                      <label class="form-label" for="eval-dataset-select">测试集</label>
+                      <select id="eval-dataset-select" class="form-select"><option value="">选择测试集</option></select>
                     </div>
                   </div>
-                  <div class="form-field">
-                    <label class="form-label" for="eval-dataset-select">测试集</label>
-                    <select id="eval-dataset-select" class="form-select"><option value="">选择测试集</option></select>
+                  <div id="eval-dataset-meta" class="dataset-meta" hidden></div>
+                </section>
+
+                <section class="eval-setup-card eval-case-section">
+                  <div class="eval-selection-heading">
+                    <div class="field-head-title">
+                      <h4>选择题目</h4>
+                      <span id="eval-case-count" class="count-chip">0 / 0 题</span>
+                    </div>
+                    <button id="eval-manage-questions" class="inline-link eval-manage-link" type="button">管理题目 ↗</button>
                   </div>
-                </div>
-                <div id="eval-dataset-meta" class="dataset-meta" hidden></div>
-                <div class="eval-selection-heading">
-                  <div class="field-head-title">
-                    <h4>选择题目</h4>
-                    <span id="eval-case-count" class="count-chip">0 / 0 题</span>
+                  <div class="case-toolbar">
+                    <div class="case-toolbar-left">
+                      <label class="sr-only" for="eval-category">筛选题目类别</label>
+                      <select id="eval-category" class="form-select compact-select"><option value="all">全部分类</option></select>
+                    </div>
+                    <div class="case-toolbar-actions">
+                      <button id="eval-case-select-all" class="btn-secondary compact-btn" type="button">全选</button>
+                    </div>
                   </div>
-                  <button id="eval-manage-questions" class="inline-link eval-manage-link" type="button" disabled>管理题目 ↗</button>
-                </div>
-                <div class="case-toolbar">
-                  <div class="case-toolbar-left">
-                    <label class="sr-only" for="eval-category">筛选题目类别</label>
-                    <select id="eval-category" class="form-select compact-select"><option value="all">全部分类</option></select>
-                  </div>
-                  <div class="case-toolbar-actions">
-                    <button id="eval-case-select-all" class="btn-secondary compact-btn" type="button" disabled>全选</button>
-                  </div>
-                </div>
-                <div id="eval-case-list-slot"><div id="eval-case-list" class="case-list"></div></div>
-                <p id="eval-dataset-empty" class="form-hint">选择测试集以加载题目。</p>
+                  <div id="eval-case-list-slot"><div id="eval-case-list" class="case-list"></div></div>
+                  <p id="eval-dataset-empty" class="form-hint">选择测试集以加载题目。</p>
+                </section>
               </div>
             </div>
 
@@ -521,7 +525,7 @@
             <option value="pending">待确认</option>
           </select>
         </div>
-        <button id="eval-case-add" class="btn-primary compact-btn" type="button" disabled>＋ 添加题目</button>
+        <button id="eval-case-add" class="btn-primary compact-btn" type="button">＋ 添加题目</button>
       </div>
       <div id="eval-manage-case-slot" class="eval-manage-case-slot"></div>
       <p id="eval-manage-empty" class="form-hint" role="status" hidden>暂无测试题目。</p>
@@ -563,7 +567,7 @@
     <div id="eval-dataset-error" role="alert" hidden></div>
   </dialog>
 
-  <!-- Case Modal (with inline AI SQL confirmation bar) -->
+  <!-- Case Modal -->
   <dialog id="eval-case-dialog" class="datalens-dialog is-wide" aria-labelledby="eval-case-dialog-title">
     <div class="dialog-head">
       <div class="dialog-head-text">
@@ -604,14 +608,6 @@
           </button>
         </div>
 
-        <div id="eval-suggest-confirm-bar" class="suggest-confirm-bar" role="region" aria-label="确认 AI 生成 SQL" hidden>
-          <span>AI 生成候选 SQL 可能消耗模型 API 额度，是否继续？</span>
-          <div class="suggest-confirm-actions">
-            <button id="eval-case-suggest-cancel" class="btn-secondary compact-btn" type="button">取消</button>
-            <button id="eval-case-suggest-confirm" class="btn-primary compact-btn" type="button">确认生成</button>
-          </div>
-        </div>
-
         <textarea id="eval-case-sql" class="form-textarea mono" rows="4" spellcheck="false" placeholder="填写只读 SELECT 查询，或使用 AI 辅助生成"></textarea>
       </div>
 
@@ -634,7 +630,7 @@
     </div>
     <div class="dialog-foot">
       <button id="eval-case-save-unscored" class="btn-secondary" type="button">保存为探索题</button>
-      <button id="eval-case-confirm" class="btn-primary" type="button" disabled>确认参考结果</button>
+      <button id="eval-case-confirm" class="btn-primary" type="button">确认参考结果</button>
     </div>
   </dialog>
 
