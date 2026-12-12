@@ -1979,7 +1979,7 @@ export function createEvaluationController(env = {}) {
           failed.dataset.label = '未通过';
           if (!hasCounts || executed > passed) failed.classList.add('is-danger-text');
           const statusCell = make('span',labels[item.status] || item.status,'status-pill '+item.status);
-          statusCell.dataset.label = '任务状态';
+
           const dateCell = make('span',date,'eval-history-date');
           dateCell.dataset.label = '测试时间';
           const actions = make('div',null,'eval-history-actions');
@@ -2008,7 +2008,7 @@ export function createEvaluationController(env = {}) {
           const score = make('span',scoreText,'eval-history-cell');
           score.dataset.label = '基准题通过率';
           const statusCell = make('span',labels[item.status] || item.status,'status-pill '+item.status);
-          statusCell.dataset.label = '任务状态';
+
           const dateCell = make('span',new Date(item.created_at).toLocaleString('zh-CN'),'eval-history-date');
           dateCell.dataset.label = '评估时间';
           row.append(checkbox,button,modelCell,attempts,score,statusCell,dateCell,remove);

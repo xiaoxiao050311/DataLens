@@ -1252,11 +1252,6 @@
       font-size:10.5px;
       font-weight:400;
     }
-    .eval-history-library .eval-history-row > .status-pill[data-label] {
-      display:flex;
-      flex-direction:column;
-      align-items:flex-start;
-    }
     #eval-kpis[data-safety="false"] { grid-template-columns:minmax(0,1fr); }
     #eval-config-panel[data-workbench-view="dataset"] .case-option { grid-template-columns:minmax(0,1fr); }
   }
