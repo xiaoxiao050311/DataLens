@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.22">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.11">
-  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.13">
+  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.14">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -46,7 +46,7 @@
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.17"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.18"></script>
 </head>
 <body class="page-settings">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -247,15 +247,16 @@
     <div id="provider-create-slot"></div>
   </dialog>
   <dialog id="discovery-panel" class="datalens-dialog is-wide settings-discovery-dialog" aria-labelledby="discovery-title">
-    <div class="settings-modal-head"><div><h2 id="discovery-title" class="datalens-dialog-title">获取模型列表</h2><p id="discovery-provider-label" class="form-hint"></p></div><button id="close-discovery" type="button" class="icon-btn" aria-label="关闭模型导入">×</button></div>
+    <div class="settings-modal-head"><div><h2 id="discovery-title" class="datalens-dialog-title">选择模型</h2><p id="discovery-provider-label" class="form-hint"></p><p class="form-hint">勾选加入模型列表，取消勾选移除模型。</p></div><button id="close-discovery" type="button" class="icon-btn" aria-label="关闭模型导入">×</button></div>
     <div class="settings-modal-body">
-      <div class="discovery-toolbar"><div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="discovery-search" class="form-input" type="search" placeholder="搜索模型 ID…" aria-label="搜索可导入模型"></div><button id="select-discovered" class="btn-secondary" type="button" title="选择全部模型，包括搜索过滤隐藏的模型">全选</button><button id="clear-discovered" class="btn-secondary" type="button">全不选</button></div>
+      <div class="discovery-toolbar"><div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="discovery-search" class="form-input" type="search" placeholder="搜索模型 ID…" aria-label="搜索模型"></div><button id="select-discovered" class="btn-secondary" type="button" title="选择全部模型，包括搜索过滤隐藏的模型">全选</button><button id="clear-discovered" class="btn-secondary" type="button">全不选</button></div>
+      <div class="discovery-selection-meta"><span id="discovery-selection-count" role="status"></span><label><input id="discovery-selected-only" type="checkbox">只看已选</label></div>
       <div class="discovery-table-scroll"><div class="discovery-list-head"><span>模型 ID</span><span>状态</span></div>
       <div id="discovery-list" class="discovery-list"></div></div>
       <p id="discovery-error" class="page-notice is-error" role="alert" hidden></p>
     </div>
     <div id="discovery-test-notice" class="discovery-test-notice" role="status" aria-live="polite" hidden></div>
-    <div class="settings-modal-foot"><span id="discovery-selection-count" class="form-hint" role="status"></span><div class="settings-action-buttons"><button id="test-discovered" class="btn-secondary" type="button" title="测试所选模型的连接和工具调用，可能消耗 API 额度" disabled>测试模型</button><button id="cancel-discovery" type="button" class="btn-secondary">取消</button><button id="import-discovered" type="button" class="btn-primary">导入所选模型</button></div></div>
+    <div class="settings-modal-foot"><span id="discovery-change-count" role="status"></span><div class="settings-action-buttons"><button id="test-discovered" class="btn-secondary" type="button" title="测试所选模型的连接和工具调用，可能消耗 API 额度" disabled>测试模型</button><button id="cancel-discovery" type="button" class="btn-secondary">取消</button><button id="import-discovered" type="button" class="btn-primary">应用</button></div></div>
   </dialog>
   <dialog id="batch-model-editor" class="datalens-dialog is-medium settings-batch-dialog" aria-labelledby="batch-title">
     <div class="settings-modal-head"><h2 id="batch-title" class="datalens-dialog-title">批量编辑模型</h2><button id="close-batch" class="icon-btn" type="button" aria-label="关闭批量编辑">×</button></div>
