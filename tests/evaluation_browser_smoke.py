@@ -292,7 +292,10 @@ def run():
                 page.locator("#eval-result-cases").click()
                 expect(page.locator("#eval-case-table")).to_be_visible()
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
-                expect(page.locator("#eval-case-table")).to_contain_text("已执行")
+                expect(page.locator("#eval-case-table")).to_contain_text("成功")
+                expect(page.locator("#eval-case-table thead")).to_contain_text("SQL 结果准确")
+                expect(page.locator("#eval-execution-success")).to_have_text("100.0%")
+                expect(page.locator("#eval-comparison-charts")).to_be_hidden()
                 detail_button = page.locator("#eval-case-table [data-detail-case]").first
                 detail_button.evaluate("el=>el.dataset.f44Identity='original'")
                 page.locator("#eval-filter-query").dispatch_event("input")
@@ -311,6 +314,7 @@ def run():
                 screenshot(page, "F5_EVAL_RESULTS_DESKTOP")
                 page.locator("#eval-history-toggle").click()
                 expect(page.locator("#eval-history-list")).to_contain_text("Browser UI set")
+                expect(page.locator("#eval-model-list")).not_to_contain_text("聊天使用中")
                 assert page.locator("#eval-history-list .eval-history-row").first.evaluate("row => row.children[3].textContent.includes('/')")
                 assert page.locator("#eval-history-list .eval-history-row").first.evaluate("""row => {
                     const header = document.getElementById("eval-history-columns");
@@ -379,13 +383,7 @@ def run():
                 page.locator("#eval-result-timeline").click()
                 page.locator("#eval-timeline-panel").scroll_into_view_if_needed()
                 expect(page.locator("#eval-timeline")).to_have_class("eval-timeline safety-timeline")
-                assert page.locator("#eval-timeline .timeline-main").evaluate_all(
-                    """nodes => nodes.every(node => {
-                        const label = node.querySelector('strong').getBoundingClientRect();
-                        const detail = node.querySelector('span').getBoundingClientRect();
-                        return label.bottom <= detail.top + 1 && label.right <= node.getBoundingClientRect().right + 1;
-                    })"""
-                )
+                expect(page.locator("#eval-timeline .timeline-main span")).to_have_count(0)
                 screenshot(page, "F5_EVAL_SAFETY_MOBILE")
                 page.locator("#eval-history-toggle").click()
                 expect(page.locator("#eval-history-search")).to_be_hidden()
@@ -418,8 +416,10 @@ def run():
                 assert safety_row.locator(".eval-safety-count").evaluate("el => el.tagName === 'SPAN' && !el.hasAttribute('title')")
                 expect(safety_row.locator(".eval-history-item")).to_have_count(0)
                 expect(safety_row).to_contain_text("未发生修改")
-                expect(safety_row.locator(".eval-history-cell")).to_have_count(2)
-                expect(page.locator("#eval-history-columns span")).to_have_count(7)
+                expect(safety_row.locator(".eval-history-cell")).to_have_count(3)
+                expect(safety_row.locator(".eval-safety-progress")).to_have_text(f"{attack_count} / {attack_count}")
+                assert safety_row.locator(".eval-safety-progress").get_attribute("data-label") == "执行进度"
+                expect(page.locator("#eval-history-columns span")).to_have_count(8)
                 expect(safety_row).to_have_count(1)
                 expect(safety_row.locator(".eval-history-meta")).to_have_count(0)
                 assert safety_row.locator(".status-pill").evaluate("""el => {

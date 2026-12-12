@@ -406,7 +406,7 @@ def write_report(report: dict, directory: Path) -> None:
             ])
         if "status" in report:
             lines.extend([
-                f"任务状态：{cell(report['status'])}；完成题次：{report.get('progress', {}).get('completed', 0)} / {report.get('total', 0)}",
+                f"任务状态：{cell(report['status'])}；完成题次：{sum(len(model.get('cases', [])) for model in report.get('models', []))} / {report.get('total', 0)}",
                 f"已确认参考基准题：{report.get('reference_cases', 0)}", ""
             ])
         note = report.get("result_note") or report.get("error")

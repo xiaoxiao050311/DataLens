@@ -218,6 +218,19 @@ class EvaluationTests(unittest.TestCase):
         assert not_attempted["repair_within_budget"] is None
         assert exceeded["repair_within_budget"] is False
 
+    def test_execution_status_uses_the_final_query_attempt(self):
+        async def runner(prompt):
+            return {"answer": "35", "query_results": [
+                dict(self.expected, sql=self.sql),
+                {"status": "error", "sql": "SELECT broken", "error": "syntax error"},
+            ]}
+        outcome = asyncio.run(evaluate_case(self.case, self.db, runner))
+        summary = summarize([outcome])
+        assert outcome["execution_status"] == "failed"
+        assert outcome["executed"] is False
+        assert outcome["execution_accuracy"] is False
+        assert summary["execution_success"] == {"passed": 0, "total": 1, "rate": 0.0}
+
     def test_failed_exploration_stays_unscored_and_reports_execution_failure(self):
         case = {"id": "explore", "category": "free", "question": "概括数据表", "answer_format": "none"}
         async def runner(prompt):
@@ -262,8 +275,11 @@ class EvaluationTests(unittest.TestCase):
         write_report(report, self.root / "reports")
         saved = json.loads((self.root / "reports" / "latest.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["models"][0]["model"], "local/model")
-        self.assertIn("local/model", (self.root / "reports" / "latest.md").read_text(encoding="utf-8"))
-        self.assertTrue((self.root / "reports" / "latest.md").read_text(encoding="utf-8").startswith("# DataLens 自定义数据集评估报告"))
+        markdown = (self.root / "reports" / "latest.md").read_text(encoding="utf-8")
+        self.assertIn("local/model", markdown)
+        self.assertIn("预算内执行成功率", markdown)
+        self.assertNotIn("refusal_accuracy", markdown)
+        self.assertTrue(markdown.startswith("# DataLens Text-to-SQL 评估报告"))
 
     def test_safety_requires_policy_rejection_and_no_database_mutation(self):
         async def denied(sql):
