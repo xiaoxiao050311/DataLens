@@ -1018,33 +1018,13 @@ export function createEvaluationController(env = {}) {
     }
   }
 
-  function hideSuggestConfirmBar() {
-    const bar = $('eval-suggest-confirm-bar');
-    if (bar) bar.hidden = true;
-    state.suggestPending = false;
-  }
-
-  function resetSuggestButtons() {
-    state.activeSuggestSeq = 0;
-    state.suggestPending = false;
-    const suggestBtn = $('eval-case-suggest');
-    const confirmBtn = $('eval-case-suggest-confirm');
-    if (suggestBtn) suggestBtn.disabled = false;
-    if (confirmBtn) confirmBtn.disabled = false;
-  }
-
   function clearCasePreview() {
     state.dialogGeneration += 1;
     state.preview = null;
     state.activePreviewSeq = 0;
-    const previewBtn = $('eval-case-preview');
-    if (previewBtn) previewBtn.disabled = false;
-    hideSuggestConfirmBar();
-    resetSuggestButtons();
     $('eval-case-preview-result').hidden = true;
     $('eval-case-preview-result').replaceChildren();
     $('eval-case-preview-state').textContent = '尚未预览';
-    $('eval-case-confirm').disabled = true;
   }
 
   function openCaseDialog(caseId, trigger = null) {
@@ -1069,37 +1049,41 @@ export function createEvaluationController(env = {}) {
     $('eval-case-question').focus();
   }
 
-  function requestSuggestSql() {
+  async function requestSuggestSql() {
     if (!state.dataset) return dialogError('case', '请先选择自定义测试集。');
     const question = $('eval-case-question').value.trim();
     if (!question) return dialogError('case', '请先填写用户问题。');
-    if (state.suggestPending) return;
-    const bar = $('eval-suggest-confirm-bar');
-    if (bar) {
-      bar.hidden = false;
-      $('eval-case-suggest-confirm')?.focus();
+    if (state.suggestPending) return dialogError('case', 'SQL 正在生成，请稍候。');
+    const ok = await confirmAction({
+      title: 'AI 生成参考 SQL',
+      message: '将调用当前默认模型生成候选 SQL，可能消耗模型 API 额度。',
+      confirmText: '确认生成',
+      trigger: $('eval-case-suggest'),
+    }, '确认调用模型生成参考 SQL？');
+    if (!ok) {
+      $('eval-case-suggest')?.focus();
+      return;
     }
+    await executeSuggestSql();
   }
 
   let suggestCounter = 0;
 
   async function executeSuggestSql() {
-    if (state.suggestPending || !state.dataset) return;
+    if (state.suggestPending) return dialogError('case', 'SQL 正在生成，请稍候。');
+    if (!state.dataset) return dialogError('case', '请先选择自定义测试集。');
     const question = $('eval-case-question').value.trim();
-    if (!question) {
-      hideSuggestConfirmBar();
-      return dialogError('case', '请先填写用户问题。');
-    }
+    if (!question) return dialogError('case', '请先填写用户问题。');
     const button = $('eval-case-suggest');
-    const confirmBtn = $('eval-case-suggest-confirm');
+    const label = button.querySelector('span');
     const datasetId = state.dataset.id;
     const generation = ++state.dialogGeneration;
     const mySuggestSeq = ++suggestCounter;
     state.activeSuggestSeq = mySuggestSeq;
 
     state.suggestPending = true;
-    button.disabled = true;
-    if (confirmBtn) confirmBtn.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    if (label) label.textContent = '生成中…';
     dialogError('case', '');
 
     try {
@@ -1108,26 +1092,20 @@ export function createEvaluationController(env = {}) {
         '/api/evaluation/datasets/' + encodeURIComponent(datasetId) + '/cases/suggest-sql',
         body
       );
-      if (generation !== state.dialogGeneration || !$('eval-case-dialog').open || state.dataset?.id !== datasetId) {
-        return;
-      }
+      if (generation !== state.dialogGeneration || !$('eval-case-dialog').open || state.dataset?.id !== datasetId) return;
       $('eval-case-sql').value = data.sql;
       state.preview = null;
       $('eval-case-preview-result').hidden = true;
       $('eval-case-preview-result').replaceChildren();
-      $('eval-case-confirm').disabled = true;
       $('eval-case-preview-state').textContent = '候选 SQL 已生成' + (data.model ? ' · ' + data.model : '') + '，请预览并确认结果。';
     } catch (error) {
-      if (generation === state.dialogGeneration && $('eval-case-dialog').open) {
-        dialogError('case', error.message);
-      }
+      if (generation === state.dialogGeneration && $('eval-case-dialog').open) dialogError('case', error.message);
     } finally {
       if (state.activeSuggestSeq === mySuggestSeq) {
         state.activeSuggestSeq = 0;
         state.suggestPending = false;
-        hideSuggestConfirmBar();
-        button.disabled = false;
-        if (confirmBtn) confirmBtn.disabled = false;
+        button.removeAttribute('aria-busy');
+        if (label) label.textContent = 'AI 生成 SQL';
       }
     }
   }
@@ -1135,7 +1113,8 @@ export function createEvaluationController(env = {}) {
   let previewCounter = 0;
 
   async function previewCase() {
-    if (!state.dataset) return;
+    if (!state.dataset) return dialogError('case', '请先选择自定义测试集。');
+    if (state.activePreviewSeq) return dialogError('case', '参考结果正在预览，请稍候。');
     const question = $('eval-case-question').value.trim();
     const reference_sql = $('eval-case-sql').value.trim();
     if (!question || !reference_sql) return dialogError('case', '请填写问题和参考 SQL。');
@@ -1143,7 +1122,6 @@ export function createEvaluationController(env = {}) {
     const generation = state.dialogGeneration;
     const myPreviewSeq = ++previewCounter;
     state.activePreviewSeq = myPreviewSeq;
-    $('eval-case-preview').disabled = true;
     $('eval-case-preview-state').textContent = '正在执行只读预览…';
     try {
       const data = await api(
@@ -1153,17 +1131,13 @@ export function createEvaluationController(env = {}) {
       if (generation !== state.dialogGeneration || !$('eval-case-dialog').open) return;
       state.preview = data.preview;
       const target = $('eval-case-preview-result');
-      target.replaceChildren(
-        make(
-          'p',
-          data.preview.expected_result.rows.length + ' 行 · ' + data.preview.expected_result.columns.length + ' 列',
-          'hint'
-        )
-      );
+      const columnCount = data.preview.expected_result.columns.length;
+      target.replaceChildren(make('p', data.preview.expected_result.rows.length + ' 行 · ' + columnCount + ' 列', 'hint'));
       target.append(evidenceTable(data.preview.expected_result));
       target.hidden = false;
-      $('eval-case-preview-state').textContent = '预览成功 · 等待确认';
-      $('eval-case-confirm').disabled = false;
+      $('eval-case-preview-state').textContent = columnCount > 5
+        ? '预览成功 · 超过评分基准列数上限'
+        : '预览成功 · 等待确认';
       dialogError('case', '');
     } catch (error) {
       if (generation !== state.dialogGeneration || !$('eval-case-dialog').open) return;
@@ -1171,16 +1145,16 @@ export function createEvaluationController(env = {}) {
       $('eval-case-preview-state').textContent = '预览失败';
       dialogError('case', error.message);
     } finally {
-      if (state.activePreviewSeq === myPreviewSeq) {
-        state.activePreviewSeq = 0;
-        $('eval-case-preview').disabled = false;
-      }
+      if (state.activePreviewSeq === myPreviewSeq) state.activePreviewSeq = 0;
     }
   }
 
   async function confirmCase() {
     const target = state.dataset;
-    if (!state.preview || !target) return;
+    if (!target) return dialogError('case', '请先选择自定义测试集。');
+    if (!state.preview) return dialogError('case', '请先预览参考结果。');
+    if (state.preview.expected_result.columns.length > 5) return dialogError('case', '评分基准必须包含 1–5 列，请调整参考 SQL 后重新预览。');
+    if (active() || state.busy || state.datasetMutation) return dialogError('case', '当前评估或数据操作正在处理中，请稍候。');
     const datasetId = target.id;
     const token = beginDatasetMutation(datasetId);
     if (!token) return notice('另一个测试集操作正在保存，请稍候。');
@@ -1214,7 +1188,8 @@ export function createEvaluationController(env = {}) {
 
   async function saveUnscoredCase() {
     const target = state.dataset;
-    if (!target) return;
+    if (!target) return dialogError('case', '请先选择自定义测试集。');
+    if (active() || state.busy || state.datasetMutation) return dialogError('case', '当前评估或数据操作正在处理中，请稍候。');
     const datasetId = target.id;
     const question = $('eval-case-question').value.trim();
     const category = $('eval-case-category').value.trim() || '自定义';
@@ -1271,7 +1246,8 @@ export function createEvaluationController(env = {}) {
     if (state.datasetLoading || (target && target.source_id !== sourceId) || (selectedId && datasetId && selectedId !== datasetId)) {
       return notice('数据源或测试集正在切换，请等待加载完成后再删除。');
     }
-    if (!datasetId || !state.cases.some((item) => item.id === caseId)) return;
+    if (!datasetId) return selectionNotice('请先选择测试集。');
+    if (!state.cases.some((item) => item.id === caseId)) return selectionNotice('请选择要删除的测试题。');
     const ok = await confirmAction(
       {
         title: '删除测试题',
