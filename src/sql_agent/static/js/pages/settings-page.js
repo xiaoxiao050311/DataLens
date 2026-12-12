@@ -529,7 +529,7 @@ function updateDiscoveryButtons() {
   if (clearMissing) clearMissing.disabled = state.working;
   byId('select-discovered').disabled = state.working;
   byId('clear-discovered').disabled = state.working;
-  byId('discovery-only-available').disabled = state.working || !returned.some(id => ['success','failure'].includes(state.probeResults.get(id)?.state));
+  byId('discovery-only-available').disabled = state.working;
   byId('test-discovered').disabled = state.probeController ? state.probeController.signal.aborted : state.working;
   byId('test-discovered').textContent = state.probeController ? '停止测试' : '测试模型';
   byId('import-discovered').disabled = state.working || ((added || removed) > 0 && selected > 500);
@@ -597,10 +597,10 @@ function renderDiscovery() {
       updateDiscoveryRowSelection(row);
       row.setAttribute('aria-label', '选择模型 ' + id);
       row.addEventListener('click', () => {
-        if (state.working) return;
+        if (state.working) return showProbeNotice('模型测试正在进行，请稍候', true);
         if (state.selectedDiscovered.has(id)) state.selectedDiscovered.delete(id);
         else if (!missing) state.selectedDiscovered.add(id);
-        else return;
+        else return showProbeNotice('该模型未由供应商返回，无法选中', true);
         if (byId('discovery-selected-only').checked && !state.selectedDiscovered.has(id)) {
           renderDiscovery();
           byId('discovery-selected-only').focus();
@@ -826,7 +826,7 @@ byId('discovery-selected-only').addEventListener('change', renderDiscovery);
 function updateDiscoveryRowSelection(row) {
   const selected = state.selectedDiscovered.has(row.dataset.modelId);
   row.setAttribute('aria-pressed', String(selected));
-  row.disabled = state.working || (row.dataset.missing === 'true' && !selected);
+  row.disabled = state.working;
 }
 
 function syncDiscoverySelection() {
@@ -836,21 +836,27 @@ function syncDiscoverySelection() {
   updateDiscoveryButtons();
 }
 byId('select-discovered').addEventListener('click', () => {
-  if (state.working || !state.discovered.some(id => state.remoteModels?.has(id) && !state.selectedDiscovered.has(id))) return;
+  if (state.working) return showProbeNotice('模型操作正在处理中，请稍候', true);
+  if (!state.discovered.some(id => state.remoteModels?.has(id) && !state.selectedDiscovered.has(id))) {
+    return showProbeNotice('没有可选择的供应商模型', true);
+  }
   for (const id of state.discovered) if (state.remoteModels?.has(id)) state.selectedDiscovered.add(id);
   if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
   byId('clear-discovered').focus();
 });
 byId('clear-discovered').addEventListener('click', () => {
-  if (state.working || !state.selectedDiscovered.size) return;
+  if (state.working) return showProbeNotice('模型操作正在处理中，请稍候', true);
+  if (!state.selectedDiscovered.size) return showProbeNotice('请先选择模型', true);
   state.selectedDiscovered.clear();
   if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
   byId('select-discovered').focus();
 });
 
 byId('discovery-only-available').addEventListener('click', () => {
-  if (state.working) return;
-  state.selectedDiscovered = new Set(state.discovered.filter(id=>state.remoteModels?.has(id) && state.probeResults.get(id)?.state === 'success'));
+  if (state.working) return showProbeNotice('模型操作正在处理中，请稍候', true);
+  const available = state.discovered.filter(id=>state.remoteModels?.has(id) && state.probeResults.get(id)?.state === 'success');
+  if (!available.length) return showProbeNotice('请先测试模型', true);
+  state.selectedDiscovered = new Set(available);
   if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
 });
 
