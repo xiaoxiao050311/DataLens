@@ -677,6 +677,21 @@ def run():
                 expect(page.locator('#discovery-change-count')).to_have_text('新增 0 · 移除 1')
                 page.locator('#close-discovery').click()
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
+                # Configured models use display-only family groups and wrapping chips.
+                expect(page.locator('#provider-count')).to_have_count(0)
+                page.locator('#toggle-batch-models').click()
+                grouped_ids = ['auto/gpt-5', 'webai2api/GLM-5.3', 'anthropic/claude-sonnet-4', 'auto/gpt-5-mini', 'custom-model', 'auto/deepseek-v4.1-flash', 'gemini-3-flash']
+                page.locator('#batch-model-input').fill('\n'.join(grouped_ids))
+                page.locator('#apply-batch').click()
+                configured = page.locator('#configured-model-list')
+                expect(configured.locator('.configured-model-group-title')).to_have_text(['Anthropic','OpenAI','Google','DeepSeek','智谱','其他'])
+                expect(configured.locator('section[aria-label="OpenAI"] .configured-model-name')).to_have_text(['auto/gpt-5','auto/gpt-5-mini'])
+                expect(configured.locator('.configured-model-row > svg')).to_have_count(0)
+                expect(page.locator('#model-id')).to_have_value('\n'.join(grouped_ids))
+                assert configured.locator('section[aria-label="OpenAI"] .configured-model-group-chips').evaluate("""el => {const [a,b]=[...el.children].map(x=>x.getBoundingClientRect()); return getComputedStyle(el).flexWrap==='wrap' && Math.abs(a.top-b.top)<2 && b.left>=a.right;}""")
+                configured.get_by_role('button',name='移除模型 auto/gpt-5',exact=True).click()
+                expect(configured.locator('section[aria-label="OpenAI"] .configured-model-name')).to_have_text(['auto/gpt-5-mini'])
+                expect(page.locator('#model-id')).to_have_value('\n'.join(grouped_ids[1:]))
                 # Model selection is a replacement draft, not an append-only import.
                 retained = ['demo-custom-model', 'demo-second-model'] + [f'retained-{i}' for i in range(50)]
                 missing = [f'missing-{i}' for i in range(100)]
@@ -684,7 +699,7 @@ def run():
                 page.locator('#batch-model-input').fill('\n'.join(retained + missing))
                 page.locator('#apply-batch').click()
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(152)
-                assert page.locator('#configured-model-list').evaluate("""el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth + 1 && getComputedStyle(el).flexWrap === 'nowrap'""")
+                assert page.locator('#configured-model-list').evaluate("""el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth + 1 && [...el.querySelectorAll('.configured-model-group-chips')].every(group=>getComputedStyle(group).flexWrap==='wrap')""")
                 page.route('**/api/model-catalog/discover', lambda route: route.fulfill(json={'models':retained}))
                 page.get_by_role('button', name='获取模型列表', exact=True).click()
                 expect(page.locator('#discovery-list .discovery-option')).to_have_count(152)

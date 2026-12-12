@@ -241,45 +241,38 @@
   }
 
   .configured-model-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    display:flex; flex-direction:column; gap:14px;
+    max-height:min(340px,45dvh); overflow-y:auto; overflow-x:hidden;
+    overscroll-behavior:contain; padding:2px 6px 4px 0;
   }
-
+  .configured-model-list:empty { display:none; }
+  .configured-model-group { min-width:0; flex:none; }
+  .configured-model-group-title {
+    margin:0 0 6px; color:var(--ink-muted); font-size:12px; font-weight:500;
+  }
+  .configured-model-group-chips {
+    display:flex; flex-wrap:wrap; align-items:flex-start; gap:6px;
+    min-width:0;
+  }
   .configured-model-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    max-width: 100%;
-    padding: 5px 8px 5px 10px;
-    border-radius: var(--radius-md);
-    background: var(--bg-page);
-    border: 1px solid var(--border-hairline);
-    font-size: 12.5px;
+    display:inline-flex; align-items:center; gap:5px; flex:0 0 auto;
+    width:max-content; min-width:0; max-width:100%; min-height:30px;
+    box-sizing:border-box; padding:3px 5px 3px 11px;
+    border:1px solid var(--border-hairline); border-radius:999px;
+    background:var(--bg-canvas); font-size:12.5px; line-height:1.45;
   }
-
   .configured-model-name {
-    font-family: var(--font-mono);
-    color: var(--ink-primary);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 240px;
+    min-width:0; max-width:none; color:var(--ink-secondary);
+    font-family:inherit; white-space:normal; overflow-wrap:anywhere;
   }
-
   .remove-configured-model {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    border-radius: var(--radius-xs);
-    color: var(--ink-muted);
+    display:inline-flex; align-items:center; justify-content:center;
+    flex:none; width:24px; height:24px; padding:0; border-radius:50%;
+    color:var(--ink-muted);
   }
-
+  .remove-configured-model .ui-icon { width:13px; height:13px; }
   .remove-configured-model:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--ink-primary);
+    background:var(--bg-hover); color:var(--ink-primary);
   }
 
   .configured-model-empty {
@@ -465,13 +458,6 @@
   .provider-actions summary::-webkit-details-marker { display:none; }
   .provider-actions-menu { position:absolute; z-index:10; right:0; top:calc(100% + 4px); padding:5px; min-width:145px; border:1px solid var(--border-hairline); border-radius:var(--radius-md); background:var(--bg-canvas); box-shadow:var(--shadow-1); }
   .provider-actions-menu button { border:0; width:100%; justify-content:flex-start; white-space:nowrap; }
-  .configured-model-list { display:flex; flex-direction:column; flex-wrap:nowrap; gap:0; max-height:min(340px,45dvh); overflow-y:auto; overflow-x:hidden; border-block:1px solid var(--border-hairline); }
-  .configured-model-list:empty { display:none; }
-  .configured-model-row { display:flex; min-height:42px; padding:9px 8px; border:0; border-bottom:1px solid var(--border-hairline); border-radius:0; background:transparent; gap:10px; }
-  .configured-model-row:last-child { border-bottom:0; }
-  .configured-model-row > .ui-icon { flex:none; color:var(--ink-muted); }
-  .configured-model-name { flex:1; min-width:0; max-width:none; white-space:normal; overflow-wrap:anywhere; }
-  .remove-configured-model { flex:none; width:28px; height:28px; }
   .configured-model-empty { border:0; background:transparent; padding:12px 0; }
   .settings-modal-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:20px 24px 16px; border-bottom:1px solid var(--border-hairline); }
   .settings-modal-body { display:flex; flex-direction:column; gap:12px; padding:18px 24px; }
@@ -631,7 +617,6 @@
 }
 
 @layer pages {
-  .configured-model-row { width:100%; min-width:0; }
   .discovery-selection-meta { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; color:var(--ink-secondary); font-size:13px; }
   .discovery-selection-meta label { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
   .discovery-group-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; background:var(--bg-subtle); color:var(--ink-secondary); font-size:12px; flex:none; }

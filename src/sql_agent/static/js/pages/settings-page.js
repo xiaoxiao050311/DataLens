@@ -180,6 +180,28 @@ function closeDiscovery() {
   byId('discovery-list').replaceChildren();
 }
 
+// Display-only grouping. Never rewrite model IDs or the saved model order.
+const modelFamilies = [
+  ['Anthropic', /^(?:claude)(?:[-_. ]|$)/i],
+  ['OpenAI', /^(?:gpt|chatgpt|codex|o[134]|text-embedding|dall-e|sora)(?:[-_. ]|$)/i],
+  ['Google', /^(?:gemini|gemma)(?:[-_. ]|$)/i],
+  ['DeepSeek', /^deepseek(?:[-_. ]|$)/i],
+  ['xAI', /^grok(?:[-_. ]|$)/i],
+  ['月之暗面', /^(?:kimi|moonshot)(?:[-_. ]|$)/i],
+  ['智谱', /^(?:glm|chatglm)(?:[-_. ]|$)/i],
+  ['阿里通义', /^(?:qwen\d*|qwq|qvq)(?:[-_. ]|$)/i],
+  ['Meta', /^llama(?:[-_. ]|\d|$)/i],
+  ['Mistral AI', /^(?:mistral|mixtral|codestral|ministral)(?:[-_. ]|$)/i],
+  ['NVIDIA', /^nemotron(?:[-_. ]|$)/i],
+  ['小米', /^mimo(?:[-_. ]|$)/i],
+  ['MiniMax', /^minimax(?:[-_. ]|$)/i],
+  ['字节跳动', /^(?:doubao|seed)(?:[-_. ]|$)/i],
+];
+function modelFamily(id) {
+  const leaf = id.trim().split('/').pop();
+  return modelFamilies.find(([, pattern]) => pattern.test(leaf))?.[0] || '其他';
+}
+
 function renderModelRows() {
   const ids = parseModels();
   const signature = JSON.stringify([ids, state.editing, state.working]);
@@ -190,12 +212,25 @@ function renderModelRows() {
   list.replaceChildren();
   byId('configured-model-empty').hidden = Boolean(ids.length);
 
-  for (const id of ids) {
+  const groups = new Map([...modelFamilies.map(([name])=>[name,[]]), ['其他',[]]]);
+  for (const id of ids) groups.get(modelFamily(id)).push(id);
+  const orderedIds = [...groups.values()].flat();
+  const groupLists = new Map();
+  for (const [family, models] of groups) {
+    if (!models.length) continue;
+    const section = el('section','configured-model-group');
+    section.setAttribute('aria-label',family);
+    const heading = el('h4','configured-model-group-title',family);
+    const chips = el('div','configured-model-group-chips');
+    section.append(heading,chips);
+    list.append(section);
+    groupLists.set(family,chips);
+  }
+  for (const id of orderedIds) {
     const row = el('div', 'configured-model-row');
     const name = el('span', 'configured-model-name', id);
     name.title = id;
-    const modelIcon = createIcon('sparkles'); modelIcon.setAttribute('aria-hidden','true');
-    row.append(modelIcon, name);
+    row.append(name);
 
     const remove = el('button', 'remove-configured-model');
     remove.type = 'button';
@@ -205,7 +240,8 @@ function renderModelRows() {
     remove.append(createIcon('close'));
     remove.addEventListener('click', () => {
       if (state.working) return;
-      const position = ids.indexOf(id);
+      const position = orderedIds.indexOf(id);
+      cancelDiscoveryRequest();
       modelsInput.value = parseModels().filter((value) => value !== id).join('\n');
       state.dirty = true;
       showEditorMessage('');
@@ -215,7 +251,7 @@ function renderModelRows() {
     });
 
     row.append(remove);
-    list.append(row);
+    groupLists.get(modelFamily(id)).append(row);
   }
 }
 
@@ -259,7 +295,6 @@ function renderProviders() {
   const list = byId('provider-list');
   list.replaceChildren();
   byId('provider-empty').hidden = Boolean(catalog.providers.length);
-  byId('provider-count').textContent = String(catalog.providers.length);
 
   for (const p of catalog.providers) {
     const isEditing = p.id === state.editing;
