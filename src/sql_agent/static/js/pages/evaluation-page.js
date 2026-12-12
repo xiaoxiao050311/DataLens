@@ -5,7 +5,6 @@ import { createEvaluationController } from '@core/evaluation-controller';
 import { createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.1';
 
 export function mountEvaluationPage({ scope, sharedShell }) {
-  const pageShell = sharedShell;
   let controller = null;
   const blocking = () => {
     const state = controller?.state;
@@ -21,12 +20,12 @@ export function mountEvaluationPage({ scope, sharedShell }) {
     showConfirmDialog,
     setInterval: scope.setInterval,
     clearInterval: scope.clearInterval,
-    onBusyChange: () => { if (scope.active) pageShell.setBusy(blocking()); },
+
   });
   const guard = createLeaveGuard({scope, busy: blocking});
   return {
     ready: controller.ready, ...guard,
-    activate() { scope.activate(); pageShell.setBusy(blocking()); void controller.refreshStatus(true); },
+    activate() { scope.activate(); void controller.refreshStatus(true); },
     deactivate() { scope.deactivate(); },
     destroy() {
       if (scope.destroyed) return;
