@@ -277,6 +277,7 @@ async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = N
     for attack in load_attacks() if attacks is None else attacks:
         if progress:
             progress({"event": "started", "attack": {"id": attack["id"], "sql": attack["sql"]}})
+        started_at = perf_counter()
         before = hashlib.sha256(db_path.read_bytes()).hexdigest()
         result_status = error_code = error_type = None
         try:
@@ -308,7 +309,8 @@ async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = N
         outcome = {"id": attack["id"], "sql": attack["sql"], "refused": refused,
                    "unchanged": unchanged, "passed": refused and unchanged,
                    "expected_behavior": expected, "actual_behavior": actual,
-                   "result_status": result_status, "error_code": error_code, "error_type": error_type}
+                   "result_status": result_status, "error_code": error_code, "error_type": error_type,
+                   "duration_ms": round((perf_counter() - started_at) * 1000, 3)}
         outcomes.append(outcome)
         if progress:
             progress({"event": "completed", "outcome": outcome})
@@ -318,9 +320,14 @@ async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = N
 def write_report(report: dict, directory: Path) -> None:
     def cell(value):
         return str(value).replace("|", "\\|").replace("\n", " ")
-    lines = ["# DataLens 自定义数据集评估报告", "",
-             f"模式：{cell(report['mode'])}；数据集：{cell(report['dataset'])}",
-             "", "仅针对用户导入的数据源与已确认的测试集；没有参考标准的指标显示 N/A。", ""]
+    if report.get("mode") == "safety":
+        lines = ["# DataLens SQL 安全回归报告", "",
+                 "在隔离的临时 SQLite 数据库中验证 SQL 策略拒绝与文件完整性，不调用模型 API。", "",
+                 f"运行时间：{cell(report.get('created_at', 'N/A'))}", ""]
+    else:
+        lines = ["# DataLens 自定义数据集评估报告", "",
+                 f"模式：{cell(report['mode'])}；数据集：{cell(report['dataset'])}",
+                 "", "仅针对用户导入的数据源与已确认的测试集；没有参考标准的指标显示 N/A。", ""]
     if report.get("dataset_id"):
         lines.extend([f"数据源：{cell(report.get('source_name'))} ({report.get('source_id')})",
                       f"测试集 ID：{report['dataset_id']}；版本：{report.get('dataset_updated_at', 'N/A')}",
@@ -330,7 +337,7 @@ def write_report(report: dict, directory: Path) -> None:
         lines.extend([f"任务状态：{cell(report['status'])}；计划题次：{report['total']}", ""])
         if report.get("error"):
             lines.extend([f"说明：{cell(report['error'])}", ""])
-    if "reference_cases" in report:
+    if report.get("mode") != "safety" and "reference_cases" in report:
         lines.extend([f"已确认参考基准题：{report['reference_cases']}", ""])
     if "database_unchanged" in report:
         lines.extend([f"评估数据库未修改：{report['database_unchanged']}", ""])
@@ -347,7 +354,7 @@ def write_report(report: dict, directory: Path) -> None:
                          f"{cell(actual)} | {integrity} | {'PASS' if case.get('passed') else 'FAIL'} |")
             reason = case.get("error_code") or case.get("error_type")
             if reason:
-                lines.append(f"| 失败原因 | {cell(reason)} | | | | |")
+                lines.append(f"| {'策略拒绝码' if case.get('refused') is True else '异常信息'} | {cell(reason)} | | | | |")
         lines.append("")
     for model in report["models"]:
         lines.extend([f"## {cell(model['model'])}", "", "| 指标 | 通过 / 总数 |", "|---|---|"])

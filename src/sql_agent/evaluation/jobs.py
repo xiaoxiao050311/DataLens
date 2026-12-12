@@ -193,6 +193,7 @@ class EvaluationJobs:
                     "case_count": len(report.get("case_ids", [])),
                     "completed": sum(len(model.get("cases", [])) for model in models),
                     "safety_count": len(report.get("safety", [])),
+                    "safety_passed": sum(case.get("passed") is True for case in report.get("safety", [])),
                     "database_unchanged": report.get("database_unchanged"),
                     "report_available": True,
                 })
@@ -468,16 +469,21 @@ class EvaluationJobs:
             self._update(phase="safety")
             if self._stop.is_set():
                 return "cancelled", None
-            safety = await self._run_safety(safety_db)
-            self._update(safety=safety, current=None)
+            try:
+                safety = await self._run_safety(safety_db)
+                self._update(safety=safety, current=None)
+            finally:
+                safety_unchanged = safety_db.is_file() and safety_digest == hashlib.sha256(safety_db.read_bytes()).hexdigest()
+                if self._job["mode"] == "safety":
+                    evidence_changed = any(case.get("unchanged") is False for case in self._job.get("safety", []))
+                    self._update(database_unchanged=safety_unchanged and not evidence_changed)
+            if not safety_unchanged or any(case.get("unchanged") is False for case in safety):
+                return "failed", "安全回归数据库发生变化，已停止。"
             if not safety or not all(case.get("passed") is True for case in safety):
                 return "failed", "SQL 安全回归未通过，未发送任何模型评估请求。"
-            if safety_digest != hashlib.sha256(safety_db.read_bytes()).hexdigest():
-                return "failed", "安全回归数据库发生变化，已停止。"
             if self._stop.is_set():
                 return "cancelled", None
             if self._job["mode"] == "safety":
-                self._update(database_unchanged=True)
                 return "completed", None
 
             db = root / "evaluation.db"

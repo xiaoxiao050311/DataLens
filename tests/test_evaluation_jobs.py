@@ -660,3 +660,27 @@ def test_shutdown_interrupts_safety_between_cases(tmp_path):
     assert not thread.is_alive()
     assert jobs.snapshot()["status"] == "cancelled"
     assert jobs.snapshot()["progress"]["completed"] == 1
+
+
+def test_safety_history_records_failures_and_fixture_integrity(tmp_path):
+    async def rejects_incorrectly(db):
+        return [{"id": "bad", "passed": False, "refused": False, "unchanged": True}]
+
+    jobs = EvaluationJobs(tmp_path / "reports", None, rejects_incorrectly)
+    jobs.start("safety", [], [])
+    assert join_job(jobs)["database_unchanged"] is True
+    item = jobs.history()[0]
+    assert item["status"] == "failed" and item["safety_count"] == 1 and item["safety_passed"] == 0
+
+    async def modifies_fixture(db):
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE test_fixture (value INTEGER)")
+            conn.commit()
+        return [{"id": "bad", "passed": False, "refused": False, "unchanged": False}]
+
+    jobs.safety_runner = modifies_fixture
+    jobs.start("safety", [], [])
+    result = join_job(jobs)
+    assert result["status"] == "failed" and result["database_unchanged"] is False
+    assert jobs.history()[0]["database_unchanged"] is False
+    assert jobs.history()[0]["safety_passed"] == 0

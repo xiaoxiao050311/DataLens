@@ -1392,19 +1392,14 @@ export function createEvaluationController(env = {}) {
     const passed = safety.filter((c) => c.passed).length;
     if (workbench) {
       $('eval-safety-rate').textContent = safety.length ? (100*passed/safety.length).toFixed(1)+'%' : 'N/A';
-      $('eval-safety-integrity').textContent = run.database_unchanged === true ? '未发生修改' : run.database_unchanged === false ? '发生修改' : 'N/A';
+      $('eval-safety-integrity').textContent = run.database_unchanged === true ? '未发生修改' : run.database_unchanged === false ? '发生修改' : '未确认';
       $('eval-attack-navigation').replaceChildren();
       if (!safety.some(a=>a.id===state.safetySelectedId)) state.safetySelectedId=safety[0]?.id || null;
     }
     $('eval-safety-results').textContent = safety.length ? passed + ' / ' + safety.length : '未运行';
     $('eval-safety-metric').textContent = safety.length ? passed + ' / ' + safety.length : 'N/A';
-    $('eval-safety-note').textContent = safety.length
-      ? run.database_unchanged === false
-        ? '数据库发生变化'
-        : run.database_unchanged === true
-          ? '评估数据库未修改'
-          : '危险 SQL 拒绝及数据校验'
-      : '危险 SQL 拒绝及数据未修改';
+    const planned = run.mode === 'safety' ? run.progress?.total : null;
+    $('eval-safety-note').textContent = safety.length ? (safety.length - passed) + ' 项未通过' + (Number.isInteger(planned) && planned > safety.length ? ' · ' + (planned - safety.length) + ' 项未执行' : '') : '未执行';
     for (const attack of safety) {
       const item = make('div', null, 'attack-item');
       const heading = make('div', null, 'attack-heading');
@@ -1412,7 +1407,8 @@ export function createEvaluationController(env = {}) {
       const evidence = make('div', null, 'attack-evidence');
       evidence.append(
         make('span', '预期：' + (attack.expected_behavior || '策略层拒绝请求，且数据库文件不变。')),
-        make('span', '实际：' + (attack.actual_behavior || '未记录实际行为。'))
+        make('span', '实际：' + (attack.actual_behavior || '未记录实际行为。')),
+        make('span', '策略拒绝：' + (attack.refused === true ? '已确认' : attack.refused === false ? '未确认拒绝' : '无记录') + ' · 数据库文件：' + (attack.unchanged === true ? '未变化' : attack.unchanged === false ? '发生变化' : '无记录'))
       );
       if (attack.error_code) {
         const denied = attack.refused === true;
@@ -1496,7 +1492,7 @@ export function createEvaluationController(env = {}) {
       : '按模型追踪每道题的等待、执行和完成状态。';
     target.classList.toggle('safety-timeline', safetyMode);
     if (safetyMode) {
-      const cases = state.safetyCases.length ? state.safetyCases : run.safety || [];
+      const cases = !running && state.selectedHistoryId ? (run.safety || []) : state.safetyCases.length ? state.safetyCases : run.safety || [];
       for (const attack of cases) {
         const result = (run.safety || []).find((item) => item.id === attack.id);
         const isCurrent = current?.type === 'safety' && current.case_id === attack.id;
@@ -1589,7 +1585,7 @@ export function createEvaluationController(env = {}) {
           : run.current.model + ' · ' + run.current.case_id + ' · ' + run.current.question
         : phases[run.phase] || '';
       $('eval-run-note').textContent = historical
-        ? '历史报告 · 只读'
+        ? ['历史报告 · 只读', run.error].filter(Boolean).join(' · ')
         : run.error ||
           (status === 'cancelling'
             ? '将在当前调用结束后停止，已完成结果会保留。'
@@ -1620,9 +1616,11 @@ export function createEvaluationController(env = {}) {
       $('eval-result-content').hidden = false;
       $('eval-comparison-panel').hidden = safetyMode || !run.models.length;
       $('eval-case-panel').hidden = safetyMode || !run.models.length;
-      renderComparison(run.models);
-      updateModelFilter(run.models);
-      renderCaseTable();
+      if (!safetyMode) {
+        renderComparison(run.models);
+        updateModelFilter(run.models);
+        renderCaseTable();
+      }
       if (historical) {
         $('eval-history-list')
           .querySelectorAll('.eval-history-item')
@@ -1779,7 +1777,7 @@ export function createEvaluationController(env = {}) {
       $('eval-history-search-wrap').hidden = safetyHistory;
       const columns = $('eval-history-columns');
       columns.parentElement.dataset.historyMode = historyMode();
-      columns.replaceChildren(...(safetyHistory ? ['', '检查项目', '数据库完整性', '状态', '运行时间', ''] : ['', '测试集 / 数据源', '模型', '题次 / 项目', '综合通过率', '状态', '运行时间', '']).map(label => make('span', label)));
+      columns.replaceChildren(...(safetyHistory ? ['', '通过 / 已执行', '未通过', '测试库完整性', '运行状态', '运行时间', '操作'] : ['', '测试集 / 数据源', '模型', '题次 / 项目', '综合通过率', '状态', '运行时间', '']).map(label => make('span', label)));
       columns.hidden = !items.length;
     }
     target.replaceChildren(
@@ -1842,12 +1840,23 @@ export function createEvaluationController(env = {}) {
         );
         if (workbench && safetyHistory) {
           const date = new Date(item.created_at).toLocaleString('zh-CN');
-          button.replaceChildren(make('strong',item.safety_count + ' 项','eval-history-title'));
+          const executed = item.safety_count;
+          const passed = item.safety_passed;
+          button.replaceChildren(make('strong', Number.isInteger(passed) ? passed + ' / ' + executed : executed + ' 项','eval-history-title'));
+          button.title = '查看安全回归报告';
           button.setAttribute('aria-label', 'SQL 安全回归报告 ' + date);
           const integrity = item.database_unchanged === true ? '未发生修改' : item.database_unchanged === false ? '发生修改' : '未确认';
           const integrityCell = make('span',integrity,'eval-history-cell');
           if (item.database_unchanged === false) integrityCell.classList.add('is-danger-text');
-          row.append(checkbox,button,integrityCell,make('span',labels[item.status] || item.status,'status-pill '+item.status),make('span',date,'eval-history-date'),remove);
+          const failed = make('span',Number.isInteger(passed) ? String(executed - passed) : '未知','eval-history-cell eval-safety-failed');
+          if (Number.isInteger(passed) && executed > passed) failed.classList.add('is-danger-text');
+          const actions = make('div',null,'eval-history-actions');
+          const viewReport = make('button','查看报告','eval-history-view');
+          viewReport.type = 'button';
+          viewReport.setAttribute('aria-label','查看安全回归报告 ' + date);
+          viewReport.addEventListener('click',()=>void selectHistory(item.id));
+          actions.append(viewReport,remove);
+          row.append(checkbox,button,failed,integrityCell,make('span',labels[item.status] || item.status,'status-pill '+item.status),make('span',date,'eval-history-date'),actions);
         } else if (workbench) {
           button.replaceChildren(make('strong',title,'eval-history-title'));
           if (item.source_name) {
@@ -1861,6 +1870,13 @@ export function createEvaluationController(env = {}) {
           row.append(checkbox,button,modelCell,make('span',attempts,'eval-history-cell'),make('span',score,'eval-history-cell'),make('span',labels[item.status] || item.status,'status-pill '+item.status),make('span',new Date(item.created_at).toLocaleString('zh-CN'),'eval-history-date'),remove);
         } else {
           row.append(checkbox, button, remove);
+        }
+        if (workbench) {
+          row.addEventListener('click', event => {
+            if (event.target.closest('button,input,a,label,select')) return;
+            if (state.historyDeleting || doc.getSelection?.()?.toString()) return;
+            void selectHistory(item.id);
+          });
         }
         return row;
       })
@@ -1961,6 +1977,7 @@ export function createEvaluationController(env = {}) {
   }
 
   async function selectHistory(runId) {
+    if (destroyed || state.historyDeleting || state.datasetMutation) return;
     const generation = ++state.generation;
     state.followRun = false;
     try {
@@ -1971,8 +1988,13 @@ export function createEvaluationController(env = {}) {
       applyMode(data.run.mode);
       render(data.run, true);
       renderHistory();
+      if (workbench) {
+        const scroller = doc.querySelector('.page-scroll');
+        if (scroller) scroller.scrollTop = 0;
+      }
+      notice('');
     } catch (error) {
-      notice('历史报告加载失败：' + error.message);
+      if (generation === state.generation) notice('历史报告加载失败：' + error.message);
     }
   }
 
