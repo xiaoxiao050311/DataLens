@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.19">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.20">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -155,11 +155,11 @@
         <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-close"></use></svg>
       </button>
     </div>
-    <div id="eval-history-toolbar" class="eval-history-toolbar">
-      <button id="eval-history-select-all" class="btn-secondary compact-btn" type="button" disabled>全选</button>
-      <button id="eval-history-delete-selected" class="btn-secondary compact-btn" type="button" disabled>删除</button>
-    </div>
     <div id="eval-history-controls" class="eval-history-controls">
+      <div id="eval-history-toolbar" class="eval-history-toolbar">
+        <button id="eval-history-select-all" class="btn-secondary compact-btn" type="button" disabled>全选</button>
+        <button id="eval-history-delete-selected" class="btn-secondary compact-btn" type="button" disabled>删除</button>
+      </div>
       <div id="eval-history-search-wrap" class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="eval-history-search" class="form-input" type="search" placeholder="搜索测试集、模型或日期" aria-label="搜索评估历史" autocomplete="off"></div>
       <div class="eval-history-filters">
         <select hidden id="eval-history-mode" class="form-select compact-select" aria-label="筛选评估类型">

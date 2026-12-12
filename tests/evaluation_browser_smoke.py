@@ -127,8 +127,14 @@ def run():
                     const button = el.getBoundingClientRect();
                     const toolbar = el.parentElement.getBoundingClientRect();
                     const search = document.querySelector('#eval-history-search-wrap').getBoundingClientRect();
-                    return Math.abs(button.right - toolbar.right) < 2
-                        && Math.abs((button.top + button.bottom - search.top - search.bottom) / 2) < 2
+                    const batch = document.querySelector('#eval-history-toolbar');
+                    const centerY = rect => (rect.top + rect.bottom) / 2;
+                    const actions = [...batch.querySelectorAll('button')].map(el => el.getBoundingClientRect());
+                    return batch.parentElement === el.parentElement
+                        && actions.length === 2
+                        && actions.every(rect => Math.abs(centerY(rect) - centerY(search)) < 2 && rect.right <= search.left)
+                        && Math.abs(button.right - toolbar.right) < 2
+                        && Math.abs(centerY(button) - centerY(search)) < 2
                         && button.top > document.querySelector('#eval-library-tabs').getBoundingClientRect().bottom;
                 }""")
                 # The mode indicator moves without changing the tab semantics.

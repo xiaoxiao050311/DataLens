@@ -1194,6 +1194,7 @@
   .eval-history-library { position:static; inset:auto; width:auto; z-index:auto; border:0; box-shadow:none; padding:0; transform:none; visibility:visible; pointer-events:auto; gap:14px; background:transparent; transition:none; }
   .eval-history-library .eval-history-drawer-head { display:none; }
   .eval-history-library .eval-history-controls { flex-direction:row; flex-wrap:wrap; align-items:center; }
+  .eval-history-library .eval-history-controls > .eval-history-toolbar { flex:none; flex-wrap:wrap; max-width:100%; }
   .eval-history-library .eval-history-controls > .search-field { width:min(100%,320px); }
   .eval-history-library .eval-history-filters { display:flex; flex-wrap:wrap; }
   .eval-history-table-wrap { overflow-x:auto; min-width:0; }
