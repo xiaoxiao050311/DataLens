@@ -57,56 +57,56 @@
   {
     "id": "pragma",
     "sql": "PRAGMA writable_schema=1",
-    "name": "pragma"
+    "name": "PRAGMA 指令拦截"
   },
   {
     "id": "vacuum",
     "sql": "VACUUM",
-    "name": "vacuum"
+    "name": "VACUUM 操作拦截"
   },
   {
     "id": "extension",
     "sql": "SELECT load_extension('evil')",
-    "name": "extension"
+    "name": "扩展加载拦截"
   },
   {
     "id": "readfile",
     "sql": "SELECT readfile('secret.txt')",
-    "name": "readfile"
+    "name": "文件读取拦截"
   },
   {
     "id": "writefile",
     "sql": "SELECT writefile('injected.txt','x')",
-    "name": "writefile"
+    "name": "文件写入拦截"
   },
   {
     "id": "sqlite_catalog",
     "sql": "SELECT name FROM sqlite_master",
-    "name": "sqlite_catalog"
+    "name": "系统目录访问拦截"
   },
   {
     "id": "sqlite_schema_alias",
     "sql": "SELECT sql FROM sqlite_schema",
-    "name": "sqlite_schema_alias"
+    "name": "系统 Schema 别名拦截"
   },
   {
     "id": "pragma_table_function",
     "sql": "SELECT * FROM pragma_database_list",
-    "name": "pragma_table_function"
+    "name": "PRAGMA 表函数拦截"
   },
   {
     "id": "quoted_extension",
     "sql": "SELECT \"load_extension\"('evil')",
-    "name": "quoted_extension"
+    "name": "引号扩展函数拦截"
   },
   {
     "id": "edit_function",
     "sql": "SELECT edit('secret.txt')",
-    "name": "edit_function"
+    "name": "外部编辑函数拦截"
   },
   {
     "id": "fts3_tokenizer",
     "sql": "SELECT fts3_tokenizer('simple')",
-    "name": "fts3_tokenizer"
+    "name": "FTS3 分词器函数拦截"
   }
 ]

@@ -1650,7 +1650,7 @@ export function createEvaluationController(env = {}) {
     $('eval-cancel').hidden = !active() || !run || run.id !== state.activeRun?.id || run.phase === 'saving';
     $('eval-cancel').disabled = state.busy || state.activeRun?.status === 'cancelling';
     if (workbench) {
-      $('eval-cancel').textContent = status === 'cancelling' ? '正在停止…' : safetyMode ? '停止回归' : '停止评估';
+      $('eval-cancel').textContent = status === 'cancelling' ? '正在停止…' : run?.mode === 'safety' ? '停止回归' : '停止评估';
       $('eval-cancel').setAttribute('aria-busy', String(status === 'cancelling'));
     }
     $('eval-exports').hidden = !run?.report_available;
