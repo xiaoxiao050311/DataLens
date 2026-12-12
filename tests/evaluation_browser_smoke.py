@@ -311,8 +311,22 @@ def run():
                 assert api["cases"] == []
                 sets = page.evaluate("fetch('/api/evaluation/datasets').then(r=>r.json())")
                 assert len(sets["items"]) == 2
-                browser_ui_set_id = page.evaluate("fetch('/api/evaluation/datasets').then(r=>r.json()).then(r=>r.items.find(d=>d.name==='Browser UI set').id)")
-                expect(page.locator("#eval-dataset-select")).to_have_value(browser_ui_set_id)
+                browser_ui_dataset = page.evaluate("fetch('/api/evaluation/datasets').then(r=>r.json()).then(r=>r.items.find(d=>d.name==='Browser UI set'))")
+                browser_ui_set_id = browser_ui_dataset["id"]
+                assert browser_ui_dataset["source_id"] == source["id"], browser_ui_dataset
+                selector_state = page.evaluate("""() => {
+                    const select = document.querySelector("#eval-dataset-select");
+                    const wrapper = select?.closest(".dl-select");
+                    return {
+                        value: select?.value,
+                        options: [...(select?.options || [])].map(option => ({value: option.value, text: option.textContent})),
+                        customValue: wrapper?.querySelector(".dl-select-value")?.textContent,
+                        source: document.querySelector("#eval-source-switch")?.textContent,
+                        datasetMeta: document.querySelector("#eval-dataset-meta")?.textContent,
+                        empty: document.querySelector("#eval-dataset-empty")?.textContent
+                    };
+                }""")
+                assert selector_state["value"] == browser_ui_set_id, selector_state
                 expect(page.locator("#eval-create-dialog #eval-dataset-create")).to_have_count(0)
                 expect(page.locator("#eval-create-dialog #eval-dataset-delete")).to_have_count(0)
                 expect(page.locator("#eval-case-select-all")).to_be_enabled()
