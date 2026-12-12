@@ -1485,6 +1485,9 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   assert.equal(suggestCalls, 1);
   assert.equal(suggest.disabled, false);
   assert.equal(suggest.getAttribute('aria-busy'), 'true');
+  await ensure('eval-case-preview').handlers.click();
+  assert.equal(previewCalls, 0, 'preview cannot race a pending SQL generation');
+  assert.equal(suggest.disabled, false);
 
   // Editing the question invalidates the pending response but does not lock the action.
   ensure('eval-case-question').value = 'edited question';
