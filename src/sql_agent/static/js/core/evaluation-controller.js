@@ -776,6 +776,7 @@ export function createEvaluationController(env = {}) {
 
   function closeDialogAndRestoreFocus(dialogId, allowPendingMutation = false) {
     const dialog = $(dialogId);
+    if (dialogId === 'eval-case-dialog') hideSuggestConfirmToast();
     const mutationDialog = ['eval-dataset-dialog', 'eval-case-dialog', 'eval-manage-dialog'].includes(dialogId);
     const manageBlocked = dialogId === 'eval-manage-dialog' && (state.datasetDeleting || state.caseDeleting || state.suggestPending);
     if (!allowPendingMutation && ((state.datasetMutation && mutationDialog) || manageBlocked || (dialogId === 'eval-create-dialog' && configCloseBlocked()))) {
@@ -791,7 +792,10 @@ export function createEvaluationController(env = {}) {
     if (!dialog) return;
     dialog.addEventListener('close', () => {
       if (dialogId === 'eval-dataset-dialog' && !dialog.open) dialogError('dataset', '');
-      if (dialogId === 'eval-case-dialog' && !dialog.open) dialogError('case', '');
+      if (dialogId === 'eval-case-dialog' && !dialog.open) {
+        dialogError('case', '');
+        hideSuggestConfirmToast();
+      }
       if (dialogId === 'eval-manage-dialog') {
         state.manageOpen = false;
         const slot = $('eval-case-list-slot');
@@ -1049,22 +1053,20 @@ export function createEvaluationController(env = {}) {
     $('eval-case-question').focus();
   }
 
-  async function requestSuggestSql() {
+  function hideSuggestConfirmToast() {
+    const toast = $('eval-suggest-confirm-toast');
+    if (toast) toast.hidden = true;
+  }
+
+  function requestSuggestSql() {
     if (!state.dataset) return dialogError('case', '请先选择自定义测试集。');
     const question = $('eval-case-question').value.trim();
     if (!question) return dialogError('case', '请先填写用户问题。');
     if (state.suggestPending) return dialogError('case', 'SQL 正在生成，请稍候。');
-    const ok = await confirmAction({
-      title: 'AI 生成参考 SQL',
-      message: '将调用当前默认模型生成候选 SQL，可能消耗模型 API 额度。',
-      confirmText: '确认生成',
-      trigger: $('eval-case-suggest'),
-    }, '确认调用模型生成参考 SQL？');
-    if (!ok) {
-      $('eval-case-suggest')?.focus();
-      return;
-    }
-    await executeSuggestSql();
+    const toast = $('eval-suggest-confirm-toast');
+    if (!toast) return dialogError('case', '无法显示生成确认提示，请稍后重试。');
+    toast.hidden = false;
+    $('eval-case-suggest-confirm')?.focus();
   }
 
   let suggestCounter = 0;
@@ -2548,6 +2550,14 @@ export function createEvaluationController(env = {}) {
   });
   $('eval-category')?.addEventListener('change', renderCases);
   $('eval-case-suggest')?.addEventListener('click', requestSuggestSql);
+  $('eval-case-suggest-confirm')?.addEventListener('click', () => {
+    hideSuggestConfirmToast();
+    return executeSuggestSql();
+  });
+  $('eval-case-suggest-cancel')?.addEventListener('click', () => {
+    hideSuggestConfirmToast();
+    $('eval-case-suggest')?.focus();
+  });
   $('eval-case-preview')?.addEventListener('click', previewCase);
   $('eval-case-confirm')?.addEventListener('click', confirmCase);
   $('eval-case-save-unscored')?.addEventListener('click', saveUnscoredCase);
