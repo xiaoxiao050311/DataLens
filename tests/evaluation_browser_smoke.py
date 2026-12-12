@@ -242,8 +242,21 @@ def run():
                 library_row = page.locator("#eval-dataset-rows tr").filter(has_text="Browser smoke")
                 library_row.get_by_role("button", name="管理题目").click()
                 expect(page.locator("#eval-manage-dialog")).to_be_visible()
-                manage_height = page.locator("#eval-manage-dialog").bounding_box()["height"]
-                assert manage_height < 520, f"manage dialog height: {manage_height}"
+                manage_layout = page.locator("#eval-manage-dialog").evaluate("""el => {
+                    const rect = selector => el.querySelector(selector).getBoundingClientRect().height;
+                    const body = el.querySelector('.eval-manage-body');
+                    const style = getComputedStyle(body);
+                    return {
+                        dialog: el.getBoundingClientRect().height,
+                        head: rect('.dialog-head'),
+                        body: rect('.eval-manage-body'),
+                        foot: rect('.dialog-foot'),
+                        bodyMaxHeight: style.maxHeight,
+                        bodyFlex: style.flex,
+                        bodyOverflow: style.overflow
+                    };
+                }""")
+                assert manage_layout["dialog"] < 520, f"manage dialog layout: {manage_layout}"
                 expect(page.locator("#eval-manage-dataset-name")).to_have_text("Browser smoke")
                 expect(page.locator("#eval-manage-case-summary")).to_contain_text("1 道题")
                 expect(page.locator("#eval-manage-case-slot")).to_contain_text("概括 metrics 表")
