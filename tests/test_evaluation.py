@@ -278,6 +278,7 @@ class EvaluationTests(unittest.TestCase):
         markdown = (self.root / "reports" / "latest.md").read_text(encoding="utf-8")
         self.assertIn("local/model", markdown)
         self.assertIn("预算内执行成功率", markdown)
+        self.assertIn("任务状态：已完成", markdown)
         self.assertNotIn("refusal_accuracy", markdown)
         self.assertTrue(markdown.startswith("# DataLens Text-to-SQL 评估报告"))
 

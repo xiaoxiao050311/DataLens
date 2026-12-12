@@ -139,7 +139,7 @@ class EvaluationJobs:
             "progress": {"completed": completed, "total": job.get("total", completed)},
             "safety_progress": {
                 "completed": len(job.get("safety", [])),
-                "total": job.get("safety_total", len(job.get("safety", []))),
+                "total": job.get("safety_total"),
             },
             "current": job.get("current"), "models": models, "safety": job.get("safety", []),
             "metrics_version": job.get("metrics_version", 1),

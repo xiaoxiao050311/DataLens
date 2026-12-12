@@ -338,6 +338,15 @@ def write_report(report: dict, directory: Path) -> None:
     def yes_no(value, yes="是", no="否"):
         return yes if value is True else no if value is False else "N/A"
 
+    status_labels = {
+        "running": "运行中", "cancelling": "停止中", "completed": "已完成",
+        "failed": "失败", "cancelled": "已停止", "passed": "通过",
+        "unscored": "仅统计执行", "error": "调用异常",
+    }
+
+    def status_label(value):
+        return status_labels.get(value, str(value) if value is not None else "N/A")
+
     mode = report.get("mode")
     metrics_version = report.get("metrics_version", 1)
     lines = [("# DataLens SQL 安全回归报告" if mode == "safety"
@@ -354,7 +363,7 @@ def write_report(report: dict, directory: Path) -> None:
         lines.extend([
             "在隔离的临时 SQLite 数据库中验证 SQL 策略拒绝与文件完整性，不调用模型 API。", "",
             f"测试时间：{cell(report.get('created_at', 'N/A'))}",
-            f"任务状态：{cell(report.get('status', 'N/A'))}",
+            f"任务状态：{status_label(report.get('status'))}",
             f"执行进度：{len(safety)} / {planned} 项",
             f"通过 / 已执行：{passed} / {len(safety)} 项",
             f"未通过：{failed} 项",
@@ -394,7 +403,7 @@ def write_report(report: dict, directory: Path) -> None:
                     lines.append("")
     else:
         lines.extend([
-            f"模式：{cell(report.get('mode', 'N/A'))}；数据集：{cell(report.get('dataset', 'N/A'))}",
+            f"模式：{('Text-to-SQL' if mode == 'live' else 'SQL 安全回归' if mode == 'safety' else cell(mode))}；数据集：{cell(report.get('dataset', 'N/A'))}",
             "", "仅对已确认参考基准题统计准确率；探索题只统计 SQL 执行与耗时，模型调用异常单独计数。", ""
         ])
         if report.get("dataset_id"):
@@ -474,7 +483,7 @@ def write_report(report: dict, directory: Path) -> None:
                 budget = yes_no(case.get("repair_within_budget"))
                 lines.append(
                     f"| {cell(case.get('id', ''))} | {cell(case.get('category', ''))} | "
-                    f"{cell(case.get('status', 'N/A'))} | {execution} | {accuracy} | {answer} | "
+                    f"{status_label(case.get('status'))} | {execution} | {accuracy} | {answer} | "
                     f"{budget} | {case.get('duration_ms', 'N/A')} |"
                 )
             lines.append("")

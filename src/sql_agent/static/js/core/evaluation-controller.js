@@ -1564,8 +1564,8 @@ export function createEvaluationController(env = {}) {
     const running = ['running', 'cancelling'].includes(run.status);
     const phaseProgress = safetyTimeline && !safetyMode ? run.safety_progress : run.progress;
     const completed = phaseProgress?.completed || 0;
-    const total = phaseProgress?.total || (safetyTimeline ? state.safetyCount : (run.case_ids || []).length);
-    $('eval-timeline-count').textContent = completed + ' / ' + total;
+    const total = phaseProgress?.total ?? (safetyTimeline ? (state.selectedHistoryId ? null : state.safetyCount) : (run.case_ids || []).length);
+    $('eval-timeline-count').textContent = Number.isInteger(total) ? completed + ' / ' + total : completed + ' 项已执行';
     $('eval-timeline-note').textContent = safetyPreflight
       ? '模型调用前逐项验证 SQL 只读策略与数据库文件完整性。'
       : safetyTimeline
@@ -1661,10 +1661,12 @@ export function createEvaluationController(env = {}) {
       const safetyMode = run.mode === 'safety';
       const safetyPreflight = run.mode === 'live' && run.phase === 'safety';
       const progressSource = safetyPreflight ? run.safety_progress : run.progress;
-      const total = progressSource?.total || (safetyPreflight || safetyMode ? state.safetyCount : 0);
+      const total = progressSource?.total ?? (safetyPreflight || (safetyMode && !historical) ? state.safetyCount : null);
       const completed = progressSource?.completed ?? (safetyPreflight || safetyMode ? (run.safety || []).length : 0);
-      const progress = total ? Math.min(100, Math.round((completed / total) * 100)) : 0;
-      $('eval-progress-text').textContent = completed + ' / ' + total + (safetyPreflight ? ' 项安全检查' : safetyMode ? ' 项安全测试' : ' 题次');
+      const progress = Number.isInteger(total) && total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+      $('eval-progress-text').textContent = Number.isInteger(total)
+        ? completed + ' / ' + total + (safetyPreflight ? ' 项安全检查' : safetyMode ? ' 项安全测试' : ' 题次')
+        : completed + ' 项已执行 · 计划数未记录';
       $('eval-progress').value = progress;
       $('eval-progress-percent').textContent = progress + '%';
       $('eval-current').textContent = run.current
@@ -1685,8 +1687,13 @@ export function createEvaluationController(env = {}) {
                   ? '模型调用前先在隔离临时数据库中执行 SQL 安全预检查；全部通过后才会开始评估。'
                   : '后台运行，离开页面不中断。');
       $('eval-run-note').hidden = !$('eval-run-note').textContent;
+      const safetyCompleted = (run.safety || []).length;
+      const safetyPlanned = run.safety_total ?? run.safety_progress?.total;
+      const safetyProgressLabel = Number.isInteger(safetyPlanned)
+        ? safetyCompleted + ' / ' + safetyPlanned + ' 项检查'
+        : safetyCompleted + ' 项已执行 · 计划数未记录';
       const context = safetyMode
-        ? ['SQL 安全回归', (run.safety || []).length + ' / ' + (run.safety_total ?? run.safety_progress?.total ?? (run.safety || []).length) + ' 项检查'].join(' · ')
+        ? ['SQL 安全回归', safetyProgressLabel].join(' · ')
         : [
             run.dataset,
             run.source_name + (run.source_deleted ? '（已永久删除）' : ''),
