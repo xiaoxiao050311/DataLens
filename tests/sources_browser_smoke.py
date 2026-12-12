@@ -612,6 +612,7 @@ def run():
                 page.locator('#eval-source-switch').click()
                 page.locator('#eval-source-menu button').filter(has_text='恢复质量数据').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('恢复质量数据')
+                expect(page.locator('#eval-dataset-meta')).to_contain_text('0 道题')
                 expect(page.locator('#eval-dataset-create')).to_be_enabled()
                 expect(page.locator('#eval-case-add')).to_be_enabled()
                 # E9.3: real Chromium keyboard, viewport and destructive-action checks.
