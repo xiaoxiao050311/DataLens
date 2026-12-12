@@ -817,10 +817,13 @@ export function createEvaluationController(env = {}) {
     return true;
   }
 
-  async function selectionNotice(message, trigger) {
+  function selectionNotice(message) {
     if (destroyed) return;
-    if (!confirmDialogFn) return notice(message);
-    await confirmDialogFn({ title: message, confirmText: '确定', cancelText: '', trigger });
+    if (env.showFeedback) {
+      env.showFeedback($('eval-selection-toast'), message, 'error', {transient: true});
+      return;
+    }
+    notice(message);
   }
 
   async function deleteDataset() {
@@ -839,7 +842,7 @@ export function createEvaluationController(env = {}) {
     const selectedId = $('eval-dataset-select')?.value || '';
     if (!target && !state.datasetLoading) {
       if (state.datasetMutation) return;
-      return selectionNotice('请选择要删除的测试集', $('eval-dataset-delete'));
+      return selectionNotice('请选择要删除的测试集');
     }
     if (state.datasetLoading || !target || target.source_id !== sourceId || (selectedId && selectedId !== target.id)) {
       return notice('数据源或测试集正在切换，请等待加载完成后再删除。');
@@ -2056,7 +2059,7 @@ export function createEvaluationController(env = {}) {
     const initialTrigger = typeof trigger === 'function' ? trigger() : trigger;
     if (!targetIds.length) {
       const message = historyMode() === 'safety' ? '请选择要删除的安全回归记录' : '请选择要删除的评估记录';
-      return selectionNotice(message, initialTrigger || $('eval-history-delete-selected'));
+      return selectionNotice(message);
     }
     const ok = await confirmAction(
       {
@@ -2511,6 +2514,7 @@ export function createEvaluationController(env = {}) {
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    env.showFeedback?.($('eval-selection-toast'), '');
     state.generation++;
     state.statusRefreshQueued = false;
     clearIntervalFn(pollInterval);

@@ -48,6 +48,21 @@ def assert_dialog_accessible(page, selector, action):
     button.click(trial=True)
 
 
+def assert_selection_toast(page, message):
+    toast = page.locator("#eval-selection-toast")
+    expect(toast).to_have_text(message)
+    expect(toast).to_be_visible()
+    assert toast.evaluate("""el => {
+        const style = getComputedStyle(el), r = el.getBoundingClientRect();
+        return el.classList.contains('dl-toast') && el.classList.contains('is-error')
+            && style.position === 'fixed' && style.pointerEvents === 'none'
+            && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2
+            && r.bottom >= innerHeight - 30;
+    }""")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    expect(toast).to_be_hidden(timeout=3500)
+
+
 def run():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -145,11 +160,7 @@ def run():
                 page.locator("#eval-history-select-all").click()
                 expect(page.locator("#eval-history-empty")).to_have_text("暂无评估记录")
                 page.locator("#eval-history-delete-selected").click()
-                selection_notice = page.locator("dialog.datalens-dialog[open]")
-                expect(selection_notice).to_contain_text("请选择要删除的评估记录")
-                expect(selection_notice.locator("button")).to_have_count(1)
-                selection_notice.get_by_role("button", name="确定", exact=True).click()
-                expect(selection_notice).to_have_count(0)
+                assert_selection_toast(page, "请选择要删除的评估记录")
                 expect(page.locator("#eval-history-delete-selected")).to_be_focused()
                 # The mode indicator moves without changing the tab semantics.
                 page.emulate_media(reduced_motion="no-preference")
@@ -269,9 +280,7 @@ def run():
                 expect(page.locator("#eval-dataset-empty")).to_contain_text("暂无测试集")
                 expect(page.locator("#eval-dataset-delete")).to_be_enabled()
                 page.locator("#eval-dataset-delete").click()
-                selection_notice = page.locator("dialog.datalens-dialog[open]")
-                expect(selection_notice).to_contain_text("请选择要删除的测试集")
-                selection_notice.get_by_role("button", name="确定", exact=True).click()
+                assert_selection_toast(page, "请选择要删除的测试集")
                 expect(page.locator("#eval-dataset-select")).to_have_value("")
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()
@@ -503,9 +512,7 @@ def run():
                 page.locator("#eval-history-toggle").click()
                 expect(page.locator("#eval-history-clear-all")).to_have_count(0)
                 page.locator("#eval-history-delete-selected").click()
-                selection_notice = page.locator("dialog.datalens-dialog[open]")
-                expect(selection_notice).to_contain_text("请选择要删除的安全回归记录")
-                selection_notice.get_by_role("button", name="确定", exact=True).click()
+                assert_selection_toast(page, "请选择要删除的安全回归记录")
                 expect(page.locator("#eval-history-count")).to_have_text("1")
                 page.locator("#eval-history-select-all").click()
                 expect(page.locator("#eval-history-select-all")).to_have_text("全选")
