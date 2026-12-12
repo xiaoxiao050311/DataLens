@@ -121,18 +121,21 @@ def run():
                 expect(page.locator("#eval-config-panel")).to_be_hidden()
                 expect(page.locator("#eval-run-panel")).to_be_hidden()
                 # The create action belongs to the experiment history toolbar, not the mode selector.
-                expect(page.locator("#eval-history-controls > #eval-new")).to_be_visible()
+                expect(page.locator("#eval-history-controls > .eval-history-action-group > #eval-new")).to_be_visible()
                 expect(page.locator(".eval-mode-bar #eval-new")).to_have_count(0)
                 assert page.locator("#eval-new").evaluate("""el => {
                     const button = el.getBoundingClientRect();
-                    const toolbar = el.parentElement.getBoundingClientRect();
+                    const toolbar = document.querySelector('#eval-history-controls').getBoundingClientRect();
                     const search = document.querySelector('#eval-history-search-wrap').getBoundingClientRect();
+                    const filters = document.querySelector('.eval-history-filters').getBoundingClientRect();
                     const batch = document.querySelector('#eval-history-toolbar');
                     const centerY = rect => (rect.top + rect.bottom) / 2;
                     const actions = [...batch.querySelectorAll('button')].map(el => el.getBoundingClientRect());
                     return batch.parentElement === el.parentElement
                         && actions.length === 2
-                        && actions.every(rect => Math.abs(centerY(rect) - centerY(search)) < 2 && rect.right <= search.left)
+                        && actions.every(rect => Math.abs(centerY(rect) - centerY(search)) < 2 && rect.left >= filters.right && rect.right <= button.left)
+                        && actions[0].right <= actions[1].left
+                        && button.left - actions[1].right <= 12
                         && Math.abs(button.right - toolbar.right) < 2
                         && Math.abs(centerY(button) - centerY(search)) < 2
                         && button.top > document.querySelector('#eval-library-tabs').getBoundingClientRect().bottom;
