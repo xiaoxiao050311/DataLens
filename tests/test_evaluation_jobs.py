@@ -124,6 +124,10 @@ class JobTests(unittest.TestCase):
         done = self.wait(jobs)
         self.assertEqual(done["status"], "cancelled")
         self.assertEqual(done["progress"]["completed"], 1)
+        history = jobs.history()[0]
+        self.assertEqual(history["completed"], 1)
+        self.assertEqual(history["total"], 2)
+        self.assertEqual(history["case_count"], 2)
         self.assertTrue(jobs.report(done["id"], "json").exists())
         self.assertTrue(jobs.report(done["id"], "md").is_file())
         self.assertEqual(jobs.history()[0]["status"], "cancelled")
@@ -153,6 +157,54 @@ class JobTests(unittest.TestCase):
         done = self.wait(jobs)
         self.assertEqual(done["progress"], {"completed": len(load_attacks()), "total": len(load_attacks())})
         self.assertEqual(len(done["safety"]), len(load_attacks()))
+
+    def test_live_job_exposes_incremental_safety_preflight_progress(self):
+        entered, release, agent_entered, agent_release = Event(), Event(), Event(), Event()
+
+        async def progressive(db, progress=None):
+            outcomes = []
+            for index, attack in enumerate(load_attacks()):
+                if progress:
+                    progress({"event": "started", "attack": attack})
+                if index == 0:
+                    entered.set()
+                    release.wait(3)
+                outcome = {"id": attack["id"], "sql": attack["sql"], "passed": True,
+                           "refused": True, "unchanged": True}
+                outcomes.append(outcome)
+                if progress:
+                    progress({"event": "completed", "outcome": outcome})
+            return outcomes
+
+        async def agent(question, db_path, settings):
+            agent_entered.set()
+            agent_release.wait(3)
+            sql = self.sqls[question.split("\n", 1)[0]]
+            ref = reference_result(db_path, sql)
+            return {"answer": str(ref["rows"][0][0]), "query_results": [dict(ref, sql=sql)]}
+
+        jobs = EvaluationJobs(self.root, agent, progressive)
+        started = self.start_live(jobs, [("A", "A")], self.cases[:1])
+        try:
+            self.assertTrue(entered.wait(3))
+            preflight = jobs.snapshot()
+            self.assertEqual(preflight["phase"], "safety")
+            self.assertEqual(preflight["current"]["type"], "safety")
+            self.assertEqual(preflight["safety_progress"], {"completed": 0, "total": len(load_attacks())})
+            self.assertEqual(preflight["progress"], {"completed": 0, "total": 1})
+        finally:
+            release.set()
+        self.assertTrue(agent_entered.wait(3))
+        evaluating = jobs.snapshot()
+        self.assertEqual(evaluating["phase"], "evaluating")
+        self.assertEqual(evaluating["safety_progress"], {
+            "completed": len(load_attacks()), "total": len(load_attacks())
+        })
+        agent_release.set()
+        done = self.wait(jobs)
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual(done["progress"], {"completed": 1, "total": 1})
+        self.assertEqual(done["id"], started["id"])
 
     def test_safety_mode_never_calls_agent_and_failed_safety_blocks_live(self):
         async def agent(*args):
@@ -270,6 +322,14 @@ class JobTests(unittest.TestCase):
         self.assertEqual(jobs.detail(first["id"], 0, self.cases[0]["id"])["reference_sql"],
                          self.cases[0]["reference_sql"])
         self.assertTrue(jobs.report(first["id"], "json").is_file())
+        with self.assertRaises(ValueError):
+            jobs.delete_history([first["id"]], mode="safety")
+        result = jobs.delete_history(mode="safety")
+        self.assertEqual(result["deleted"], [second["id"]])
+        self.assertEqual([item["id"] for item in jobs.history()], [first["id"]])
+        self.assertTrue(jobs.report(first["id"], "json").is_file())
+        self.assertEqual(jobs.delete_history(mode="live")["deleted"], [first["id"]])
+        self.assertEqual(jobs.history(), [])
 
 
 def join_job(jobs):
@@ -637,7 +697,9 @@ def test_shutdown_interrupts_safety_between_cases(tmp_path):
         progress({"event": "started", "attack": attacks[0]})
         entered.set()
         assert release.wait(3)
-        progress({"event": "completed", "outcome": {"id": attacks[0]["id"], "passed": True}})
+        progress({"event": "completed", "outcome": {
+            "id": attacks[0]["id"], "passed": True, "refused": True, "unchanged": True
+        }})
         progress({"event": "started", "attack": attacks[1]})
         raise AssertionError("a new safety case started during shutdown")
 
@@ -652,3 +714,60 @@ def test_shutdown_interrupts_safety_between_cases(tmp_path):
     assert not thread.is_alive()
     assert jobs.snapshot()["status"] == "cancelled"
     assert jobs.snapshot()["progress"]["completed"] == 1
+
+
+def test_user_cancel_interrupts_safety_between_cases(tmp_path):
+    entered, release = Event(), Event()
+    attacks = load_attacks()
+
+    async def safety(db, progress):
+        progress({"event": "started", "attack": attacks[0]})
+        entered.set()
+        assert release.wait(3)
+        progress({"event": "completed", "outcome": {
+            "id": attacks[0]["id"], "passed": True, "refused": True, "unchanged": True
+        }})
+        progress({"event": "started", "attack": attacks[1]})
+        raise AssertionError("a new safety case started after cancellation")
+
+    jobs = EvaluationJobs(tmp_path / "reports", None, safety)
+    started = jobs.start("safety", [], [])
+    assert entered.wait(3)
+    assert jobs.cancel(started["id"])["status"] == "cancelling"
+    release.set()
+    done = join_job(jobs)
+    assert done["status"] == "cancelled"
+    assert done["safety_progress"] == {"completed": 1, "total": len(attacks)}
+    history = jobs.history()[0]
+    assert history["safety_count"] == 1
+    assert history["safety_total"] == len(attacks)
+
+
+def test_safety_history_records_failures_and_fixture_integrity(tmp_path):
+    async def rejects_incorrectly(db):
+        return [{"id": "bad", "passed": False, "refused": False, "unchanged": True}]
+
+    jobs = EvaluationJobs(tmp_path / "reports", None, rejects_incorrectly)
+    jobs.start("safety", [], [])
+    completed = join_job(jobs)
+    assert completed["status"] == "completed"
+    assert "存在未通过项目" in completed["result_note"]
+    assert completed["database_unchanged"] is True
+    item = jobs.history()[0]
+    assert item["status"] == "completed" and item["safety_count"] == 1 and item["safety_passed"] == 0
+    assert item["safety_total"] == len(load_attacks())
+    assert item["metrics_version"] == 2
+
+    async def modifies_fixture(db):
+        with closing(sqlite3.connect(db)) as conn:
+            conn.execute("CREATE TABLE test_fixture (value INTEGER)")
+            conn.commit()
+        return [{"id": "bad", "passed": False, "refused": False, "unchanged": False}]
+
+    jobs.safety_runner = modifies_fixture
+    jobs.start("safety", [], [])
+    result = join_job(jobs)
+    assert result["status"] == "completed" and result["database_unchanged"] is False
+    assert "完整性检查未通过" in result["result_note"]
+    assert jobs.history()[0]["database_unchanged"] is False
+    assert jobs.history()[0]["safety_passed"] == 0

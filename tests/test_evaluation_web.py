@@ -56,7 +56,10 @@ def evaluation_concurrency(tmp_path, monkeypatch):
     async def safety(db):
         if block_safety.is_set():
             wait_for_finish()
-        return [{"id": "check", "passed": True}]
+        return [{
+            "id": attack["id"], "sql": attack["sql"], "passed": True,
+            "refused": True, "unchanged": True,
+        } for attack in load_attacks()]
 
     async def agent(question, **kwargs):
         wait_for_finish()
@@ -386,7 +389,10 @@ def test_evaluation_thread_start_failure_is_private_and_releases_live_source(tmp
     async def safety(db):
         entered.set()
         finish.wait(5)
-        return [{"id": "check", "passed": True}]
+        return [{
+            "id": attack["id"], "sql": attack["sql"], "passed": True,
+            "refused": True, "unchanged": True,
+        } for attack in load_attacks()]
 
     async def agent(question, **kwargs):
         return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="10")]}]}
@@ -524,6 +530,10 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         assert historical.status_code == 200 and historical.json()["run"]["id"] == run_id
         assert client.get("/api/history").json() == []
         assert settings_path.read_bytes() == original
+        assert client.post("/api/evaluation/history/delete", json={"run_ids": [run_id], "mode": "live"}).status_code == 400
+        scoped = client.post("/api/evaluation/history/delete", json={"clear_all": True, "mode": "safety"})
+        assert scoped.status_code == 200 and scoped.json()["deleted"] == []
+        assert client.get(f"/api/evaluation/history/{run_id}").status_code == 200
         deleted = client.post("/api/evaluation/history/delete", json={"run_ids": [run_id]})
         assert deleted.status_code == 200, deleted.text
         assert deleted.json()["deleted"] == [run_id]

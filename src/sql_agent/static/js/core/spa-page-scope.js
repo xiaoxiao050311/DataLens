@@ -24,7 +24,10 @@ export function createPageScope({ doc = document, view = null, win = doc.default
     },
     querySelectorAll: queryAll,
     querySelector(selector) {
-      if (selector === 'dialog[open]' && active && !destroyed) return doc.querySelector(selector);
+      if (selector === 'dialog[open]' && active && !destroyed) {
+        // The settings host is not a blocking child dialog; other dialogs still guard writes and drafts.
+        return view?.hostDialog ? [...doc.querySelectorAll(selector)].find(node => node !== view.hostDialog) || null : doc.querySelector(selector);
+      }
       return queryAll(selector)[0] || null;
     },
     createElement: (...args) => doc.createElement(...args),

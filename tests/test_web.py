@@ -466,6 +466,35 @@ def test_conversation_group_crud(tmp_path):
         assert client.delete(target).status_code == 404
 
 
+def test_new_session_group_and_renamed_title_survive_history_updates(tmp_path):
+    source = create_source(tmp_path)
+    store = HistoryStore(tmp_path / 'history.db')
+    calls = []
+
+    async def agent(question, **kwargs):
+        calls.append(question)
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    with TestClient(create_app(store.path, agent_runner=agent), base_url='http://localhost') as client:
+        group = client.post('/api/conversation-groups', json={'name': '电商'}).json()['group']
+        assert post_query(client, source['id'], '无效归类', group_id='missing').status_code == 404
+        assert not calls
+        first = post_query(client, source['id'], '首轮', group_id=group['id']).json()
+        session = first['session_id']
+        path = f'/api/conversations/{session}'
+        assert client.get(path).json()['group_id'] == group['id']
+        assert post_query(client, source['id'], '不能改归类', session_id=session, group_id=group['id']).status_code == 400
+        assert post_query(client, source['id'], '续问', session_id=session).status_code == 200
+        revision, _ = store.context(session)
+        assert client.patch(path, json={'title': '  '}).status_code == 400
+        renamed = client.patch(path, json={'title': ' 自定义标题 '}).json()
+        assert renamed['title'] == '自定义标题'
+        assert store.context(session)[0] == revision
+        assert client.delete(f"/api/history/{first['id']}").status_code == 200
+        detail = client.get(path).json()
+        assert (detail['title'], detail['group_id'], detail['source_id']) == ('自定义标题', group['id'], source['id'])
+
+
 def test_conversation_group_assignment_and_pinning_preserve_query_state(tmp_path):
     store = HistoryStore(tmp_path / 'history.db')
     source = create_source(tmp_path)

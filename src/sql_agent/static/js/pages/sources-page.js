@@ -1,4 +1,4 @@
-import { showFeedback } from '../components/feedback.js?v=2.0.0';
+import { showFeedback } from '../components/feedback.js?v=2.0.2';
 import { request as baseRequest } from '@core/api';
 import { showConfirmDialog } from '@components/confirm-dialog';
 
@@ -84,7 +84,7 @@ const profileDrafts = new Map();
 const pageShell = sharedShell;
 
 function message(text, tone = 'info') {
-  showFeedback(byId('source-message'),text,tone);
+  showFeedback(byId('source-message'),text,tone,tone === 'error' ? {transient:true} : {});
 }
 
 function syncProfileDraftControls() {
@@ -138,7 +138,6 @@ function setBusy(value) {
   byId('source-upload-button').disabled = state.busy;
   byId('source-import-cancel').disabled = state.busy;
   byId('source-import-close').disabled = state.busy;
-  byId('source-refresh').disabled = state.busy;
   byId('source-table').disabled = state.busy;
   byId('source-archive').disabled = state.busy;
   byId('source-export').disabled = state.busy;
@@ -219,7 +218,21 @@ function renderSourceItems(target, items) {
       });
       actions.append(action);
     }
-    menu.append(summary, actions); row.append(button, menu); return row;
+    menu.append(summary, actions);
+    menu.addEventListener('toggle', () => {
+      if (!menu.open || !menu.isConnected) return;
+      const viewport = summary.ownerDocument.defaultView;
+      const anchor = summary.getBoundingClientRect();
+      const margin = 8;
+      actions.style.maxHeight = Math.max(80, viewport.innerHeight - 2 * margin) + 'px';
+      const width = actions.offsetWidth;
+      const height = actions.offsetHeight;
+      actions.style.left = Math.max(margin, Math.min(anchor.right - width, viewport.innerWidth - width - margin)) + 'px';
+      const below = anchor.bottom + 5;
+      const above = anchor.top - height - 5;
+      actions.style.top = Math.max(margin, Math.min(below + height <= viewport.innerHeight - margin ? below : above, viewport.innerHeight - height - margin)) + 'px';
+    });
+    row.append(button, menu); return row;
   }));
 }
 
@@ -228,7 +241,6 @@ function renderList() {
   const active = state.sources.filter(s => !s.archived && sourceMatches(s, query));
   const archived = state.sources.filter(s => s.archived && sourceMatches(s, query));
   const totalArchived = state.sources.filter(s => s.archived).length;
-  byId('source-count').textContent = fmt(state.sources.length) + ' 个数据源';
   byId('source-active-count').textContent = fmt(state.sources.length - totalArchived);
   byId('source-archived-count').textContent = fmt(totalArchived);
   renderSourceItems(byId('source-list'), active);
@@ -236,7 +248,9 @@ function renderList() {
   byId('active-source-group').hidden = state.libraryFilter !== 'active';
   byId('archived-source-group').hidden = state.libraryFilter !== 'archived';
   const shown = state.libraryFilter === 'active' ? active : archived;
-  byId('source-empty').hidden = shown.length > 0;
+  const empty = byId('source-empty');
+  byId(state.libraryFilter === 'active' ? 'active-source-group' : 'archived-source-group').append(empty);
+  empty.hidden = shown.length > 0;
   byId('source-empty').textContent = query ? '没有匹配的数据源。' : state.libraryFilter === 'archived' ? '暂无已归档数据源。' : '暂无数据源';
   const picker = byId('source-switch');
   picker.replaceChildren(...state.sources.map(s => {
@@ -250,7 +264,6 @@ function setWorkspaceView(view) {
   byId('sources-workspace').dataset.view = view;
   byId('source-library').hidden = view !== 'library';
   byId('source-detail-pane').hidden = view !== 'detail';
-  byId('source-count').hidden = view !== 'library';
   byId('sources-heading').textContent = view === 'library' ? '数据源' : '数据准备';
 }
 
@@ -864,9 +877,7 @@ function syncImportFileDisplay() {
 }
 
 function setImportDialogError(text) {
-  const errEl = byId('source-import-error');
-  errEl.textContent = text || '';
-  errEl.hidden = !text;
+  showFeedback(byId('source-import-error'), text, 'error', {transient:true});
 }
 
 function hideImportDraftConfirm() {
@@ -948,6 +959,7 @@ importDialog.addEventListener('click', (event) => {
 });
 importDialog.addEventListener('close', () => {
   hideImportDraftConfirm();
+  setImportDialogError('');
   if (!state.busy) byId('open-import-dialog')?.focus();
 });
 
@@ -1047,7 +1059,7 @@ byId('source-upload').addEventListener('submit', (event) => {
 // Update / Archive / Rename
 async function updateSource(changes) {
   if (state.busy || !state.detail) return false;
-  byId('rename-error').hidden = true;
+  showFeedback(byId('rename-error'), '');
   const id = state.detail.id;
   setBusy(true);
   message('');
@@ -1055,8 +1067,11 @@ async function updateSource(changes) {
   try {
     updated = await jsonRequest('/api/sources/' + encodeURIComponent(id), 'PUT', changes);
   } catch (error) {
-    message('更新失败：' + error.message, 'error');
-    if (byId('panel-manage').open) { byId('rename-error').textContent = error.message; byId('rename-error').hidden = false; }
+    if (byId('panel-manage').open) {
+      showFeedback(byId('rename-error'), error.message, 'error', {transient:true});
+    } else {
+      message('更新失败：' + error.message, 'error');
+    }
     setBusy(false);
     return false;
   }
@@ -1211,11 +1226,8 @@ async function confirmDeleteSource() {
       message('数据源已删除，但列表刷新失败，请手动刷新。', 'warning');
     }
   } catch (error) {
-    message('删除失败：' + error.message, 'error');
     const activeEl = byId('source-delete-active');
-    activeEl.hidden = false;
-    activeEl.className = 'page-notice is-error';
-    activeEl.textContent = error.message;
+    showFeedback(activeEl, error.message, 'error', {transient:true});
     if (error.message.includes('运行中的任务')) state.deleteCanProceed = false;
   } finally {
     byId('source-delete-progress').hidden = true;
@@ -1233,7 +1245,7 @@ function openExportDialog(trigger) {
   if (state.busy || !state.detail) return;
   lastExportTrigger = closeSourceActionMenu(trigger || byId('source-export'));
   byId('source-export-name').textContent = state.detail.name;
-  byId('source-export-error').hidden = true;
+  showFeedback(byId('source-export-error'), '');
   byId('source-export-progress').hidden = true;
   exportDialog.showModal();
   byId('source-export-db').focus();
@@ -1251,6 +1263,7 @@ exportDialog.addEventListener('cancel', (event) => {
   if (state.busy) event.preventDefault();
 });
 exportDialog.addEventListener('close', () => {
+  showFeedback(byId('source-export-error'), '');
   if (!state.busy) lastExportTrigger?.focus();
 });
 exportDialog.addEventListener('click', (event) => {
@@ -1260,10 +1273,9 @@ exportDialog.addEventListener('click', (event) => {
 async function downloadSource(fmtExt) {
   if (state.busy || !state.detail) return;
   const errorNode = byId('source-export-error');
-  errorNode.hidden = true;
+  showFeedback(errorNode, '');
   if (fmtExt === 'zip' && profileDrafts.size) {
-    errorNode.textContent = '请先保存字段语义修改，再创建完整备份。';
-    errorNode.hidden = false;
+    showFeedback(errorNode, '请先保存字段语义修改，再创建完整备份。', 'error', {transient:true});
     return;
   }
   const id = state.detail.id;
@@ -1302,9 +1314,7 @@ async function downloadSource(fmtExt) {
     exportDialog.close();
     message(fmtExt === 'zip' ? '备份生成成功，已开始下载。' : '数据库导出成功，已开始下载。', 'success');
   } catch (error) {
-    errorNode.textContent = error.message;
-    errorNode.hidden = false;
-    message('导出失败：' + error.message, 'error');
+    showFeedback(errorNode, error.message, 'error', {transient:true});
   } finally {
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     progress.hidden = true;
@@ -1338,6 +1348,7 @@ byId('source-delete-dialog').addEventListener('cancel', (event) => {
   if (state.busy) event.preventDefault();
 });
 byId('source-delete-dialog').addEventListener('close', () => {
+  showFeedback(byId('source-delete-active'), '');
   state.deleteCanProceed = false;
   state.pendingDeleteTarget = null;
   byId('source-delete-confirm').disabled = true;
@@ -1352,11 +1363,14 @@ byId('sources-tab-manage').addEventListener('click', (event) => {
   if (!state.busy && state.detail) {
     lastManageTrigger = closeSourceActionMenu(event.currentTarget);
     byId('edit-name').value = state.detail.name;
-    byId('rename-error').hidden = true;
+    showFeedback(byId('rename-error'), '');
     byId('panel-manage').showModal();
   }
 });
-byId('panel-manage').addEventListener('close', () => lastManageTrigger?.focus());
+byId('panel-manage').addEventListener('close', () => {
+  showFeedback(byId('rename-error'), '');
+  lastManageTrigger?.focus();
+});
 byId('rename-close').addEventListener('click', () => { if (!state.busy) byId('panel-manage').close(); });
 byId('panel-manage').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
 byId('field-inspector-close').addEventListener('click', () => {
@@ -1392,8 +1406,15 @@ async function refreshWithLock(errorPrefix) {
   catch (error) { message(errorPrefix + error.message, 'error'); }
   finally { setBusy(false); }
 }
-byId('source-refresh').addEventListener('click', () => void refreshWithLock('刷新失败：'));
 byId('source-search').addEventListener('input', renderList);
+// Fixed-position row menus escape the scroll clip; close when their anchor moves.
+const closeLibraryMenus = () => {
+  for (const menu of document.querySelectorAll('.source-row-menu[open]')) menu.open = false;
+};
+for (const id of ['active-source-group','archived-source-group']) {
+  byId(id).addEventListener('scroll', closeLibraryMenus, {passive:true});
+}
+document.querySelector('.page-scroll')?.addEventListener('scroll', closeLibraryMenus, {passive:true});
 
 setActiveTab('preview');
 const ready = refreshWithLock('加载失败：');

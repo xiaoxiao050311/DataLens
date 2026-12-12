@@ -36,6 +36,10 @@
 }
 
 @layer base {
+  textarea {
+    word-break: break-all;
+  }
+
   html {
     font-family: var(--font-sans);
     font-size: 14px;
@@ -101,6 +105,11 @@
     stroke-linejoin: round;
   }
 
+  .ui-icon.search-icon {
+    width: 18px;
+    height: 18px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
@@ -113,11 +122,11 @@
 
 @layer base {
   /* Native scrolling stays available; avoid permanent heavy scrollbar chrome. */
-  :is(.page-scroll,.chat-scroll,.sidebar-groups,.data-table-wrap,.table-scroll,.profile-table-scroll,.source-preview-wrap,.configured-model-list,.discovery-list,.dl-select-menu,.composer-picker-menu,.source-switch-menu,.datalens-dialog) {
+  :is(.page-scroll,.chat-scroll,.sidebar-groups,.data-table-wrap,.table-scroll,.profile-table-scroll,.source-preview-wrap,.configured-model-list,.discovery-list,.dl-select-menu,.composer-picker-menu,.source-switch-menu,.datalens-dialog,.eval-history-table-wrap,.eval-attack-navigation,.eval-timeline,.case-list,.model-list,.sources-group,#source-schema,.settings-editor-scroll,.provider-list,.discovery-table-scroll) {
     scrollbar-width:thin;
     scrollbar-color:var(--scrollbar-thumb) transparent;
   }
   @media (forced-colors:active) {
-    :is(.page-scroll,.chat-scroll,.sidebar-groups,.data-table-wrap,.table-scroll,.profile-table-scroll,.source-preview-wrap,.configured-model-list,.discovery-list,.dl-select-menu,.composer-picker-menu,.source-switch-menu,.datalens-dialog) { scrollbar-color:auto; }
+    :is(.page-scroll,.chat-scroll,.sidebar-groups,.data-table-wrap,.table-scroll,.profile-table-scroll,.source-preview-wrap,.configured-model-list,.discovery-list,.dl-select-menu,.composer-picker-menu,.source-switch-menu,.datalens-dialog,.eval-history-table-wrap,.eval-attack-navigation,.eval-timeline,.case-list,.model-list,.sources-group,#source-schema,.settings-editor-scroll,.provider-list,.discovery-table-scroll) { scrollbar-color:auto; }
   }
 }

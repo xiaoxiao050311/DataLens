@@ -28,7 +28,7 @@ DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `sql-analyst-agent`）�
 ## 验证
 
 - Python：`python -m pytest -ra`
-- Node：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs`
+- Node：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs`
 - SQL 安全回归：`python -m sql_agent.evaluation --guardrails-only --output <隔离临时目录>`；禁止使用业务数据目录。
 - 浏览器：`python tests/spa_navigation_smoke.py`、`python tests/browser_smoke.py`、`python tests/evaluation_browser_smoke.py`、`python tests/sources_browser_smoke.py`。
 - 打包：`python -m pip wheel . --no-deps --wheel-dir dist`；检查 Wheel 资源、版本与冷启动。
@@ -39,4 +39,8 @@ DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `sql-analyst-agent`）�
 - 不直接修改 main；使用任务分支，检查当前 HEAD 与工作树。
 - 提交、推送须获得授权；已授权推送任务分支不等同于授权创建 PR、合并 main、创建标签或发布 Release。
 - 保留 Git 历史与原作者许可声明。禁止强推改写历史、关闭 TLS 校验、修改全局 Git 或系统证书配置，除非用户明确授权相应操作。
-- `.agent-context/` 可作为本地临时上下文，保持 Git 忽略。跨会话优先读取 README、架构说明、DESIGN、[技术基线](docs/ai-context/PROJECT_CONTEXT.md) 与 [维护决策](docs/ai-context/DECISIONS.md)，再依据 Git 状态确认实际进度。
+
+## 跨会话上下文
+
+- `.agent-context/` 保持 Git 忽略。存在时先读 `CURRENT_STATE.md` 获取状态快照，再读 `HANDOFF.md` 和 `TASK_BRIEF.md` 获取源码导航与当前任务，并用 Git、源码和实际验证证据核对。
+- 新检出没有本地记忆时，按 [文档索引](docs/README.md) 读取 README、架构说明、DESIGN、[技术基线](docs/ai-context/PROJECT_CONTEXT.md) 和 [维护决策](docs/ai-context/DECISIONS.md)，再从 Git 和实际 CI 恢复状态。长期文档保存稳定规则和契约。

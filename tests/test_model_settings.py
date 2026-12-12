@@ -78,15 +78,15 @@ def test_test_connection_never_persists_sends_history_or_leaks_errors(tmp_path, 
         if settings.model == 'bad':
             response = httpx.Response(401, request=httpx.Request('POST',settings.base_url))
             raise httpx.HTTPStatusError('private-provider-error',request=response.request,response=response)
-        return {'ok':True,'tool_call_supported':settings.model == 'tool-model'}
+        return {'ok':True}
 
     with TestClient(create_app(tmp_path/'history.db',model_tester=probe),
                     base_url='http://localhost') as client:
         good = client.post('/api/model-settings/test',json=config(model='tool-model'))
-        assert good.json() == {'ok':True,'tool_call_supported':True}
+        assert good.json() == {'ok':True}
         assert 'original-private-key' not in good.text and seen[-1].api_key == 'original-private-key'
-        unsupported = client.post('/api/model-settings/test',json=config(model='text-only'))
-        assert unsupported.json()['tool_call_supported'] is False
+        text_only = client.post('/api/model-settings/test',json=config(model='text-only'))
+        assert text_only.json() == {'ok':True}
         error = client.post('/api/model-settings/test',json=config(model='bad'))
         assert error.status_code == 502 and '认证失败' in error.text
         assert 'private-provider-error' not in error.text
@@ -135,21 +135,42 @@ def test_corrupted_settings_recovery(tmp_path, env):
         assert client.delete('/api/model-settings').json()['source'] == 'environment'
 
 
-def test_real_compatibility_probe_uses_configured_model_and_only_dummy_tool(monkeypatch):
+@pytest.mark.parametrize('reply', ['hello', None, '   '])
+def test_real_compatibility_probe_sends_only_hi(monkeypatch, reply):
     settings = ModelSettings('openai','http://localhost:3425/v1','my-model','private-test-key')
+    requests = []
     def handle(request):
+        requests.append(request)
         assert str(request.url) == 'http://localhost:3425/v1/chat/completions'
         assert request.headers['authorization'] == 'Bearer private-test-key'
         payload = json.loads(request.content)
         assert payload['model'] == 'my-model'
-        assert payload['tools'][0]['function']['name'] == 'check_connection'
-        assert len(payload['messages']) == 2
-        return httpx.Response(200,json={'choices':[{'message':{'content':None,'tool_calls':[
-            {'id':'tool-1','function':{'name':'check_connection','arguments':'{}'}}]}}]})
+        assert payload['messages'] == [{'role':'user','content':'hi'}]
+        assert 'tools' not in payload and 'tool_choice' not in payload
+        return httpx.Response(200,json={'choices':[{'message':{'content':reply}}]})
     client = OpenAICompatibleClient(settings.base_url,settings.api_key,settings.model,
                 transport=httpx.MockTransport(handle))
     monkeypatch.setattr(agent,'create_llm_client',lambda settings,timeout:client)
-    assert agent.test_model_connection(settings) == {'ok':True,'tool_call_supported':True}
+    if reply and reply.strip():
+        assert agent.test_model_connection(settings) == {'ok':True}
+    else:
+        with pytest.raises(ValueError, match='Empty text response'):
+            agent.test_model_connection(settings)
+    assert len(requests) == 1
+
+
+def test_anthropic_probe_sends_only_hi_and_closes_client(monkeypatch):
+    settings = ModelSettings('anthropic','https://api.anthropic.com','my-model','private-test-key')
+    calls = []
+    closed = []
+    def create(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(content=[SimpleNamespace(type='text',text='hello')])
+    client = SimpleNamespace(messages=SimpleNamespace(create=create),close=lambda:closed.append(True))
+    monkeypatch.setattr(agent,'create_llm_client',lambda settings,timeout:client)
+    assert agent.test_model_connection(settings) == {'ok':True}
+    assert calls == [{'model':'my-model','messages':[{'role':'user','content':'hi'}],'max_tokens':800}]
+    assert closed == [True]
 
 
 @pytest.mark.asyncio

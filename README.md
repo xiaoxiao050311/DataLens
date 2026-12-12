@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/sql_agent/static/icons/datalens-logo.png" width="72" alt="DataLens">
+  <img src="src/sql_agent/static/icons/datalens-logo.svg" width="72" alt="DataLens">
 </p>
 
 <h1 align="center">DataLens</h1>
@@ -27,7 +27,7 @@ DataLens 是一款基于 **LangGraph、FastMCP 和 FastAPI** 的本地 AI 数据
 | 分析证据 | 独立分析面板展示真实 SQL 查询结果、确定性图表、AI 整理表格、执行 SQL 与耗时 |
 | 数据源 | CSV / XLSX / SQLite 导入、Schema 浏览、预览、数据画像、字段语义、归档、删除、备份恢复 |
 | 模型评估 | 自定义测试集、参考 SQL 预览与确认、最多四个模型对比、逐题证据、评分与报告 |
-| 系统设置 | OpenAI 兼容接口及 Anthropic Messages API、多供应商、多模型、模型发现、批量录入与连接测试 |
+| 设置 | OpenAI 兼容接口及 Anthropic Messages API、多供应商、多模型、模型发现、批量录入与连接测试 |
 
 ### 可追溯的分析与导出
 
@@ -137,7 +137,7 @@ python -m uvicorn sql_agent.web:app --host 127.0.0.1 --port 8010
 
 ### 使用流程
 
-1. 在「系统设置」配置供应商、API Base URL、API Key 和支持工具调用的模型，测试并保存。
+1. 在「设置」配置供应商、API Base URL、API Key 和支持工具调用的模型，测试并保存。
 2. 在「数据源」导入文件，预览数据、查看画像，并按需确认字段角色、单位及聚合方式。
 3. 返回分析工作区，新建会话，选择数据源和模型，输入问题，例如“有哪些表和字段？”或“按类别统计记录数并展示分布”。
 4. 在分析面板核验 SQL、真实查询结果与图表，继续追问或导出报告。

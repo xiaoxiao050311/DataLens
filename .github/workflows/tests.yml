@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, feature/datalens-spa-navigation]
   pull_request:
-    branches: [main, feature/datalens-spa-navigation]
+    branches: [main, feature/datalens-spa-navigation, feature/sidebar-interaction]
 
 permissions:
   contents: read
@@ -42,7 +42,7 @@ jobs:
           python -m sql_agent.evaluation --guardrails-only --output "$RUNNER_TEMP/sql-agent-safety"
 
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
 
       - name: Browser smoke test
         run: |
@@ -75,6 +75,7 @@ jobs:
                   "sql_agent/static/settings.html",
                   "sql_agent/static/styles/base.css",
                   "sql_agent/static/icons/sprite.svg",
+                  "sql_agent/static/icons/datalens-logo.svg",
                   "sql_agent/static/js/core/spa-app.js",
                   "sql_agent/static/js/core/spa-request-guard.js",
                   "sql_agent/static/js/core/spa-route.js",
@@ -112,7 +113,7 @@ jobs:
       - name: Full Python test suite
         run: python -m pytest -ra
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         run: |
           python -m sql_agent.evaluation --guardrails-only --output "$env:RUNNER_TEMP/sql-agent-safety"
@@ -138,7 +139,7 @@ jobs:
         shell: pwsh
         run: '& ".\.venv\Scripts\python.exe" -m pytest -ra'
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         shell: pwsh
         run: '& ".\.venv\Scripts\python.exe" -m sql_agent.evaluation --guardrails-only --output "$env:RUNNER_TEMP/sql-agent-safety"'

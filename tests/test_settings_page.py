@@ -25,17 +25,40 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         response = client.get('/settings')
         assert response.status_code == 200
         html = response.text
-        assert '<title>系统设置 · DataLens</title>' in html
+        assert '<title>设置 · DataLens</title>' in html
+        assert '查询结果可能发送至所选模型服务' in html
+        logo = client.get('/static/icons/datalens-logo.svg?v=1')
+        assert logo.status_code == 200
+        assert 'image/svg+xml' in logo.headers['content-type']
+        assert 'datalens-ring-mask' in logo.text
+        assert 'datalens-star-grad' in logo.text
         assert 'id="model-settings-form"' in html
         assert 'id="provider-list"' in html
-        assert 'id="default-provider-select"' in html
-        assert 'id="default-model-select"' in html
-        assert 'id="activate-default-model"' in html
-        assert 'id="settings-runtime-status"' in html
-        assert 'id="settings-nav-status"' in html
+        assert 'id="add-provider" class="btn-primary"' in html
+        assert 'class="settings-model-actions"' in html
+        assert 'class="form-hint settings-privacy-note"' in html
+        assert 'id="test-model-settings"' not in html
+        assert 'id="test-discovered"' in html
+        assert 'id="clear-discovered"' in html
+        assert 'id="discovery-selected-only"' in html
+        assert 'id="discovery-only-available"' in html
+        assert 'id="cancel-discovery"' not in html
+        assert 'class="discovery-list-head"' not in html
+        assert 'id="discovery-change-count"' in html
+        assert 'id="discovery-test-notice"' in html
+        assert '全选可见' not in html
+        assert 'id="discover-models"' in html
+        for retired in ('default-provider-select', 'default-model-select',
+                        'activate-default-model', 'settings-runtime-status',
+                        'defaults-runtime-panel', 'settings-tab-defaults',
+                        'provider-active-badge'):
+            assert f'id="{retired}"' not in html
+        assert 'id="settings-nav-status"' not in html
         assert 'model-settings-dialog' not in html
         assert '<dialog id="provider-create-dialog"' in html
         assert '<dialog id="discovery-panel"' in html
+        assert 'id="discovery-provider-label"' not in html
+        assert '点击模型选中或取消。' not in html
         assert '<dialog id="batch-model-editor"' in html
         assert 'id="batch-model-input"' in html
         parser = ScriptReferences()
@@ -58,6 +81,9 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         controller = client.get('/static/js/pages/settings-page.js')
         assert controller.status_code == 200
         assert 'export function mountSettingsPage' in controller.text
+        assert '/api/model-catalog/test' in controller.text
+        assert '/api/model-catalog/active' not in controller.text
+        assert 'renderDefaultModelControls' not in controller.text
 
 
 class NavStructureParser(HTMLParser):
@@ -117,7 +143,7 @@ def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
         '/': ('<title>AI 数据分析 · DataLens</title>', '#analysis', 'app-sidebar'),
         '/sources': ('<title>数据源管理 · DataLens</title>', '/sources', 'app-sidebar'),
         '/evaluation': ('<title>模型评估 · DataLens</title>', '/evaluation', 'app-sidebar'),
-        '/settings': ('<title>系统设置 · DataLens</title>', '/settings', 'app-sidebar'),
+        '/settings': ('<title>设置 · DataLens</title>', '/settings', 'app-sidebar'),
     }
     with TestClient(create_app(tmp_path/'history.db'),
                     base_url='http://localhost') as client:
@@ -126,6 +152,8 @@ def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
             assert response.status_code == 200
             html = response.text
             assert title_tag in html
+            assert 'type="image/svg+xml" href="/static/icons/datalens-logo.svg?v=1"' in html
+            assert '/static/icons/datalens-logo.png' not in html
             assert 'fill="white"' not in html
             scripts = ScriptReferences()
             scripts.feed(html)
@@ -138,8 +166,8 @@ def test_all_workspaces_link_to_the_standalone_settings_page(tmp_path):
             settings_links = [link for link in nav.links if link['href'] == '/settings']
             assert len(settings_links) == 1, (path, nav.links)
             settings_link = settings_links[0]
-            assert settings_link['title'] == '系统设置'
-            assert settings_link['aria-label'] == '系统设置'
-            assert settings_link['has_status_dot'] is True
+            assert settings_link['title'] == '设置'
+            assert settings_link['aria-label'] == '设置'
+            assert settings_link['has_status_dot'] is False
             current_links = [link for link in nav.links if link['aria-current'] == 'page']
             assert [link['href'] for link in current_links] == [current_href], (path, nav.links)

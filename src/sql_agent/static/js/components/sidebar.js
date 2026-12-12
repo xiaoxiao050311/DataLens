@@ -1,4 +1,5 @@
-import { createIcon, createBrandMark } from '@components/icons';
+import { createIcon, createBrandMark, createFolderIcon, setFolderIcon, createSettingsIcon, createSourceNavIcon, createEvaluationNavIcon, createSidebarToggleIcon, setSidebarToggleIcon } from '@components/icons';
+import { bindSidebarDrag } from './sidebar-drag.js?v=3';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -15,6 +16,8 @@ export class SidebarView {
     this.activePage = options.activePage || 'workspace';
     this.allowSessionMutations = options.allowSessionMutations !== false;
     this.busy = false;
+    this.mutationBusy = false;
+    this.runningSessions = [];
     this.activeSessionId = null;
     this.sources = [];
     this.searchVisible = false;
@@ -24,6 +27,12 @@ export class SidebarView {
     this._onDocKeyDown = null;
 
     this._buildShell();
+    this.drag = bindSidebarDrag(this.groupsContainer, {
+      enabled: key => !this._destroyed &&
+        (key.startsWith('section:') || (!this.mutationBusy && this.allowSessionMutations && this.store.listReady && !this.runningSessions.some(run=>run.status==='running' && key==='session:'+run.sessionId))),
+      onStart: () => { this._closeMenu(); this._hideTooltip(); },
+      onDrop: (drag, target) => this._applyDrop(drag, target),
+    });
     this._bindGlobalDismiss();
   }
 
@@ -70,13 +79,16 @@ export class SidebarView {
       if (this.searchVisible) this.searchInput.focus();
     });
 
-    this.collapseBtn = el('button', 'icon-btn');
+    this.collapseBtn = el('button', 'icon-btn sidebar-collapse-toggle');
     this.collapseBtn.id = 'sidebar-collapse-btn';
     this.collapseBtn.type = 'button';
-    this.collapseBtn.title = '折叠或展开侧栏';
-    this.collapseBtn.setAttribute('aria-label', '折叠侧栏');
-    this.collapseBtn.append(createIcon('sidebar-toggle'));
+    this.collapseBtn.setAttribute('aria-label', '显示/隐藏侧边栏');
+    const collapsedMark = createBrandMark();
+    collapsedMark.classList.add('sidebar-collapse-mark');
+    this.collapseIcon = createSidebarToggleIcon();
+    this.collapseBtn.append(collapsedMark, this.collapseIcon);
     this.collapseBtn.addEventListener('click', () => this.callbacks.onToggleCollapse?.());
+    this._bindTooltip(this.collapseBtn, '显示/隐藏侧边栏');
 
     headerActions.append(this.searchBtn, this.collapseBtn);
     header.append(brand, headerActions);
@@ -100,7 +112,7 @@ export class SidebarView {
     sourcesLink.title = '数据源';
     sourcesLink.setAttribute('aria-label', '数据源');
     if (this.activePage === 'sources') sourcesLink.setAttribute('aria-current', 'page');
-    sourcesLink.append(createIcon('source'), el('span', 'sidebar-nav-label', '数据源'));
+    sourcesLink.append(createSourceNavIcon(), el('span', 'sidebar-nav-label', '数据源'));
     this._bindNavLink(sourcesLink);
 
     const evalLink = el('a', 'sidebar-nav-link');
@@ -109,7 +121,7 @@ export class SidebarView {
     evalLink.title = '模型评估';
     evalLink.setAttribute('aria-label', '模型评估');
     if (this.activePage === 'evaluation') evalLink.setAttribute('aria-current', 'page');
-    evalLink.append(createIcon('evaluation'), el('span', 'sidebar-nav-label', '模型评估'));
+    evalLink.append(createEvaluationNavIcon(), el('span', 'sidebar-nav-label', '模型评估'));
     this._bindNavLink(evalLink);
 
     nav.append(this.newBtn, sourcesLink, evalLink);
@@ -118,7 +130,7 @@ export class SidebarView {
     // Inline Search Box
     this.searchBox = el('div', 'sidebar-search-box');
     this.searchBox.hidden = true;
-    const searchWrap = el('div', 'sidebar-search-input-wrap');
+    const searchWrap = el('div', 'sidebar-search-input-wrap search-field');
     this.searchInput = el('input');
     this.searchInput.id = 'session-search';
     this.searchInput.type = 'search';
@@ -152,16 +164,12 @@ export class SidebarView {
     this.settingsLink = el('a', 'sidebar-settings-link');
     this.settingsLink.id = 'open-model-settings';
     this.settingsLink.href = '/settings';
-    this.settingsLink.title = '系统设置';
-    this.settingsLink.setAttribute('aria-label', '系统设置');
+    this.settingsLink.title = '设置';
+    this.settingsLink.setAttribute('aria-label', '设置');
     if (this.activePage === 'settings') this.settingsLink.setAttribute('aria-current', 'page');
-    this.navStatusDot = el('span', 'model-dot unconfigured');
-    this.navStatusDot.id = 'settings-nav-status';
-    this.navStatusDot.setAttribute('aria-hidden', 'true');
     this.settingsLink.append(
-      createIcon('settings'),
-      el('span', 'sidebar-nav-label', '系统设置'),
-      this.navStatusDot
+      createSettingsIcon(),
+      el('span', 'sidebar-nav-label', '设置')
     );
     this._bindNavLink(this.settingsLink);
     footer.append(this.settingsLink);
@@ -183,13 +191,16 @@ export class SidebarView {
     this._onDocKeyDown = (event) => {
       if (event.key === 'Escape' && this.openMenuEl && !event.defaultPrevented) {
         event.preventDefault();
-        this._closeMenu(true);
+        if (!this.closeSubmenu?.(true)) this._closeMenu(true);
       }
     };
     document.addEventListener('pointerdown', this._onDocPointerDown);
     document.addEventListener('keydown', this._onDocKeyDown);
-    this._onViewportChange=()=>this._closeMenu();
-    this._onDocScroll=event=>{if(this.openMenuEl&&!this.openMenuEl.contains(event.target))this._closeMenu();};
+    this._onViewportChange = () => { this._closeMenu(); this._hideTooltip(); this.drag.cancel(); };
+    this._onDocScroll = event => {
+      this._hideTooltip();
+      if (this.openMenuEl && !this.openMenuEl.contains(event.target)) this._closeMenu();
+    };
     window.addEventListener('resize',this._onViewportChange);
     document.addEventListener('scroll',this._onDocScroll,true);
   }
@@ -197,6 +208,8 @@ export class SidebarView {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    this.drag.destroy();
+    this._hideTooltip();
     this._closeMenu();
     if (this._onDocPointerDown) {
       document.removeEventListener?.('pointerdown', this._onDocPointerDown);
@@ -213,6 +226,8 @@ export class SidebarView {
 
   _closeMenu(restoreFocus=false) {
     if (this.openMenuEl) {
+      this.closeSubmenu?.();
+      this.closeSubmenu = null;
       this.openMenuEl.remove();
       this.openMenuEl = null;
       const anchor=this.menuAnchor;
@@ -222,182 +237,376 @@ export class SidebarView {
     }
   }
 
-  _openContextMenu(anchorBtn, items) {
-    this._closeMenu();
-    const menu = el('div', 'floating-menu');
-    menu.setAttribute('role', 'menu');
-
-    for (const item of items) {
-      if (item.separator) {
-        menu.append(el('div', 'floating-menu-sep'));
-        continue;
-      }
-      const btn = el('button', 'floating-menu-item' + (item.danger ? ' is-danger' : ''));
-      btn.type = 'button';
-      btn.setAttribute('role', 'menuitem');
-      btn.disabled = Boolean(item.disabled || this.busy);
-      if (item.icon) btn.append(createIcon(item.icon));
-      btn.append(el('span', '', item.label));
-      btn.addEventListener('click', () => {
-        this._closeMenu();
-        item.action?.();
-      });
-      menu.append(btn);
+  _rowAction(className, icon, label, action, more = false) {
+    const button = el('button', 'sidebar-row-action ' + className);
+    button.type = 'button';
+    button.disabled = this.mutationBusy;
+    button.setAttribute('aria-label', label);
+    button.append(createIcon(icon));
+    button.addEventListener('click', () => action(button));
+    if (more) {
+      button.setAttribute('aria-haspopup', 'menu');
+      button.setAttribute('aria-expanded', 'false');
+      this._bindTooltip(button, '更多');
+    } else {
+      button.title = label;
     }
-
-    document.body.append(menu);
-    const rect = anchorBtn.getBoundingClientRect();
-    menu.style.maxHeight=Math.max(0,window.innerHeight-16)+'px';
-    menu.style.maxWidth=Math.max(0,window.innerWidth-16)+'px';
-    const menuRect = menu.getBoundingClientRect();
-    const left = Math.max(8,Math.min(window.innerWidth - menuRect.width - 8, rect.right - menuRect.width + 20));
-    const top = Math.max(8,Math.min(window.innerHeight - menuRect.height - 8, rect.bottom + 4));
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
-    this.openMenuEl = menu;
-    this.menuAnchor=anchorBtn;
-    anchorBtn.setAttribute('aria-expanded','true');
-    const buttons=Array.from(menu.querySelectorAll('button:not(:disabled)'));
-    menu.addEventListener('keydown',event=>{
-      if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key)||!buttons.length)return;
-      event.preventDefault();
-      const index=buttons.indexOf(document.activeElement);
-      const next=event.key==='Home'?0:event.key==='End'?buttons.length-1:event.key==='ArrowDown'?(index+1)%buttons.length:(index<=0?buttons.length-1:index-1);
-      buttons[next].focus();
-    });
-    buttons[0]?.focus({preventScroll:true});
+    return button;
   }
 
-  _renderSessionRow(session) {
+  _bindTooltip(button, label, available = () => true) {
+    button.addEventListener('pointerenter', event => {
+      if (event.pointerType !== 'mouse' || button.disabled || this.openMenuEl || !available()) return;
+      this._hideTooltip();
+      this.tooltipTimer = setTimeout(() => {
+        if (!button.isConnected || this.openMenuEl || !available()) return;
+        const tip = el('div', 'sidebar-tooltip', label);
+        tip.setAttribute('aria-hidden', 'true');
+        document.body.append(tip);
+        const rect = button.getBoundingClientRect();
+        tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, rect.left + (rect.width - tip.offsetWidth) / 2)) + 'px';
+        tip.style.top = (rect.bottom + tip.offsetHeight + 12 < innerHeight ? rect.bottom + 5 : rect.top - tip.offsetHeight - 5) + 'px';
+        this.tooltip = tip;
+      }, 350);
+    });
+    for (const type of ['pointerleave', 'pointerdown']) button.addEventListener(type, () => this._hideTooltip());
+  }
+
+  _hideTooltip() {
+    clearTimeout(this.tooltipTimer);
+    this.tooltip?.remove();
+    this.tooltip = null;
+  }
+
+  _openContextMenu(anchor, items) {
+    if (this.menuAnchor === anchor) { this._closeMenu(true); return; }
+    this._closeMenu();
+    this._hideTooltip();
+    const container = el('div', 'sidebar-context-menu');
+    let submenu = null, submenuTrigger = null, submenuIcon = null, closeTimer;
+    const dimensions = { maxHeight: Math.max(0, innerHeight - 16) + 'px', maxWidth: Math.max(0, innerWidth - 16) + 'px' };
+    const enabledButtons = panel => [...panel.querySelectorAll('button:not(:disabled)')];
+    const closeSubmenu = (restore = false) => {
+      clearTimeout(closeTimer);
+      if (!submenu) return false;
+      submenu.remove();
+      submenu = null;
+      submenuTrigger.setAttribute('aria-expanded', 'false');
+      if (submenuIcon) setFolderIcon(submenuIcon, false);
+      if (restore) submenuTrigger.focus({ preventScroll: true });
+      submenuTrigger = null;
+      submenuIcon = null;
+      return true;
+    };
+    const scheduleClose = () => {
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(closeSubmenu, 160);
+    };
+    const buildPanel = (entries, parentTrigger = null) => {
+      const panel = el('div', 'floating-menu sidebar-context-panel');
+      panel.setAttribute('role', 'menu');
+      Object.assign(panel.style, dimensions);
+      const shortcuts = new Map();
+      for (const item of entries) {
+        if (item.separator) {
+          panel.append(el('div', 'floating-menu-sep'));
+          continue;
+        }
+        const button = el('button', 'floating-menu-item' + (item.danger ? ' is-danger' : ''));
+        button.type = 'button';
+        button.setAttribute('role', 'menuitem');
+        button.disabled = Boolean(item.disabled || this.mutationBusy);
+        const folderIcon = item.folderExpanded === undefined ? null : createFolderIcon(item.folderExpanded);
+        if (folderIcon) button.append(folderIcon);
+        else if (item.icon) button.append(createIcon(item.icon));
+        button.append(el('span', 'sidebar-menu-label', item.label));
+        if (item.shortcut) {
+          const key = el('kbd', 'sidebar-menu-key', item.shortcut);
+          key.setAttribute('aria-hidden', 'true');
+          button.setAttribute('aria-keyshortcuts', item.shortcut);
+          button.append(key);
+          shortcuts.set(item.shortcut.toLowerCase(), button);
+        }
+        if (item.children) {
+          button.append(createIcon('chevron-right'));
+          button.setAttribute('aria-haspopup', 'menu');
+          button.setAttribute('aria-expanded', 'false');
+          const openSubmenu = (focus) => {
+            clearTimeout(closeTimer);
+            if (submenuTrigger !== button) {
+              closeSubmenu();
+              submenu = buildPanel(item.children, button);
+              submenu.classList.add('sidebar-submenu');
+              container.append(submenu);
+              const parent = panel.getBoundingClientRect();
+              const rect = button.getBoundingClientRect();
+              const width = submenu.offsetWidth, height = submenu.offsetHeight;
+              const desired = parent.right + width <= innerWidth - 8 ? parent.right - 2 : parent.left - width + 2;
+              submenu.style.left = Math.max(8, Math.min(innerWidth - width - 8, desired)) + 'px';
+              submenu.style.top = Math.max(8, Math.min(innerHeight - height - 8, rect.top)) + 'px';
+              submenuTrigger = button;
+              submenuIcon = folderIcon;
+              button.setAttribute('aria-expanded', 'true');
+              if (submenuIcon) setFolderIcon(submenuIcon, true);
+            }
+            if (focus) enabledButtons(submenu)[0]?.focus({ preventScroll: true });
+          };
+          button.addEventListener('pointerenter', event => {
+            if (event.pointerType === 'mouse' && !button.disabled) openSubmenu(false);
+          });
+          button.addEventListener('click', () => openSubmenu(true));
+          button.addEventListener('keydown', event => {
+            if (event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            openSubmenu(true);
+          });
+        } else {
+          if (!parentTrigger) button.addEventListener('pointerenter', scheduleClose);
+          button.addEventListener('click', () => {
+            this._closeMenu(true);
+            item.action?.();
+          });
+        }
+        panel.append(button);
+      }
+      if (parentTrigger) {
+        panel.addEventListener('pointerenter', () => clearTimeout(closeTimer));
+        panel.addEventListener('pointerleave', scheduleClose);
+      }
+      panel.addEventListener('keydown', event => {
+        if (event.key === 'Tab') {
+          this._closeMenu(true);
+          return;
+        }
+        if (parentTrigger && event.key === 'ArrowLeft') {
+          event.preventDefault();
+          closeSubmenu(true);
+          return;
+        }
+        const shortcut = shortcuts.get(event.key.toLowerCase());
+        if (shortcut && !event.altKey && !event.ctrlKey && !event.metaKey) {
+          event.preventDefault();
+          shortcut.click();
+          return;
+        }
+        const buttons = enabledButtons(panel);
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !buttons.length) return;
+        event.preventDefault();
+        const index = buttons.indexOf(document.activeElement);
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+          event.key === 'ArrowDown' ? (index + 1) % buttons.length : (index <= 0 ? buttons.length - 1 : index - 1);
+        buttons[next].focus({ preventScroll: true });
+      });
+      return panel;
+    };
+
+    const menu = buildPanel(items);
+    container.append(menu);
+    document.body.append(container);
+    const rect = anchor.getBoundingClientRect();
+    const width = menu.offsetWidth, height = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(innerWidth - width - 8, rect.right - width + 20)) + 'px';
+    menu.style.top = Math.max(8, Math.min(innerHeight - height - 8, rect.bottom + 4)) + 'px';
+    container.addEventListener('pointerleave', scheduleClose);
+    this.openMenuEl = container;
+    this.menuAnchor = anchor;
+    this.closeSubmenu = closeSubmenu;
+    anchor.setAttribute('aria-expanded', 'true');
+    enabledButtons(menu)[0]?.focus({ preventScroll: true });
+  }
+
+  _applyDrop(drag, target) {
+    const separator = drag.key.indexOf(':');
+    const kind = drag.key.slice(0, separator), id = drag.key.slice(separator + 1);
+    if (kind === 'section') {
+      this._moveSection(id, target.key, target.after);
+      return;
+    }
+    if (kind === 'folder') {
+      if (target.region === 'pinned') {
+        this.store.setSectionCollapsed('pinned', false);
+        this.store.movePin(drag.key, target.key, target.after);
+      } else {
+        this.store.setSectionCollapsed('datasets', false);
+        this.store.removePin(drag.key);
+      }
+      this.renderSessions();
+      return;
+    }
+    const session = this.store.sessions.find(item => item.session_id === id);
+    if (!session || this.runningSessions.some(run=>run.status==='running' && run.sessionId===id)) return;
+    if (target.region === 'pinned') {
+      this.store.setSectionCollapsed('pinned', false);
+      if (session.pinned) {
+        this.store.movePin(drag.key, target.key, target.after);
+        this.renderSessions();
+      } else {
+        this.callbacks.onUpdateSession?.(session, { pinned: true }, target);
+      }
+    } else if (target.region === 'folder') {
+      if (session.group_id === target.id && !drag.fromPinned) return;
+      this.callbacks.onUpdateSession?.(session, { group_id: target.id, ...(drag.fromPinned ? { pinned: false } : {}) });
+    } else {
+      this.callbacks.onTogglePin?.(session);
+    }
+  }
+
+  _moveSection(key, targetKey, after) {
+    const sections = [...this.groupsContainer.children];
+    const section = sections.find(node => node.dataset.groupKey === key);
+    const target = sections.find(node => node.dataset.groupKey === targetKey);
+    if (!section || !target || !this.store.moveSection(key, targetKey, after)) return;
+    const focused = section.contains(document.activeElement) ? document.activeElement : null;
+    this.groupsContainer.insertBefore(section, after ? target.nextElementSibling : target);
+    focused?.focus({ preventScroll: true });
+  }
+
+  _renderSessionRow(session, pinnedEntry = false) {
+    const run = this.runningSessions.find(item=>item.sessionId===session.session_id);
     const isCurrent = session.session_id === this.activeSessionId;
     const row = el('div', 'sidebar-session-row' + (isCurrent ? ' is-selected' : ''));
+    row.dataset.dragKey = 'session:' + session.session_id;
+    if (pinnedEntry) row.dataset.pinItem = row.dataset.dragKey;
     const sourceLabel = this.sources.find((s) => s.id === session.source_id)?.name || session.source_name || '数据源不可用';
 
     const btn = el('button', 'session-link' + (isCurrent ? ' selected' : ''));
     btn.type = 'button';
     btn.disabled = this.busy;
     btn.title = `${session.title} · ${sourceLabel} · ${session.turn_count} 轮`;
+    if (run) {
+      btn.dataset.runState = run.status;
+      if (run.status === 'running') btn.setAttribute('aria-busy','true');
+      if (run.status === 'failed') btn.title += ' · 分析未完成';
+    }
     if (isCurrent) btn.setAttribute('aria-current', 'true');
-    btn.append(createIcon('chat'), el('span', 'session-title', session.title));
+    btn.append(el('span', 'session-title', session.title));
     btn.addEventListener('click', () => this.callbacks.onSelectSession?.(session.session_id));
+    row.append(btn);
 
     if (this.allowSessionMutations) {
-      const moreBtn = el('button', 'session-row-more');
-      moreBtn.type = 'button';
-      moreBtn.disabled = this.busy;
-      moreBtn.title = '会话操作';
-      moreBtn.setAttribute('aria-label', `会话操作：${session.title}`);
-      moreBtn.append(createIcon('more'));
-      moreBtn.addEventListener('click', (event) => {
-        event.stopPropagation();
+      const pinLabel = session.pinned ? '取消置顶' : '置顶会话';
+      const pin = this._rowAction('session-row-pin', 'pin', pinLabel, () => this.callbacks.onTogglePin?.(session));
+      pin.setAttribute('aria-pressed', String(Boolean(session.pinned)));
+      const more = this._rowAction('session-row-more', 'more', `会话操作：${session.title}`, trigger => {
+        const choices = this.store.groups.filter(group => group.id !== session.group_id).map(group => ({
+          folderExpanded: !this.store.getFolderCollapsed(group.id),
+          label: group.name,
+          action: () => this.callbacks.onUpdateSession?.(session, { group_id: group.id }),
+        }));
+        if (choices.length) choices.push({ separator: true });
+        choices.push({ icon: 'plus', label: '新建数据集', action: () => this.callbacks.onCreateGroup?.(trigger, session) });
         const menuItems = [
-          {
-            icon: 'pin',
-            label: session.pinned ? '取消置顶' : '置顶会话',
-            action: () => this.callbacks.onTogglePin?.(session),
-          },
-          {
-            icon: 'folder',
-            label: session.group_id ? '移动到其他数据集…' : '归类到数据集…',
-            action: () => this.callbacks.onAssignGroup?.(session, moreBtn),
-          },
-        ];
-        if (session.group_id) {
-          menuItems.push({
-            icon: 'close',
-            label: '移出当前数据集',
-            action: () => this.callbacks.onRemoveFromGroup?.(session),
-          });
-        }
-        menuItems.push(
+          { icon: 'pin', label: pinLabel, shortcut: 'P', action: () => this.callbacks.onTogglePin?.(session) },
+          { icon: 'edit', label: '重命名', shortcut: 'R', action: () => this.callbacks.onRenameSession?.(session, trigger) },
           { separator: true },
-          {
-            icon: 'trash',
-            label: '删除会话',
-            danger: true,
-            action: () => this.callbacks.onDeleteSession?.(session, moreBtn),
-          }
-        );
-        this._openContextMenu(moreBtn, menuItems);
-      });
-      row.append(btn, moreBtn);
-    } else {
-      row.append(btn);
+          { folderExpanded: false, label: '移至数据集', children: choices },
+        ];
+        if (session.group_id) menuItems.push({
+          icon: 'close', label: '从数据集中移除', action: () => this.callbacks.onUpdateSession?.(session, { group_id: null }),
+        });
+        menuItems.push({
+          icon: 'trash', label: '删除会话', danger: true, action: () => this.callbacks.onDeleteSession?.(session, trigger),
+        });
+        this._openContextMenu(trigger, menuItems);
+      }, true);
+      if (run?.status === 'running') { pin.disabled = true; more.disabled = true; }
+      row.append(pin, more);
     }
     return row;
   }
 
   syncCollapseState(effective, drawerOpen = false) {
     const expanded = effective === 'drawer' ? drawerOpen : effective !== 'collapsed';
+    if (!expanded) {
+      this._closeMenu();
+      this._hideTooltip();
+      this.drag.cancel();
+    }
     this.collapseBtn?.setAttribute('aria-expanded', String(expanded));
-    this.collapseBtn?.setAttribute('aria-label', expanded ? '折叠侧栏' : '展开侧栏');
+    if (this.collapseIcon) setSidebarToggleIcon(this.collapseIcon, expanded);
   }
 
-  _renderFolder(group) {
+  _renderFolder(group, pinnedEntry = false) {
     const folder = el('div', 'sidebar-folder');
     folder.dataset.groupId = group.id;
     folder.dataset.collapsed = String(group.collapsed);
 
     const row = el('div', 'sidebar-folder-row');
+    row.dataset.dragKey = 'folder:' + group.id;
+    if (pinnedEntry) folder.dataset.pinItem = row.dataset.dragKey;
     const toggle = el('button', 'sidebar-folder-toggle');
     toggle.type = 'button';
-    toggle.setAttribute('aria-expanded', String(!group.collapsed));
     toggle.title = group.name;
-    toggle.append(
-      createIcon('chevron-down', 'ui-icon sidebar-folder-chevron'),
-      createIcon('folder'),
-      el('span', 'sidebar-folder-name', group.name),
-      el('span', 'sidebar-folder-count', String(group.sessions.length))
-    );
-    toggle.addEventListener('click', () => {
-      const next = folder.dataset.collapsed !== 'true';
-      folder.dataset.collapsed = String(next);
-      toggle.setAttribute('aria-expanded', String(!next));
-      if (!next) folder.classList.add('is-user-expanded');
-      else folder.classList.remove('is-user-expanded');
-      this.store.setFolderCollapsed(group.id, next);
-    });
+    const icon = createFolderIcon(!group.collapsed);
+    toggle.append(icon, el('span', 'sidebar-folder-name', group.name));
 
+    row.append(toggle);
     if (this.allowSessionMutations) {
-      const moreBtn = el('button', 'folder-row-more');
-      moreBtn.type = 'button';
-      moreBtn.disabled = this.busy;
-      moreBtn.title = '分组操作';
-      moreBtn.setAttribute('aria-label', `数据集分组操作：${group.name}`);
-      moreBtn.append(createIcon('more'));
-      moreBtn.addEventListener('click', (event) => {
-        event.stopPropagation();
-        this._openContextMenu(moreBtn, [
+      const actions = el('div', 'sidebar-folder-actions');
+      const more = this._rowAction('folder-row-more', 'more', `数据集分组操作：${group.name}`, trigger => {
+        this._openContextMenu(trigger, [
+          {
+            icon: 'pin',
+            label: pinnedEntry ? '取消置顶数据集' : '置顶数据集',
+            action: () => this._applyDrop({ key: row.dataset.dragKey }, { region: pinnedEntry ? 'datasets' : 'pinned' }),
+          },
           {
             icon: 'edit',
             label: '重命名数据集',
-            action: () => this.callbacks.onRenameGroup?.(group, moreBtn),
+            action: () => this.callbacks.onRenameGroup?.(group, trigger),
           },
           { separator: true },
           {
             icon: 'trash',
             label: '删除数据集分组',
+            disabled: this.runningSessions.some(run=>run.status==='running' && run.groupId===group.id),
             danger: true,
-            action: () => this.callbacks.onDeleteGroup?.(group, moreBtn),
+            action: () => this.callbacks.onDeleteGroup?.(group, trigger),
           },
         ]);
-      });
-      row.append(toggle, moreBtn);
-    } else {
-      row.append(toggle);
+      }, true);
+      const create = this._rowAction('folder-row-new', 'compose', `在「${group.name}」中新建会话`,
+        () => this.callbacks.onNewSessionInGroup?.(group));
+      create.disabled = this.busy;
+      actions.append(more, create);
+      row.append(actions);
     }
-    folder.append(row);
-
-    const list = el('div', 'sidebar-folder-sessions');
-    if (group.sessions.length) {
-      for (const s of group.sessions) {
-        list.append(this._renderSessionRow(s));
+    row.addEventListener('click', event => {
+      if (!event.target.closest('button')) {
+        toggle.focus({ preventScroll: true });
+        toggle.click();
       }
+    });
+
+    const list = el('div', 'sidebar-folder-sessions sidebar-fold');
+    list.id = 'sidebar-folder-list-' + group.id;
+    const content = el('div', 'sidebar-fold-content');
+    if (group.sessions.length) {
+      for (const session of group.sessions) content.append(this._renderSessionRow(session));
     } else {
-      list.append(el('p', 'sidebar-empty-hint', '暂无归类会话'));
+      content.append(el('p', 'sidebar-empty-hint', '暂无归类会话'));
     }
-    folder.append(list);
+    list.append(content);
+    this._bindFold(folder, toggle, list, group.collapsed, () => {
+      const collapsed = this.store.setFolderCollapsed(group.id, !list.inert);
+      setFolderIcon(icon, !collapsed);
+      return collapsed;
+    });
+    folder.append(row, list);
     return folder;
+  }
+
+  _bindFold(section, toggle, body, collapsed, onToggle) {
+    toggle.setAttribute('aria-controls', body.id);
+    const update = (next) => {
+      section.dataset.collapsed = String(next);
+      toggle.setAttribute('aria-expanded', String(!next));
+      body.inert = next;
+    };
+    update(collapsed);
+    toggle.addEventListener('click', () => {
+      if (!toggle.disabled) update(onToggle());
+    });
   }
 
   _renderSection(key, title, contentBuilder, extraAction = null) {
@@ -405,26 +614,37 @@ export class SidebarView {
     const collapsed = forceExpanded ? false : this.store.collapsed[key];
     const section = el('section', 'sidebar-group');
     section.dataset.groupKey = key;
-    section.dataset.collapsed = String(collapsed);
+    section.dataset.dragKey = 'section:' + key;
 
     const header = el('div', 'sidebar-group-header');
     const toggle = el('button', 'sidebar-group-toggle');
     toggle.type = 'button';
     toggle.disabled = forceExpanded;
-    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
     toggle.append(el('span', '', title), createIcon('chevron-down', 'ui-icon sidebar-group-chevron'));
-    toggle.addEventListener('click', () => {
-      if (!this.store.listReady && this.store.loadError) return;
-      const next = this.store.toggleSection(key);
-      section.dataset.collapsed = String(next);
-      toggle.setAttribute('aria-expanded', String(!next));
-      section.classList.toggle('is-user-expanded', !next);
+    toggle.addEventListener('keydown', event => {
+      if (toggle.disabled || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      const down = event.key === 'ArrowDown';
+      const index = this.store.sectionOrder.indexOf(key);
+      const neighbor = this.store.sectionOrder[index + (down ? 1 : -1)];
+      if (!neighbor) return;
+      event.preventDefault();
+      this._moveSection(key, neighbor, down);
+      toggle.scrollIntoView({ block: 'nearest' });
     });
     header.append(toggle);
-    if (extraAction) header.append(extraAction);
+    if (extraAction) {
+      extraAction.classList.add('sidebar-group-action');
+      header.append(extraAction);
+    }
 
-    const body = el('div', 'sidebar-group-body');
-    contentBuilder(body);
+    const body = el('div', 'sidebar-group-body sidebar-fold');
+    body.id = 'sidebar-group-list-' + key;
+    const content = el('div', 'sidebar-fold-content');
+    contentBuilder(content);
+    body.append(content);
+    this._bindFold(section, toggle, body, collapsed, () => this.store.toggleSection(key));
 
     section.append(header, body);
     return section;
@@ -464,9 +684,11 @@ export class SidebarView {
     }
   }
 
-  setState({ busy, activeSessionId, sources }) {
+  setState({ busy, mutationBusy = busy, activeSessionId, sources, runningSessions }) {
     if (this._destroyed) return;
     if (busy !== undefined) this.busy = Boolean(busy);
+    if (mutationBusy !== undefined) this.mutationBusy = Boolean(mutationBusy);
+    if (runningSessions !== undefined) this.runningSessions = runningSessions;
     if (activeSessionId !== undefined) this.activeSessionId = activeSessionId;
     if (sources !== undefined) this.sources = sources;
     this.newBtn.disabled = this.busy;
@@ -477,9 +699,15 @@ export class SidebarView {
   renderSessions() {
     if (this._destroyed) return;
     this._closeMenu();
+    this._hideTooltip();
+    this.drag.cancel();
+    const scroll = this.groupsContainer.scrollTop;
+    const focusedToggle = document.activeElement?.closest?.('.sidebar-group-toggle');
+    const focusedSection = this.groupsContainer.contains(focusedToggle ?? null)
+      ? focusedToggle.closest('.sidebar-group').dataset.groupKey : null;
     this._syncSearchVisibility();
     const view = this.store.buildView(this.sources);
-    this.groupsContainer.replaceChildren();
+    const sections = {};
 
     // 1. 数据集（用户自定义会话归类容器）
     let createGroupBtn = null;
@@ -487,9 +715,7 @@ export class SidebarView {
       createGroupBtn = el('button', 'icon-btn');
       createGroupBtn.id = 'create-group-btn';
       createGroupBtn.type = 'button';
-      createGroupBtn.style.width = '24px';
-      createGroupBtn.style.height = '24px';
-      createGroupBtn.disabled = this.busy;
+      createGroupBtn.disabled = this.mutationBusy;
       createGroupBtn.title = '新建数据集分组';
       createGroupBtn.setAttribute('aria-label', '新建数据集分组');
       createGroupBtn.append(createIcon('plus'));
@@ -499,7 +725,7 @@ export class SidebarView {
       });
     }
 
-    this.groupsContainer.append(
+    sections.datasets =
       this._renderSection('datasets', '数据集', (body) => {
         if (!this.store.listReady) {
           body.append(el('p', 'sidebar-empty-hint', this.store.loadError ? '数据集加载失败' : '正在加载…'));
@@ -518,11 +744,10 @@ export class SidebarView {
         for (const grp of view.datasets) {
           body.append(this._renderFolder(grp));
         }
-      }, createGroupBtn)
-    );
+      }, createGroupBtn);
 
     // 2. 置顶
-    this.groupsContainer.append(
+    sections.pinned =
       this._renderSection('pinned', '置顶', (body) => {
         if (!this.store.listReady) {
           body.append(el('p', 'sidebar-empty-hint', this.store.loadError ? '置顶会话加载失败' : '正在加载…'));
@@ -532,15 +757,37 @@ export class SidebarView {
           body.append(el('p', 'sidebar-empty-hint', view.hasFilter ? '无匹配置顶会话' : '暂无置顶会话'));
           return;
         }
-        for (const session of view.pinned) {
-          body.append(this._renderSessionRow(session));
+        for (const { folder, session } of view.pinned) {
+          body.append(folder ? this._renderFolder(folder, true) : this._renderSessionRow(session, true));
         }
-      })
-    );
+      });
 
     // 3. 会话列表
-    this.groupsContainer.append(
+    const newSessionBtn = el('button', 'icon-btn');
+    newSessionBtn.id = 'sidebar-recent-new-session';
+    newSessionBtn.type = 'button';
+    newSessionBtn.disabled = this.busy;
+    newSessionBtn.title = '新建会话';
+    newSessionBtn.setAttribute('aria-label', '新建会话（会话列表）');
+    newSessionBtn.append(createIcon('compose'));
+    newSessionBtn.addEventListener('click', () => this.callbacks.onNewSession?.());
+    sections.recent =
       this._renderSection('recent', '会话列表', (body) => {
+        const transient = this.runningSessions.filter(run=>!run.sessionId || !this.store.sessions.some(session=>session.session_id===run.sessionId));
+        for (const run of transient) {
+          const current = run.key === this.activeSessionId || (run.sessionId && run.sessionId===this.activeSessionId);
+          const row = el('div','sidebar-session-row' + (current ? ' is-selected' : ''));
+          const btn = el('button','session-link' + (current ? ' selected' : ''));
+          btn.type = 'button'; btn.disabled = this.busy;
+          btn.dataset.runState = run.status;
+          btn.dataset.pendingSession = run.key;
+          btn.title = run.title + (run.status==='failed' ? ' · 分析未完成' : run.status==='running' ? ' · 正在分析' : '');
+          if (run.status==='running') btn.setAttribute('aria-busy','true');
+          if (current) btn.setAttribute('aria-current','true');
+          btn.append(el('span','session-title',run.title));
+          btn.addEventListener('click',()=>this.callbacks.onSelectSession?.(run.key));
+          row.append(btn); body.append(row);
+        }
         if (!this.store.listReady) {
           if (!this.store.loadError) {
             body.append(el('p', 'sidebar-empty-hint', '正在加载…'));
@@ -557,13 +804,16 @@ export class SidebarView {
           return;
         }
         if (!view.recent.length) {
+          if (transient.length) return;
           body.append(el('p', 'sidebar-empty-hint', view.hasFilter ? '没有匹配的会话。' : '暂无未置顶会话'));
           return;
         }
         for (const session of view.recent) {
           body.append(this._renderSessionRow(session));
         }
-      })
-    );
+      }, newSessionBtn);
+    this.groupsContainer.replaceChildren(...this.store.sectionOrder.map(key => sections[key]));
+    this.groupsContainer.scrollTop = scroll;
+    if (focusedSection) sections[focusedSection].querySelector('.sidebar-group-toggle').focus({ preventScroll: true });
   }
 }

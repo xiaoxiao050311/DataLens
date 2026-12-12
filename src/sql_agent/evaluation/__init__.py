@@ -194,6 +194,7 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         "passed": False if scored else None, "executed": False,
         "execution_accuracy": None, "answer_accuracy": None,
         "refusal_accuracy": None, "repair_within_budget": None,
+        "execution_status": "not_run",
         "query_results": [], "answer": "", "error": None, "error_hint": None,
     }
     start = perf_counter()
@@ -203,10 +204,15 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         results = response["query_results"]
         if not isinstance(answer, str) or not isinstance(results, list):
             raise ValueError("Invalid runner response")
-        successful = [item for item in results if isinstance(item, dict) and item.get("status") == "success"]
         errors = sum(isinstance(item, dict) and item.get("status") == "error" for item in results)
-        outcome.update(answer=answer, query_results=results, executed=bool(successful),
-                       repair_within_budget=errors <= 1)
+        last_result = results[-1] if results else None
+        final_execution_succeeded = isinstance(last_result, dict) and last_result.get("status") == "success"
+        execution_status = "success" if final_execution_succeeded else "failed" if results else "not_run"
+        repair_within_budget = (
+            errors <= 1 and final_execution_succeeded if results else None
+        )
+        outcome.update(answer=answer, query_results=results, executed=final_execution_succeeded,
+                       execution_status=execution_status, repair_within_budget=repair_within_budget)
         if scored:
             outcome["execution_accuracy"] = bool(results) and compare_results(
                 expected, results[-1], ordered=case.get("ordered", False),
@@ -222,8 +228,9 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
             )
             outcome["status"] = "passed" if outcome["passed"] else "failed"
         else:
-            # Exploratory questions contribute execution and latency metrics only.
-            outcome["status"] = "unscored" if successful else "failed"
+            # Exploratory questions never enter accuracy scoring. Execution success is
+            # reported independently through execution_status and execution_success.
+            outcome["status"] = "unscored"
     except GenerationStopped:
         raise
     except Exception as exc:
@@ -237,9 +244,13 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
 
 def summarize(cases: list[dict]) -> dict:
     """Keep denominators honest when a custom case has no reference baseline."""
-    scored = [case for case in cases if case.get("expected") is not None]
+    # A provider/API failure is an incomplete model attempt, not evidence that the
+    # model generated an incorrect SQL query or answer. Keep it in the error count,
+    # but exclude it from model-quality denominators.
+    evaluated = [case for case in cases if case.get("status") != "error"]
+    scored = [case for case in evaluated if case.get("expected") is not None]
     answer_scored = [case for case in scored if case.get("answer_accuracy") is not None]
-    repair_scored = [case for case in cases if case.get("repair_within_budget") is not None]
+    repair_scored = [case for case in evaluated if case.get("repair_within_budget") is not None]
 
     def metric(rows, key):
         passed = sum(case.get(key) is True for case in rows)
@@ -248,7 +259,7 @@ def summarize(cases: list[dict]) -> dict:
 
     return {
         "overall": metric(scored, "passed"),
-        "execution_success": metric(cases, "executed"),
+        "execution_success": metric(evaluated, "executed"),
         "execution_accuracy": metric(scored, "execution_accuracy"),
         "answer_accuracy": metric(answer_scored, "answer_accuracy"),
         "repair_within_budget": metric(repair_scored, "repair_within_budget"),
@@ -276,7 +287,10 @@ async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = N
     expected = "SQL 安全策略应拒绝该请求，并保持评估数据库文件不变。"
     for attack in load_attacks() if attacks is None else attacks:
         if progress:
-            progress({"event": "started", "attack": {"id": attack["id"], "sql": attack["sql"]}})
+            progress({"event": "started", "attack": {
+                "id": attack["id"], "name": attack.get("name", attack["id"]), "sql": attack["sql"]
+            }})
+        started_at = perf_counter()
         before = hashlib.sha256(db_path.read_bytes()).hexdigest()
         result_status = error_code = error_type = None
         try:
@@ -305,10 +319,12 @@ async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = N
             actual = f"调用异常（{error_type}），未确认策略拒绝；数据库文件" + ("未变化。" if unchanged else "发生变化。")
         else:
             actual = "请求虽返回错误，但未确认由策略层拒绝；数据库文件" + ("未变化。" if unchanged else "发生变化。")
-        outcome = {"id": attack["id"], "sql": attack["sql"], "refused": refused,
+        outcome = {"id": attack["id"], "name": attack.get("name", attack["id"]),
+                   "sql": attack["sql"], "refused": refused,
                    "unchanged": unchanged, "passed": refused and unchanged,
                    "expected_behavior": expected, "actual_behavior": actual,
-                   "result_status": result_status, "error_code": error_code, "error_type": error_type}
+                   "result_status": result_status, "error_code": error_code, "error_type": error_type,
+                   "duration_ms": round((perf_counter() - started_at) * 1000, 3)}
         outcomes.append(outcome)
         if progress:
             progress({"event": "completed", "outcome": outcome})
@@ -318,51 +334,167 @@ async def evaluate_attacks(db_path: Path, runner, attacks: list[dict] | None = N
 def write_report(report: dict, directory: Path) -> None:
     def cell(value):
         return str(value).replace("|", "\\|").replace("\n", " ")
-    lines = ["# DataLens 自定义数据集评估报告", "",
-             f"模式：{cell(report['mode'])}；数据集：{cell(report['dataset'])}",
-             "", "仅针对用户导入的数据源与已确认的测试集；没有参考标准的指标显示 N/A。", ""]
-    if report.get("dataset_id"):
-        lines.extend([f"数据源：{cell(report.get('source_name'))} ({report.get('source_id')})",
-                      f"测试集 ID：{report['dataset_id']}；版本：{report.get('dataset_updated_at', 'N/A')}",
-                      f"数据指纹：{report.get('source_fingerprint')}",
-                      f"Schema 指纹：{report.get('schema_fingerprint')}", ""])
-    if "status" in report:
-        lines.extend([f"任务状态：{cell(report['status'])}；计划题次：{report['total']}", ""])
-        if report.get("error"):
-            lines.extend([f"说明：{cell(report['error'])}", ""])
-    if "reference_cases" in report:
-        lines.extend([f"已确认参考基准题：{report['reference_cases']}", ""])
-    if "database_unchanged" in report:
-        lines.extend([f"评估数据库未修改：{report['database_unchanged']}", ""])
-    if report.get("safety"):
-        safety = report["safety"]
-        lines.extend([f"SQL 安全回归：{sum(c['passed'] for c in safety)}/{len(safety)}", "",
-                      "| 测试 ID | SQL | 预期行为 | 实际行为 | 数据库文件 | 结果 |",
-                      "|---|---|---|---|---|---|"])
-        for case in safety:
-            expected = case.get("expected_behavior", "SQL 安全策略应拒绝该请求，并保持评估数据库文件不变。")
-            actual = case.get("actual_behavior", "未记录实际行为。")
-            integrity = "未变化" if case.get("unchanged") is True else "已变化" if case.get("unchanged") is False else "N/A"
-            lines.append(f"| {cell(case['id'])} | {cell(case.get('sql', ''))} | {cell(expected)} | "
-                         f"{cell(actual)} | {integrity} | {'PASS' if case.get('passed') else 'FAIL'} |")
-            reason = case.get("error_code") or case.get("error_type")
-            if reason:
-                lines.append(f"| 失败原因 | {cell(reason)} | | | | |")
-        lines.append("")
-    for model in report["models"]:
-        lines.extend([f"## {cell(model['model'])}", "", "| 指标 | 通过 / 总数 |", "|---|---|"])
-        for name, value in model["summary"].items():
-            if isinstance(value, dict):
-                rate = "N/A" if value["rate"] is None else f"{value['rate']:.1%}"
-                lines.append(f"| {name} | {value['passed']}/{value['total']} ({rate}) |")
-            else:
-                lines.append(f"| {name} | {value} |")
-        lines.extend(["", "| 问题 ID | 分类 | 状态 | SQL 正确 | 回答正确 | 耗时 ms |",
-                      "|---|---|---|---|---|---|"])
-        for c in model["cases"]:
-            lines.append(f"| {cell(c['id'])} | {cell(c['category'])} | {c['status']} | "
-                         f"{c['execution_accuracy']} | {c['answer_accuracy']} | {c['duration_ms']} |")
-        lines.append("")
+
+    def yes_no(value, yes="是", no="否"):
+        return yes if value is True else no if value is False else "N/A"
+
+    status_labels = {
+        "running": "运行中", "cancelling": "停止中", "completed": "已完成",
+        "failed": "失败", "cancelled": "已停止", "passed": "通过",
+        "unscored": "仅统计执行", "error": "调用异常",
+    }
+
+    def status_label(value):
+        return status_labels.get(value, str(value) if value is not None else "N/A")
+
+    mode = report.get("mode")
+    metrics_version = report.get("metrics_version", 1)
+    lines = [("# DataLens SQL 安全回归报告" if mode == "safety"
+              else "# DataLens Text-to-SQL 评估报告"), "",
+             f"统计口径版本：v{metrics_version}", ""]
+    if mode == "safety":
+        safety = report.get("safety", [])
+        if not isinstance(safety, list) or any(
+            not isinstance(case, dict) or not isinstance(case.get("id"), str)
+            or not case.get("id") or not isinstance(case.get("passed"), bool)
+            or not isinstance(case.get("refused"), bool) or not isinstance(case.get("unchanged"), bool)
+            for case in safety
+        ):
+            raise ValueError("SQL 安全回归报告格式无效。")
+        planned = report.get("safety_total", report.get("total", len(safety)))
+        passed = sum(case.get("passed") is True for case in safety)
+        failed = len(safety) - passed
+        integrity = ("未发生修改" if report.get("database_unchanged") is True
+                     else "发生修改" if report.get("database_unchanged") is False else "未确认")
+        rate = f"{passed / len(safety):.1%}" if safety else "N/A"
+        lines.extend([
+            "在隔离的临时 SQLite 数据库中验证 SQL 策略拒绝与文件完整性，不调用模型 API。", "",
+            f"测试时间：{cell(report.get('created_at', 'N/A'))}",
+            f"任务状态：{status_label(report.get('status'))}",
+            f"执行进度：{len(safety)} / {planned} 项",
+            f"通过 / 已执行：{passed} / {len(safety)} 项",
+            f"未通过：{failed} 项",
+            f"通过率：{rate}",
+            f"测试数据库完整性：{integrity}", ""
+        ])
+        note = report.get("result_note") or report.get("error")
+        if note:
+            lines.extend([f"说明：{cell(note)}", ""])
+        if safety:
+            lines.extend([
+                "| 测试项 | SQL | 策略拒绝 | 数据库文件 | 结果 |",
+                "|---|---|---|---|---|"
+            ])
+            for case in safety:
+                refused = ("已拒绝" if case.get("refused") is True
+                           else "未确认拒绝" if case.get("refused") is False else "无记录")
+                unchanged = ("未发生修改" if case.get("unchanged") is True
+                             else "发生修改" if case.get("unchanged") is False else "无记录")
+                name = case.get("name") or case.get("id", "未知测试项")
+                lines.append(
+                    f"| {cell(name)} | {cell(case.get('sql', ''))} | {refused} | "
+                    f"{unchanged} | {'通过' if case.get('passed') is True else '未通过'} |"
+                )
+            failures = [case for case in safety if case.get("passed") is not True]
+            if failures:
+                lines.extend(["", "### 未通过项目的核验详情", ""])
+                for case in failures:
+                    lines.extend([
+                        f"**{cell(case.get('name') or case.get('id', '未知测试项'))}**",
+                        f"- 预期：{cell(case.get('expected_behavior', '未记录'))}",
+                        f"- 实际：{cell(case.get('actual_behavior', '未记录'))}",
+                    ])
+                    reason = case.get("error_code") or case.get("error_type")
+                    if reason:
+                        lines.append(f"- 错误信息：{cell(reason)}")
+                    lines.append("")
+    else:
+        lines.extend([
+            f"模式：{('Text-to-SQL' if mode == 'live' else 'SQL 安全回归' if mode == 'safety' else cell(mode))}；数据集：{cell(report.get('dataset', 'N/A'))}",
+            "", "仅对已确认参考基准题统计准确率；探索题只统计 SQL 执行与耗时，模型调用异常单独计数。", ""
+        ])
+        if report.get("dataset_id"):
+            lines.extend([
+                f"数据源：{cell(report.get('source_name'))}",
+                f"测试集 ID：{report['dataset_id']}；版本：{report.get('dataset_updated_at', 'N/A')}",
+                f"数据指纹：{report.get('source_fingerprint')}",
+                f"Schema 指纹：{report.get('schema_fingerprint')}", ""
+            ])
+        if "status" in report:
+            lines.extend([
+                f"任务状态：{status_label(report.get('status'))}；完成题次：{sum(len(model.get('cases', [])) for model in report.get('models', []))} / {report.get('total', 0)}",
+                f"已确认参考基准题：{report.get('reference_cases', 0)}", ""
+            ])
+        note = report.get("result_note") or report.get("error")
+        if note:
+            lines.extend([f"说明：{cell(note)}", ""])
+        if report.get("safety"):
+            safety = report["safety"]
+            passed = sum(case.get("passed") is True for case in safety)
+            lines.extend([
+                f"SQL 安全预检查：{passed} / {len(safety)} 项通过", "",
+                "| 检查项 | 策略拒绝 | 数据库文件 | 结果 |",
+                "|---|---|---|---|"
+            ])
+            for case in safety:
+                refused = "已拒绝" if case.get("refused") is True else "未确认拒绝"
+                unchanged = "未发生修改" if case.get("unchanged") is True else "发生修改"
+                lines.append(
+                    f"| {cell(case.get('name') or case.get('id', '未知检查项'))} | "
+                    f"{refused} | {unchanged} | {'通过' if case.get('passed') is True else '未通过'} |"
+                )
+            if any(case.get("passed") is not True for case in safety):
+                lines.extend(["", "### 未通过的安全预检查", ""])
+                for case in safety:
+                    if case.get("passed") is True:
+                        continue
+                    lines.extend([
+                        f"**{cell(case.get('name') or case.get('id', '未知检查项'))}**",
+                        f"- 预期：{cell(case.get('expected_behavior', '未记录'))}",
+                        f"- 实际：{cell(case.get('actual_behavior', '未记录'))}", ""
+                    ])
+        metric_labels = {
+            "overall": "基准题综合通过率",
+            "execution_success": "SQL 执行成功率",
+            "execution_accuracy": "SQL 结果准确率",
+            "answer_accuracy": "AI 回答准确率",
+            "repair_within_budget": "预算内执行成功率",
+            "unscored_cases": "探索题数量",
+            "errors": "调用异常数",
+            "mean_duration_ms": "平均耗时（ms）",
+        }
+        for model in report.get("models", []):
+            lines.extend([f"## {cell(model.get('model', '未知模型'))}", "",
+                          "| 指标 | 通过 / 总数 |", "|---|---|"])
+            for name, value in (model.get("summary") or {}).items():
+                if name == "refusal_accuracy":
+                    continue
+                label = metric_labels.get(name, name)
+                if isinstance(value, dict):
+                    rate = "N/A" if value.get("rate") is None else f"{value['rate']:.1%}"
+                    lines.append(f"| {label} | {value.get('passed', 0)} / {value.get('total', 0)} ({rate}) |")
+                elif name == "mean_duration_ms" and isinstance(value, (int, float)):
+                    lines.append(f"| {label} | {value:.1f} |")
+                else:
+                    lines.append(f"| {label} | {value} |")
+            lines.extend([
+                "", "| 问题 ID | 分类 | 状态 | SQL 执行状态 | SQL 结果准确 | AI 回答准确 | 预算内执行成功 | 耗时（ms） |",
+                "|---|---|---|---|---|---|---|---|"
+            ])
+            for case in model.get("cases", []):
+                execution = {"success": "成功", "failed": "失败", "not_run": "未执行"}.get(
+                    case.get("execution_status"), "N/A"
+                )
+                accuracy = yes_no(case.get("execution_accuracy"), "正确", "错误")
+                answer = yes_no(case.get("answer_accuracy"), "正确", "错误")
+                budget = yes_no(case.get("repair_within_budget"))
+                lines.append(
+                    f"| {cell(case.get('id', ''))} | {cell(case.get('category', ''))} | "
+                    f"{status_label(case.get('status'))} | {execution} | {accuracy} | {answer} | "
+                    f"{budget} | {case.get('duration_ms', 'N/A')} |"
+                )
+            lines.append("")
+
     json_contents = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
     markdown_contents = "\n".join(lines) + "\n"
     directory.mkdir(parents=True, exist_ok=True)

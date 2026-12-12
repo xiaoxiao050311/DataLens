@@ -1,9 +1,10 @@
-import { showFeedback } from '../components/feedback.js?v=2.0.0';
+import { showFeedback } from '../components/feedback.js?v=2.0.2';
 import { request } from '@core/api';
 import { cancelStreamRun, recoverStreamRun, streamQuery } from '@core/sse';
 import {
   computeLayout,
   readSidebarPreference,
+  readSidebarWidth,
   writeSidebarPreference,
 } from '@core/layout-state';
 import {
@@ -13,7 +14,7 @@ import {
 } from '@core/evidence-store';
 import { ModelCatalogStore } from '@core/model-catalog';
 import { SidebarStore } from '@core/sidebar-store';
-import { createIcon } from '@components/icons';
+import { createIcon, createFolderIcon } from '@components/icons';
 import { showConfirmDialog, showPromptDialog, showSelectDialog } from '@components/confirm-dialog';
 import { openSchemaModal } from '@components/schema-popover';
 import { bindComposerPicker, ModelPicker } from '@components/model-picker';
@@ -66,9 +67,11 @@ export class WorkspaceApp {
     this.unitsSeq = 0;
     this.busy = false;
     this.activeRun = null;
+    this.runs = new Map();
     this.serverSyncNeeded = false;
 
     this.manualCollapsed = readSidebarPreference();
+    this.desiredSidebarWidth = readSidebarWidth();
     this.drawerOpen = false;
     this.inspectorOpen = false;
     this.desiredInspectorWidth = readInspectorWidth();
@@ -88,14 +91,15 @@ export class WorkspaceApp {
       onToggleCollapse: () => this.toggleSidebarCollapse(),
       onCloseDrawer: () => this.setDrawer(false, false),
       onNewSession: () => this.selectSession(null),
+      onNewSessionInGroup: (group) => this.selectSession(null, group.id),
       onSelectSession: (id) => this.selectSession(id),
       onRetry: () => this.retrySidebarLoad(),
-      onCreateGroup: (trigger) => this.handleCreateGroup(trigger),
+      onCreateGroup: (trigger, session) => this.handleCreateGroup(trigger, session),
       onRenameGroup: (grp, trigger) => this.handleRenameGroup(grp, trigger),
       onDeleteGroup: (grp, trigger) => this.handleDeleteGroup(grp, trigger),
       onTogglePin: (session) => this.handleTogglePin(session),
-      onAssignGroup: (session, trigger) => this.handleAssignGroup(session, trigger),
-      onRemoveFromGroup: (session) => this.handleRemoveFromGroup(session),
+      onUpdateSession: (...args) => this.handleSidebarSessionUpdate(...args),
+      onRenameSession: (session, trigger) => this.handleRenameSession(session, trigger),
       onDeleteSession: (session, trigger) => this.handleDeleteSession(session, trigger),
     });
 
@@ -117,7 +121,6 @@ export class WorkspaceApp {
       menu: this.byId('model-menu'),
       list: this.byId('model-menu-list'),
       nameEl: this.byId('current-model-name'),
-      navStatusEl: sharedShell ? null : this.byId('settings-nav-status'),
       store: this.modelCatalogStore,
       isChatBusy: () => this.busy,
       onFocusComposer: () => this.byId('question')?.focus(),
@@ -131,7 +134,7 @@ export class WorkspaceApp {
   }
 
   byId(id) {
-    if (['app-shell', 'sidebar', 'sidebar-overlay', 'settings-nav-status'].includes(id)) return document.getElementById(id);
+    if (['app-shell', 'sidebar', 'sidebar-overlay'].includes(id)) return document.getElementById(id);
     return this.main?.querySelector('#' + CSS.escape(id)) || null;
   }
 
@@ -161,6 +164,7 @@ export class WorkspaceApp {
     if (this.visible) return;
     this.visible = true;
     this.manualCollapsed = readSidebarPreference();
+    this.desiredSidebarWidth = readSidebarWidth();
     this.drawerOpen = false;
     this.syncLayout();
     const panel = this.byId('chat-scroll');
@@ -179,7 +183,7 @@ export class WorkspaceApp {
   }
 
   async refreshOnReturn() {
-    if (this.busy) { this.refreshWhenIdle = true; return; }
+    if (this.busy || this.activeRun) { this.refreshWhenIdle = true; return; }
     this.refreshWhenIdle = false;
     this.setBusy(true);
     try {
@@ -316,7 +320,7 @@ export class WorkspaceApp {
   syncSendAvailability() {
     const input = this.byId('question');
     const send = this.byId('send');
-    if (input && send) send.disabled = Boolean(input.disabled || this.busy || this.modelCatalogStore.isBusy() || !input.value.trim());
+    if (input && send) send.disabled = Boolean(input.disabled || this.busy || this.activeRun || this.modelCatalogStore.isBusy() || !input.value.trim());
   }
 
   syncComposerGutter() {
@@ -350,12 +354,14 @@ export class WorkspaceApp {
       inspectorOpen: this.inspectorOpen,
       manualCollapsed: this.manualCollapsed,
       desiredInspectorWidth: this.desiredInspectorWidth,
+      desiredSidebarWidth: this.desiredSidebarWidth,
     });
 
     if (!layout.isMobile) {
       this.drawerOpen = false;
     }
 
+    this.shell.style.setProperty('--sidebar-width', this.desiredSidebarWidth + 'px');
     this.shell.dataset.sidebarEffective = layout.sidebarEffective;
     this.shell.dataset.inspectorMode = layout.inspectorMode;
     this.shell.dataset.inspectorOpen = String(this.inspectorOpen);
@@ -372,7 +378,7 @@ export class WorkspaceApp {
     this.inspector.setVisible(this.inspectorOpen, {
       mode: layout.inspectorMode,
       width: layout.inspectorWidth,
-      maxWidth: layout.inspectorMode === 'docked' ? computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredInspectorWidth:window.innerWidth}).inspectorWidth : layout.inspectorWidth,
+      maxWidth: layout.inspectorMode === 'docked' ? computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredSidebarWidth:this.desiredSidebarWidth,desiredInspectorWidth:window.innerWidth}).inspectorWidth : layout.inspectorWidth,
     });
   }
 
@@ -381,9 +387,13 @@ export class WorkspaceApp {
       this.setDrawer(!this.drawerOpen, true);
       return;
     }
-    this.manualCollapsed = !this.manualCollapsed;
+    const expanding = this.shell.dataset.sidebarEffective === 'collapsed';
+    this.manualCollapsed = !expanding;
     writeSidebarPreference(this.manualCollapsed);
     this.syncLayout();
+    if (expanding && this.inspectorOpen && this.shell.dataset.sidebarEffective === 'collapsed') {
+      this.closeInspector();
+    }
   }
 
   setDrawer(open, returnFocus = false) {
@@ -433,7 +443,7 @@ export class WorkspaceApp {
 
   resizeInspector(desiredWidth) {
     if (!this.inspectorOpen || this.shell.dataset.inspectorMode !== 'docked') return;
-    const maximum = computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredInspectorWidth:window.innerWidth}).inspectorWidth;
+    const maximum = computeLayout({viewportWidth:window.innerWidth,inspectorOpen:true,manualCollapsed:this.manualCollapsed,desiredSidebarWidth:this.desiredSidebarWidth,desiredInspectorWidth:window.innerWidth}).inspectorWidth;
     this.desiredInspectorWidth = Math.round(Math.max(420, Math.min(maximum, desiredWidth)));
     this.syncLayout();
   }
@@ -446,7 +456,93 @@ export class WorkspaceApp {
     }
   }
 
+  get hasActiveRuns() {
+    return [...this.runs.values()].some(run => run.status === 'running');
+  }
+
+  findRun(id) {
+    if (!id) return null;
+    return [...this.runs.values()].find(run => id === run.key || id === run.sessionId || id === run.resultSessionId) || null;
+  }
+
+  isSessionRunning(id) {
+    return Boolean(id && [...this.runs.values()].some(run => run.status === 'running' && (id === run.sessionId || id === run.resultSessionId)));
+  }
+
+  isGroupRunning(id) {
+    return Boolean(id && [...this.runs.values()].some(run => run.status === 'running' && run.groupId === id));
+  }
+
+  syncSidebarState() {
+    this.sidebar.setState({
+      busy: this.busy,
+      mutationBusy: this.busy || Boolean(this.activeRun),
+      activeSessionId: this.active?.session_id || this.activeRun?.key || null,
+      sources: this.sources,
+      runningSessions: [...this.runs.values()].map(run => ({
+        key:run.key, sessionId:run.resultSessionId || run.sessionId,
+        title:run.title, status:run.status, groupId:run.groupId,
+      })),
+    });
+  }
+
+  // A live request owns its transcript and evidence, even while another chat is selected.
+  parkRun() {
+    const run = this.activeRun;
+    if (!run) return null;
+    this.inspector._closeExportMenu();
+    run.snapshot = {
+      active:this.active, turns:this.turns, total:this.total, nextBefore:this.nextBefore,
+      sourceId:this.sourceId, groupId:this.newSessionGroupId,
+      fieldUnits:this.fieldUnits, serverSyncNeeded:this.serverSyncNeeded,
+      inspectorOpen:this.inspectorOpen, nodes:[...this.byId('messages').children],
+      scroll:this.byId('chat-scroll').scrollTop,
+      pinned:isNearBottom(this.byId('chat-scroll'),120),
+    };
+    this.activeRun = null;
+    this.evidenceStore = new EvidenceStore();
+    this.inspector.store = this.evidenceStore;
+    this.inspectorOpen = false;
+    this.byId('messages').replaceChildren();
+    this.syncLayout();
+    return run;
+  }
+
+  restoreRun(run) {
+    const snap = run.snapshot;
+    if (!snap) return;
+    this.activeRun = run.status === 'running' ? run : null;
+    this.active = snap.active;
+    this.turns = snap.turns;
+    this.total = snap.total;
+    this.nextBefore = snap.nextBefore;
+    this.sourceId = snap.sourceId;
+    this.newSessionGroupId = snap.groupId;
+    this.fieldUnits = snap.fieldUnits;
+    this.serverSyncNeeded = snap.serverSyncNeeded || Boolean(run.outcomeUnknown);
+    this.inspectorOpen = snap.inspectorOpen;
+    this.evidenceStore = run.store;
+    this.inspector.store = run.store;
+    ++this.unitsSeq;
+    this.inspector.setFieldUnits(this.fieldUnits);
+    this.byId('messages').replaceChildren(...snap.nodes);
+    this.byId('chat-empty').hidden = this.turns.length > 0 || Boolean(this.activeRun);
+    this.byId('question').value = run.status === 'failed' && !run.outcomeUnknown ? run.question : '';
+    this.setQueryMessage(run.errorDetail || '');
+    if (run.status === 'failed') this.runs.delete(run.key);
+    run.snapshot = null;
+    this.rememberSession();
+    this.renderHeader();
+    this.syncLayout();
+    this.resizeComposer();
+    if (this.inspectorOpen) this.inspector.render();
+    if (snap.pinned) this.scrollBottom(true);
+    else this.byId('chat-scroll').scrollTop = snap.scroll;
+    this.syncJumpLatest();
+  }
+
   syncInteractiveControls() {
+    const generating = Boolean(this.activeRun);
     const selected = this.sources.find((s) => s.id === this.sourceId);
     const sourceUsable = this.active ? Boolean(selected) : Boolean(selected && !selected.archived);
     const q = this.byId('question');
@@ -454,23 +550,25 @@ export class WorkspaceApp {
     const loadEarlierBtn = this.byId('load-earlier');
     const titleBtn = this.byId('chat-title-btn');
 
-    if (q) q.disabled = this.busy || !sourceUsable;
+    if (q) q.disabled = this.busy || generating || !sourceUsable;
+    this.byId('send').hidden = generating;
+    this.byId('stop-answer').hidden = !generating;
+    if (generating) {
+      this.setStopState(this.activeRun.stopping);
+      if (this.activeRun.finalizing) this.byId('stop-answer').disabled = true;
+    }
     this.syncSendAvailability();
     if (sourceTrigger) {
-      sourceTrigger.disabled = this.busy || Boolean(this.active) || !sourceUsable;
+      sourceTrigger.disabled = this.busy || generating || Boolean(this.active) || !sourceUsable;
       if (sourceTrigger.disabled && !this.byId('source-menu').hidden) this.setSourcePickerOpen(false);
     }
-    if (loadEarlierBtn) loadEarlierBtn.disabled = this.busy;
-    if (titleBtn) titleBtn.disabled = this.busy || !this.active;
+    if (loadEarlierBtn) loadEarlierBtn.disabled = this.busy || generating;
+    if (titleBtn) titleBtn.disabled = this.busy || generating || !this.active;
     this.main.querySelectorAll('.turn-action, [data-prompt]').forEach((el) => {
-      el.disabled = this.busy;
+      el.disabled = this.busy || (generating && el.matches('.turn-actions > .turn-action:last-child, [data-prompt]'));
     });
     this.modelPicker.syncDisabled();
-    this.sidebar.setState({
-      busy: this.busy,
-      activeSessionId: this.active?.session_id || null,
-      sources: this.sources,
-    });
+    this.syncSidebarState();
   }
 
   setBusy(busy) {
@@ -521,7 +619,7 @@ export class WorkspaceApp {
   }
 
   async selectSource(sourceId) {
-    if (this.active || this.busy) return;
+    if (this.active || this.busy || this.activeRun) return;
     this.setSourcePickerOpen(false);
     if (this.sourceId !== sourceId) {
       this.sourceId = sourceId;
@@ -637,6 +735,7 @@ export class WorkspaceApp {
   async applySession(session, scrollBehavior = 'bottom', options = {}) {
     this.closeTopbarSessionMenu();
     this.active = session;
+    this.newSessionGroupId = session ? null : options.groupId ?? null;
     if (session) {
       this.sourceId = session.source_id || '';
     } else if (!this.sources.some((s) => s.id === this.sourceId && !s.archived)) {
@@ -686,6 +785,10 @@ export class WorkspaceApp {
       if (this.active?.session_id) {
         const latest = this.sidebarStore.sessions.find((s) => s.session_id === this.active.session_id);
         if (latest) {
+          if (this.active.title !== latest.title) {
+            this.active.title = latest.title;
+            this.renderHeader();
+          }
           this.active.pinned = Boolean(latest.pinned);
           this.active.pinned_at = latest.pinned_at || null;
           this.active.group_id = latest.group_id || null;
@@ -695,11 +798,7 @@ export class WorkspaceApp {
         }
       }
       this.setSidebarNotice('');
-      this.sidebar.setState({
-        busy: this.busy,
-        activeSessionId: this.active?.session_id || null,
-        sources: this.sources,
-      });
+      this.syncSidebarState();
       return true;
     } catch (error) {
       this.sidebarStore.listReady = false;
@@ -709,25 +808,64 @@ export class WorkspaceApp {
     }
   }
 
-  async selectSession(id) {
-    if (this.busy) return;
-    if (id && id === this.active?.session_id && !this.serverSyncNeeded) {
+  async selectSession(id, groupId = null, options = {}) {
+    if (this.busy) return false;
+    const target = this.findRun(id);
+    if ((target && target === this.activeRun) || (!target && id && id === this.active?.session_id && !this.serverSyncNeeded && !options.refreshSources)) {
+      if (options.refreshSources) this.refreshWhenIdle = true;
       this.setDrawer(false, false);
       this.scrollBottom();
-      return;
+      return true;
     }
     const preserveDraft = Boolean(id && id === this.active?.session_id && this.serverSyncNeeded);
     this.setBusy(true);
+    const parked = this.parkRun();
     try {
-      const data = id ? await request('/api/conversations/' + encodeURIComponent(id)) : null;
-      await this.applySession(data, 'bottom', { preserveDraft });
+      if (target?.snapshot && target.status !== 'saved') {
+        this.restoreRun(target);
+        if (options.refreshSources) this.refreshWhenIdle = true;
+      } else {
+        if (options.refreshSources) {
+          try { this.sources = await request('/api/sources'); }
+          catch (error) { this.showNotice('数据源列表加载失败：' + error.message); }
+        }
+        const targetId = target?.resultSessionId || id;
+        const data = targetId ? await request('/api/conversations/' + encodeURIComponent(targetId)) : null;
+        if (!targetId && options.sourceId) {
+          if (this.sources.some(item=>item.id === options.sourceId && !item.archived)) this.sourceId = options.sourceId;
+          else this.showNotice('所选数据源不可用，请在数据源管理中重新选择。');
+        }
+        await this.applySession(data, 'bottom', { preserveDraft, groupId });
+        if (target?.status === 'saved') this.runs.delete(target.key);
+      }
+      if (options.prompt && !this.activeRun) {
+        this.byId('question').value = options.prompt;
+        this.resizeComposer();
+      }
+      if (groupId) this.sidebarStore.revealFolder(groupId);
       this.setDrawer(false, false);
       this.scrollBottom();
     } catch (error) {
+      if (parked?.snapshot && parked.status !== 'saved') this.restoreRun(parked);
+      else if (parked?.resultSessionId) {
+        try { await this.applySession(await request('/api/conversations/' + encodeURIComponent(parked.resultSessionId))); }
+        catch (_) { await this.applySession(null); }
+      }
       this.showNotice('会话加载失败：' + error.message);
+      return false;
     } finally {
       this.setBusy(false);
     }
+    if (!this.activeRun && ((groupId && this.newSessionGroupId === groupId) || options.prompt)) this.byId('question')?.focus();
+    return true;
+  }
+
+  async navigateCommand(route) {
+    const params = new URLSearchParams(route.search);
+    await this.selectSession(params.get('session') || null, null, {
+      refreshSources:true, sourceId:params.get('source'), prompt:params.get('prompt'),
+    });
+    this.consumeRoute(route);
   }
 
   async retrySidebarLoad() {
@@ -853,7 +991,7 @@ export class WorkspaceApp {
   }
 
   async loadEarlier() {
-    if (this.busy || !this.active || this.nextBefore === null) return;
+    if (this.busy || this.activeRun || !this.active || this.nextBefore === null) return;
     const sessionId = this.active.session_id;
     const cursor = this.nextBefore;
     this.setBusy(true);
@@ -902,7 +1040,7 @@ export class WorkspaceApp {
   }
 
   async deleteTurn(turnId, sessionId, trigger = null) {
-    if (this.busy || !this.active || this.active.session_id !== sessionId) return;
+    if (this.busy || this.activeRun || this.isSessionRunning(sessionId) || !this.active || this.active.session_id !== sessionId) return;
     const ok = await showConfirmDialog({
       title: '删除问答',
       message: '确定删除这轮问答？它也将从后续上下文中移除。',
@@ -910,7 +1048,7 @@ export class WorkspaceApp {
       danger: true,
       trigger,
     });
-    if (!ok || this.busy || this.active?.session_id !== sessionId) return;
+    if (!ok || this.busy || this.activeRun || this.isSessionRunning(sessionId) || this.active?.session_id !== sessionId) return;
     this.setBusy(true);
     try {
       await request('/api/history/' + turnId, { method: 'DELETE' });
@@ -923,7 +1061,7 @@ export class WorkspaceApp {
   }
 
   async handleDeleteSession(session, trigger = null) {
-    if (this.busy || !session) return;
+    if (this.busy || this.activeRun || !session || this.isSessionRunning(session.session_id)) return;
     const ok = await showConfirmDialog({
       title: '删除整个会话',
       message: `确定删除会话「${session.title}」及其中所有查询记录？删除后无法恢复。`,
@@ -931,10 +1069,11 @@ export class WorkspaceApp {
       danger: true,
       trigger,
     });
-    if (!ok || this.busy) return;
+    if (!ok || this.busy || this.activeRun || this.isSessionRunning(session.session_id)) return;
     this.setBusy(true);
     try {
       await request('/api/conversations/' + encodeURIComponent(session.session_id), { method: 'DELETE' });
+      for (const run of this.runs.values()) if (run.sessionId === session.session_id || run.resultSessionId === session.session_id) this.runs.delete(run.key);
       if (this.active?.session_id === session.session_id) {
         await this.applySession(null);
       }
@@ -946,31 +1085,35 @@ export class WorkspaceApp {
     }
   }
 
-  async handleCreateGroup(trigger = null) {
-    if (this.busy) return;
+  async handleCreateGroup(trigger = null, session = null) {
+    if (this.busy || this.activeRun || this.isSessionRunning(session?.session_id)) return;
     const name = await showPromptDialog({
-      title: '新建数据集分组',
-      message: '数据集用于归类多个相关的分析会话（不影响会话绑定的底层数据源）。',
+      title: session ? '创建并归类到数据集' : '新建数据集分组',
+      message: session ? `将会话「${session.title}」归入新数据集。` : '数据集用于归类多个相关的分析会话（不影响会话绑定的底层数据源）。',
       label: '分组名称',
       placeholder: '例如：电商销售分析',
-      confirmText: '创建',
+      confirmText: session ? '创建并归类' : '创建',
       trigger,
     });
-    if (!name || this.busy) return;
+    if (!name || this.busy || this.activeRun || this.isSessionRunning(session?.session_id)) return;
     this.setBusy(true);
+    let group;
     try {
-      await this.sidebarStore.createGroup(name);
+      group = await this.sidebarStore.createGroup(name);
+      if (session) await this.sidebarStore.updateSessionMeta(session.session_id, { group_id: group.id });
+      this.sidebarStore.revealFolder(group.id);
       this.showNotice('');
       await this.refreshSidebarLists();
     } catch (error) {
-      this.showNotice('创建数据集分组失败：' + error.message);
+      if (group) await this.refreshSidebarLists();
+      this.showNotice((group ? '数据集分组已创建，但会话归类失败：' : '创建数据集分组失败：') + error.message);
     } finally {
       this.setBusy(false);
     }
   }
 
   async handleRenameGroup(group, trigger = null) {
-    if (this.busy || !group) return;
+    if (this.busy || this.activeRun || !group) return;
     const name = await showPromptDialog({
       title: '重命名数据集分组',
       label: '新名称',
@@ -978,7 +1121,7 @@ export class WorkspaceApp {
       confirmText: '保存',
       trigger,
     });
-    if (!name || name === group.name || this.busy) return;
+    if (!name || name === group.name || this.busy || this.activeRun) return;
     this.setBusy(true);
     try {
       await this.sidebarStore.renameGroup(group.id, name);
@@ -995,7 +1138,7 @@ export class WorkspaceApp {
   }
 
   async handleDeleteGroup(group, trigger = null) {
-    if (this.busy || !group) return;
+    if (this.busy || this.activeRun || !group || this.isGroupRunning(group.id)) return;
     const ok = await showConfirmDialog({
       title: '删除数据集分组',
       message: `确定删除数据集分组「${group.name}」？该分组下的历史会话不会被删除，仅解除归类关联。`,
@@ -1003,10 +1146,11 @@ export class WorkspaceApp {
       danger: true,
       trigger,
     });
-    if (!ok || this.busy) return;
+    if (!ok || this.busy || this.activeRun || this.isGroupRunning(group.id)) return;
     this.setBusy(true);
     try {
       await this.sidebarStore.deleteGroup(group.id);
+      this.sidebarStore.removePin('folder:' + group.id);
       if (this.active?.group_id === group.id) {
         this.active.group_id = null;
         this.active.group_name = null;
@@ -1021,61 +1165,49 @@ export class WorkspaceApp {
   }
 
   async handleTogglePin(session) {
-    if (this.busy || !session) return;
+    if (session) await this.handleSidebarSessionUpdate(session, { pinned: !session.pinned });
+  }
+
+  async handleRenameSession(session, trigger = null) {
+    if (this.busy || this.activeRun || !session || this.isSessionRunning(session.session_id)) return;
+    const title = await showPromptDialog({
+      title: '重命名会话',
+      label: '会话标题',
+      initialValue: session.title,
+      trigger,
+    });
+    if (title && title !== session.title) await this.handleSidebarSessionUpdate(session, { title });
+  }
+
+  async handleSidebarSessionUpdate(session, patch, position = null) {
+    if (this.busy || this.activeRun || !session || this.isSessionRunning(session.session_id)) return;
     this.setBusy(true);
     try {
-      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, {
-        pinned: !session.pinned,
-      });
+      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, patch);
+      if (patch.group_id && updated.group_id === patch.group_id) this.sidebarStore.revealFolder(updated.group_id);
+      const key = 'session:' + session.session_id;
+      if (position) this.sidebarStore.movePin(key, position.key, position.after);
+      else if (patch.pinned === false) this.sidebarStore.removePin(key);
       if (this.active?.session_id === session.session_id) {
+        this.active.title = updated.title;
         this.active.pinned = updated.pinned;
         this.active.pinned_at = updated.pinned_at;
+        this.active.group_id = updated.group_id;
+        this.active.group_name = updated.group_name;
+        this.renderHeader();
       }
       this.showNotice('');
       await this.refreshSidebarLists();
     } catch (error) {
-      this.showNotice('更新置顶状态失败：' + error.message);
+      this.showNotice('更新会话失败：' + error.message);
     } finally {
       this.setBusy(false);
     }
   }
 
   async handleAssignGroup(session, trigger = null) {
-    if (this.busy || !session) return;
-    if (!this.sidebarStore.groups.length) {
-      const newName = await showPromptDialog({
-        title: '创建并归类到数据集',
-        message: '当前还没有自定义数据集分组，创建一个新分组并将此会话归类进去。',
-        label: '分组名称',
-        placeholder: '例如：年度经营分析',
-        confirmText: '创建并归类',
-        trigger,
-      });
-      if (!newName || this.busy) return;
-      let created = null;
-      this.setBusy(true);
-      try {
-        created = await this.sidebarStore.createGroup(newName);
-        const updated = await this.sidebarStore.updateSessionMeta(session.session_id, { group_id: created.id });
-        if (this.active?.session_id === session.session_id) {
-          this.active.group_id = updated.group_id;
-          this.active.group_name = updated.group_name;
-        }
-        this.showNotice('');
-        await this.refreshSidebarLists();
-      } catch (error) {
-        if (created) {
-          this.showNotice('数据集分组已创建，但会话归类失败：' + error.message);
-          await this.refreshSidebarLists();
-        } else {
-          this.showNotice('归类会话失败：' + error.message);
-        }
-      } finally {
-        this.setBusy(false);
-      }
-      return;
-    }
-
+    if (this.busy || this.activeRun || !session || this.isSessionRunning(session.session_id)) return;
+    if (!this.sidebarStore.groups.length) return this.handleCreateGroup(trigger, session);
     const options = [
       ...this.sidebarStore.groups.map((g) => ({ value: g.id, label: g.name })),
       { value: '', label: '（不归类 / 移出数据集）' },
@@ -1089,41 +1221,7 @@ export class WorkspaceApp {
       confirmText: '保存归类',
       trigger,
     });
-    if (picked === null || this.busy) return;
-    this.setBusy(true);
-    try {
-      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, {
-        group_id: picked || null,
-      });
-      if (this.active?.session_id === session.session_id) {
-        this.active.group_id = updated.group_id;
-        this.active.group_name = updated.group_name;
-      }
-      this.showNotice('');
-      await this.refreshSidebarLists();
-    } catch (error) {
-      this.showNotice('归类会话失败：' + error.message);
-    } finally {
-      this.setBusy(false);
-    }
-  }
-
-  async handleRemoveFromGroup(session) {
-    if (this.busy || !session) return;
-    this.setBusy(true);
-    try {
-      const updated = await this.sidebarStore.updateSessionMeta(session.session_id, { group_id: null });
-      if (this.active?.session_id === session.session_id) {
-        this.active.group_id = updated.group_id;
-        this.active.group_name = updated.group_name;
-      }
-      this.showNotice('');
-      await this.refreshSidebarLists();
-    } catch (error) {
-      this.showNotice('移出数据集失败：' + error.message);
-    } finally {
-      this.setBusy(false);
-    }
+    if (picked !== null) await this.handleSidebarSessionUpdate(session, { group_id: picked || null });
   }
 
   closeTopbarSessionMenu(expectedMenu = null) {
@@ -1144,7 +1242,7 @@ export class WorkspaceApp {
       this.closeTopbarSessionMenu();
       return;
     }
-    if (this.busy || !this.active) return;
+    if (this.busy || this.activeRun || !this.active) return;
     const session = this.active;
     const targetSessionId = session.session_id;
     const source = this.sources.find((item) => item.id === session.source_id);
@@ -1159,7 +1257,7 @@ export class WorkspaceApp {
         action: () => this.handleTogglePin(session),
       },
       {
-        icon: 'folder',
+        folder: true,
         label: session.group_id ? '移动到其他数据集…' : '归类到数据集…',
         action: () => this.handleAssignGroup(session, anchorBtn),
       },
@@ -1188,11 +1286,12 @@ export class WorkspaceApp {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'floating-menu-item' + (item.danger ? ' is-danger' : '');
-      btn.append(createIcon(item.icon), Object.assign(document.createElement('span'), { textContent: item.label }));
+      btn.append(item.folder ? createFolderIcon() : createIcon(item.icon),
+        Object.assign(document.createElement('span'), { textContent: item.label }));
       btn.addEventListener('click', () => {
         if (this._topbarMenuEl !== menu) return;
         this.closeTopbarSessionMenu(menu);
-        if (this.busy || this.active?.session_id !== targetSessionId) return;
+        if (this.busy || this.activeRun || this.active?.session_id !== targetSessionId) return;
         item.action();
       });
       menu.append(btn);
@@ -1239,8 +1338,8 @@ export class WorkspaceApp {
     try {
       await cancelStreamRun(run.id);
     } catch (error) {
+      run.stopping = false;
       if (this.activeRun === run) {
-        run.stopping = false;
         this.setStopState(false);
         this.setQueryMessage('停止请求失败：' + error.message);
       }
@@ -1249,7 +1348,11 @@ export class WorkspaceApp {
 
   async submitQuestion(event) {
     event.preventDefault();
-    if (this.busy || this.modelCatalogStore.isBusy()) return;
+    if (this.busy || this.activeRun || this.modelCatalogStore.isBusy()) return;
+    if ([...this.runs.values()].filter(run=>run.status==='running').length >= 4) {
+      this.setQueryMessage('同时运行的分析过多，请等待已有分析结束。');
+      return;
+    }
 
     const input = this.byId('question');
     const question = input.value.trim();
@@ -1278,8 +1381,15 @@ export class WorkspaceApp {
     stopBtn.hidden = false;
     this.setStopState(false);
 
-    const run = { id: null, stopping: false };
+    const run = {
+      key:'pending-' + crypto.randomUUID(), id:null, stopping:false, status:'running',
+      sessionId, sourceId:this.sourceId, groupId:this.active?.group_id || this.newSessionGroupId || null,
+      title:this.active?.title || question.replace(/\s+/g,' ').slice(0,48), question,
+      store:this.evidenceStore, snapshot:null,
+    };
     this.activeRun = run;
+    this.runs.set(run.key,run);
+    if (!sessionId) this.sidebarStore.setSectionCollapsed('recent',false);
 
     const liveRec = this.evidenceStore.startLiveRun(question, sessionId);
     // Only auto-follow the new live run when inspector is not already inspecting an older turn.
@@ -1297,6 +1407,7 @@ export class WorkspaceApp {
     });
     this.byId('messages').append(pending.group);
     this.scrollBottom(true);
+    this.setBusy(false);
 
     const startTime = performance.now();
     const timer = setInterval(() => {
@@ -1315,7 +1426,8 @@ export class WorkspaceApp {
       const payload = {
         question,
         session_id: sessionId,
-        source_id: this.sourceId,
+        source_id: run.sourceId,
+        ...(!sessionId && run.groupId ? { group_id: run.groupId } : {}),
         ...this.modelCatalogStore.getSelectedModelPayload(),
       };
       let result;
@@ -1323,13 +1435,13 @@ export class WorkspaceApp {
         result = await streamQuery(payload, {
         onStarted: async (ev) => {
           run.id = ev.run_id;
-          this.evidenceStore.bindServerRunId(liveRec.key, ev.run_id);
+          run.store.bindServerRunId(liveRec.key, ev.run_id);
           if (run.stopping) await this.requestStop(run);
         },
         onDelta: (ev) => {
           const panel = this.byId('chat-scroll');
           const wasHidden = pending.preview.hidden;
-          const pinnedBefore = wasHidden && (this.visible ? isNearBottom(panel) : this.pendingBottom);
+          const pinnedBefore = this.activeRun === run && wasHidden && (this.visible ? isNearBottom(panel) : this.pendingBottom);
           pending.preview.hidden = false;
           if (wasHidden && pinnedBefore) this.scrollBottom(true);
           pending.setStage('正在生成结论');
@@ -1339,17 +1451,19 @@ export class WorkspaceApp {
             pending.renderFrame = requestAnimationFrame(() => {
               pending.renderFrame = null;
               pending.renderScheduled = false;
-              if (!this.main.contains(pending.group) || this.activeRun !== run) return;
-              const pinned = this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom;
+              if (this.runs.get(run.key) !== run || run.status !== 'running') return;
               if (!pending.preview.hidden) pending.updatePreview();
-              if (pinned) this.scrollBottom(true);
-              this.syncJumpLatest();
+              if (this.activeRun === run) {
+                const pinned = this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom;
+                if (pinned) this.scrollBottom(true);
+                this.syncJumpLatest();
+              }
             });
           }
         },
         onEvent: (ev) => {
-          const pinned = this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom;
-          this.evidenceStore.recordLiveEvent(liveRec.key, ev);
+          const pinned = this.activeRun === run && (this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom);
+          run.store.recordLiveEvent(liveRec.key, ev);
           const stage = liveStageLabel(ev);
           if (stage) pending.setStage(stage);
           if (ev.type === 'model_start' || ev.type === 'tool_start' || (ev.type === 'model_end' && ev.has_tools)) {
@@ -1357,7 +1471,7 @@ export class WorkspaceApp {
             pending.preview.textContent = '';
             pending.preview.hidden = true;
           }
-          if (this.inspectorOpen && this.evidenceStore.activeKey === liveRec.key) {
+          if (this.activeRun === run && this.inspectorOpen && run.store.activeKey === liveRec.key) {
             this.inspector.render();
           }
           if (pinned) this.scrollBottom(true);
@@ -1401,7 +1515,20 @@ export class WorkspaceApp {
       }
 
       finishPending();
+      run.resultSessionId = result.session_id;
+      if (this.activeRun !== run) {
+        run.status = 'saved';
+        if (run.groupId) this.sidebarStore.revealFolder(run.groupId);
+        this.syncSidebarState();
+        const refreshed = await this.refreshSidebarLists();
+        if (refreshed && this.sidebarStore.sessions.some(item=>item.session_id === result.session_id)) this.runs.delete(run.key);
+        return;
+      }
+      run.finalizing = true;
+      this.setBusy(true);
       stopBtn.disabled = true;
+      if (this.newSessionGroupId) this.sidebarStore.revealFolder(this.newSessionGroupId);
+      this.newSessionGroupId = null;
       this.active = {
         ...this.active,
         session_id: result.session_id,
@@ -1465,11 +1592,7 @@ export class WorkspaceApp {
             const res = await this.sidebarStore.refresh();
             if (res?.stale) return null;
             this.setSidebarNotice('');
-            this.sidebar.setState({
-              busy: this.busy,
-              activeSessionId: this.active?.session_id || null,
-              sources: this.sources,
-            });
+            this.syncSidebarState();
             return this.sidebarStore.sessions.find((s) => s.session_id === result.session_id) || null;
           } catch (error) {
             this.sidebarStore.listReady = false;
@@ -1507,6 +1630,19 @@ export class WorkspaceApp {
       });
     } catch (error) {
       finishPending();
+      if (this.activeRun !== run) {
+        run.store.discardLiveRun(liveRec.key);
+        pending.group.remove();
+        if (run.snapshot) run.snapshot.nodes = run.snapshot.nodes.filter(node=>node!==pending.group);
+        run.status = 'failed';
+        run.outcomeUnknown = error.outcomeUnknown === true;
+        const detail = error.stopped ? '已停止生成，未保存不完整的问答' : run.outcomeUnknown ? error.message : '分析失败：' + String(error.message || '').replace(/[。.]\s*$/, '');
+        run.errorDetail = run.outcomeUnknown ? detail : detail + '。输入已保留，可重试。';
+        if (error.prematureEof || run.outcomeUnknown) await this.refreshSidebarLists();
+        return;
+      }
+      run.finalizing = true;
+      this.setBusy(true);
       const pinnedOnError = this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom;
       const wasViewingLive = this.evidenceStore.activeKey === liveRec.key;
       this.evidenceStore.discardLiveRun(liveRec.key);
@@ -1537,18 +1673,22 @@ export class WorkspaceApp {
       if (pinnedOnError) this.scrollBottom(true);
     } finally {
       finishPending();
-      const activeEl = document.activeElement;
-      const restoreComposerFocus = !activeEl || activeEl === document.body || activeEl === input || activeEl === stopBtn || activeEl === sendBtn;
-      this.activeRun = null;
-      this.setBusy(false);
-      stopBtn.hidden = true;
-      sendBtn.hidden = false;
-      this.syncJumpLatest();
-      if (this.visible && this.refreshWhenIdle) void this.refreshOnReturn();
-      const focusInInspector = this.inspectorOpen && this.byId('inspector-panel')?.contains(activeEl);
-      const isSheetOpen = this.inspectorOpen && this.shell.dataset.inspectorMode === 'sheet';
-      if (this.visible && restoreComposerFocus && !focusInInspector && !isSheetOpen && !this.drawerOpen) {
-        input.focus({preventScroll:true});
+      if (this.activeRun === run) {
+        const activeEl = document.activeElement;
+        const restoreComposerFocus = !activeEl || activeEl === document.body || activeEl === input || activeEl === stopBtn || activeEl === sendBtn;
+        this.runs.delete(run.key);
+        this.activeRun = null;
+        this.setBusy(false);
+        this.syncJumpLatest();
+        if (this.visible && this.refreshWhenIdle) void this.refreshOnReturn();
+        const focusInInspector = this.inspectorOpen && this.byId('inspector-panel')?.contains(activeEl);
+        const isSheetOpen = this.inspectorOpen && this.shell.dataset.inspectorMode === 'sheet';
+        if (this.visible && restoreComposerFocus && !focusInInspector && !isSheetOpen && !this.drawerOpen) {
+          input.focus({preventScroll:true});
+        }
+      } else {
+        // Never clear another session's busy/stop controls or replace its composer.
+        this.syncSidebarState();
       }
     }
   }

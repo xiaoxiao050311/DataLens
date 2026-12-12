@@ -1,4 +1,4 @@
-import { copyTextSafe, createIcon } from '@components/icons';
+import { copyTextSafe, createIcon, createInspectorTabIcon } from '@components/icons';
 import {
   exportAiTableXlsxFile,
   exportChartFile,
@@ -150,16 +150,16 @@ export class InspectorPanel {
     const tabs = el('div', 'inspector-tabs');
     tabs.setAttribute('role', 'tablist');
     this.tabButtons = {};
-    for (const [key, iconName, label] of [
-      ['results', 'table', '数据结果'],
-      ['charts', 'chart', '图表视图'],
-      ['sql', 'code', 'SQL 与执行'],
+    for (const [key, label] of [
+      ['results', '数据结果'],
+      ['charts', '图表视图'],
+      ['sql', 'SQL 与执行'],
     ]) {
       const btn = el('button', 'inspector-tab');
       btn.type = 'button';
       btn.dataset.tab = key;
       btn.setAttribute('role', 'tab');
-      btn.append(createIcon(iconName), el('span', '', label));
+      btn.append(createInspectorTabIcon(key), el('span', '', label));
       btn.addEventListener('click', () => {
         this.store.activeTab = key;
         this.render();

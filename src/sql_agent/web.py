@@ -29,7 +29,7 @@ from .semantic_context import build_semantic_context
 from .model_settings import LOCAL_HOSTS, SettingsError
 from .model_catalog import ModelCatalogStore, discover_models, MAX_MODELS
 from .history import (GroupConflict, GroupError, GroupNotFound, HistoryBusyError, HistoryStore,
-                      SessionChanged, SessionNotFound, LEGACY_SOURCE_ID, _UNSET, is_sqlite_busy)
+                      InvalidSessionTitle, SessionChanged, SessionNotFound, LEGACY_SOURCE_ID, _UNSET, is_sqlite_busy)
 from .exports import ExportError, export_csv, export_ai_table, export_markdown, export_html
 from .sources import SourceStore, SourceDeleted, SourceError, SourceInUse, SourceNotFound, import_byte_limit
 from .source_backup import BACKUP_MAX_BYTES, export_backup, export_database, restore_backup
@@ -50,6 +50,7 @@ class Question(BaseModel):
     source_id: str | None = Field(default=None, max_length=32)
     model_provider_id: str | None = Field(default=None, max_length=80)
     model_id: str | None = Field(default=None, max_length=256)
+    group_id: str | None = Field(default=None, min_length=1, max_length=36)
 
 
 class ModelConfiguration(BaseModel):
@@ -142,6 +143,7 @@ class EvaluationSqlSuggestion(BaseModel):
 class EvaluationHistoryDelete(BaseModel):
     run_ids: list[str] = Field(default_factory=list, max_length=200)
     clear_all: bool = False
+    mode: Literal['live', 'safety'] | None = None
 
 
 class AITableExport(BaseModel):
@@ -155,6 +157,7 @@ class ConversationGroupBody(BaseModel):
 class ConversationMetaUpdate(BaseModel):
     pinned: bool | None = None
     group_id: str | None = Field(default=None, max_length=36)
+    title: str | None = Field(default=None, max_length=80)
 
 
 class SourceUpdate(BaseModel):
@@ -199,7 +202,7 @@ def conversation_action(response: Response):
     response.headers['Cache-Control'] = 'no-store'
     try:
         yield
-    except GroupError as exc:
+    except (GroupError, InvalidSessionTitle) as exc:
         raise HTTPException(400, str(exc)) from None
     except GroupNotFound:
         raise HTTPException(404, '数据集分组不存在。') from None
@@ -565,6 +568,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 'sql': sql,
                 'query_result': query_results[-1] if query_results else None,
                 'source_name': source.get('name'),
+                'model': settings.model,
             }
         except SourceDeleted as exc:
             raise HTTPException(410, str(exc)) from None
@@ -645,8 +649,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         response.headers['Cache-Control'] = 'no-store'
         if body.clear_all and body.run_ids:
             raise HTTPException(400, '清空历史时不能同时指定单条记录。')
+        if body.mode is not None and not body.clear_all:
+            raise HTTPException(400, '仅清空历史时可指定评估类型。')
         try:
-            return jobs.delete_history(None if body.clear_all else body.run_ids)
+            return jobs.delete_history(None if body.clear_all else body.run_ids, mode=body.mode)
         except JobConflict as exc:
             raise HTTPException(409, str(exc)) from None
         except ValueError as exc:
@@ -933,7 +939,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     @app.patch('/api/conversations/{session_id}', dependencies=[Depends(local_settings_only)])
     def update_conversation(session_id: str, body: ConversationMetaUpdate, response: Response):
         fields = body.model_fields_set
-        if not fields.intersection({'pinned', 'group_id'}):
+        if not fields.intersection({'pinned', 'group_id', 'title'}):
             raise HTTPException(400, '请指定要更新的会话属性。')
         if 'pinned' in fields and body.pinned is None:
             raise HTTPException(400, 'pinned 不能为空。')
@@ -942,6 +948,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 session_id,
                 pinned=body.pinned if 'pinned' in fields else _UNSET,
                 group_id=((body.group_id or '').strip() or None) if 'group_id' in fields else _UNSET,
+                title=body.title if 'title' in fields else _UNSET,
             )
             item['source_deleted'] = bool(sources.deleted_meta(item.get('source_id')))
             return item
@@ -1022,6 +1029,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         try:
             revision, context = store.context(body.session_id)
             if body.session_id:
+                if body.group_id is not None:
+                    raise HTTPException(400, '请通过会话操作更改已有会话的归类。')
                 bound_source, _ = store.source(body.session_id)
                 if bound_source == LEGACY_SOURCE_ID:
                     raise HTTPException(410, '此会话绑定的数据源已不可用。历史内容仍可查看；请导入数据并新建分析。')
@@ -1029,12 +1038,16 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                     raise HTTPException(409, '已有会话不能切换数据源，请新建分析。')
                 source_id = bound_source
             else:
+                if body.group_id is not None:
+                    store.require_group(body.group_id)
                 source_id = body.source_id
                 if not source_id:
                     raise HTTPException(400, '请先导入并选择一个数据源，再开始分析。')
             query_path, source = sources.resolve(source_id, allow_archived=bool(body.session_id))
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
+        except GroupNotFound:
+            raise HTTPException(404, '数据集分组不存在，请重新新建会话。') from None
         except (HistoryBusyError, sqlite3.Error) as exc:
             if isinstance(exc, HistoryBusyError) or (isinstance(exc, sqlite3.OperationalError) and is_sqlite_busy(exc)):
                 raise HTTPException(503, '历史记录数据库暂时繁忙，请稍后重试。') from None
@@ -1114,11 +1127,14 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             return await run_in_threadpool(
                 store.append, body.session_id, revision, question, answer, sql, query_results,
                 source_id=source_id, source_name=source['name'], run_stats=trace.summary() if trace else None,
+                group_id=body.group_id,
             )
         except SessionNotFound:
             raise HTTPException(404, '会话已被删除，请新建会话。')
         except SessionChanged:
             raise HTTPException(409, '会话在分析期间已更新，请刷新并重试。')
+        except GroupNotFound:
+            raise HTTPException(409, '数据集分组在分析期间已删除，本次回答未保存。') from None
         except (HistoryBusyError, sqlite3.Error) as exc:
             if isinstance(exc, HistoryBusyError) or (isinstance(exc, sqlite3.OperationalError) and is_sqlite_busy(exc)):
                 raise HTTPException(503, '历史记录数据库暂时繁忙，本次回答未能保存，请稍后重试。') from None

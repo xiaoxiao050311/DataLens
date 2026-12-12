@@ -2,14 +2,16 @@ import { request } from '@core/api';
 import { createLatestRequestGuard } from './spa-request-guard.js?v=2.0.0';
 import { ModelCatalogStore } from '@core/model-catalog';
 import { SidebarStore } from '@core/sidebar-store';
-import { readSidebarPreference, writeSidebarPreference } from '@core/layout-state';
+import { readSidebarPreference, writeSidebarPreference, readSidebarWidth, writeSidebarWidth } from '@core/layout-state';
+import { bindSidebarResize } from './sidebar-resize.js?v=1';
 import { SidebarView } from '@components/sidebar';
-import { showFeedback } from '../components/feedback.js?v=2.0.0';
-import { WorkspaceApp } from '../pages/workspace.js?v=2.0.14';
-import { prepareSecondaryController } from './spa-secondary.js?v=2.0.4';
+import { showFeedback } from '../components/feedback.js?v=2.0.2';
+import { WorkspaceApp } from '../pages/workspace.js?v=2.0.24';
+import { prepareSecondaryController } from './spa-secondary.js?v=2.0.26';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
-import { createSpaOutlet } from './spa-outlet.js?v=2.0.1';
-import { parseAppRoute } from './spa-route.js?v=2.0.1';
+import { createSpaOutlet } from './spa-outlet.js?v=2.0.2';
+import { parseAppRoute, getInternalNavigation } from './spa-route.js?v=2.0.1';
+import { createSettingsModal } from './settings-modal.js?v=17';
 
 const initial = parseAppRoute(location.href, location.href);
 const shell = document.getElementById('app-shell');
@@ -23,7 +25,7 @@ const modelCatalogStore = new ModelCatalogStore();
 const sidebarStore = new SidebarStore();
 let activePage = initial.page, lastPage = initial.page, router, outlet, workspace = null;
 let workspaceInitialized = false, workspaceNeedsRefresh = false;
-let drawerOpen = false, sourceList = [], workspaceState = {busy:false, activeSessionId:null, sources:[]};
+let drawerOpen = false, sourceList = [], workspaceState = {busy:false, mutationBusy:false, activeSessionId:null, sources:[], runningSessions:[]};
 const busyPages = new Map();
 const sidebarRefreshGuard = createLatestRequestGuard();
 const notice = document.createElement('div');
@@ -32,22 +34,25 @@ notice.setAttribute('role','status');
 notice.hidden = true;
 document.body.append(notice);
 function report(error) {
-  showFeedback(notice, error?.message || String(error), 'error');
+  showFeedback(notice, error?.message || String(error), 'error', {floating:true});
 }
 function renderSidebar() {
   const scroll = sidebar.groupsContainer.scrollTop;
   sidebar.setState({
-    busy: Boolean(workspaceState.busy || busyPages.get(activePage)),
+    busy: Boolean(activePage === 'workspace' ? workspaceState.busy : busyPages.get(activePage)),
+    mutationBusy: Boolean(activePage === 'workspace' ? workspaceState.mutationBusy : busyPages.get(activePage)),
+    runningSessions: workspaceState.runningSessions,
     activeSessionId: activePage === 'workspace' ? workspaceState.activeSessionId : null,
     sources: workspace ? workspaceState.sources : sourceList,
   });
   sidebar.groupsContainer.scrollTop = scroll;
 }
-function syncSecondaryLayout() {
+function syncSecondaryLayout({width = readSidebarWidth(), collapsed = readSidebarPreference()} = {}) {
   if (activePage === 'workspace') return;
   const mobile = innerWidth <= 768;
   if (!mobile) drawerOpen = false;
-  shell.dataset.sidebarEffective = mobile ? 'drawer' : readSidebarPreference() ? 'collapsed' : 'expanded';
+  shell.style.setProperty('--sidebar-width', width + 'px');
+  shell.dataset.sidebarEffective = mobile ? 'drawer' : collapsed ? 'collapsed' : 'expanded';
   shell.dataset.drawerOpen = String(drawerOpen);
   shell.dataset.inspectorMode = 'docked';
   shell.dataset.inspectorOpen = 'false';
@@ -86,7 +91,7 @@ async function refreshSidebar() {
   renderSidebar();
 }
 const action = method => (...args) => {
-  if (activePage === 'workspace' && workspace && !workspace.busy) void workspace[method](...args);
+  if (activePage === 'workspace' && workspace && !workspace.busy && !workspace.activeRun) void workspace[method](...args);
 };
 const sidebar = new SidebarView(document.getElementById('sidebar'), {
   store: sidebarStore, activePage, allowSessionMutations: activePage === 'workspace',
@@ -98,13 +103,11 @@ const sidebar = new SidebarView(document.getElementById('sidebar'), {
     // Other same-origin links are delegated to the router's one document listener.
   },
   onNewSession: newSession, onSelectSession: selectSession, onRetry: () => void refreshSidebar(),
+  onNewSessionInGroup: group => activePage === 'workspace' && void workspace?.selectSession(null, group.id),
   onCreateGroup: action('handleCreateGroup'), onRenameGroup: action('handleRenameGroup'),
   onDeleteGroup: action('handleDeleteGroup'), onTogglePin: action('handleTogglePin'),
-  onAssignGroup: action('handleAssignGroup'), onRemoveFromGroup: action('handleRemoveFromGroup'),
+  onUpdateSession: action('handleSidebarSessionUpdate'), onRenameSession: action('handleRenameSession'),
   onDeleteSession: action('handleDeleteSession'),
-});
-modelCatalogStore.subscribe(snap => {
-  sidebar.navStatusDot.className = 'model-dot ' + (snap.configured ? 'configured' : 'unconfigured');
 });
 const shared = {
   modelCatalogStore, sidebarStore,
@@ -131,8 +134,8 @@ function workspaceController(view) {
       else workspace.resume();
     },
     deactivate() { workspace?.suspend(); },
-    needsProtection() { return Boolean(workspace?.activeRun); },
-    canLeave() { return !document.querySelector('dialog[open]') && (!workspace?.busy || Boolean(workspace.activeRun)); },
+    needsProtection() { return Boolean(workspace?.hasActiveRuns); },
+    canLeave() { return !document.querySelector('dialog[open]') && !workspace?.busy; },
     canDeactivate() { return this.canLeave(); },
   };
 }
@@ -141,6 +144,7 @@ function controllerFor(route,view) {
   return prepareSecondaryController(route,view,{sharedShell:secondaryShell(route.page)});
 }
 function routeChrome(route) {
+  sidebarResize.cancel();
   sidebarRefreshGuard.invalidate();
   activePage = route.page;
   drawerOpen = false;
@@ -159,17 +163,31 @@ function afterNavigate(route) {
     if (leftSources) void refreshSidebar();
     return;
   }
-  if (!workspaceInitialized || isCommand(route)) {
-    if (workspaceInitialized && isCommand(route)) workspace.byId('question').value = '';
+  if (!workspaceInitialized) {
     workspaceInitialized = true;
     workspaceNeedsRefresh = false;
     workspace.refreshWhenIdle = false;
     void workspace.initialize(route);
+  } else if (isCommand(route)) {
+    workspaceNeedsRefresh = false;
+    void workspace.navigateCommand(route);
   } else if (returned && (workspaceNeedsRefresh || workspace.refreshWhenIdle)) {
     workspaceNeedsRefresh = false;
     void workspace.refreshOnReturn();
   }
 }
+const sidebarResize = bindSidebarResize({shell, sidebar: sidebar.root,
+  getState: () => ({width: readSidebarWidth(), collapsed: readSidebarPreference()}),
+  apply(state, persist) {
+    if (persist) { writeSidebarWidth(state.width); writeSidebarPreference(state.collapsed); }
+    if (activePage === 'workspace' && workspace) {
+      workspace.desiredSidebarWidth = state.width;
+      workspace.manualCollapsed = state.collapsed;
+      workspace.syncLayout();
+      if (persist && !state.collapsed && shell.dataset.sidebarEffective === 'collapsed' && workspace.inspectorOpen) workspace.closeInspector();
+    } else syncSecondaryLayout(state);
+  },
+});
 const initialView = { main, dialogs:[...document.querySelectorAll('body > dialog')] };
 const initialController = controllerFor(initial,initialView);
 outlet = createSpaOutlet({
@@ -177,11 +195,29 @@ outlet = createSpaOutlet({
   prepareController: (route,view) => controllerFor(route,view),
   onRouteChange: routeChrome, retain: pageClass => pageClass === 'page-workspace',
 });
+const settingsModal = createSettingsModal({
+  sharedShell: secondaryShell('settings'),
+  canOpen: () => activePage !== 'settings' && !router.busy && !busyPages.get(activePage) &&
+    !workspaceState.busy,
+  beforeOpen: () => setDrawer(false),
+  onError: report,
+});
+// Settings links open a utility overlay without replacing the current workbench.
+document.addEventListener('click', event => {
+  const link = event.target?.closest?.('a[href]');
+  const route = getInternalNavigation(event, link, location.href);
+  if (route?.page !== 'settings' || activePage === 'settings') return;
+  event.preventDefault();
+  void settingsModal.open(link);
+}, true);
 router = createSpaRouter({
   prepare: outlet.prepare,
-  canLeave: () => outlet.canLeave(),
+  async canLeave() {
+    if (!await settingsModal.close()) return false;
+    return outlet.canLeave();
+  },
   canEnter(route) {
-    if (isCommand(route) && workspace?.busy) { report('当前分析尚未结束，请先返回会话或等待任务完成。'); return false; }
+    if (isCommand(route) && workspace?.busy) { report('当前会话正在加载或保存，请稍后重试。'); return false; }
     return true;
   },
   afterNavigate,
@@ -205,7 +241,7 @@ document.addEventListener('keydown',event => {
 });
 window.addEventListener('resize',syncSecondaryLayout);
 window.addEventListener('beforeunload',event => {
-  if (outlet.needsProtection || Boolean(workspace?.activeRun)) { event.preventDefault(); event.returnValue = ''; }
+  if (outlet.needsProtection || settingsModal.needsProtection || Boolean(workspace?.hasActiveRuns)) { event.preventDefault(); event.returnValue = ''; }
 });
 window.addEventListener('pageshow',event => {
   if (event.persisted) { void modelCatalogStore.load(); void refreshSidebar(); }

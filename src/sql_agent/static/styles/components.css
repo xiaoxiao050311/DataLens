@@ -265,6 +265,13 @@
     text-align: left;
   }
 
+  /* Native tables keep intrinsic column sizing for arbitrary query results. */
+  .data-table :is(th, td) {
+    text-align: start;
+    vertical-align: middle;
+    padding: 8px 12px;
+  }
+
   .data-table thead th {
     position: sticky;
     top: 0;
@@ -299,6 +306,26 @@
   .cell-null {
     color: var(--ink-faint);
     font-style: italic;
+  }
+
+  /* Table-like grids share track sizing, alignment and cell shrink rules. */
+  :is(.eval-history-columns, .eval-history-library .eval-history-row, .source-list-header, .source-library-row, .settings-discovery-dialog .discovery-option) {
+    display: grid;
+    grid-template-columns: var(--table-columns);
+    align-items: center;
+    column-gap: var(--table-gap, 12px);
+    min-width: 0;
+  }
+  :is(.eval-history-columns, .eval-history-library .eval-history-row, .source-list-header, .source-library-row, .source-library-row .source-item, .settings-discovery-dialog .discovery-option) > * {
+    min-width: 0;
+  }
+  :is(.status-badge, .status-pill, .mini-status, .timeline-status, .profile-status, .count-chip, .source-kind) {
+    inline-size: max-content;
+    max-inline-size: 100%;
+    justify-self: start;
+    align-self: center;
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 
   /* Badges */
@@ -473,6 +500,34 @@
   .form-select {
     height: var(--control-height);
     padding: 0 10px;
+  }
+
+  /* Shared search field: preserve native input focus, clear and keyboard behavior. */
+  .search-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .search-field > .search-icon {
+    color: var(--ink-muted);
+    flex: none;
+  }
+
+  .search-field--inset {
+    position: relative;
+    width: 100%;
+  }
+
+  .search-field--inset > .search-icon {
+    position: absolute;
+    inset-inline-start: 10px;
+    pointer-events: none;
+  }
+
+  .search-field--inset > .form-input {
+    padding-inline-start: 36px;
   }
 
   .form-textarea {
@@ -704,7 +759,7 @@
     to { opacity: 1; }
   }
   .datalens-dialog[open] {
-    animation: dl-dialog-enter var(--motion-dialog) var(--motion-enter-ease) both;
+    animation: dl-dialog-enter var(--motion-dialog) var(--motion-enter-ease) backwards;
   }
   .datalens-dialog[open]::backdrop {
     animation: dl-opacity-enter var(--motion-feedback) var(--ease-standard) both;
@@ -771,4 +826,38 @@
       scale: 1;
     }
   }
+}
+
+@layer components {
+  /* Resource-table empty states retain the surrounding controls and column headings. */
+  .table-empty-state { padding:24px 12px; text-align:center; font-size:13px; line-height:1.5; color:var(--ink-muted); }
+}
+
+/* One layout-neutral feedback surface for every short notification. */
+@layer utilities {
+  .dl-toast {
+    position:fixed; z-index:60;
+    inset:auto auto max(16px,env(safe-area-inset-bottom,0px)) 50%;
+    transform:translateX(-50%);
+    box-sizing:border-box; width:max-content; max-width:50vw; min-width:0;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    margin:0; padding:7px 16px;
+    background:var(--status-info-bg); color:var(--status-info-fg);
+    border:1px solid var(--status-info-border); border-radius:999px;
+    font-size:var(--text-menu); line-height:1.5; text-align:center;
+    overflow-wrap:anywhere; pointer-events:none;
+    box-shadow:var(--shadow-2);
+  }
+  .dl-toast.is-success { background:var(--status-success-bg); color:var(--status-success-fg); border-color:var(--status-success-border); }
+  .dl-toast.is-error { background:var(--status-danger-bg); color:var(--status-danger-fg); border-color:var(--status-danger-border); }
+  .dl-toast.is-warning { background:var(--status-warning-bg); color:var(--status-warning-fg); border-color:var(--status-warning-border); }
+  .dl-toast .dl-feedback-text { flex:0 1 auto; }
+  .dl-toast .dl-feedback-close { pointer-events:auto; }
+  .dl-toast:not([hidden]) { animation:dl-toast-enter 160ms ease-out; }
+  .dl-toast[hidden] { display:none!important; }
+  @keyframes dl-toast-enter {
+    from { opacity:0; transform:translate(-50%,8px); }
+    to { opacity:1; transform:translate(-50%,0); }
+  }
+  @media(prefers-reduced-motion:reduce) { .dl-toast:not([hidden]) { animation:none!important; } }
 }

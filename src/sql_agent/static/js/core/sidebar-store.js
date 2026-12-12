@@ -2,6 +2,29 @@ import { jsonRequest, request } from './api.js';
 
 const COLLAPSE_KEY_PREFIX = 'datalens:v2:collapsed:';
 const FOLDER_KEY_PREFIX = 'datalens:v2:folder-collapsed:';
+const PIN_ORDER_KEY = 'datalens:v2:sidebar-pin-order';
+const SECTION_ORDER_KEY = 'datalens:v2:sidebar-section-order';
+const DEFAULT_SECTION_ORDER = ['pinned', 'datasets', 'recent'];
+
+function readSectionOrder() {
+  try {
+    const order = JSON.parse(localStorage.getItem(SECTION_ORDER_KEY));
+    if (Array.isArray(order) && order.length === DEFAULT_SECTION_ORDER.length &&
+        DEFAULT_SECTION_ORDER.every(key => order.includes(key))) return order;
+  } catch (_) {
+    /* stored preference is optional */
+  }
+  return [...DEFAULT_SECTION_ORDER];
+}
+
+function readPinOrder() {
+  try {
+    const keys = JSON.parse(localStorage.getItem(PIN_ORDER_KEY) || '[]');
+    return Array.isArray(keys) ? [...new Set(keys.filter(key => typeof key === 'string'))] : [];
+  } catch (_) {
+    return [];
+  }
+}
 
 export function readCollapsedState(section, fallback = false) {
   try {
@@ -46,6 +69,8 @@ export class SidebarStore {
     this._refreshSeq = 0;
     this._filterText = '';
     this.searchFolderCollapsed = new Map();
+    this.pinOrder = readPinOrder();
+    this.sectionOrder = readSectionOrder();
     this.collapsed = {
       datasets: readCollapsedState('datasets', false),
       pinned: readCollapsedState('pinned', false),
@@ -65,6 +90,12 @@ export class SidebarStore {
     }
   }
 
+  getFolderCollapsed(groupId) {
+    return this.filterText.trim()
+      ? this.searchFolderCollapsed.get(groupId) ?? false
+      : readFolderCollapsed(groupId);
+  }
+
   setFolderCollapsed(groupId, collapsed) {
     const next = Boolean(collapsed);
     if (this._filterText.trim()) {
@@ -75,6 +106,11 @@ export class SidebarStore {
     return next;
   }
 
+  revealFolder(groupId) {
+    this.setFolderCollapsed(groupId, false);
+    this.setSectionCollapsed(this.pinOrder.includes('folder:' + groupId) ? 'pinned' : 'datasets', false);
+  }
+
   setSectionCollapsed(section, collapsed) {
     this.collapsed[section] = Boolean(collapsed);
     writeCollapsedState(section, this.collapsed[section]);
@@ -83,6 +119,49 @@ export class SidebarStore {
   toggleSection(section) {
     this.setSectionCollapsed(section, !this.collapsed[section]);
     return this.collapsed[section];
+  }
+
+  moveSection(key, targetKey, after) {
+    const from = this.sectionOrder.indexOf(key);
+    const target = this.sectionOrder.indexOf(targetKey);
+    if (from < 0 || target < 0 || from === target) return false;
+    const to = target - Number(from < target) + Number(after);
+    if (to === from) return false;
+    const order = [...this.sectionOrder];
+    order.splice(from, 1);
+    order.splice(to, 0, key);
+    this.sectionOrder = order;
+    try { localStorage.setItem(SECTION_ORDER_KEY, JSON.stringify(order)); } catch (_) { /* optional preference */ }
+    return true;
+  }
+
+  orderedPins(sessions, folders) {
+    const entries = [
+      ...sessions.filter(session => session.pinned)
+        .sort((a, b) => (b.pinned_at || '').localeCompare(a.pinned_at || '') || a.session_id.localeCompare(b.session_id))
+        .map(session => ({ key: 'session:' + session.session_id, session })),
+      ...folders.map(folder => ({ key: 'folder:' + folder.id, folder }))
+        .filter(entry => this.pinOrder.includes(entry.key)),
+    ];
+    const rank = new Map(this.pinOrder.map((key, index) => [key, index]));
+    return entries.sort((a, b) => (rank.get(a.key) ?? -1) - (rank.get(b.key) ?? -1));
+  }
+
+  movePin(key, targetKey = null, after = false) {
+    if (key === targetKey) return;
+    const order = this.orderedPins(this.sessions, this.groups).map(entry => entry.key).filter(item => item !== key);
+    const index = order.indexOf(targetKey);
+    order.splice(index < 0 ? (after ? order.length : 0) : index + Number(after), 0, key);
+    this.savePinOrder(order);
+  }
+
+  removePin(key) {
+    this.savePinOrder(this.pinOrder.filter(item => item !== key));
+  }
+
+  savePinOrder(order) {
+    this.pinOrder = order;
+    try { localStorage.setItem(PIN_ORDER_KEY, JSON.stringify(order)); } catch (_) { /* optional preference */ }
   }
 
   async refresh(fetchers = null) {
@@ -151,24 +230,16 @@ export class SidebarStore {
           sessions: matchesGroupName && members.length === 0
             ? this.sessions.filter((s) => s.group_id === group.id)
             : members,
-          collapsed: q ? (this.searchFolderCollapsed.get(group.id) ?? false) : readFolderCollapsed(group.id),
+          collapsed: this.getFolderCollapsed(group.id),
         };
       })
       .filter(Boolean);
 
-    const pinned = filtered
-      .filter((s) => Boolean(s.pinned))
-      .sort((a, b) => {
-        const pa = a.pinned_at || '';
-        const pb = b.pinned_at || '';
-        if (pa !== pb) return pb.localeCompare(pa);
-        return String(a.session_id).localeCompare(String(b.session_id));
-      });
-
+    const pinned = this.orderedPins(filtered, datasets);
     const recent = filtered.filter((session) => !session.pinned);
 
     return {
-      datasets,
+      datasets: datasets.filter(folder => !this.pinOrder.includes('folder:' + folder.id)),
       pinned,
       recent,
       collapsed: { ...this.collapsed },

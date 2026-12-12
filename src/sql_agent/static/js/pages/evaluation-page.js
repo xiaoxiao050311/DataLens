@@ -1,4 +1,4 @@
-import { showFeedback } from '../components/feedback.js?v=2.0.0';
+import { showFeedback } from '../components/feedback.js?v=2.0.2';
 import { showConfirmDialog } from '@components/confirm-dialog';
 import { createEvaluationController } from '@core/evaluation-controller';
 

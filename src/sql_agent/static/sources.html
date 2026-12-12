@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>数据源管理 · DataLens</title>
-  <link rel="icon" type="image/png" href="/static/icons/datalens-logo.png?v=1">
+  <link rel="icon" type="image/svg+xml" href="/static/icons/datalens-logo.svg?v=1">
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
-  <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.1">
-  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.1">
-  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.8">
-  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.8">
-  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.8">
+  <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.2">
+  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
+  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.13">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -20,33 +20,33 @@
       "@core/sse": "/static/js/core/sse.js?v=2.0.1",
       "@core/markdown": "/static/js/core/markdown.js?v=2.0.0",
       "/static/js/core/markdown.js": "/static/js/core/markdown.js?v=2.0.0",
-      "@core/layout-state": "/static/js/core/layout-state.js?v=2.0.0",
+      "@core/layout-state": "/static/js/core/layout-state.js?v=2.0.1",
       "@core/evidence-store": "/static/js/core/evidence-store.js?v=2.0.0",
       "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.0",
-      "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.2",
+      "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.5",
       "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
-      "@components/icons": "/static/js/components/icons.js?v=2.0.2",
-      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.7",
+      "@components/icons": "/static/js/components/icons.js?v=2.0.13",
+      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.3",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.24",
       "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
-      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.5",
-      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.5",
-      "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.2",
-      "/static/js/core/layout-state.js": "/static/js/core/layout-state.js?v=2.0.0",
+      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.6",
+      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.6",
+      "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.3",
+      "/static/js/core/layout-state.js": "/static/js/core/layout-state.js?v=2.0.1",
       "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
-      "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.2",
-      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.2",
-      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
-      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.7",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.8",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.7"
+      "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.5",
+      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
+      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.3",
+      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.24",
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.34",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.34"
     }
   }
   </script>
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.6"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.33"></script>
 </head>
 <body class="page-sources">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -54,40 +54,40 @@
     <aside id="sidebar" class="app-sidebar" aria-label="主导航">
       <div class="sidebar-header">
         <a id="analysis-link" class="sidebar-brand" href="/#analysis" aria-label="DataLens 首页">
-          <img class="brand-mark-svg" src="/static/icons/datalens-logo.png?v=1" alt="" aria-hidden="true" width="20" height="20">
+          <img class="brand-mark-svg" src="/static/icons/datalens-logo.svg?v=1" alt="" aria-hidden="true" width="20" height="20">
           <span class="sidebar-brand-text">DataLens</span>
         </a>
         <div class="sidebar-header-actions">
           <button class="icon-btn sidebar-search-trigger" type="button" title="搜索会话" aria-label="搜索会话">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-search"></use></svg>
+            <svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg>
           </button>
-          <button id="sidebar-collapse-btn" class="icon-btn" type="button" title="折叠或展开侧栏" aria-label="折叠侧栏">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-sidebar-toggle"></use></svg>
+          <button id="sidebar-collapse-btn" class="icon-btn sidebar-collapse-toggle" type="button" title="显示/隐藏侧边栏" aria-label="显示/隐藏侧边栏">
+            <img class="brand-mark-svg sidebar-collapse-mark" src="/static/icons/datalens-logo.svg?v=1" alt="" aria-hidden="true" width="20" height="20">
+            <svg class="ui-icon sidebar-collapse-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-sidebar-collapse"></use></svg>
           </button>
         </div>
       </div>
       <div class="sidebar-primary-actions">
         <nav class="sidebar-nav" aria-label="主要功能">
           <button id="new-session" class="sidebar-nav-link sidebar-new-btn" type="button" title="新建会话" aria-label="新建会话">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-compose"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-compose"></use></svg>
             <span class="sidebar-nav-label">新建会话</span>
           </button>
           <a class="sidebar-nav-link" href="/sources" title="数据源" aria-label="数据源" aria-current="page">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
+            <svg class="ui-icon source-nav-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-source"></use></svg>
             <span class="sidebar-nav-label">数据源</span>
           </a>
           <a id="evaluation-link" class="sidebar-nav-link" href="/evaluation" title="模型评估" aria-label="模型评估">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-evaluation"></use></svg>
+            <svg class="ui-icon evaluation-nav-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-evaluation"></use></svg>
             <span class="sidebar-nav-label">模型评估</span>
           </a>
         </nav>
       </div>
       <div id="session-list" class="sidebar-groups" aria-label="会话分组导航"></div>
       <div class="sidebar-footer">
-        <a id="open-model-settings" class="sidebar-settings-link" href="/settings" title="系统设置" aria-label="系统设置">
-          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-settings"></use></svg>
-          <span class="sidebar-nav-label">系统设置</span>
-          <span id="settings-nav-status" class="model-dot unconfigured" aria-hidden="true"></span>
+        <a id="open-model-settings" class="sidebar-settings-link" href="/settings" title="设置" aria-label="设置">
+          <svg class="ui-icon settings-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-settings"></use></svg>
+          <span class="sidebar-nav-label">设置</span>
         </a>
       </div>
     </aside>
@@ -97,7 +97,7 @@
       <div class="page-mobile-bar">
         <div class="page-mobile-bar-left">
           <button id="open-sidebar" class="icon-btn mobile-menu-btn" type="button" aria-label="打开导航抽屉" aria-controls="sidebar" aria-expanded="false">
-            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-menu"></use></svg>
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-menu"></use></svg>
           </button>
           <span class="page-mobile-title">数据源管理</span>
         </div>
@@ -109,17 +109,12 @@
             <div class="page-header-text">
               <div class="page-header-title-row">
                 <h1 id="sources-heading">数据源</h1>
-                <span id="source-count" class="count-chip">0 个数据源</span>
               </div>
               
             </div>
             <div class="page-header-actions">
-              <button id="source-refresh" class="btn-secondary" type="button" aria-label="刷新数据源">
-                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-refresh"></use></svg>
-                <span>刷新</span>
-              </button>
               <button id="open-import-dialog" class="btn-primary" type="button">
-                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-upload"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-upload"></use></svg>
                 <span>导入数据源</span>
               </button>
             </div>
@@ -130,29 +125,29 @@
           <div id="sources-workspace" class="sources-workspace" data-view="library">
             <section id="source-library" class="sources-browser-pane" aria-label="数据源列表">
               <div class="source-library-tabs" aria-label="数据源分类"><button id="library-active" type="button" aria-pressed="true">可用 <span id="source-active-count">0</span></button><button id="library-archived" type="button" aria-pressed="false">已归档 <span id="source-archived-count">0</span></button></div>
-              <label class="sources-search-wrap">
-                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-search"></use></svg>
+              <label class="sources-search-wrap search-field">
+                <svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg>
                 <input id="source-search" type="search" placeholder="搜索数据源名称或类型…" aria-label="搜索数据源" autocomplete="off">
               </label>
 
-              <div id="active-source-group" class="sources-group">
+              <div id="active-source-group" class="sources-group" tabindex="0" role="region" aria-label="可用数据源列表">
                 <div class="source-list-header" aria-hidden="true"><span>名称</span><span>类型</span><span>数据表</span><span>记录数</span><span>导入时间</span><span></span></div>
                 <div id="source-list" class="sources-list"></div>
               </div>
 
-              <div class="sources-group" id="archived-source-group" hidden>
+              <div class="sources-group" id="archived-source-group" tabindex="0" role="region" aria-label="已归档数据源列表" hidden>
                 <div class="source-list-header" aria-hidden="true"><span>名称</span><span>类型</span><span>数据表</span><span>记录数</span><span>导入时间</span><span></span></div>
                 <div id="source-archived-list" class="sources-list"></div>
               </div>
 
-              <p id="source-empty" class="sources-empty-hint" hidden>暂无数据源</p>
+              <p id="source-empty" class="sources-empty-hint table-empty-state" role="status" hidden>暂无数据源</p>
             </section>
 
             <section id="source-detail-pane" class="sources-detail-pane" aria-label="数据准备工作区" hidden>
               <div class="source-context-bar"><button id="source-back" class="btn-secondary" type="button">‹ 数据源</button><label class="sr-only" for="source-switch">切换数据源</label><select id="source-switch" class="form-select" aria-label="切换数据源"></select></div>
               <div id="detail-empty" class="empty-state">
                 <span class="empty-state-icon">
-                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
+                  <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-source"></use></svg>
                 </span>
                 <h2 id="detail-empty-title" class="empty-state-title">选择一个数据源</h2>
                 <p id="detail-empty-desc" class="empty-state-desc">暂无选中的数据源。</p>
@@ -176,7 +171,7 @@
                     <a id="source-analyze" class="btn-primary" hidden>使用此数据源分析 ↗</a>
                     <details id="source-actions-menu" class="source-actions-menu"><summary class="btn-secondary" aria-label="管理数据源">···</summary><div class="source-action-list"><button id="sources-tab-manage" class="btn-secondary" type="button">重命名</button>
                     <button id="source-export" class="btn-secondary" type="button">
-                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-download"></use></svg>
+                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-download"></use></svg>
                       <span>导出 / 备份</span>
                     </button>
                     <button id="source-archive" class="btn-secondary" type="button">归档</button>
@@ -270,7 +265,7 @@
     </main>
   </div>
 
-                <dialog id="panel-manage" class="datalens-dialog is-medium" aria-labelledby="rename-title"><div class="dialog-head"><h2 id="rename-title" class="datalens-dialog-title">重命名数据源</h2><button id="rename-close" class="icon-btn" type="button" aria-label="关闭">×</button></div><div class="dialog-body"><p id="rename-error" class="page-notice is-error" role="alert" hidden></p>
+                <dialog id="panel-manage" class="datalens-dialog is-medium" aria-labelledby="rename-title"><div class="dialog-head"><h2 id="rename-title" class="datalens-dialog-title">重命名数据源</h2><button id="rename-close" class="icon-btn" type="button" aria-label="关闭">×</button></div><div class="dialog-body"><p id="rename-error" role="alert" hidden></p>
                   <div class="manage-stack">
                     <form id="source-edit" class="manage-row" hidden>
                       <div class="manage-row-info" hidden>
@@ -296,12 +291,12 @@
           <p class="form-hint">导入、画像与字段识别均在本地完成，不调用外部模型。</p>
         </div>
         <button id="source-import-close" class="icon-btn" type="button" aria-label="关闭">
-          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-close"></use></svg>
         </button>
       </div>
       <div class="dialog-body">
         <div id="source-dropzone" class="import-dropzone">
-          <svg class="ui-icon import-dropzone-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-upload"></use></svg>
+          <svg class="ui-icon import-dropzone-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-upload"></use></svg>
           <div class="import-dropzone-text">
             <strong>拖拽文件到此处，或点击选择本地文件</strong>
             <span>支持 CSV / XLSX（≤ 10 MiB）、SQLite（≤ 50 MiB）及完整备份 ZIP（≤ 72 MiB）</span>
@@ -328,7 +323,7 @@
         </div>
 
         <p id="source-import-progress" class="page-notice is-pending" role="status" hidden></p>
-        <p id="source-import-error" class="page-notice is-error" role="alert" hidden></p>
+        <p id="source-import-error" role="alert" hidden></p>
       </div>
       <div class="dialog-foot">
         <button id="source-import-cancel" class="btn-secondary" type="button">取消</button>
@@ -345,13 +340,13 @@
         <p id="source-export-name" class="form-hint"></p>
       </div>
       <button id="source-export-close" class="icon-btn" type="button" aria-label="关闭">
-        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-close"></use></svg>
       </button>
     </div>
     <div class="dialog-body">
       <div class="source-export-options">
         <button id="source-export-db" class="source-export-option" type="button">
-          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-source"></use></svg>
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-source"></use></svg>
           <span>
             <strong>SQLite 数据库</strong>
             <small>原始数据、表结构、主外键与索引</small>
@@ -359,7 +354,7 @@
           <span class="count-chip">.db</span>
         </button>
         <button id="source-export-zip" class="source-export-option" type="button">
-          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-archive"></use></svg>
+          <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-archive"></use></svg>
           <span>
             <strong>完整数据源备份</strong>
             <small>数据库、字段画像与已保存的语义设置</small>
@@ -369,7 +364,7 @@
       </div>
       <p id="source-export-note" class="form-hint">备份不含聊天记录、评估报告或模型密钥。ZIP 可在导入数据源处恢复为独立数据源，不会覆盖原数据。</p>
       <p id="source-export-progress" class="page-notice is-pending" role="status" hidden></p>
-      <p id="source-export-error" class="page-notice is-error" role="alert" hidden></p>
+      <p id="source-export-error" role="alert" hidden></p>
     </div>
     <div class="dialog-foot">
       <button id="source-export-cancel" class="btn-secondary" type="button">关闭</button>
@@ -384,7 +379,7 @@
         <p id="source-delete-source" class="form-hint"></p>
       </div>
       <button id="source-delete-close" class="icon-btn" type="button" aria-label="关闭">
-        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.1#icon-close"></use></svg>
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-close"></use></svg>
       </button>
     </div>
     <div class="dialog-body">

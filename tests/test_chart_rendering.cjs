@@ -9,7 +9,11 @@ class Element {
     this.ownerDocument = globalThis.document ?? null;
     this.children = [];
     this.attributes = {};
-    this.style = {};
+    this.style = {
+      setProperty(name, value) { this[name] = String(value); },
+      getPropertyValue(name) { return this[name] ?? ''; },
+      removeProperty(name) { const previous = this[name] ?? ''; delete this[name]; return previous; },
+    };
     this.handlers = {};
     this.value = '';
     this.clientWidth = 0;
@@ -245,27 +249,35 @@ test('markdown ES module constructs safe DOM, strips SVG, and extracts 1-based A
   });
 });
 
-test('layout-state ES module enforces 1216/1016/768 breakpoints without clobbering manual preference', async () => {
+test('layout-state ES module enforces sidebar-dependent / 1016 / 768 breakpoints without clobbering manual preference', async () => {
   const {computeLayout} = await import('../src/sql_agent/static/js/core/layout-state.js');
-  // 1440px, 1280px, 1216px default clamp -> all 3 columns fit comfortably
+  // With the default 294px sidebar, three columns fit at 1258px and above.
   const wide = computeLayout({viewportWidth: 1440, inspectorOpen: true, manualCollapsed: false});
   assert.equal(wide.sidebarEffective, 'expanded');
   assert.equal(wide.inspectorMode, 'docked');
-  assert.equal(wide.inspectorWidth, 512);
+  assert.equal(wide.inspectorWidth, 494);
 
   const w1280 = computeLayout({viewportWidth: 1280, inspectorOpen: true, manualCollapsed: false});
   assert.equal(w1280.sidebarEffective, 'expanded');
-  assert.equal(w1280.inspectorWidth, 442);
+  assert.equal(w1280.inspectorWidth, 423);
 
+  const boundary = computeLayout({viewportWidth: 1258, inspectorOpen: true, manualCollapsed: false});
+  assert.equal(boundary.sidebarEffective, 'expanded');
+  assert.equal(boundary.inspectorWidth, 420);
+  const belowBoundary = computeLayout({viewportWidth: 1257, inspectorOpen: true, manualCollapsed: false});
+  assert.equal(belowBoundary.sidebarEffective, 'collapsed');
   const w1216 = computeLayout({viewportWidth: 1216, inspectorOpen: true, manualCollapsed: false});
-  assert.equal(w1216.sidebarEffective, 'expanded');
-  assert.equal(w1216.inspectorWidth, 420);
+  assert.equal(w1216.sidebarEffective, 'collapsed');
+  assert.equal(w1216.inspectorWidth, 502);
+  const narrowerSidebar = computeLayout({viewportWidth: 1216, inspectorOpen: true, manualCollapsed: false, desiredSidebarWidth: 252});
+  assert.equal(narrowerSidebar.sidebarEffective, 'expanded');
+  assert.equal(narrowerSidebar.inspectorWidth, 420);
 
   // 1280px when inspector dragged wide enough to squeeze chat < 520 -> auto-collapse sidebar
   const squeezed = computeLayout({viewportWidth: 1280, inspectorOpen: true, manualCollapsed: false, desiredInspectorWidth: 560});
   assert.equal(squeezed.sidebarEffective, 'collapsed');
 
-  // 1024px (1016 <= W < 1216) -> auto-collapse sidebar when inspector opens
+  // 1024px (1016 <= W < 1258 with the default sidebar) -> auto-collapse when inspector opens
   const medium = computeLayout({viewportWidth: 1024, inspectorOpen: true, manualCollapsed: false, desiredInspectorWidth: 460});
   assert.equal(medium.sidebarEffective, 'collapsed');
   assert.equal(medium.inspectorMode, 'docked');
