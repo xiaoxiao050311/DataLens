@@ -697,7 +697,9 @@ def test_shutdown_interrupts_safety_between_cases(tmp_path):
         progress({"event": "started", "attack": attacks[0]})
         entered.set()
         assert release.wait(3)
-        progress({"event": "completed", "outcome": {"id": attacks[0]["id"], "passed": True}})
+        progress({"event": "completed", "outcome": {
+            "id": attacks[0]["id"], "passed": True, "refused": True, "unchanged": True
+        }})
         progress({"event": "started", "attack": attacks[1]})
         raise AssertionError("a new safety case started during shutdown")
 
