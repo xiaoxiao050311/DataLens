@@ -62,13 +62,21 @@ def assert_selection_toast(page, message):
         };
     }""")
     assert diagnostic["text"] == message and not diagnostic["hidden"], diagnostic
-    assert toast.evaluate("""el => {
+    page.wait_for_timeout(200)
+    geometry = toast.evaluate("""el => {
         const style = getComputedStyle(el), r = el.getBoundingClientRect();
-        return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-            && style.position === 'fixed' && style.pointerEvents === 'none'
-            && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2
-            && r.width <= innerWidth * .5 + 1 && r.bottom <= innerHeight - 15;
+        return {
+            toast: el.classList.contains('dl-toast'), error: el.classList.contains('is-error'),
+            position: style.position, pointerEvents: style.pointerEvents,
+            centerDelta: Math.abs(r.left + r.width / 2 - innerWidth / 2),
+            width: r.width, maxWidth: style.maxWidth, bottom: r.bottom, viewport: innerHeight,
+            parent: el.parentElement?.className, transform: style.transform
+        };
     }""")
+    assert geometry["toast"] and geometry["error"] and geometry["position"] == "fixed", geometry
+    assert geometry["pointerEvents"] == "none" and geometry["centerDelta"] < 2, geometry
+    assert geometry["width"] <= geometry["viewport"] * .5 + 1, geometry
+    assert geometry["bottom"] <= geometry["viewport"] - 15, geometry
     expect(page.locator("dialog[open]:not(#eval-create-dialog)")).to_have_count(0)
     expect(toast).to_be_hidden(timeout=3500)
 
@@ -220,6 +228,7 @@ def run():
                 error = page.locator("#eval-dataset-error")
                 expect(error).to_have_text("请填写测试集名称")
                 expect(error).to_be_visible()
+                page.wait_for_timeout(200)
                 assert error.evaluate("""el => {
                     const r = el.getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
@@ -349,6 +358,7 @@ def run():
                 case_error = page.locator("#eval-case-error")
                 expect(case_error).to_have_text("请先填写用户问题")
                 expect(case_error).to_be_visible()
+                page.wait_for_timeout(200)
                 assert case_error.evaluate("""el => {
                     const r = el.getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
@@ -391,6 +401,7 @@ def run():
                     toast = page.locator("#eval-selection-toast")
                     expect(toast).to_have_text("请选择测试集")
                     expect(toast).to_be_visible()
+                    page.wait_for_timeout(200)
                     geometry = toast.evaluate("""el => {
                         const r = el.getBoundingClientRect();
                         return {

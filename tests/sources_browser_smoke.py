@@ -688,6 +688,7 @@ def run():
                 export_error = page.locator('#source-export-error')
                 expect(export_error).to_contain_text('请先保存字段语义修改')
                 expect(export_error).to_be_visible()
+                page.wait_for_timeout(200)
                 assert export_error.evaluate("""el => {
                     const r=el.getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
@@ -712,6 +713,7 @@ def run():
                 import_error = page.locator('#source-import-error')
                 expect(import_error).to_contain_text('恢复失败')
                 expect(import_error).to_be_visible()
+                page.wait_for_timeout(200)
                 assert import_error.evaluate("""el => {
                     const r=el.getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')

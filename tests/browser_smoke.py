@@ -685,6 +685,7 @@ def run():
                 expect(batch_error).to_have_text('每个供应商最多保存 500 个模型')
                 expect(batch_error).to_be_visible()
                 expect(page.locator('#apply-batch')).to_be_disabled()
+                page.wait_for_timeout(200)
                 assert batch_error.evaluate("""el => {
                     const r=el.getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
