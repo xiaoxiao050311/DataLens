@@ -366,7 +366,7 @@ function setWorking(value, action = null) {
   byId('cancel-discovery').disabled = state.working;
   byId('discovery-search').disabled = state.working;
   byId('discovery-selected-only').disabled = state.working;
-  byId('discovery-list').querySelectorAll('input').forEach((b) => { b.disabled = state.working || b.dataset.missing === 'true'; });
+  byId('discovery-list').querySelectorAll('.discovery-option').forEach(row => { row.disabled = state.working || row.dataset.missing === 'true'; });
   updateFields();
 }
 
@@ -485,7 +485,7 @@ function renderProbeResult(container, id) {
 
 function refreshProbeRow(id) {
   for (const row of byId('discovery-list').querySelectorAll('.discovery-option')) {
-    if (row.querySelector('input').value === id) renderProbeResult(row.querySelector('.discovery-test-result'), id);
+    if (row.dataset.modelId === id) renderProbeResult(row.querySelector('.discovery-test-result'), id);
   }
 }
 
@@ -525,23 +525,26 @@ function renderDiscovery() {
     if (!group.ids.length) rows.append(el('p','table-empty-state',total ? '没有匹配的模型' : '暂无模型'));
     for (const id of group.ids) {
       const missing = group.kind === 'missing';
-      const label = el(missing ? 'div' : 'label', 'discovery-option');
-      const check = el('input');
-      check.type = 'checkbox';
-      check.checked = state.selectedDiscovered.has(id);
-      check.disabled = state.working || missing;
-      check.dataset.missing = String(missing);
-      check.value = id;
-      check.setAttribute('aria-label', '选择模型 ' + id);
-      if (!missing) check.addEventListener('change', () => {
-        if (check.checked) state.selectedDiscovered.add(id);
-        else state.selectedDiscovered.delete(id);
-        if (byId('discovery-selected-only').checked) renderDiscovery(); else updateDiscoveryButtons();
+      const row = el('button', 'discovery-option');
+      row.type = 'button';
+      row.dataset.modelId = id;
+      row.dataset.missing = String(missing);
+      row.disabled = state.working || missing;
+      row.setAttribute('aria-pressed', String(state.selectedDiscovered.has(id)));
+      row.setAttribute('aria-label', '选择模型 ' + id);
+      if (!missing) row.addEventListener('click', () => {
+        if (state.working) return;
+        if (state.selectedDiscovered.has(id)) state.selectedDiscovered.delete(id);
+        else state.selectedDiscovered.add(id);
+        if (byId('discovery-selected-only').checked && !state.selectedDiscovered.has(id)) {
+          renderDiscovery();
+          byId('discovery-selected-only').focus();
+        } else syncDiscoverySelection();
       });
       const result = el('span', 'discovery-test-result');
       if (!missing) renderProbeResult(result,id);
-      label.append(check, el('span', 'discovery-model-name', id), result);
-      rows.append(label);
+      row.append(el('span', 'discovery-model-name', id), result);
+      rows.append(row);
     }
     section.append(rows);
     list.append(section);
@@ -734,8 +737,8 @@ byId('discovery-search').addEventListener('input', renderDiscovery);
 byId('discovery-selected-only').addEventListener('change', renderDiscovery);
 
 function syncDiscoverySelection() {
-  for (const check of byId('discovery-list').querySelectorAll('input[type="checkbox"]')) {
-    check.checked = state.selectedDiscovered.has(check.value);
+  for (const row of byId('discovery-list').querySelectorAll('.discovery-option')) {
+    row.setAttribute('aria-pressed', String(state.selectedDiscovered.has(row.dataset.modelId)));
   }
   updateDiscoveryButtons();
 }

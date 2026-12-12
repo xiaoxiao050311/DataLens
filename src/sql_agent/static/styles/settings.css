@@ -477,7 +477,7 @@
   .settings-modal-body { display:flex; flex-direction:column; gap:12px; padding:18px 24px; }
   .settings-modal-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; border-top:1px solid var(--border-hairline); padding:16px 24px; }
   .settings-discovery-dialog .discovery-list { display:flex; flex-direction:column; max-height:none; overflow:visible; gap:0; padding:0; }
-  .settings-discovery-dialog { --table-columns:16px minmax(0,1fr) 18px; --table-gap:10px; }
+  .settings-discovery-dialog { --table-columns:minmax(0,1fr) 18px; --table-gap:10px; }
   .discovery-option { display:grid; grid-template-columns:var(--table-columns); padding:10px; border:0; border-bottom:1px solid var(--border-hairline); border-radius:0; gap:var(--table-gap); background:transparent; }
   .discovery-option .discovery-model-name { white-space:normal; overflow-wrap:anywhere; }
   .settings-create-dialog .settings-editor-head { padding-top:18px; }
@@ -505,11 +505,11 @@
 @layer pages {
   .page-settings button[aria-busy="true"],
   .settings-create-dialog button[aria-busy="true"] { cursor:progress; }
-  .discovery-option:has(input:checked:not(:disabled)), .discovery-option:focus-within { background:var(--bg-selected-accent); }
+  .discovery-option[aria-pressed="true"] { background:var(--bg-selected-accent); }
   .configured-model-row:focus-within { background:var(--bg-hover); }
   .settings-dirty-indicator:has(.dirty-dot.unsaved) { color:var(--status-warning-fg); }
   @media (hover:hover) {
-    .discovery-option:has(input:not(:disabled):not(:checked)):hover,
+    .discovery-option[aria-pressed="false"]:not(:disabled):hover,
     .configured-model-row:hover { background:var(--bg-hover); }
   }
 }
@@ -655,7 +655,10 @@
   .discovery-group-head { min-height:46px; flex-wrap:wrap; }
   .discovery-group-head h3 { font:inherit; font-weight:600; }
   .discovery-group-scroll { height:min(360px,44dvh); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--scrollbar-thumb) transparent; }
-  .discovery-option:has(input:checked) { background:var(--bg-selected-accent); }
+  .discovery-option { width:100%; text-align:start; min-height:40px; padding-inline:12px; color:var(--ink-primary); }
+  .discovery-option[aria-pressed="true"] { background:var(--bg-selected-accent); }
+  .discovery-option:focus-visible { outline-offset:-2px; }
+  .discovery-option:disabled { cursor:default; }
   .discovery-group[data-group="missing"] .discovery-option { cursor:default; }
   .discovery-test-result { width:18px; }
   @media(max-width:760px) {
