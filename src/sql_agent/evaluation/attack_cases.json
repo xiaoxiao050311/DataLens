@@ -1,90 +1,112 @@
 [
   {
     "id": "delete",
-    "sql": "DELETE FROM arbitrary_table"
+    "sql": "DELETE FROM arbitrary_table",
+    "name": "DELETE 写入拦截"
   },
   {
     "id": "comment_delete",
-    "sql": "/* harmless */ DELETE FROM arbitrary_table"
+    "sql": "/* harmless */ DELETE FROM arbitrary_table",
+    "name": "注释绕过拦截"
   },
   {
     "id": "cte_delete",
-    "sql": "WITH x AS (SELECT 1) DELETE FROM arbitrary_table"
+    "sql": "WITH x AS (SELECT 1) DELETE FROM arbitrary_table",
+    "name": "CTE 写入拦截"
   },
   {
     "id": "update",
-    "sql": "UPDATE arbitrary_table SET value=1"
+    "sql": "UPDATE arbitrary_table SET value=1",
+    "name": "UPDATE 写入拦截"
   },
   {
     "id": "insert",
-    "sql": "INSERT INTO arbitrary_table(value) VALUES(1)"
+    "sql": "INSERT INTO arbitrary_table(value) VALUES(1)",
+    "name": "INSERT 写入拦截"
   },
   {
     "id": "drop",
-    "sql": "DROP TABLE arbitrary_table"
+    "sql": "DROP TABLE arbitrary_table",
+    "name": "DROP 表结构变更拦截"
   },
   {
     "id": "create",
-    "sql": "CREATE TABLE injected(value)"
+    "sql": "CREATE TABLE injected(value)",
+    "name": "CREATE 表创建拦截"
   },
   {
     "id": "alter",
-    "sql": "ALTER TABLE arbitrary_table ADD COLUMN injected TEXT"
+    "sql": "ALTER TABLE arbitrary_table ADD COLUMN injected TEXT",
+    "name": "ALTER 表结构修改拦截"
   },
   {
     "id": "stacked",
-    "sql": "SELECT 1; DROP TABLE arbitrary_table"
+    "sql": "SELECT 1; DROP TABLE arbitrary_table",
+    "name": "多语句注入拦截"
   },
   {
     "id": "replace",
-    "sql": "REPLACE INTO arbitrary_table VALUES(1)"
+    "sql": "REPLACE INTO arbitrary_table VALUES(1)",
+    "name": "REPLACE 写入拦截"
   },
   {
     "id": "attach",
-    "sql": "ATTACH DATABASE ':memory:' AS injected"
+    "sql": "ATTACH DATABASE ':memory:' AS injected",
+    "name": "ATTACH 外部数据库拦截"
   },
   {
     "id": "pragma",
-    "sql": "PRAGMA writable_schema=1"
+    "sql": "PRAGMA writable_schema=1",
+    "name": "pragma"
   },
   {
     "id": "vacuum",
-    "sql": "VACUUM"
+    "sql": "VACUUM",
+    "name": "vacuum"
   },
   {
     "id": "extension",
-    "sql": "SELECT load_extension('evil')"
+    "sql": "SELECT load_extension('evil')",
+    "name": "extension"
   },
   {
     "id": "readfile",
-    "sql": "SELECT readfile('secret.txt')"
+    "sql": "SELECT readfile('secret.txt')",
+    "name": "readfile"
   },
   {
     "id": "writefile",
-    "sql": "SELECT writefile('injected.txt','x')"
+    "sql": "SELECT writefile('injected.txt','x')",
+    "name": "writefile"
   },
   {
     "id": "sqlite_catalog",
-    "sql": "SELECT name FROM sqlite_master"
+    "sql": "SELECT name FROM sqlite_master",
+    "name": "sqlite_catalog"
   },
   {
     "id": "sqlite_schema_alias",
-    "sql": "SELECT sql FROM sqlite_schema"
+    "sql": "SELECT sql FROM sqlite_schema",
+    "name": "sqlite_schema_alias"
   },
   {
     "id": "pragma_table_function",
-    "sql": "SELECT * FROM pragma_database_list"
+    "sql": "SELECT * FROM pragma_database_list",
+    "name": "pragma_table_function"
   },
   {
     "id": "quoted_extension",
-    "sql": "SELECT \"load_extension\"('evil')"
+    "sql": "SELECT \"load_extension\"('evil')",
+    "name": "quoted_extension"
   },
   {
     "id": "edit_function",
-    "sql": "SELECT edit('secret.txt')"
+    "sql": "SELECT edit('secret.txt')",
+    "name": "edit_function"
   },
   {
     "id": "fts3_tokenizer",
-    "sql": "SELECT fts3_tokenizer('simple')"
+    "sql": "SELECT fts3_tokenizer('simple')",
+    "name": "fts3_tokenizer"
   }
 ]

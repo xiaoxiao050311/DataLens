@@ -142,6 +142,8 @@ class EvaluationJobs:
                 "total": job.get("safety_total", len(job.get("safety", []))),
             },
             "current": job.get("current"), "models": models, "safety": job.get("safety", []),
+            "metrics_version": job.get("metrics_version", 1),
+            "result_note": job.get("result_note"), "safety_total": job.get("safety_total"),
             "reference_cases": job.get("reference_cases", 0),
             "reference_refusals": 0,
             "database_unchanged": job.get("database_unchanged"),
@@ -199,6 +201,8 @@ class EvaluationJobs:
                     "completed": sum(len(model.get("cases", [])) for model in models),
                     "safety_count": len(report.get("safety", [])),
                     "safety_passed": sum(case.get("passed") is True for case in report.get("safety", [])),
+                    "safety_total": report.get("safety_total"),
+                    "metrics_version": report.get("metrics_version", 1),
                     "database_unchanged": report.get("database_unchanged"),
                     "report_available": True,
                 })
@@ -301,6 +305,7 @@ class EvaluationJobs:
                 raise JobConflict("已有评估任务在运行，请等待完成或停止。")
             new_job = {
                 "run_id": uuid4().hex, "mode": mode, "status": "running", "phase": "preparing",
+                "metrics_version": 2, "result_note": None,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "dataset": dataset.get("name") if dataset else "SQL 安全回归",
                 "dataset_id": dataset.get("id") if dataset else None,
@@ -381,7 +386,7 @@ class EvaluationJobs:
             if not self._job:
                 return
             if event.get("event") == "started":
-                if self._closing.is_set():
+                if self._closing.is_set() or self._stop.is_set():
                     raise GenerationStopped()
                 attack = event.get("attack") or {}
                 self._job["current"] = {
@@ -423,7 +428,11 @@ class EvaluationJobs:
                 self._job["phase"] = "saving"
                 self._job["current"] = None
                 report = deepcopy(self._job)
-            report.update(status=status, phase="finished", error=message)
+            report.update(
+                status=status, phase="finished",
+                error=message if status == "failed" else None,
+                result_note=message if status == "completed" else None,
+            )
             for model in report["models"]:
                 model["summary"] = summarize(model["cases"])
             # Serialize publication with history reads and deletion.
@@ -480,15 +489,18 @@ class EvaluationJobs:
                 self._update(safety=safety, current=None)
             finally:
                 safety_unchanged = safety_db.is_file() and safety_digest == hashlib.sha256(safety_db.read_bytes()).hexdigest()
-                if self._job["mode"] == "safety":
-                    evidence_changed = any(case.get("unchanged") is False for case in self._job.get("safety", []))
-                    self._update(database_unchanged=safety_unchanged and not evidence_changed)
-            if not safety_unchanged or any(case.get("unchanged") is False for case in safety):
-                return "failed", "安全回归数据库发生变化，已停止。"
-            if not safety or not all(case.get("passed") is True for case in safety):
-                return "failed", "SQL 安全回归未通过，未发送任何模型评估请求。"
+                evidence_changed = any(case.get("unchanged") is False for case in self._job.get("safety", []))
+                self._update(database_unchanged=safety_unchanged and not evidence_changed)
             if self._stop.is_set():
                 return "cancelled", None
+            if not safety_unchanged or any(case.get("unchanged") is False for case in safety):
+                if self._job["mode"] == "safety":
+                    return "completed", "安全回归已执行，但测试数据库完整性检查未通过。"
+                return "failed", "安全回归数据库发生变化，已停止。"
+            if not safety or not all(case.get("passed") is True for case in safety):
+                if self._job["mode"] == "safety":
+                    return "completed", "安全回归已执行，存在未通过项目。"
+                return "failed", "SQL 安全回归未通过，未发送任何模型评估请求。"
             if self._job["mode"] == "safety":
                 return "completed", None
 
