@@ -1533,6 +1533,7 @@
 }
 
 /* Bottom action toast for confirmations that require a user choice. */
+.eval-action-toast[hidden] { display: none !important; }
 .eval-action-toast {
   z-index: 80;
   width: max-content;
