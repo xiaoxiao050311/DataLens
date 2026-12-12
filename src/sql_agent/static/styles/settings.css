@@ -646,3 +646,51 @@
     .discovery-toolbar > .search-field { flex-basis:100%; }
   }
 }
+
+/* A bounded desktop editor: only the model collection scrolls on the right.
+   Short/narrow viewports retain an accessible form-scroll fallback. */
+@layer pages {
+  @media(min-width:1000px) and (min-height:700px) {
+    .page-settings .settings-main:not(.settings-modal .settings-main) .page-scroll { overflow:hidden; display:flex; }
+    .page-settings .settings-main:not(.settings-modal .settings-main) .page-inner { height:100%; min-height:0; }
+    .page-settings .settings-main:not(.settings-modal .settings-main) .page-header { flex:none; }
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-panel { flex:1; min-height:0; }
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-master-detail { height:100%; min-height:0; align-items:stretch; }
+    .settings-master-detail > .provider-rail { min-height:0; }
+    .settings-master-detail > .provider-rail .provider-list { flex:1; min-height:0; max-height:none; overflow-y:auto; }
+    .settings-master-detail > .settings-editor-pane { min-height:0; }
+    .settings-modal .settings-master-detail > .settings-editor-pane .settings-editor-scroll,
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-master-detail > .settings-editor-pane .settings-editor-scroll {
+      flex:1 1 0; min-height:0; max-height:none; overflow:hidden;
+    }
+    .settings-modal .settings-master-detail > .settings-editor-pane .settings-form,
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-master-detail > .settings-editor-pane .settings-editor-scroll > .settings-form {
+      flex:1 1 0; min-height:0;
+    }
+    .settings-master-detail .settings-editor-head,
+    .settings-master-detail .settings-section:not(.settings-model-section),
+    .settings-master-detail .settings-model-section > .settings-section-head,
+    .settings-master-detail .settings-action-bar,
+    .settings-master-detail .settings-privacy-note,
+    .settings-master-detail #model-settings-feedback { flex:none; }
+    .settings-master-detail .settings-model-section { flex:1 1 0; min-height:0; padding-bottom:12px; }
+    .settings-master-detail .configured-model-list { flex:1 1 0; min-height:0; max-height:none; }
+    .settings-master-detail .configured-model-empty { flex:none; }
+  }
+  @media(min-width:1000px) and (min-height:700px) and (max-height:800px) {
+    .settings-master-detail .settings-editor-head { min-height:48px; padding-block:8px; }
+    .settings-master-detail .settings-section { padding-block:10px; gap:8px; }
+    .settings-master-detail .provider-grid { gap:8px 12px; }
+    .settings-master-detail .settings-action-bar { padding-block:8px; }
+    .settings-modal .settings-privacy-note { padding-bottom:8px; }
+  }
+  @media(min-width:1000px) and (min-height:700px) {
+    /* If a single-column form is unavoidable, do not clip form controls. */
+    @container (max-width:600px) {
+      .settings-master-detail .settings-editor-scroll { overflow-y:auto!important; }
+      .settings-master-detail .settings-editor-scroll > .settings-form { flex:none!important; }
+      .settings-master-detail .settings-model-section { flex:none; }
+      .settings-master-detail .configured-model-list { flex:none; max-height:min(340px,45dvh); }
+    }
+  }
+}

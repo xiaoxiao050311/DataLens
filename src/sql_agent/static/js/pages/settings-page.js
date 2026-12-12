@@ -190,7 +190,7 @@ const modelFamilies = [
   ['月之暗面', /^(?:kimi|moonshot)(?:[-_. ]|$)/i],
   ['智谱', /^(?:glm|chatglm)(?:[-_. ]|$)/i],
   ['阿里通义', /^(?:qwen\d*|qwq|qvq)(?:[-_. ]|$)/i],
-  ['Meta', /^llama(?:[-_. ]|\d|$)/i],
+  ['Meta', /^(?:llama|muse)(?:[-_. ]|\d|$)/i],
   ['Mistral AI', /^(?:mistral|mixtral|codestral|ministral)(?:[-_. ]|$)/i],
   ['NVIDIA', /^nemotron(?:[-_. ]|$)/i],
   ['小米', /^mimo(?:[-_. ]|$)/i],

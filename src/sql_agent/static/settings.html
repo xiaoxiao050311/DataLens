@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.20">
+  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.21">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -46,7 +46,7 @@
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.30"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.31"></script>
 </head>
 <body class="page-settings">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -192,7 +192,7 @@
                     </div>
                   </section>
 
-                  <section class="settings-section" aria-labelledby="models-section-title">
+                  <section class="settings-section settings-model-section" aria-labelledby="models-section-title">
                     <div class="settings-section-head">
                       <div>
                         <div class="section-title-line">
@@ -213,7 +213,7 @@
                       </div>
                     </div>
 
-                    <div id="configured-model-list" class="configured-model-list" aria-label="已添加模型"></div>
+                    <div id="configured-model-list" class="configured-model-list" role="region" tabindex="0" aria-label="已添加模型"></div>
                     <p id="configured-model-empty" class="configured-model-empty">暂无模型</p>
 
 
