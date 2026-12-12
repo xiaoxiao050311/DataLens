@@ -83,6 +83,10 @@ def run():
 
         async def agent(question, **kwargs):
             sql = "SELECT SUM(amount) FROM metrics"
+            if question.startswith("模拟 SQL 执行失败"):
+                return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="查询未成功")]}],
+                        "executed_sql": [sql],
+                        "query_results": [{"status": "error", "sql": sql, "error": "模拟 SQL 执行失败"}]}
             result = reference_result(kwargs["db_path"], sql)
             return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="30")]}],
                     "executed_sql": [sql], "query_results": [dict(result, sql=sql)]}
@@ -237,6 +241,13 @@ def run():
                 page.locator("#eval-case-save-unscored").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("探索题")
                 expect(page.locator("#eval-dataset-meta")).to_contain_text("已确认 1 · 探索 1")
+                page.locator("#eval-case-add").click()
+                page.locator("#eval-case-question").fill("模拟 SQL 执行失败")
+                page.locator("#eval-case-sql").fill("SELECT SUM(amount) FROM metrics")
+                page.locator("#eval-case-preview").click()
+                expect(page.locator("#eval-case-preview-result")).to_contain_text("30")
+                page.locator("#eval-case-confirm").click()
+                expect(page.locator("#eval-case-list")).to_contain_text("模拟 SQL 执行失败")
                 for search_id in ("eval-history-search", "eval-dataset-search", "eval-model-search", "eval-filter-query"):
                     field = page.locator(".search-field").filter(has=page.locator("#" + search_id))
                     expect(field.locator(".search-icon use")).to_have_attribute("href", "/static/icons/sprite.svg?v=2.0.12#icon-search")
@@ -288,13 +299,17 @@ def run():
                 expect(page.locator("#eval-progress-text")).to_contain_text("项安全检查")
                 expect(page.locator("#eval-current")).not_to_contain_text("undefined")
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
-                expect(page.locator("#eval-sql")).to_have_text("100.0%")
+                expect(page.locator("#eval-sql")).to_have_text("50.0%")
                 page.locator("#eval-result-cases").click()
                 expect(page.locator("#eval-case-table")).to_be_visible()
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
                 expect(page.locator("#eval-case-table")).to_contain_text("成功")
                 expect(page.locator("#eval-case-table thead")).to_contain_text("SQL 结果准确")
-                expect(page.locator("#eval-execution-success")).to_have_text("100.0%")
+                expect(page.locator("#eval-execution-success")).to_have_text("66.7%")
+                page.locator("#eval-filter-status").select_option("execution_failed")
+                expect(page.locator("#eval-case-table tbody tr")).to_have_count(1)
+                expect(page.locator("#eval-case-table tbody tr").first).to_contain_text("模拟 SQL 执行失败")
+                page.locator("#eval-filter-status").select_option("all")
                 expect(page.locator("#eval-comparison-charts")).to_be_hidden()
                 detail_button = page.locator("#eval-case-table [data-detail-case]").first
                 detail_button.evaluate("el=>el.dataset.f44Identity='original'")

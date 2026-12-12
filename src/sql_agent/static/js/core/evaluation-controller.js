@@ -1306,7 +1306,7 @@ export function createEvaluationController(env = {}) {
       value: duration ? model.summary?.mean_duration_ms : model.summary?.[metricKey]?.rate,
     }));
     const valid = values.map((item) => item.value).filter((value) => Number.isFinite(value));
-    if (!valid.length) return false;
+    if (valid.length < 2) return false;
     const max = duration ? Math.max(1, ...valid) : 1;
     for (const item of values) {
       const row = make('div', null, 'metric-chart-row');
@@ -1329,9 +1329,10 @@ export function createEvaluationController(env = {}) {
     const body = $('eval-comparison').tBodies[0];
     body.replaceChildren();
     const ordered = sortedModels(models);
-    $('comparison-title').textContent = models.length > 1 ? '模型效果对比' : '模型评估指标';
+    const evaluatedModelCount = models.filter(model => (model.cases || []).length > 0).length;
+    $('comparison-title').textContent = evaluatedModelCount > 1 ? '模型效果对比' : '模型评估指标';
     const chartGrid = $('eval-comparison-charts');
-    chartGrid.hidden = models.length < 2;
+    chartGrid.hidden = evaluatedModelCount < 2;
     for (const model of ordered) {
       const row = make('tr');
       row.append(make('td', model.model, 'model-cell'));
@@ -1352,11 +1353,11 @@ export function createEvaluationController(env = {}) {
     ];
     let visibleCharts = 0;
     for (const [id, key, duration] of charts) {
-      const visible = models.length > 1 && renderMetricChart(id, ordered, key, duration);
+      const visible = evaluatedModelCount > 1 && renderMetricChart(id, ordered, key, duration);
       $(id).closest('.comparison-chart-card').hidden = !visible;
       if (visible) visibleCharts += 1;
     }
-    chartGrid.hidden = models.length < 2 || visibleCharts === 0;
+    chartGrid.hidden = evaluatedModelCount < 2 || visibleCharts === 0;
     updateSortHeaders();
   }
 
