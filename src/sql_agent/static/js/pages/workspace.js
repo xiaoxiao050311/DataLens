@@ -1361,17 +1361,19 @@ export class WorkspaceApp {
 
   async submitQuestion(event) {
     event.preventDefault();
-    if (this.busy || this.activeRun || this.modelCatalogStore.isBusy()) return;
-    if ([...this.runs.values()].filter(run=>run.status==='running').length >= 4) {
-      this.setQueryMessage('同时运行的分析过多，请等待已有分析结束。');
-      return;
-    }
-
     const input = this.byId('question');
     const question = input.value.trim();
     if (!question) {
       showFeedback(this.byId('notice'), '请先输入问题', 'error', {transient: true, floating: true});
       input.focus();
+      return;
+    }
+    if (this.busy || this.activeRun || this.modelCatalogStore.isBusy()) {
+      showFeedback(this.byId('notice'), '当前操作正在处理中，请稍候', 'warning', {transient: true, floating: true});
+      return;
+    }
+    if ([...this.runs.values()].filter(run=>run.status==='running').length >= 4) {
+      this.setQueryMessage('同时运行的分析过多，请等待已有分析结束。');
       return;
     }
 
