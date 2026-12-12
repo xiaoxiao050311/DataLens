@@ -526,7 +526,6 @@ function updateDiscoveryButtons() {
     : `已选 ${selected} / 共 ${state.discovered.length}`;
   byId('discovery-change-count').textContent = `新增 ${added} · 移除 ${removed}` + (selected > 500 ? ' · 最多 500 个模型' : selected === 0 && removed ? ' · 保存时至少需要一个模型' : '');
   const clearMissing = byId('discovery-clear-missing');
-  if (clearMissing) clearMissing.disabled = state.working;
   byId('test-discovered').disabled = Boolean(state.probeController?.signal.aborted);
   byId('test-discovered').textContent = state.probeController ? '停止测试' : '测试模型';
 }
