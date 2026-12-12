@@ -1381,7 +1381,7 @@ test('SidebarView supports read-only secondary mode and idempotent destroy()', a
   }
 });
 
-test('evaluation-controller unlocks AI suggest buttons when dialogGeneration changes mid-flight', async () => {
+test('evaluation-controller keeps AI suggest clickable while generation runs and ignores stale responses', async () => {
   const path = require('node:path');
   const {pathToFileURL} = require('node:url');
   const {createEvaluationController} = await import(
@@ -1393,9 +1393,6 @@ test('evaluation-controller unlocks AI suggest buttons when dialogGeneration cha
     node.id = id;
     node.tBodies = [new Element('tbody')];
     node.options = node.children;
-    node.querySelectorAll = () => [];
-    node.querySelector = () => null;
-    node.closest = () => null;
     return node;
   };
   const ensure = (id) => {
@@ -1463,56 +1460,65 @@ test('evaluation-controller unlocks AI suggest buttons when dialogGeneration cha
   });
   await ctrl.ready;
 
+  const suggest = ensure('eval-case-suggest');
   ensure('eval-case-dialog').open = true;
   ensure('eval-case-question').value = 'original question';
-  await ensure('eval-case-suggest').handlers.click();
-  assert.equal(ensure('eval-suggest-confirm-bar').hidden, false);
+  const firstFlight = suggest.handlers.click();
+  await flush();
+  assert.equal(suggestCalls, 1);
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), 'true');
 
-  const inFlight = ensure('eval-case-suggest-confirm').handlers.click();
-  assert.equal(ensure('eval-case-suggest').disabled, true);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, true);
-
-  // Edit question mid-flight -> bumps dialogGeneration and immediately unlocks buttons
+  // Editing the question invalidates the pending response but does not lock the action.
   ensure('eval-case-question').value = 'edited question';
   await ensure('eval-case-question').handlers.input();
-  assert.equal(ensure('eval-case-suggest').disabled, false);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, false);
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), 'true');
 
-  // Trigger second suggest while first is still in flight; then resolve first -> second stays locked
-  await ensure('eval-case-suggest').handlers.click();
-  const secondFlight = ensure('eval-case-suggest-confirm').handlers.click();
-  assert.equal(ensure('eval-case-suggest').disabled, true);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, true);
+  // A second click during generation stays clickable and reports the in-flight operation.
+  await suggest.handlers.click();
+  assert.equal(suggestCalls, 1);
+  assert.equal(suggest.disabled, false);
 
   resolveSuggest();
-  await inFlight;
+  await firstFlight;
   await flush();
   assert.equal(ensure('eval-case-sql').value, '');
-  assert.equal(ensure('eval-case-suggest').disabled, true);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, true);
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), null);
 
+  const secondFlight = suggest.handlers.click();
+  await flush();
+  assert.equal(suggestCalls, 2);
+  assert.equal(suggest.disabled, false);
   resolveSecondSuggest();
   await secondFlight;
   await flush();
   assert.equal(ensure('eval-case-sql').value, 'SELECT 2');
-  assert.equal(ensure('eval-case-suggest').disabled, false);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, false);
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), null);
 
-  // Stale preview failure settling BEFORE newer suggest succeeds must NOT discard newer AI SQL
+  // A stale preview failure must not overwrite a newer AI-generated SQL result.
   ensure('eval-case-sql').value = 'SELECT old_preview';
   const previewFlight = ensure('eval-case-preview').handlers.click();
+  await flush();
   assert.equal(previewCalls, 1);
   ensure('eval-case-question').value = 'third question';
   await ensure('eval-case-question').handlers.input();
-  await ensure('eval-case-suggest').handlers.click();
-  const thirdSuggestPromise = ensure('eval-case-suggest-confirm').handlers.click();
+  const thirdFlight = suggest.handlers.click();
+  await flush();
+  assert.equal(suggestCalls, 3);
   rejectPreview(new Error('stale preview timeout'));
   await previewFlight;
   await flush();
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), 'true');
   resolveThirdSuggest();
-  await thirdSuggestPromise;
+  await thirdFlight;
   await flush();
   assert.equal(ensure('eval-case-sql').value, 'SELECT 3');
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), null);
   assert.equal(ensure('eval-case-preview').disabled, false);
   ctrl.destroy();
 });
