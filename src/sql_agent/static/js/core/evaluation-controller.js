@@ -12,8 +12,8 @@ export function createEvaluationController(env = {}) {
 
   const $ = (id) => doc.getElementById(id);
   const selectionToast = $('eval-selection-toast');
-  const toastHost = doc.querySelector('.page-main');
-  if (selectionToast && toastHost) toastHost.append(selectionToast);
+  const toastHost = $('eval-main');
+  if (selectionToast && toastHost?.append) toastHost.append(selectionToast);
 
   const make = (tag, text, cls) => {
     const el = doc.createElement(tag);
@@ -224,7 +224,9 @@ export function createEvaluationController(env = {}) {
       const anchor = $('eval-safety-config');
       anchor.before($('eval-config-panel'));
       $('eval-history-drawer').before($('eval-notice'));
-      doc.querySelector('.page-main')?.append($('eval-selection-toast'));
+      const toastHost = $('eval-main');
+      const toast = $('eval-selection-toast');
+      if (toast && toastHost?.append) toastHost.append(toast);
       env.showFeedback?.($('eval-selection-toast'), '');
     }
     if (view === 'config' && previous !== 'config') {
@@ -972,7 +974,7 @@ export function createEvaluationController(env = {}) {
 
   function selectionNotice(message) {
     const toast = $('eval-selection-toast');
-    if (toast) {
+    if (toast?.dataset) {
       toast.dataset.debugNotice = message;
       toast.dataset.debugDestroyed = String(destroyed);
       toast.dataset.debugFeedback = typeof env.showFeedback;
@@ -2621,9 +2623,11 @@ export function createEvaluationController(env = {}) {
   $('eval-history-select-all')?.addEventListener('click', selectAllHistory);
   $('eval-history-delete-selected')?.addEventListener('click', () => {
     const button = $('eval-history-delete-selected');
-    button.dataset.debugClick = 'true';
-    button.dataset.debugDeleting = String(state.historyDeleting);
-    button.dataset.debugSelectionSize = String(state.historySelection.size);
+    if (button?.dataset) {
+      button.dataset.debugClick = 'true';
+      button.dataset.debugDeleting = String(state.historyDeleting);
+      button.dataset.debugSelectionSize = String(state.historySelection.size);
+    }
     return deleteHistory(undefined, button);
   });
   $('eval-cancel')?.addEventListener('click', cancel);
@@ -2687,7 +2691,8 @@ export function createEvaluationController(env = {}) {
     if (destroyed) return;
     destroyed = true;
     env.showFeedback?.($('eval-selection-toast'), '');
-    $('eval-selection-toast')?.remove();
+    const selectionToast = $('eval-selection-toast');
+    if (selectionToast?.remove) selectionToast.remove();
     dialogError('dataset', '');
     dialogError('case', '');
     state.generation++;
