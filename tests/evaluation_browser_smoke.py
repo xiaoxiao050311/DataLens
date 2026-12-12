@@ -327,6 +327,8 @@ def run():
                     };
                 }""")
                 assert selector_state["value"] == browser_ui_set_id, selector_state
+                expect(page.locator("#eval-dataset-meta")).not_to_contain_text("Metrics")
+                expect(page.locator("#eval-dataset-meta")).not_to_contain_text("道题")
                 expect(page.locator("#eval-create-dialog #eval-dataset-create")).to_have_count(0)
                 expect(page.locator("#eval-create-dialog #eval-dataset-delete")).to_have_count(0)
                 expect(page.locator("#eval-case-select-all")).to_be_enabled()
