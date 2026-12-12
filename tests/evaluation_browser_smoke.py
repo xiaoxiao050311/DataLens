@@ -83,6 +83,10 @@ def run():
 
         async def agent(question, **kwargs):
             sql = "SELECT SUM(amount) FROM metrics"
+            if question.startswith("模拟 SQL 执行失败"):
+                return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="查询未成功")]}],
+                        "executed_sql": [sql],
+                        "query_results": [{"status": "error", "sql": sql, "error": "模拟 SQL 执行失败"}]}
             result = reference_result(kwargs["db_path"], sql)
             return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="30")]}],
                     "executed_sql": [sql], "query_results": [dict(result, sql=sql)]}
@@ -237,6 +241,13 @@ def run():
                 page.locator("#eval-case-save-unscored").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("探索题")
                 expect(page.locator("#eval-dataset-meta")).to_contain_text("已确认 1 · 探索 1")
+                page.locator("#eval-case-add").click()
+                page.locator("#eval-case-question").fill("模拟 SQL 执行失败")
+                page.locator("#eval-case-sql").fill("SELECT SUM(amount) FROM metrics")
+                page.locator("#eval-case-preview").click()
+                expect(page.locator("#eval-case-preview-result")).to_contain_text("30")
+                page.locator("#eval-case-confirm").click()
+                expect(page.locator("#eval-case-list")).to_contain_text("模拟 SQL 执行失败")
                 for search_id in ("eval-history-search", "eval-dataset-search", "eval-model-search", "eval-filter-query"):
                     field = page.locator(".search-field").filter(has=page.locator("#" + search_id))
                     expect(field.locator(".search-icon use")).to_have_attribute("href", "/static/icons/sprite.svg?v=2.0.12#icon-search")
@@ -288,11 +299,18 @@ def run():
                 expect(page.locator("#eval-progress-text")).to_contain_text("项安全检查")
                 expect(page.locator("#eval-current")).not_to_contain_text("undefined")
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
-                expect(page.locator("#eval-sql")).to_have_text("100.0%")
+                expect(page.locator("#eval-sql")).to_have_text("50.0%")
                 page.locator("#eval-result-cases").click()
                 expect(page.locator("#eval-case-table")).to_be_visible()
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
-                expect(page.locator("#eval-case-table")).to_contain_text("已执行")
+                expect(page.locator("#eval-case-table")).to_contain_text("成功")
+                expect(page.locator("#eval-case-table thead")).to_contain_text("SQL 结果准确")
+                expect(page.locator("#eval-execution-success")).to_have_text("66.7%")
+                page.locator("#eval-filter-status").select_option("execution_failed")
+                expect(page.locator("#eval-case-table tbody tr")).to_have_count(1)
+                expect(page.locator("#eval-case-table tbody tr").first).to_contain_text("模拟 SQL 执行失败")
+                page.locator("#eval-filter-status").select_option("all")
+                expect(page.locator("#eval-comparison-charts")).to_be_hidden()
                 detail_button = page.locator("#eval-case-table [data-detail-case]").first
                 detail_button.evaluate("el=>el.dataset.f44Identity='original'")
                 page.locator("#eval-filter-query").dispatch_event("input")
@@ -311,6 +329,7 @@ def run():
                 screenshot(page, "F5_EVAL_RESULTS_DESKTOP")
                 page.locator("#eval-history-toggle").click()
                 expect(page.locator("#eval-history-list")).to_contain_text("Browser UI set")
+                expect(page.locator("#eval-model-list")).not_to_contain_text("聊天使用中")
                 assert page.locator("#eval-history-list .eval-history-row").first.evaluate("row => row.children[3].textContent.includes('/')")
                 assert page.locator("#eval-history-list .eval-history-row").first.evaluate("""row => {
                     const header = document.getElementById("eval-history-columns");
@@ -365,6 +384,8 @@ def run():
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
                 attack_count = len(load_attacks())
                 expect(page.locator("#eval-safety-results")).to_contain_text(f"{attack_count} / {attack_count}")
+                expect(page.locator("#eval-safety-metric")).to_have_text("0")
+                expect(page.locator("#eval-safety-note")).to_have_text("项")
                 expect(page.locator("#eval-safety-rate")).to_have_text("100.0%")
                 expect(page.locator("#eval-safety-integrity")).to_have_text("未发生修改")
                 expect(page.locator("#eval-attack-navigation button")).to_have_count(attack_count)
@@ -379,13 +400,7 @@ def run():
                 page.locator("#eval-result-timeline").click()
                 page.locator("#eval-timeline-panel").scroll_into_view_if_needed()
                 expect(page.locator("#eval-timeline")).to_have_class("eval-timeline safety-timeline")
-                assert page.locator("#eval-timeline .timeline-main").evaluate_all(
-                    """nodes => nodes.every(node => {
-                        const label = node.querySelector('strong').getBoundingClientRect();
-                        const detail = node.querySelector('span').getBoundingClientRect();
-                        return label.bottom <= detail.top + 1 && label.right <= node.getBoundingClientRect().right + 1;
-                    })"""
-                )
+                expect(page.locator("#eval-timeline .timeline-main span")).to_have_count(0)
                 screenshot(page, "F5_EVAL_SAFETY_MOBILE")
                 page.locator("#eval-history-toggle").click()
                 expect(page.locator("#eval-history-search")).to_be_hidden()
@@ -418,8 +433,10 @@ def run():
                 assert safety_row.locator(".eval-safety-count").evaluate("el => el.tagName === 'SPAN' && !el.hasAttribute('title')")
                 expect(safety_row.locator(".eval-history-item")).to_have_count(0)
                 expect(safety_row).to_contain_text("未发生修改")
-                expect(safety_row.locator(".eval-history-cell")).to_have_count(2)
-                expect(page.locator("#eval-history-columns span")).to_have_count(7)
+                expect(safety_row.locator(".eval-history-cell")).to_have_count(3)
+                expect(safety_row.locator(".eval-safety-progress")).to_have_text(f"{attack_count} / {attack_count}")
+                assert safety_row.locator(".eval-safety-progress").get_attribute("data-label") == "执行进度"
+                expect(page.locator("#eval-history-columns span")).to_have_count(8)
                 expect(safety_row).to_have_count(1)
                 expect(safety_row.locator(".eval-history-meta")).to_have_count(0)
                 assert safety_row.locator(".status-pill").evaluate("""el => {

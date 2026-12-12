@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, feature/datalens-spa-navigation]
   pull_request:
-    branches: [main, feature/datalens-spa-navigation]
+    branches: [main, feature/datalens-spa-navigation, feature/sidebar-interaction]
 
 permissions:
   contents: read

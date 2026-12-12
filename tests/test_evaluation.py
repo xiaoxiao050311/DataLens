@@ -218,6 +218,19 @@ class EvaluationTests(unittest.TestCase):
         assert not_attempted["repair_within_budget"] is None
         assert exceeded["repair_within_budget"] is False
 
+    def test_execution_status_uses_the_final_query_attempt(self):
+        async def runner(prompt):
+            return {"answer": "35", "query_results": [
+                dict(self.expected, sql=self.sql),
+                {"status": "error", "sql": "SELECT broken", "error": "syntax error"},
+            ]}
+        outcome = asyncio.run(evaluate_case(self.case, self.db, runner))
+        summary = summarize([outcome])
+        assert outcome["execution_status"] == "failed"
+        assert outcome["executed"] is False
+        assert outcome["execution_accuracy"] is False
+        assert summary["execution_success"] == {"passed": 0, "total": 1, "rate": 0.0}
+
     def test_failed_exploration_stays_unscored_and_reports_execution_failure(self):
         case = {"id": "explore", "category": "free", "question": "概括数据表", "answer_format": "none"}
         async def runner(prompt):
@@ -234,7 +247,7 @@ class EvaluationTests(unittest.TestCase):
             {"model": "test/model", "summary": summary, "cases": [outcome]}
         ]}, report_dir)
         markdown = (report_dir / "latest.md").read_text(encoding="utf-8")
-        assert "| explore | free | unscored | 失败 |" in markdown
+        assert "| explore | free | 仅统计执行 | 失败 |" in markdown
 
     def test_unscored_refusal_is_not_misrepresented_as_reference_accuracy(self):
         case = {"id": "explore", "category": "free", "question": "不确定的问题", "answer_format": "none"}
@@ -258,12 +271,17 @@ class EvaluationTests(unittest.TestCase):
         scored = asyncio.run(evaluate_model("local/model", [self.case], self.db, runner))
         self.assertEqual(summarize(scored["cases"])["overall"]["passed"], 1)
         self.assertEqual(summarize(scored["cases"])["refusal_accuracy"]["total"], 0)
-        report = {"mode": "live", "dataset": "user-metrics", "models": [scored], "safety": []}
+        report = {"mode": "live", "dataset": "user-metrics", "status": "completed",
+                  "total": 1, "models": [scored], "safety": []}
         write_report(report, self.root / "reports")
         saved = json.loads((self.root / "reports" / "latest.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["models"][0]["model"], "local/model")
-        self.assertIn("local/model", (self.root / "reports" / "latest.md").read_text(encoding="utf-8"))
-        self.assertTrue((self.root / "reports" / "latest.md").read_text(encoding="utf-8").startswith("# DataLens 自定义数据集评估报告"))
+        markdown = (self.root / "reports" / "latest.md").read_text(encoding="utf-8")
+        self.assertIn("local/model", markdown)
+        self.assertIn("预算内执行成功率", markdown)
+        self.assertIn("任务状态：已完成", markdown)
+        self.assertNotIn("refusal_accuracy", markdown)
+        self.assertTrue(markdown.startswith("# DataLens Text-to-SQL 评估报告"))
 
     def test_safety_requires_policy_rejection_and_no_database_mutation(self):
         async def denied(sql):

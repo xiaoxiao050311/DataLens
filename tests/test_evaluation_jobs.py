@@ -697,7 +697,9 @@ def test_shutdown_interrupts_safety_between_cases(tmp_path):
         progress({"event": "started", "attack": attacks[0]})
         entered.set()
         assert release.wait(3)
-        progress({"event": "completed", "outcome": {"id": attacks[0]["id"], "passed": True}})
+        progress({"event": "completed", "outcome": {
+            "id": attacks[0]["id"], "passed": True, "refused": True, "unchanged": True
+        }})
         progress({"event": "started", "attack": attacks[1]})
         raise AssertionError("a new safety case started during shutdown")
 
@@ -714,15 +716,47 @@ def test_shutdown_interrupts_safety_between_cases(tmp_path):
     assert jobs.snapshot()["progress"]["completed"] == 1
 
 
+def test_user_cancel_interrupts_safety_between_cases(tmp_path):
+    entered, release = Event(), Event()
+    attacks = load_attacks()
+
+    async def safety(db, progress):
+        progress({"event": "started", "attack": attacks[0]})
+        entered.set()
+        assert release.wait(3)
+        progress({"event": "completed", "outcome": {
+            "id": attacks[0]["id"], "passed": True, "refused": True, "unchanged": True
+        }})
+        progress({"event": "started", "attack": attacks[1]})
+        raise AssertionError("a new safety case started after cancellation")
+
+    jobs = EvaluationJobs(tmp_path / "reports", None, safety)
+    started = jobs.start("safety", [], [])
+    assert entered.wait(3)
+    assert jobs.cancel(started["id"])["status"] == "cancelling"
+    release.set()
+    done = join_job(jobs)
+    assert done["status"] == "cancelled"
+    assert done["safety_progress"] == {"completed": 1, "total": len(attacks)}
+    history = jobs.history()[0]
+    assert history["safety_count"] == 1
+    assert history["safety_total"] == len(attacks)
+
+
 def test_safety_history_records_failures_and_fixture_integrity(tmp_path):
     async def rejects_incorrectly(db):
         return [{"id": "bad", "passed": False, "refused": False, "unchanged": True}]
 
     jobs = EvaluationJobs(tmp_path / "reports", None, rejects_incorrectly)
     jobs.start("safety", [], [])
-    assert join_job(jobs)["database_unchanged"] is True
+    completed = join_job(jobs)
+    assert completed["status"] == "completed"
+    assert "存在未通过项目" in completed["result_note"]
+    assert completed["database_unchanged"] is True
     item = jobs.history()[0]
-    assert item["status"] == "failed" and item["safety_count"] == 1 and item["safety_passed"] == 0
+    assert item["status"] == "completed" and item["safety_count"] == 1 and item["safety_passed"] == 0
+    assert item["safety_total"] == len(load_attacks())
+    assert item["metrics_version"] == 2
 
     async def modifies_fixture(db):
         with closing(sqlite3.connect(db)) as conn:
@@ -733,6 +767,7 @@ def test_safety_history_records_failures_and_fixture_integrity(tmp_path):
     jobs.safety_runner = modifies_fixture
     jobs.start("safety", [], [])
     result = join_job(jobs)
-    assert result["status"] == "failed" and result["database_unchanged"] is False
+    assert result["status"] == "completed" and result["database_unchanged"] is False
+    assert "完整性检查未通过" in result["result_note"]
     assert jobs.history()[0]["database_unchanged"] is False
     assert jobs.history()[0]["safety_passed"] == 0

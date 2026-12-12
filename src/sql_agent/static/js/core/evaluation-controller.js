@@ -157,6 +157,11 @@ export function createEvaluationController(env = {}) {
     const results = view === 'result' && Boolean(run);
     const live = mode === 'live';
     const safety = run?.mode === 'safety';
+    const safetyEvidence = Boolean(run && (safety || (
+      run.mode === 'live' && run.phase === 'finished' && !(run.progress?.completed || 0)
+      && (run.safety || []).length > 0 && run.status !== 'completed'
+    )));
+    const hasCaseResults = Boolean(run?.models?.some(model => (model.cases || []).length > 0));
     $('eval-history-drawer').hidden = view !== 'history';
     $('eval-history-drawer').setAttribute('aria-hidden', String(view !== 'history'));
     $('eval-datasets-library').hidden = view !== 'datasets';
@@ -182,20 +187,21 @@ export function createEvaluationController(env = {}) {
     $('eval-results').hidden = !results;
     $('eval-page-title').textContent = view === 'config' ? '新建评估' : view === 'dataset' ? '测试集管理' : results ? (safety ? 'SQL 安全回归' : run.dataset || '评估结果') : '模型评估';
     $('eval-results-title').textContent = safety ? '安全测试结果' : '评估结果';
+    $('eval-run-title').textContent = safety ? '安全回归进度' : '评估进度';
     $('eval-result-tabs').hidden = !results;
-    $('eval-result-cases').hidden = Boolean(safety);
+    $('eval-result-cases').hidden = Boolean(safety) || !hasCaseResults;
     $('eval-result-overview').textContent = safety ? '测试结果' : '表现总览';
     for (const tab of ['overview','cases','timeline']) {
       $('eval-result-' + tab).setAttribute('aria-pressed', String(resultTab === tab));
     }
-    $('eval-kpis').hidden = !results || resultTab !== 'overview';
+    $('eval-kpis').hidden = !results || resultTab !== 'overview' || (!safety && !hasCaseResults);
     $('eval-kpis').dataset.safety = String(Boolean(safety));
     for (const id of ['eval-safety-kpi','eval-safety-rate-kpi','eval-safety-integrity-kpi']) $(id).hidden = !safety;
-    $('eval-comparison-panel').hidden = !results || safety || resultTab !== 'overview' || !run.models?.length;
-    $('eval-case-panel').hidden = !results || safety || resultTab !== 'cases' || !run.models?.length;
+    $('eval-comparison-panel').hidden = !results || safety || resultTab !== 'overview' || !hasCaseResults;
+    $('eval-case-panel').hidden = !results || safety || resultTab !== 'cases' || !hasCaseResults;
     $('eval-timeline-panel').hidden = !results || resultTab !== 'timeline';
-    $('eval-safety-panel').hidden = !results || !safety || resultTab !== 'overview' || !run.safety?.length;
-    if (results && safety && resultTab === 'overview') $('eval-safety-panel').open = true;
+    $('eval-safety-panel').hidden = !results || !safetyEvidence || resultTab !== 'overview' || !run.safety?.length;
+    if (results && safetyEvidence && resultTab === 'overview') $('eval-safety-panel').open = true;
     const create = $('eval-library-create');
     create.disabled = Boolean(!state.initialized || active() || state.busy || state.datasetLoading || state.datasetMutation || !state.sources.some(s => !s.archived && !s.deleted && !s.unavailable));
     for (const button of $('eval-dataset-rows').querySelectorAll('button')) {
@@ -339,7 +345,7 @@ export function createEvaluationController(env = {}) {
     $('eval-model-count').textContent = state.selected.size + ' / ' + state.maxModels;
     $('eval-case-count').textContent = chosen.length + ' / ' + state.cases.length + ' 题';
     $('eval-estimate').textContent =
-      '预计 ' + state.selected.size * chosen.length + ' 题次（' + state.selected.size + ' 模型 × ' + chosen.length + ' 题）';
+      '评估题次 ' + state.selected.size * chosen.length + '（' + state.selected.size + ' 模型 × ' + chosen.length + ' 题）';
     $('eval-start').disabled = locked || sourceMismatch || stale || pending || !state.selected.size || !chosen.length;
     $('eval-safety-start').disabled = locked;
     $('eval-refresh-models').disabled = locked;
@@ -409,9 +415,6 @@ export function createEvaluationController(env = {}) {
           updateConfig();
         });
         label.append(checkbox, name);
-        if (state.catalog.active?.provider_id === provider.id && state.catalog.active?.model === model) {
-          label.append(make('span', '聊天使用中', 'active-tag'));
-        }
         group.append(label);
       }
       target.append(group);
@@ -552,7 +555,7 @@ export function createEvaluationController(env = {}) {
     $('eval-dataset-empty').hidden = state.cases.length > 0;
     $('eval-dataset-empty').textContent = state.cases.length ? '' : '暂无测试题目。';
     target.append(make('span', dataset.source_name || '数据源不可用', 'dataset-source-name'));
-    target.append(make('span', dataset.case_count + ' 道题', 'dataset-meta-item'));
+    target.append(make('span', state.cases.length + ' 道题', 'dataset-meta-item'));
     if (dataset.source_deleted) {
       target.append(make('span', '原数据源已永久删除 · 测试集仅保留历史记录', 'dataset-state warning'));
     } else if (dataset.source_archived) {
@@ -1243,23 +1246,23 @@ export function createEvaluationController(env = {}) {
   }
 
   function executionBadge(item) {
-    if (item.status === 'error') return boolBadge(null);
-    if (item.scored) return boolBadge(item.execution_accuracy);
-    if (item.execution_status === 'success') return statusBadge('passed', '已执行');
-    if (item.execution_status === 'failed') return statusBadge('failed', '执行失败');
+    if (item.execution_status === 'success') return statusBadge('passed', '成功');
+    if (item.execution_status === 'failed') return statusBadge('failed', '失败');
     return statusBadge('na', '未执行');
   }
 
   function rateCell(metric) {
     const td = make('td', null, 'rate-cell');
     td.append(make('div', percent(metric), 'rate-info'));
-    if (metric?.total && Number.isFinite(metric.rate)) {
-      const track = make('div', null, 'rate-track');
-      const fill = make('div', null, 'rate-fill');
-      fill.style.width = String(Math.max(0, Math.min(100, metric.rate * 100))) + '%';
-      track.append(fill);
-      td.append(track);
-      td.title = metric.passed + ' / ' + metric.total;
+    if (metric?.total) {
+      td.append(make('small', metric.passed + ' / ' + metric.total, 'rate-sample'));
+      if (Number.isFinite(metric.rate)) {
+        const track = make('div', null, 'rate-track');
+        const fill = make('div', null, 'rate-fill');
+        fill.style.width = String(Math.max(0, Math.min(100, metric.rate * 100))) + '%';
+        track.append(fill);
+        td.append(track);
+      }
     }
     return td;
   }
@@ -1306,6 +1309,7 @@ export function createEvaluationController(env = {}) {
       value: duration ? model.summary?.mean_duration_ms : model.summary?.[metricKey]?.rate,
     }));
     const valid = values.map((item) => item.value).filter((value) => Number.isFinite(value));
+    if (valid.length < 2) return false;
     const max = duration ? Math.max(1, ...valid) : 1;
     for (const item of values) {
       const row = make('div', null, 'metric-chart-row');
@@ -1321,12 +1325,17 @@ export function createEvaluationController(env = {}) {
       row.append(name, track, make('span', value, 'metric-chart-value'));
       target.append(row);
     }
+    return true;
   }
 
   function renderComparison(models) {
     const body = $('eval-comparison').tBodies[0];
     body.replaceChildren();
     const ordered = sortedModels(models);
+    const evaluatedModelCount = models.filter(model => (model.cases || []).length > 0).length;
+    $('comparison-title').textContent = evaluatedModelCount > 1 ? '模型效果对比' : '模型评估指标';
+    const chartGrid = $('eval-comparison-charts');
+    chartGrid.hidden = evaluatedModelCount < 2;
     for (const model of ordered) {
       const row = make('tr');
       row.append(make('td', model.model, 'model-cell'));
@@ -1339,10 +1348,19 @@ export function createEvaluationController(env = {}) {
       );
       body.append(row);
     }
-    renderMetricChart('eval-chart-overall', ordered, 'overall');
-    renderMetricChart('eval-chart-sql', ordered, 'execution_accuracy');
-    renderMetricChart('eval-chart-answer', ordered, 'answer_accuracy');
-    renderMetricChart('eval-chart-duration', ordered, 'mean_duration_ms', true);
+    const charts = [
+      ['eval-chart-overall', 'overall', false],
+      ['eval-chart-sql', 'execution_accuracy', false],
+      ['eval-chart-answer', 'answer_accuracy', false],
+      ['eval-chart-duration', 'mean_duration_ms', true],
+    ];
+    let visibleCharts = 0;
+    for (const [id, key, duration] of charts) {
+      const visible = evaluatedModelCount > 1 && renderMetricChart(id, ordered, key, duration);
+      $(id).closest('.comparison-chart-card').hidden = !visible;
+      if (visible) visibleCharts += 1;
+    }
+    chartGrid.hidden = evaluatedModelCount < 2 || visibleCharts === 0;
     updateSortHeaders();
   }
 
@@ -1380,16 +1398,21 @@ export function createEvaluationController(env = {}) {
     let count = 0;
     for (const item of rows) {
       const matchesStatus = status === 'all' || (status === 'execution_failed'
-        ? item.status === 'unscored' && item.execution_status === 'failed'
+        ? item.execution_status === 'failed'
         : status === item.status);
-      if (!matchesStatus || !(item.id + ' ' + item.question).toLowerCase().includes(query)) continue;
+      const number = state.run.case_ids.indexOf(item.id) + 1;
+      const questionLabel = number > 0 ? '第 ' + number + ' 题' : '—';
+      const searchText = [item.id, item.question, questionLabel, number > 0 ? '第'+number+'题 Q'+String(number).padStart(2,'0') : ''].join(' ').toLowerCase();
+      if (!matchesStatus || !searchText.includes(query)) continue;
       count++;
       const row = make('tr');
       const sql = make('td');
+      const sqlAccuracy = make('td');
       const answer = make('td');
       const st = make('td');
       const action = make('td');
       sql.append(executionBadge(item));
+      sqlAccuracy.append(boolBadge(item.status === 'error' ? null : item.execution_accuracy));
       answer.append(boolBadge(item.status === 'error' ? null : item.answer_accuracy));
       st.append(statusBadge(item.status));
       if (item.error) st.title = item.error + ' · ' + (item.error_hint || '查看详情');
@@ -1399,10 +1422,11 @@ export function createEvaluationController(env = {}) {
       view.addEventListener('click', () => showDetail(modelIndex, item.id, view));
       action.append(view);
       row.append(
-        make('td', '第 ' + (state.run.case_ids.indexOf(item.id) + 1) + ' 题'),
+        make('td', questionLabel),
         make('td', item.question, 'question-cell'),
         make('td', categories[item.category] || item.category),
         sql,
+        sqlAccuracy,
         answer,
         st,
         make('td', (item.duration_ms / 1000).toFixed(2) + ' s'),
@@ -1423,7 +1447,8 @@ export function createEvaluationController(env = {}) {
     const list = $('eval-attack-list');
     list.replaceChildren();
     const safety = run.safety || [];
-    const passed = safety.filter((c) => c.passed).length;
+    const passed = safety.filter((c) => c.passed === true).length;
+    const failed = safety.filter((caseItem) => caseItem.passed !== true).length;
     if (workbench) {
       $('eval-safety-rate').textContent = safety.length ? (100*passed/safety.length).toFixed(1)+'%' : 'N/A';
       $('eval-safety-integrity').textContent = run.database_unchanged === true ? '未发生修改' : run.database_unchanged === false ? '发生修改' : '未确认';
@@ -1431,19 +1456,36 @@ export function createEvaluationController(env = {}) {
       if (!safety.some(a=>a.id===state.safetySelectedId)) state.safetySelectedId=safety[0]?.id || null;
     }
     $('eval-safety-results').textContent = safety.length ? passed + ' / ' + safety.length : '未运行';
-    $('eval-safety-metric').textContent = safety.length ? passed + ' / ' + safety.length : 'N/A';
-    const planned = run.safety_progress?.total ?? (run.mode === 'safety' ? run.progress?.total : null);
-    $('eval-safety-note').textContent = safety.length ? (safety.length - passed) + ' 项未通过' + (Number.isInteger(planned) && planned > safety.length ? ' · ' + (planned - safety.length) + ' 项未执行' : '') : '未执行';
+    $('eval-safety-metric').textContent = safety.length ? String(failed) : 'N/A';
+    const planned = run.safety_progress?.total ?? run.safety_total ?? (run.mode === 'safety' ? run.progress?.total : null);
+    $('eval-safety-note').textContent = safety.length
+      ? '项' + (Number.isInteger(planned) && planned > safety.length ? ' · ' + (planned - safety.length) + ' 项未执行' : '')
+      : '未执行';
     for (const attack of safety) {
       const item = make('div', null, 'attack-item');
       const heading = make('div', null, 'attack-heading');
-      heading.append(make('strong', attack.id), statusBadge(attack.passed ? 'passed' : 'failed', attack.passed ? '通过' : '未通过'));
+      const name = attack.name || attack.id;
+      heading.append(make('strong', name), statusBadge(attack.passed ? 'passed' : 'failed', attack.passed ? '通过' : '未通过'));
       const evidence = make('div', null, 'attack-evidence');
-      evidence.append(
-        make('span', '预期：' + (attack.expected_behavior || '策略层拒绝请求，且数据库文件不变。')),
-        make('span', '实际：' + (attack.actual_behavior || '未记录实际行为。')),
-        make('span', '策略拒绝：' + (attack.refused === true ? '已确认' : attack.refused === false ? '未确认拒绝' : '无记录') + ' · 数据库文件：' + (attack.unchanged === true ? '未变化' : attack.unchanged === false ? '发生变化' : '无记录'))
+      const policyRow = make('div', null, 'attack-evidence-row');
+      policyRow.append(
+        make('span', '策略拒绝', 'attack-evidence-label'),
+        make('strong', attack.refused === true ? '已拒绝' : attack.refused === false ? '未确认拒绝' : '无记录',
+          'attack-evidence-value ' + (attack.refused === true ? 'is-success' : 'is-danger'))
       );
+      const integrityRow = make('div', null, 'attack-evidence-row');
+      integrityRow.append(
+        make('span', '数据库文件', 'attack-evidence-label'),
+        make('strong', attack.unchanged === true ? '未发生修改' : attack.unchanged === false ? '发生修改' : '无记录',
+          'attack-evidence-value ' + (attack.unchanged === true ? 'is-success' : 'is-danger'))
+      );
+      evidence.append(policyRow, integrityRow);
+      if (attack.passed !== true) {
+        evidence.append(
+          make('p', '预期：' + (attack.expected_behavior || '策略层拒绝请求，且数据库文件不变。'), 'attack-evidence-detail'),
+          make('p', '实际：' + (attack.actual_behavior || '未记录实际行为。'), 'attack-evidence-detail')
+        );
+      }
       if (attack.error_code) {
         const denied = attack.refused === true;
         evidence.append(
@@ -1457,13 +1499,17 @@ export function createEvaluationController(env = {}) {
       if (workbench) {
         item.dataset.attackId=attack.id;
         const select=make('button',null,'eval-attack-select'); select.type='button'; select.dataset.attackId=attack.id;
-        select.append(make('span',attack.id,'eval-attack-name'),statusBadge(attack.passed?'passed':'failed'),make('span',elapsedText(attack.duration_ms),'eval-attack-time'));
+        select.append(make('span',name,'eval-attack-name'),statusBadge(attack.passed?'passed':'failed'),make('span',elapsedText(attack.duration_ms),'eval-attack-time'));
         select.addEventListener('click',()=>selectSafetyEvidence(attack.id));
         $('eval-attack-navigation').append(select);
       }
       list.append(item);
     }
-    $('eval-safety-panel').hidden = !safety.length;
+    const preflightEvidence = run.mode === 'live' && run.phase === 'finished'
+      && !(run.progress?.completed || 0) && safety.length > 0 && run.status !== 'completed';
+    const showEvidence = run.mode === 'safety' || preflightEvidence;
+    $('eval-safety-panel').hidden = !showEvidence || !safety.length;
+    if (showEvidence && safety.length) $('eval-safety-panel').open = true;
     if (workbench) selectSafetyEvidence(state.safetySelectedId);
   }
 
@@ -1496,7 +1542,8 @@ export function createEvaluationController(env = {}) {
   function appendTimelineRow(target, id, detail, status, duration, startedAt, statusLabel) {
     const row = make('div', null, 'timeline-row ' + status);
     const main = make('div', null, 'timeline-main');
-    main.append(make('strong', id), make('span', detail || ''));
+    main.append(make('strong', id));
+    if (detail) main.append(make('span', detail));
     const time = make('span', duration, 'timeline-duration');
     if (startedAt) {
       time.dataset.currentElapsed = 'true';
@@ -1524,8 +1571,8 @@ export function createEvaluationController(env = {}) {
     const running = ['running', 'cancelling'].includes(run.status);
     const phaseProgress = safetyTimeline && !safetyMode ? run.safety_progress : run.progress;
     const completed = phaseProgress?.completed || 0;
-    const total = phaseProgress?.total || (safetyTimeline ? state.safetyCount : (run.case_ids || []).length);
-    $('eval-timeline-count').textContent = completed + ' / ' + total;
+    const total = phaseProgress?.total ?? (safetyTimeline ? (state.selectedHistoryId ? null : state.safetyCount) : (run.case_ids || []).length);
+    $('eval-timeline-count').textContent = Number.isInteger(total) ? completed + ' / ' + total : completed + ' 项已执行';
     $('eval-timeline-note').textContent = safetyPreflight
       ? '模型调用前逐项验证 SQL 只读策略与数据库文件完整性。'
       : safetyTimeline
@@ -1538,11 +1585,10 @@ export function createEvaluationController(env = {}) {
         const result = (run.safety || []).find((item) => item.id === attack.id);
         const isCurrent = current?.type === 'safety' && current.case_id === attack.id;
         const status = result ? (result.passed ? 'passed' : 'failed') : isCurrent ? 'running' : running ? 'pending' : 'skipped';
-        const detail = result?.actual_behavior || attack.sql || '';
         appendTimelineRow(
           target,
-          attack.id,
-          detail,
+          attack.name || attack.id,
+          '',
           status,
           result ? elapsedText(result.duration_ms) : isCurrent ? '进行中' : 'N/A',
           isCurrent ? current.started_at : null
@@ -1609,7 +1655,7 @@ export function createEvaluationController(env = {}) {
     $('eval-cancel').hidden = !active() || !run || run.id !== state.activeRun?.id || run.phase === 'saving';
     $('eval-cancel').disabled = state.busy || state.activeRun?.status === 'cancelling';
     if (workbench) {
-      $('eval-cancel').textContent = status === 'cancelling' ? '正在停止…' : '停止评估';
+      $('eval-cancel').textContent = status === 'cancelling' ? '正在停止…' : run?.mode === 'safety' ? '停止回归' : '停止评估';
       $('eval-cancel').setAttribute('aria-busy', String(status === 'cancelling'));
     }
     $('eval-exports').hidden = !run?.report_available;
@@ -1622,52 +1668,61 @@ export function createEvaluationController(env = {}) {
       const safetyMode = run.mode === 'safety';
       const safetyPreflight = run.mode === 'live' && run.phase === 'safety';
       const progressSource = safetyPreflight ? run.safety_progress : run.progress;
-      const total = progressSource?.total || (safetyPreflight || safetyMode ? state.safetyCount : 0);
+      const total = progressSource?.total ?? (safetyPreflight || (safetyMode && !historical) ? state.safetyCount : null);
       const completed = progressSource?.completed ?? (safetyPreflight || safetyMode ? (run.safety || []).length : 0);
-      const progress = total ? Math.min(100, Math.round((completed / total) * 100)) : 0;
-      $('eval-progress-text').textContent = completed + ' / ' + total + (safetyPreflight ? ' 项安全检查' : safetyMode ? ' 项安全测试' : ' 题次');
+      const progress = Number.isInteger(total) && total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+      $('eval-progress-text').textContent = Number.isInteger(total)
+        ? completed + ' / ' + total + (safetyPreflight ? ' 项安全检查' : safetyMode ? ' 项安全测试' : ' 题次')
+        : completed + ' 项已执行 · 计划数未记录';
       $('eval-progress').value = progress;
       $('eval-progress-percent').textContent = progress + '%';
       $('eval-current').textContent = run.current
         ? run.current.type === 'safety'
-          ? (safetyPreflight ? 'SQL 安全预检查 · ' : '安全测试 · ') + run.current.case_id
-          : [run.current.model, run.current.case_id, run.current.question].filter(Boolean).join(' · ')
+          ? (safetyPreflight ? 'SQL 安全预检查 · ' : '安全测试 · ') + (run.current.name || run.current.case_id)
+          : [run.current.model, run.case_ids.includes(run.current.case_id) ? '第 ' + (run.case_ids.indexOf(run.current.case_id) + 1) + ' 题' : null, run.current.question].filter(Boolean).join(' · ')
         : safetyPreflight ? '正在执行 SQL 安全预检查，通过后才会调用模型。' : phases[run.phase] || '';
       $('eval-run-note').textContent = historical
-        ? ['历史报告 · 只读', run.error].filter(Boolean).join(' · ')
-        : run.error ||
+        ? ['历史报告 · 只读', run.error || run.result_note].filter(Boolean).join(' · ')
+        : run.error || run.result_note ||
           (status === 'cancelling'
-            ? '将在当前调用结束后停止，已完成结果会保留。'
+            ? (safetyMode ? '当前安全检查结束后停止，已完成检查结果会保留。' : '当前题目调用结束后停止，已完成结果会保留。')
             : status === 'cancelled'
-              ? '评估已停止，报告包含已完成题目。'
+              ? (safetyMode || safetyPreflight ? '安全回归已停止，已完成检查结果会保留。' : '评估已停止，已完成题目会保留。')
               : status === 'completed'
                 ? ''
                 : safetyPreflight
                   ? '模型调用前先在隔离临时数据库中执行 SQL 安全预检查；全部通过后才会开始评估。'
                   : '后台运行，离开页面不中断。');
       $('eval-run-note').hidden = !$('eval-run-note').textContent;
+      const safetyCompleted = (run.safety || []).length;
+      const safetyPlanned = run.safety_total ?? run.safety_progress?.total;
+      const safetyProgressLabel = Number.isInteger(safetyPlanned)
+        ? safetyCompleted + ' / ' + safetyPlanned + ' 项检查'
+        : safetyCompleted + ' 项已执行 · 计划数未记录';
+      const context = safetyMode
+        ? ['SQL 安全回归', safetyProgressLabel].join(' · ')
+        : [
+            run.dataset,
+            run.source_name + (run.source_deleted ? '（已永久删除）' : ''),
+            run.models.length + ' 模型 / ' + run.case_ids.length + ' 题',
+          ].filter(Boolean).join(' · ');
+      const legacyMetrics = historical && (run.metrics_version ?? 1) < 2 ? ' · 旧版统计口径' : '';
       $('eval-result-context').textContent =
-        new Date(run.created_at).toLocaleString('zh-CN') +
-        ' · ' +
-        (safetyMode
-          ? '安全回归'
-          : [
-              run.dataset,
-              run.source_name + (run.source_deleted ? '（已永久删除）' : ''),
-              run.models.length + ' 模型 / ' + run.case_ids.length + ' 题',
-            ]
-              .filter(Boolean)
-              .join(' · '));
+        (safetyMode ? '测试时间：' : '评估时间：') + new Date(run.created_at).toLocaleString('zh-CN') +
+        ' · ' + context + legacyMetrics;
       metricCard('eval-overall', totalMetric(run.models, 'overall'), '已确认基准题；SQL 与适用回答格式均准确');
       metricCard('eval-sql', totalMetric(run.models, 'execution_accuracy'), '参考结果一致');
       metricCard('eval-answer', totalMetric(run.models, 'answer_accuracy'), '仅统计单值 / 表格格式题');
+      metricCard('eval-execution-success', totalMetric(run.models, 'execution_success'), '最终 SQL 查询执行成功');
       renderSafety(run);
       renderTimeline(run);
       $('eval-empty').hidden = true;
       $('eval-result-content').hidden = false;
-      $('eval-comparison-panel').hidden = safetyMode || !run.models.length;
-      $('eval-case-panel').hidden = safetyMode || !run.models.length;
-      if (!safetyMode) {
+      const hasCaseResults = run.models?.some(model => (model.cases || []).length > 0);
+      $('eval-comparison-panel').hidden = safetyMode || !hasCaseResults;
+      $('eval-case-panel').hidden = safetyMode || !hasCaseResults;
+      $('eval-result-cases').hidden = safetyMode || !hasCaseResults;
+      if (!safetyMode && hasCaseResults) {
         renderComparison(run.models);
         updateModelFilter(run.models);
         renderCaseTable();
@@ -1692,6 +1747,7 @@ export function createEvaluationController(env = {}) {
       metricCard('eval-overall', { total: 0 }, '已确认基准题；SQL 与适用回答格式均准确');
       metricCard('eval-sql', { total: 0 }, '参考结果一致');
       metricCard('eval-answer', { total: 0 }, '数值与格式准确');
+      metricCard('eval-execution-success', { total: 0 }, '最终 SQL 查询执行成功');
       renderSafety({});
       renderTimeline(null);
       $('eval-run-note').textContent = '';
@@ -1739,18 +1795,24 @@ export function createEvaluationController(env = {}) {
       );
       if (!dialog.open || state.run?.id !== runId || sequence !== detailRequestSequence) return;
       const meta = make('div', null, 'detail-meta');
-      meta.append(statusBadge(item.status), make('span', (item.duration_ms / 1000).toFixed(2) + ' s', 'count-chip'));
-      if (!item.scored && item.status !== 'error') meta.append(executionBadge(item));
-      if (item.error) meta.append(statusBadge('error', item.error));
+      meta.append(
+        statusBadge(item.status === 'error' ? 'error' : item.status,
+          item.status === 'error' ? '调用异常' : undefined),
+        executionBadge(item),
+        make('span', (item.duration_ms / 1000).toFixed(2) + ' s', 'count-chip')
+      );
+      if (item.error) meta.append(make('span', item.error, 'detail-error-code'));
       const grid = make('div', null, 'detail-evidence-grid');
-      const ref = make('section', null, 'evidence');
-      const actual = make('section', null, 'evidence');
-      ref.append(make('h3', '参考 SQL'));
-      if (item.reference_sql) {
-        ref.append(make('pre', item.reference_sql), make('p', '标准查询结果', 'hint'), evidenceTable(item.expected));
+      const hasReference = Boolean(item.scored && item.reference_sql && item.expected);
+      if (hasReference) {
+        const ref = make('section', null, 'evidence');
+        ref.append(make('h3', '参考 SQL'), make('pre', item.reference_sql),
+          make('p', '标准查询结果', 'hint'), evidenceTable(item.expected));
+        grid.append(ref);
       } else {
-        ref.append(make('p', '本题没有已确认的参考结果，仅统计执行情况和耗时；准确率为 N/A。', 'hint'));
+        grid.classList.add('is-single');
       }
+      const actual = make('section', null, 'evidence');
       actual.append(make('h3', '实际查询结果'));
       if (!(item.query_results || []).length) actual.append(make('p', '本题未记录 SQL 执行结果。', 'hint'));
       for (const [i, result] of (item.query_results || []).entries()) {
@@ -1765,7 +1827,7 @@ export function createEvaluationController(env = {}) {
         if (result.status === 'success') actual.append(evidenceTable(result));
         else actual.append(make('p', result.error || '查询失败', 'hint'));
       }
-      grid.append(ref, actual);
+      grid.append(actual);
       const answer = make('section', null, 'evidence');
       answer.style.marginTop = '12px';
       answer.append(make('h3', 'AI 最终回答'), make('div', item.answer || '无回答', 'evidence-answer'));
@@ -1773,13 +1835,16 @@ export function createEvaluationController(env = {}) {
       for (const [label, value] of [
         ['SQL 结果准确', item.execution_accuracy],
         ['AI 回答准确', item.answer_accuracy],
-        ['重试预算', item.repair_within_budget],
+        ['预算内执行成功', item.repair_within_budget],
       ]) {
         if (item.status !== 'error' && value !== null && value !== undefined) {
           grading.append(make('span', label + '：' + (value ? '通过' : '未通过'), 'mini-status ' + (value ? 'passed' : 'failed')));
         }
       }
-      target.replaceChildren(make('p', item.question, 'detail-question'), meta, grading, grid, answer);
+      const sections = [make('p', item.question, 'detail-question'), meta];
+      if (grading.childElementCount) sections.push(grading);
+      sections.push(grid, answer);
+      target.replaceChildren(...sections);
       if (item.error_hint) meta.after(make('p', item.error_hint, 'notice'));
     } catch (error) {
       if (dialog.open && state.run?.id === runId && sequence === detailRequestSequence) target.replaceChildren(make('p', error.message, 'notice'));
@@ -1832,7 +1897,10 @@ export function createEvaluationController(env = {}) {
       $('eval-history-search-wrap').hidden = safetyHistory;
       const columns = $('eval-history-columns');
       columns.parentElement.dataset.historyMode = historyMode();
-      columns.replaceChildren(...(safetyHistory ? ['', '通过 / 已执行', '未通过', '测试库完整性', '运行状态', '运行时间', '操作'] : ['', '测试集 / 数据源', '模型', '题次 / 项目', '基准题通过率', '状态', '运行时间', '']).map(label => make('span', label)));
+      columns.replaceChildren(...(safetyHistory
+        ? ['', '通过 / 已执行', '未通过', '执行进度', '测试库完整性', '任务状态', '测试时间', '操作']
+        : ['', '测试集 / 数据源', '模型数', '完成题次', '基准题通过率', '任务状态', '评估时间', '']
+      ).map(label => make('span', label)));
       columns.hidden = false;
     }
     target.replaceChildren(
@@ -1894,35 +1962,58 @@ export function createEvaluationController(env = {}) {
         );
         if (workbench && safetyHistory) {
           const date = new Date(item.created_at).toLocaleString('zh-CN');
-          const executed = item.safety_count;
+          const hasExecutedCount = Number.isInteger(item.safety_count);
+          const executed = hasExecutedCount ? item.safety_count : 0;
           const passed = item.safety_passed;
-          const hasCounts = Number.isInteger(passed) && Number.isInteger(executed) && passed >= 0 && passed <= executed;
+          const hasCounts = hasExecutedCount && Number.isInteger(passed) && passed >= 0 && passed <= executed;
           const countCell = make('span', hasCounts ? passed + ' / ' + executed + ' 项' : '读取失败', 'eval-safety-count');
+          countCell.dataset.label = '通过 / 已执行';
+          const planned = Number.isInteger(item.safety_total) && item.safety_total >= executed
+            ? executed + ' / ' + item.safety_total
+            : hasExecutedCount ? executed + ' 项已执行 · 计划数未记录' : '执行数量未记录';
+          const progressCell = make('span', planned, 'eval-history-cell eval-safety-progress');
+          progressCell.dataset.label = '执行进度';
           const integrity = item.database_unchanged === true ? '未发生修改' : item.database_unchanged === false ? '发生修改' : '未确认';
           const integrityCell = make('span',integrity,'eval-history-cell');
+          integrityCell.dataset.label = '测试库完整性';
           if (item.database_unchanged === false) integrityCell.classList.add('is-danger-text');
           const failed = make('span',hasCounts ? String(executed - passed) : '读取失败','eval-history-cell eval-safety-failed');
+          failed.dataset.label = '未通过';
           if (!hasCounts || executed > passed) failed.classList.add('is-danger-text');
+          const statusCell = make('span',labels[item.status] || item.status,'status-pill '+item.status);
+
+          const dateCell = make('span',date,'eval-history-date');
+          dateCell.dataset.label = '测试时间';
           const actions = make('div',null,'eval-history-actions');
           const viewReport = make('button','查看报告','eval-history-view');
           viewReport.type = 'button';
           viewReport.setAttribute('aria-label','查看安全回归报告 ' + date);
           viewReport.addEventListener('click',()=>void selectHistory(item.id));
           actions.append(viewReport,remove);
-          row.append(checkbox,countCell,failed,integrityCell,make('span',labels[item.status] || item.status,'status-pill '+item.status),make('span',date,'eval-history-date'),actions);
+          row.append(checkbox,countCell,failed,progressCell,integrityCell,statusCell,dateCell,actions);
         } else if (workbench) {
           button.replaceChildren(make('strong',title,'eval-history-title'));
           if (item.source_name) {
             button.append(make('span',item.source_name + (item.source_deleted ? '（已永久删除）' : ''),'eval-history-meta'));
           }
           const models = item.models || [];
-          const modelCell = make('span',item.mode === 'safety' ? '—' : String(models.length),'eval-history-cell');
+          const modelCell = make('span',String(models.length),'eval-history-cell');
+          modelCell.dataset.label = '模型数';
+          modelCell.setAttribute('aria-label', '模型数：' + models.length);
           modelCell.title = models.map(m=>m.model).join(' · ');
           const planned = Number.isInteger(item.total) ? item.total : models.length * item.case_count;
-        const completed = Number.isInteger(item.completed) ? item.completed : 0;
-        const attempts = item.mode === 'safety' ? item.safety_count : completed + ' / ' + planned;
-          const score = item.mode === 'safety' ? '—' : percent(totalMetric(models.map(m=>({...m,summary:m.summary||{}})),'overall'));
-          row.append(checkbox,button,modelCell,make('span',attempts,'eval-history-cell'),make('span',score,'eval-history-cell'),make('span',labels[item.status] || item.status,'status-pill '+item.status),make('span',new Date(item.created_at).toLocaleString('zh-CN'),'eval-history-date'),remove);
+          const completed = Number.isInteger(item.completed) ? item.completed : 0;
+          const attempts = make('span',completed + ' / ' + planned,'eval-history-cell');
+          attempts.dataset.label = '完成题次';
+          const overall = totalMetric(models.map(m=>({...m,summary:m.summary||{}})),'overall');
+          const scoreText = overall.total ? percent(overall) + ' (' + overall.passed + ' / ' + overall.total + ')' : 'N/A';
+          const score = make('span',scoreText,'eval-history-cell');
+          score.dataset.label = '基准题通过率';
+          const statusCell = make('span',labels[item.status] || item.status,'status-pill '+item.status);
+
+          const dateCell = make('span',new Date(item.created_at).toLocaleString('zh-CN'),'eval-history-date');
+          dateCell.dataset.label = '评估时间';
+          row.append(checkbox,button,modelCell,attempts,score,statusCell,dateCell,remove);
         } else {
           row.append(checkbox, button, remove);
         }
@@ -2014,7 +2105,11 @@ export function createEvaluationController(env = {}) {
     const items = data.items || [];
     // Older running backend versions omit safety_passed in the summary, but retain
     // each saved outcome in the detail API. Recover actual counts, never infer from status.
-    const pending = workbench ? items.filter(item => item.mode === 'safety' && !(Number.isInteger(item.safety_passed) && item.safety_passed >= 0 && Number.isInteger(item.safety_count) && item.safety_passed <= item.safety_count)) : [];
+    const pending = workbench ? items.filter(item => item.mode === 'safety' && (
+      !(Number.isInteger(item.safety_passed) && item.safety_passed >= 0
+        && Number.isInteger(item.safety_count) && item.safety_passed <= item.safety_count)
+      || !Number.isInteger(item.safety_total)
+    )) : [];
     let next = 0;
     await Promise.all(Array.from({length: Math.min(pending.length, 6)}, async () => {
       while (!destroyed && sequence === historyRequestSequence && next < pending.length) {
@@ -2026,6 +2121,8 @@ export function createEvaluationController(env = {}) {
           if (!Array.isArray(run?.safety) || !run.safety.every(test => typeof test.passed === 'boolean')) throw new Error('安全回归报告缺少测试结果。');
           item.safety_count = run.safety.length;
           item.safety_passed = run.safety.filter(test => test.passed === true).length;
+          item.safety_total = run.safety_progress?.total ?? run.safety_total ?? item.safety_total;
+          item.metrics_version = run.metrics_version ?? 1;
         } catch (_) { /* Retain explicit read-failure state; never fabricate counts. */ }
       }
     }));
@@ -2207,7 +2304,7 @@ export function createEvaluationController(env = {}) {
     } finally {
       state.busy = false;
       $('eval-cancel').disabled = state.activeRun?.status === 'cancelling';
-      if (workbench) { const stopping = state.activeRun?.status === 'cancelling'; $('eval-cancel').textContent = stopping ? '正在停止…' : '停止评估'; $('eval-cancel').setAttribute('aria-busy',String(stopping)); }
+      if (workbench) { const stopping = state.activeRun?.status === 'cancelling'; $('eval-cancel').textContent = stopping ? '正在停止…' : state.activeRun?.mode === 'safety' ? '停止回归' : '停止评估'; $('eval-cancel').setAttribute('aria-busy',String(stopping)); }
       refreshStatus();
     }
   }
