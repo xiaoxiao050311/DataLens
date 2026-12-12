@@ -79,6 +79,10 @@ function showEditorMessage(text, tone = '') {
   setFeedback(feedbackEl, text, tone);
 }
 
+function showEditorToast(text, tone = 'warning') {
+  showFeedback(feedbackEl, text, tone, {transient:true, floating:true});
+}
+
 function normalizedUrl(value) {
   try {
     const u = new URL(value.trim());
@@ -111,7 +115,8 @@ function providerInitial(name) {
 function setBatchEditor(open) {
   const dialog = byId('batch-model-editor');
   const button = byId('toggle-batch-models');
-  if (open && !dialog.open && !state.working) {
+  if (open && state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
+  if (open && !dialog.open) {
     byId('batch-model-input').value = modelsInput.value;
     showFeedback(byId('batch-model-error'), '');
     byId('batch-model-error').dataset.overLimit = 'false';
@@ -131,7 +136,6 @@ function setBatchEditor(open) {
 function updateBatchCount() {
   const count = parseModelIds(byId('batch-model-input').value).length;
   byId('batch-model-count').textContent = count + ' 个模型';
-  byId('apply-batch').disabled = count > 500;
   const error = byId('batch-model-error');
   const overLimit = count > 500;
   if (overLimit && error.dataset.overLimit !== 'true') {
@@ -143,9 +147,10 @@ function updateBatchCount() {
 }
 
 function applyBatch() {
-  if (state.working) return;
+  if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
   const ids = parseModelIds(byId('batch-model-input').value);
-  if (ids.length > 500) return;
+  if (!ids.length) return showEditorToast('请先填写模型 ID', 'error');
+  if (ids.length > 500) return showEditorToast('每个供应商最多保存 500 个模型', 'error');
   const next = ids.join('\n');
   if (next !== parseModels().join('\n')) {
     modelsInput.value = next;
@@ -165,7 +170,7 @@ function hideKey() {
 
 function syncDiscoveryRequest() {
   const button = byId('discover-models');
-  button.disabled = state.working || Boolean(state.discoveryController);
+  button.disabled = false;
   button.setAttribute('aria-busy', String(state.workingButton === 'discover-models' || Boolean(state.discoveryController)));
 }
 
@@ -177,6 +182,7 @@ function cancelDiscoveryRequest() {
 }
 
 function closeDiscovery() {
+  state.probeController?.abort();
   cancelDiscoveryRequest();
   const dialog = byId('discovery-panel');
   if (dialog.open) { dialog.close(); byId('discover-models').focus(); }
@@ -257,10 +263,9 @@ function renderModelRows() {
     remove.type = 'button';
     remove.title = '移除 ' + id;
     remove.setAttribute('aria-label', '移除模型 ' + id);
-    remove.disabled = state.working;
     remove.append(createIcon('close'));
     remove.addEventListener('click', () => {
-      if (state.working) return;
+      if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
       const position = orderedIds.indexOf(id);
       cancelDiscoveryRequest();
       modelsInput.value = parseModels().filter((value) => value !== id).join('\n');
@@ -324,8 +329,6 @@ function renderProviders() {
     button.title = p.name;
     button.setAttribute('aria-label', '编辑供应商：' + p.name);
     button.setAttribute('aria-pressed', String(isEditing));
-    button.disabled = state.working;
-
     const content = el('span', 'provider-item-content');
     content.append(
       el('strong', '', p.name),
@@ -365,7 +368,7 @@ function edit(pid) {
 }
 
 async function switchEditingProvider(nextId, trigger = null) {
-  if (state.working) return;
+  if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
   if (state.dirty) {
     const ok = await showConfirmDialog({
       title: '放弃未保存的修改？',
@@ -383,7 +386,9 @@ async function switchEditingProvider(nextId, trigger = null) {
 }
 
 async function openProviderCreate(trigger) {
-  if (!state.initialized || state.working || byId('provider-create-dialog').open) return;
+  if (!state.initialized) return showEditorToast('模型配置正在加载，请稍候');
+  if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
+  if (byId('provider-create-dialog').open) return;
   const previous = state.editing;
   if (!await switchEditingProvider(null, trigger)) return;
   state.createReturnId = previous;
@@ -406,7 +411,8 @@ function finishProviderCreate() {
 }
 
 async function cancelProviderCreate(trigger) {
-  if (state.working || state.closingCreate || !byId('provider-create-dialog').open) return;
+  if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
+  if (state.closingCreate || !byId('provider-create-dialog').open) return;
   state.closingCreate = true;
   try {
     if (state.dirty && !await showConfirmDialog({title:'放弃未保存的修改？',message:'新供应商配置尚未保存。',confirmText:'放弃修改',danger:true,trigger})) return;
@@ -423,21 +429,13 @@ function setWorking(value, action = null) {
   state.workingButton = state.working ? action : null;
   if (state.workingButton) byId(state.workingButton)?.setAttribute('aria-busy','true');
 
-  for (const id of [
-    'provider-name', 'model-provider', 'model-base-url', 'model-id', 'model-api-key',
-    'toggle-model-key', 'add-provider', 'delete-provider', 'discover-models',
-    'save-model-settings', 'toggle-batch-models', 'cancel-provider-create', 'cancel-provider-create-footer', 'close-discovery',
-  ]) {
+  for (const id of ['provider-name', 'model-provider', 'model-base-url', 'model-id', 'model-api-key']) {
     const control = byId(id);
     if (control) control.disabled = state.working;
   }
   syncDiscoveryRequest();
-  byId('add-provider').disabled = state.working || !state.initialized;
-  byId('provider-list').querySelectorAll('button').forEach((b) => { b.disabled = state.working; });
+  byId('add-provider').disabled = !state.initialized;
   updateDiscoveryButtons();
-  byId('close-discovery').disabled = state.working;
-  byId('discovery-search').disabled = state.working;
-  byId('discovery-selected-only').disabled = state.working;
   syncDiscoverySelection();
   updateFields();
 }
@@ -467,7 +465,9 @@ function payload() {
 }
 
 async function saveProvider() {
-  if (!state.initialized || state.working || !form.reportValidity()) return;
+  if (!state.initialized) return showEditorToast('模型配置正在加载，请稍候');
+  if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
+  if (!form.reportValidity()) return;
   const body = payload();
   if (!body.models.length) {
     showEditorMessage('至少添加一个模型 ID。', 'error');
@@ -526,12 +526,8 @@ function updateDiscoveryButtons() {
   byId('discovery-change-count').textContent = `新增 ${added} · 移除 ${removed}` + (selected > 500 ? ' · 最多 500 个模型' : selected === 0 && removed ? ' · 保存时至少需要一个模型' : '');
   const clearMissing = byId('discovery-clear-missing');
   if (clearMissing) clearMissing.disabled = state.working;
-  byId('select-discovered').disabled = state.working;
-  byId('clear-discovered').disabled = state.working;
-  byId('discovery-only-available').disabled = state.working;
-  byId('test-discovered').disabled = state.probeController ? state.probeController.signal.aborted : state.working;
+  byId('test-discovered').disabled = Boolean(state.probeController?.signal.aborted);
   byId('test-discovered').textContent = state.probeController ? '停止测试' : '测试模型';
-  byId('import-discovered').disabled = state.working || ((added || removed) > 0 && selected > 500);
 }
 
 function renderProbeResult(container, id) {
@@ -575,7 +571,10 @@ function renderDiscovery() {
       const clear = el('button','btn-secondary compact-btn','全不选此组');
       clear.type = 'button'; clear.id = 'discovery-clear-missing';
       clear.addEventListener('click', () => {
-        if (state.working || !state.discovered.some(id => state.remoteModels && !state.remoteModels.has(id) && state.selectedDiscovered.has(id))) return;
+        if (state.working) return showProbeNotice('模型操作正在处理中，请稍候', true);
+        if (!state.discovered.some(id => state.remoteModels && !state.remoteModels.has(id) && state.selectedDiscovered.has(id))) {
+          return showProbeNotice('没有需要取消的未返回模型', true);
+        }
         for (const id of state.discovered) if (!state.remoteModels.has(id)) state.selectedDiscovered.delete(id);
         if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
       });
@@ -680,7 +679,8 @@ form.addEventListener('submit', (event) => {
 
 byId('delete-provider').addEventListener('click', async () => {
   const p = editingProvider();
-  if (state.working || !p) return;
+  if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
+  if (!p) return showEditorToast('请先选择供应商', 'error');
   const targetId = p.id;
   const ok = await showConfirmDialog({
     title: '删除供应商',
@@ -713,7 +713,7 @@ byId('test-discovered').addEventListener('click', async () => {
     updateDiscoveryButtons();
     return;
   }
-  if (state.working) return;
+  if (state.working) return showProbeNotice('当前模型操作正在处理中，请稍候', true);
   const ids = [...state.selectedDiscovered].filter(id=>state.remoteModels?.has(id));
   if (!ids.length) {
     showProbeNotice(state.selectedDiscovered.size ? '请先选择供应商返回的模型' : '请先选择模型', true);
@@ -770,7 +770,9 @@ byId('test-discovered').addEventListener('click', async () => {
 });
 
 byId('discover-models').addEventListener('click', async () => {
-  if (!state.initialized || state.working || state.discoveryController || !form.reportValidity()) return;
+  if (!state.initialized) return showEditorToast('模型配置正在加载，请稍候');
+  if (state.working || state.discoveryController) return showEditorToast('模型操作正在处理中，请稍候');
+  if (!form.reportValidity()) return;
   const controller = new AbortController();
   const body = JSON.stringify(payload());
   const isCurrent = () => scope.active && !state.working && !state.closingCreate && state.discoveryController === controller && !controller.signal.aborted && JSON.stringify(payload()) === body;
@@ -825,7 +827,7 @@ byId('discovery-selected-only').addEventListener('change', renderDiscovery);
 function updateDiscoveryRowSelection(row) {
   const selected = state.selectedDiscovered.has(row.dataset.modelId);
   row.setAttribute('aria-pressed', String(selected));
-  row.disabled = state.working;
+  row.disabled = false;
 }
 
 function syncDiscoverySelection() {
@@ -859,13 +861,13 @@ byId('discovery-only-available').addEventListener('click', () => {
   if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
 });
 
-byId('close-discovery').addEventListener('click',()=>{if(!state.working)closeDiscovery();});
-byId('discovery-panel').addEventListener('cancel',event=>{event.preventDefault();if(!state.working)closeDiscovery();});
+byId('close-discovery').addEventListener('click', closeDiscovery);
+byId('discovery-panel').addEventListener('cancel',event=>{event.preventDefault();closeDiscovery();});
 
 byId('import-discovered').addEventListener('click', () => {
   const {ids, added, removed} = discoveryChanges();
-  if (state.working) return;
-  if (!(added || removed)) { closeDiscovery(); return; }
+  if (state.working) return showProbeNotice('当前模型操作正在处理中，请稍候', true);
+  if (!(added || removed)) return showProbeNotice('没有需要导入的模型', true);
   if (ids.length > 500) {
     showFeedback(byId('discovery-error'), '每个供应商最多保存 500 个模型。', 'error', {transient:true});
     return;
@@ -888,7 +890,7 @@ async function initializeSettings() {
     edit(ok ? (activeProvider()?.id || getCatalog().providers[0]?.id || null) : null);
   }
   state.initialized = true;
-  byId('add-provider').disabled = state.working;
+  byId('add-provider').disabled = !state.initialized;
   renderCatalogViews();
   if (!ok && catalogStore.loadError) {
     showEditorMessage('加载模型目录失败：' + catalogStore.loadError, 'error');
