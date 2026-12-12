@@ -827,3 +827,8 @@
     }
   }
 }
+
+@layer components {
+  /* Resource-table empty states retain the surrounding controls and column headings. */
+  .table-empty-state { padding:24px 12px; text-align:center; font-size:13px; line-height:1.5; color:var(--ink-muted); }
+}

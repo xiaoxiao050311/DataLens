@@ -1210,7 +1210,7 @@
   #eval-kpis[data-safety="true"] { grid-template-columns:repeat(3,minmax(0,1fr)); }
   #eval-kpis[data-safety="true"] > .kpi-item:nth-child(-n+3) { display:none; }
   #eval-results .chart-grid { gap:16px; }
-  .eval-history-library .eval-history-empty { padding:56px 12px; }
+  .eval-history-library .eval-history-empty { padding:24px 12px; }
   @media (max-width:760px) {
     .eval-line-tabs { gap:14px; overflow-x:auto; }
     .eval-history-columns { display:none; }
@@ -1351,9 +1351,10 @@
   .eval-history-library > :not(.eval-history-table-wrap) { flex-shrink:0; }
   .eval-history-table-wrap { flex:0 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; }
   .eval-history-table-wrap:has(.eval-history-row) { min-height:100px; }
+  .eval-history-table-wrap:has(> .table-empty-state:not([hidden])) { flex-shrink:0; }
   .eval-history-library .eval-history-list { flex:none; overflow:visible; }
   .eval-history-library .eval-history-row { flex:none; }
-  .eval-history-columns { position:sticky; top:0; z-index:2; background:var(--bg-canvas); }
+  .eval-history-columns { position:sticky; top:0; z-index:2; background:var(--bg-subtle); font-weight:600; padding-block:8px; }
   #eval-datasets-library > .table-scroll { max-height:min(560px,56dvh); overflow:auto; overscroll-behavior:contain; }
   #eval-config-panel[data-workbench-view="dataset"] .case-list { max-height:min(560px,54dvh); }
   #eval-config-panel .model-list { max-height:min(280px,35dvh); }

@@ -131,7 +131,7 @@
     color: var(--ink-muted);
     line-height: 1.5;
     text-align: center;
-    padding: 56px 12px;
+    padding: 24px 12px;
   }
 
   /* Right Full-Width Detail Pane */
@@ -1005,7 +1005,7 @@
 /* Keep library filters and data-preparation controls outside growing lists. */
 @layer pages {
   .sources-group { max-height:min(640px,58dvh); overflow:auto; overscroll-behavior:contain; gap:0; }
-  .source-list-header { position:sticky; top:0; z-index:2; flex:none; background:var(--bg-canvas); }
+  .source-list-header { position:sticky; top:0; z-index:2; flex:none; background:var(--bg-subtle); font-weight:600; padding-block:8px; }
   .sources-group > .sources-list { flex:none; }
   .source-library-row { flex:none; }
   .source-row-menu > .source-action-list { position:fixed; right:auto; top:auto; z-index:30; overflow:auto; }

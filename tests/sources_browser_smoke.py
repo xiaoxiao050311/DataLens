@@ -98,9 +98,12 @@ def run():
                     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
                 page.set_viewport_size({'width':1440,'height':900})
                 expect(page.locator('#source-empty')).to_be_visible()
+                expect(page.locator('#active-source-group .source-list-header')).to_be_visible()
+                expect(page.locator('#active-source-group #source-empty')).to_be_visible()
                 expect(page.locator('#source-list .source-item')).to_have_count(0)
                 page.locator('#library-archived').click()
                 expect(page.locator('#source-empty')).to_have_text('暂无已归档数据源。')
+                expect(page.locator('#archived-source-group #source-empty')).to_be_visible()
                 assert page.locator('#source-empty').evaluate('el => getComputedStyle(el).textAlign') == 'center'
                 page.locator('#library-active').click()
                 page.locator('#open-import-dialog').click()

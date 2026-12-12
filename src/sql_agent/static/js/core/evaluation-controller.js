@@ -1769,8 +1769,8 @@ export function createEvaluationController(env = {}) {
     const hasAnyHistory = modeHistory().length > 0;
     const toolbar = $('eval-history-toolbar');
     const controls = $('eval-history-controls');
-    if (toolbar) toolbar.hidden = !hasAnyHistory;
-    if (controls) controls.hidden = !hasAnyHistory;
+    if (toolbar) toolbar.hidden = false;
+    if (controls) controls.hidden = false;
 
     const target = $('eval-history-list');
     const items = visibleHistory();
@@ -1782,7 +1782,7 @@ export function createEvaluationController(env = {}) {
       const columns = $('eval-history-columns');
       columns.parentElement.dataset.historyMode = historyMode();
       columns.replaceChildren(...(safetyHistory ? ['', '通过 / 已执行', '未通过', '测试库完整性', '运行状态', '运行时间', '操作'] : ['', '测试集 / 数据源', '模型', '题次 / 项目', '综合通过率', '状态', '运行时间', '']).map(label => make('span', label)));
-      columns.hidden = !items.length;
+      columns.hidden = false;
     }
     target.replaceChildren(
       ...items.map((item) => {
@@ -1885,7 +1885,7 @@ export function createEvaluationController(env = {}) {
     );
     $('eval-history-count').textContent = String(modeHistory().length);
     $('eval-history-empty').hidden = items.length > 0;
-    $('eval-history-empty').textContent = hasAnyHistory ? '没有匹配的评估记录。' : safetyHistory ? '暂无安全回归记录' : '暂无评估记录';
+    $('eval-history-empty').textContent = hasAnyHistory ? (safetyHistory ? '没有匹配的安全回归测试记录。' : '没有匹配的评估记录。') : safetyHistory ? '暂无安全回归测试记录' : '暂无评估记录';
     updateHistoryActions();
   }
 

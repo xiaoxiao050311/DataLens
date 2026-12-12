@@ -250,7 +250,9 @@ function renderList() {
   byId('active-source-group').hidden = state.libraryFilter !== 'active';
   byId('archived-source-group').hidden = state.libraryFilter !== 'archived';
   const shown = state.libraryFilter === 'active' ? active : archived;
-  byId('source-empty').hidden = shown.length > 0;
+  const empty = byId('source-empty');
+  byId(state.libraryFilter === 'active' ? 'active-source-group' : 'archived-source-group').append(empty);
+  empty.hidden = shown.length > 0;
   byId('source-empty').textContent = query ? '没有匹配的数据源。' : state.libraryFilter === 'archived' ? '暂无已归档数据源。' : '暂无数据源';
   const picker = byId('source-switch');
   picker.replaceChildren(...state.sources.map(s => {
