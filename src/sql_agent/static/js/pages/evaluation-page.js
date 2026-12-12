@@ -4,7 +4,7 @@ import { createEvaluationController } from '@core/evaluation-controller';
 
 import { createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.1';
 
-export function mountEvaluationPage({ scope, sharedShell }) {
+export function mountEvaluationPage({ scope }) {
   let controller = null;
   const blocking = () => {
     const state = controller?.state;
