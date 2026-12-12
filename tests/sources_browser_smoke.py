@@ -538,6 +538,24 @@ def run():
                 page.locator('#source-delete-cancel').click()
                 expect(page.locator('#source-delete-dialog')).to_be_hidden()
                 expect(page.locator('.source-item[title="库存表"]')).to_have_count(1)
+                def block_active_delete(route):
+                    route.fulfill(json={
+                        'source': {'name':'库存表','filename':'inventory.csv'},
+                        'references': {'conversations':{},'evaluation_datasets':{},'evaluation_reports':{}},
+                        'active': {'analysis':1,'evaluation':0},
+                        'active_total':1
+                    })
+                dependency_url=f"{url}/api/sources/{sid}/dependencies"
+                page.route(dependency_url, block_active_delete)
+                open_source_menu()
+                page.locator('#source-delete').click()
+                expect(page.locator('#source-delete-active')).to_contain_text('当前有任务正在使用此数据源')
+                expect(page.locator('#source-delete-confirm')).to_be_enabled()
+                page.locator('#source-delete-confirm').click()
+                expect(page.locator('#source-message')).to_have_text('当前有任务正在使用此数据源，请等待任务结束后再删除')
+                expect(page.locator('#source-delete-dialog')).to_be_visible()
+                page.locator('#source-delete-cancel').click()
+                page.unroute(dependency_url, block_active_delete)
                 open_source_menu()
                 page.locator('#source-delete').click()
                 expect(page.locator('#source-delete-confirm')).to_be_enabled()
