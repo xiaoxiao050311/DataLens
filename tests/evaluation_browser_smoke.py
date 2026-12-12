@@ -54,15 +54,16 @@ def assert_selection_toast(page, message):
     expect(toast).to_be_visible()
     assert toast.evaluate("""el => {
         const style = getComputedStyle(el), r = el.getBoundingClientRect();
-        const main = document.querySelector('.eval-main');
+        const main = el.parentElement;
+        const inCard = main.id === 'eval-create-dialog';
         const bounds = main.getBoundingClientRect();
         return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-            && el.parentElement === main && el.offsetParent === main
+            && (main.matches('.eval-main') || inCard) && el.offsetParent === main
             && style.position === 'absolute' && style.pointerEvents === 'none'
             && Math.abs(r.left + r.width / 2 - bounds.left - bounds.width / 2) < 2
-            && Math.abs(r.top + r.height / 2 - bounds.top - bounds.height / 2) < 2;
+            && (inCard ? Math.abs(bounds.bottom - r.bottom - 17) < 2 : Math.abs(r.top + r.height / 2 - bounds.top - bounds.height / 2) < 2);
     }""")
-    expect(page.locator("dialog[open]")).to_have_count(0)
+    expect(page.locator("dialog[open]:not(#eval-create-dialog)")).to_have_count(0)
     expect(toast).to_be_hidden(timeout=3500)
 
 
@@ -203,6 +204,15 @@ def run():
                 page.locator("#eval-view-datasets").click()
                 expect(page.locator("#eval-new")).to_be_hidden()
                 expect(page.locator("#eval-library-create")).to_be_visible()
+                page.locator("#eval-library-create").click()
+                assert_dialog_accessible(page, "#eval-dataset-dialog", "#eval-dataset-save")
+                expect(page.locator("#eval-datasets-library")).to_be_visible()
+                expect(page.locator("#eval-dataset-source-select option")).to_have_count(2)
+                page.locator("#eval-dataset-name").fill("未保存测试集")
+                page.keyboard.press("Escape")
+                expect(page.locator("#eval-dataset-dialog")).to_be_hidden()
+                expect(page.locator("#eval-library-create")).to_be_focused()
+                expect(page.locator("#eval-dataset-rows")).not_to_contain_text("未保存测试集")
                 expect(page.locator("#eval-dataset-rows")).to_contain_text("Metrics")
                 assert page.locator(".eval-library-toolbar").evaluate("el=>parseFloat(getComputedStyle(el).marginBottom)") >= 10
                 expect(page.locator("#eval-dataset-rows")).to_contain_text("仅探索题")
@@ -240,8 +250,16 @@ def run():
                 expect(page.locator("#eval-datasets-library")).to_be_visible()
                 page.locator("#eval-view-history").click()
                 page.locator("#eval-new").click()
+                expect(page.locator("#eval-create-dialog")).to_be_visible()
+                expect(page.locator("#eval-create-dialog #eval-config-panel")).to_be_visible()
+                expect(page.locator("#eval-history-drawer")).to_be_visible()
                 expect(page.locator("#eval-tab-live")).to_have_attribute("aria-selected", "true")
                 expect(page.locator("#eval-config-panel")).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(page.locator("#eval-create-dialog")).to_be_hidden()
+                expect(page.locator("#eval-new")).to_be_focused()
+                page.locator("#eval-new").click()
+                expect(page.locator("#eval-create-dialog")).to_be_visible()
                 # Both analysis and evaluation see every imported source, regardless of industry.
                 page.locator("#eval-source-switch").click()
                 expect(page.locator("#eval-source-menu")).to_contain_text("电商数据（用户导入）")
@@ -348,6 +366,7 @@ def run():
                     page.set_viewport_size({"width": width, "height": height})
                     page.wait_for_timeout(200)
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+                    assert_dialog_accessible(page, "#eval-create-dialog", "#eval-start")
                     page.locator("#eval-dataset-create").click()
                     assert_dialog_accessible(page, "#eval-dataset-dialog", "#eval-dataset-save")
                     page.keyboard.press("Escape")
@@ -372,6 +391,7 @@ def run():
                 expect(page.locator("#eval-start")).to_be_enabled()
                 page.locator("#eval-start").click()
                 page.locator("#eval-confirm-run").click()
+                expect(page.locator("#eval-create-dialog")).to_be_hidden()
                 expect(page.locator("#eval-current")).to_contain_text("SQL 安全预检查", timeout=10000)
                 expect(page.locator("#eval-progress-text")).to_contain_text("项安全检查")
                 expect(page.locator("#eval-current")).not_to_contain_text("undefined")
@@ -437,6 +457,8 @@ def run():
                 expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
                 page.locator("#eval-new").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
+                page.locator("#eval-create-close").click()
+                expect(page.locator("#eval-create-dialog")).to_be_hidden()
                 page.locator("#eval-tab-safety").click()
                 expect(page.locator("#eval-safety-config")).to_be_visible()
                 expect(page.locator("#eval-history-toolbar")).to_be_visible()

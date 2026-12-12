@@ -1425,3 +1425,41 @@
     to { opacity:1; }
   }
 }
+
+/* Creation cards reuse the settings modal's dimensions and shared dialog tokens. */
+@layer pages {
+  .eval-create-dialog.datalens-dialog {
+    width:min(1120px,calc(100vw - 48px));
+    height:min(740px,calc(100dvh - 48px));
+    max-height:calc(100dvh - 48px);
+    max-width:none; margin:auto; overflow:hidden;
+    border-radius:var(--radius-xl);
+  }
+  .eval-create-dialog::backdrop { background:rgba(24,24,27,.30); }
+  .eval-create-dialog[open] { display:flex; flex-direction:column; }
+  .eval-create-dialog > .dialog-head { flex:none; align-items:center; }
+  .eval-create-body { display:flex; flex:1; min-height:0; flex-direction:column; }
+  .eval-create-body > #eval-notice:not([hidden]):not(.dl-toast) { margin:12px var(--dialog-inline) 0; flex:none; }
+  .eval-create-body > #eval-config-panel { flex:1; min-height:0; gap:0; }
+  .eval-create-body #eval-config-panel > .config-grid {
+    flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+    padding:var(--dialog-body-padding); align-content:start;
+  }
+  .eval-create-body #eval-config-footer {
+    position:static; flex:none; padding:var(--dialog-foot-padding);
+    background:var(--bg-canvas);
+  }
+  @media(max-width:768px) {
+    .eval-create-dialog.datalens-dialog {
+      width:calc(100vw - 16px); height:calc(100dvh - 16px);
+      max-height:calc(100dvh - 16px); border-radius:var(--radius-lg);
+    }
+    .eval-create-body #eval-config-panel > .config-grid { gap:18px; }
+  }
+}
+@layer utilities {
+  #eval-create-dialog > #eval-selection-toast.dl-toast {
+    inset:auto auto 16px 50%;
+    transform:translateX(-50%);
+  }
+}

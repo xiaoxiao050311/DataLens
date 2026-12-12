@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.23">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.24">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -38,8 +38,8 @@
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.2",
       "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.24",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.23",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.23"
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.24",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.24"
     }
   }
   </script>
@@ -492,12 +492,23 @@
     </main>
   </div>
 
+  <!-- Evaluation creation card; the shared editor is mounted here only while creating a run. -->
+  <dialog id="eval-create-dialog" class="datalens-dialog eval-create-dialog" aria-labelledby="eval-create-title">
+    <div class="dialog-head">
+      <h2 id="eval-create-title" class="datalens-dialog-title">新建评估</h2>
+      <button type="button" id="eval-create-close" class="icon-btn" data-close="eval-create-dialog" aria-label="关闭新建评估">
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-close"></use></svg>
+      </button>
+    </div>
+    <div id="eval-create-body" class="eval-create-body"></div>
+  </dialog>
+
   <!-- Dataset Modal -->
   <dialog id="eval-dataset-dialog" class="datalens-dialog is-medium" aria-labelledby="eval-dataset-dialog-title">
     <div class="dialog-head">
       <div class="dialog-head-text">
         <h2 id="eval-dataset-dialog-title" class="datalens-dialog-title">新建测试集</h2>
-        <p class="form-hint">数据源：<strong id="eval-dataset-source-name"></strong></p>
+        <p id="eval-dataset-source-context" class="form-hint">数据源：<strong id="eval-dataset-source-name"></strong></p>
       </div>
       <button type="button" class="icon-btn" data-close="eval-dataset-dialog" aria-label="关闭">
         <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-close"></use></svg>
@@ -505,6 +516,10 @@
     </div>
     <div class="dialog-body">
       <p id="eval-dataset-error" class="page-notice is-error" role="alert" hidden></p>
+      <div id="eval-dataset-source-field" class="form-field" hidden>
+        <label class="form-label" for="eval-dataset-source-select">数据源</label>
+        <select id="eval-dataset-source-select" class="form-select"></select>
+      </div>
       <div class="form-field">
         <label class="form-label" for="eval-dataset-name">测试集名称</label>
         <input id="eval-dataset-name" class="form-input" maxlength="80" placeholder="例如：生产数据回归集">
