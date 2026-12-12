@@ -66,6 +66,7 @@ export class WorkspaceApp {
     this.fieldUnits = {};
     this.unitsSeq = 0;
     this.busy = false;
+    this.pendingSessionSelection = null;
     this.activeRun = null;
     this.runs = new Map();
     this.serverSyncNeeded = false;
@@ -253,9 +254,7 @@ export class WorkspaceApp {
     input?.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
-        if (!this.byId('send')?.disabled && input.value.trim()) {
-          this.byId('query-form').requestSubmit();
-        }
+        if (!this.byId('send')?.disabled) this.byId('query-form').requestSubmit();
       }
     });
 
@@ -320,7 +319,7 @@ export class WorkspaceApp {
   syncSendAvailability() {
     const input = this.byId('question');
     const send = this.byId('send');
-    if (input && send) send.disabled = Boolean(input.disabled || this.busy || this.activeRun || this.modelCatalogStore.isBusy() || !input.value.trim());
+    if (input && send) send.disabled = Boolean(input.disabled || this.busy || this.activeRun || this.modelCatalogStore.isBusy());
   }
 
   syncComposerGutter() {
@@ -577,6 +576,17 @@ export class WorkspaceApp {
       this.closeTopbarSessionMenu();
     }
     this.syncInteractiveControls();
+    if (!this.busy && this.pendingSessionSelection) {
+      const pending = this.pendingSessionSelection;
+      this.pendingSessionSelection = null;
+      queueMicrotask(() => {
+        if (this.busy) {
+          this.pendingSessionSelection = pending;
+          return;
+        }
+        void this.selectSession(pending.id, pending.groupId, pending.options);
+      });
+    }
   }
 
   async loadSourceUnits(sourceId = this.sourceId, sourceDeleted = false) {
@@ -809,7 +819,10 @@ export class WorkspaceApp {
   }
 
   async selectSession(id, groupId = null, options = {}) {
-    if (this.busy) return false;
+    if (this.busy) {
+      this.pendingSessionSelection = {id, groupId, options};
+      return false;
+    }
     const target = this.findRun(id);
     if ((target && target === this.activeRun) || (!target && id && id === this.active?.session_id && !this.serverSyncNeeded && !options.refreshSources)) {
       if (options.refreshSources) this.refreshWhenIdle = true;
@@ -869,7 +882,7 @@ export class WorkspaceApp {
   }
 
   async retrySidebarLoad() {
-    if (this.busy) return;
+    if (this.busy) return this.showNotice('会话列表正在加载，请稍候。');
     if (!this.initialRestoreDone) {
       await this.initialize();
       return;
@@ -1357,6 +1370,7 @@ export class WorkspaceApp {
     const input = this.byId('question');
     const question = input.value.trim();
     if (!question) {
+      showFeedback(this.byId('notice'), '请先输入问题', 'error', {transient: true, floating: true});
       input.focus();
       return;
     }
