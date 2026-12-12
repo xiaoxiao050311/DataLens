@@ -164,7 +164,7 @@ async function makeHarness({datasets, casesByDataset, initialRun = null, fetchHa
         el.value = 'all';
       } else if (id === 'eval-history-sort') {
         el.value = 'desc';
-      } else if (id === 'eval-notice') {
+      } else if (id === 'eval-notice' || id === 'eval-selection-toast') {
         el.hidden = true;
       }
       byId.set(id, el);
@@ -351,7 +351,7 @@ test('normal deleteCase and deleteDataset issue single DELETE and clear UI', asy
   const deleteCallsAfterCase = h.calls.filter(c => c.method === 'DELETE');
   assert.equal(deleteCallsAfterCase.length, 1);
   assert.equal(deleteCallsAfterCase[0].url, '/api/evaluation/datasets/ds1/cases/c1');
-  assert.equal(h.el('eval-notice').hidden, true);
+  assert.equal(h.el('eval-selection-toast').hidden, true);
   assert.equal(h.el('eval-case-list').querySelectorAll('[data-case-delete]').length, 0);
 
   await h.el('eval-dataset-delete').dispatch('click');
@@ -361,7 +361,7 @@ test('normal deleteCase and deleteDataset issue single DELETE and clear UI', asy
   assert.equal(deleteCalls.length, 2);
   assert.equal(deleteCalls[1].url, '/api/evaluation/datasets/ds1');
   assert.equal(datasets.has('ds1'), false);
-  assert.equal(h.el('eval-notice').hidden, true);
+  assert.equal(h.el('eval-selection-toast').hidden, true);
 });
 
 for (const status of ['running', 'cancelling']) {
@@ -386,9 +386,9 @@ for (const status of ['running', 'cancelling']) {
     await pendingDs;
 
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.equal(h.el('eval-notice').hidden, false);
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.equal(h.el('eval-dataset-delete').disabled, true);
+    assert.equal(h.el('eval-selection-toast').hidden, false);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.equal(h.el('eval-dataset-delete').disabled, false);
 
     // Recover idle state to open case confirm dialog, then start eval again while open.
     h.setRun({
@@ -415,8 +415,8 @@ for (const status of ['running', 'cancelling']) {
     await pendingCase;
 
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
   });
 }
 
@@ -468,7 +468,7 @@ for (const targetKind of ['dataset', 'case']) {
     }
     await h.flush();
 
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
     assert.equal(datasets.has('ds1'), true);
     assert.equal(casesByDataset.get('ds1').length, 1);
 
@@ -478,10 +478,10 @@ for (const targetKind of ['dataset', 'case']) {
     await h.flush();
 
     assert.equal(runGetCount, 3, 'exactly one queued refresh should run after stale poll settles');
-    assert.equal(h.el('eval-dataset-delete').disabled, true);
-    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.doesNotMatch(h.el('eval-notice').textContent, /无法读取评估状态/);
+    assert.equal(h.el('eval-dataset-delete').disabled, false);
+    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.doesNotMatch(h.el('eval-selection-toast').textContent, /无法读取评估状态/);
   });
 }
 
@@ -504,12 +504,12 @@ test('blocks deletion while page is locally busy starting an evaluation', async 
   // Bypass disabled button attribute to invoke handler directly while state.busy === true.
   await h.el('eval-dataset-delete').dispatch('click');
   assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-  assert.match(h.el('eval-notice').textContent, /正在处理评估操作/);
+  assert.match(h.el('eval-selection-toast').textContent, /正在处理评估操作/);
 
   const caseBtn = h.el('eval-case-list').querySelector('[data-case-delete]');
   await h.el('eval-case-list').dispatch('click', {target: caseBtn});
   assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-  assert.match(h.el('eval-notice').textContent, /正在处理评估操作/);
+  assert.match(h.el('eval-selection-toast').textContent, /正在处理评估操作/);
 
   postRun.resolve({
     ok: true,
@@ -549,7 +549,7 @@ for (const targetKind of ['dataset', 'case']) {
       await h.el('eval-case-list').dispatch('click', {target: caseBtn});
     }
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.match(h.el('eval-notice').textContent, /数据源或测试集正在切换/);
+    assert.match(h.el('eval-selection-toast').textContent, /数据源或测试集正在切换/);
     assert.equal(datasets.has('ds1'), true);
     assert.equal(casesByDataset.get('ds1').length, 1);
 
@@ -589,7 +589,7 @@ for (const targetKind of ['dataset', 'case']) {
     await h.flush();
 
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.match(h.el('eval-notice').textContent, /当前数据源或测试集已切换/);
+    assert.match(h.el('eval-selection-toast').textContent, /当前数据源或测试集已切换/);
     assert.equal(datasets.has('ds1'), true);
     assert.equal(casesByDataset.get('ds1').length, 1);
 
@@ -638,7 +638,7 @@ for (const targetKind of ['dataset', 'case']) {
     await h.flush();
 
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.match(h.el('eval-notice').textContent, /当前数据源或测试集已切换/);
+    assert.match(h.el('eval-selection-toast').textContent, /当前数据源或测试集已切换/);
 
     pendingDs2.resolve({
       ok: true,
@@ -715,15 +715,15 @@ for (const targetKind of ['dataset', 'case']) {
     });
     await delPromise;
     await h.flush();
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
 
     // 5. In-flight ordinary poll fails BEFORE busy clears -> preserves 409 notice and keeps queue.
     stalePoll.reject(new Error('network timeout'));
     await stalePollPromise;
     await h.flush();
     assert.equal(runGetCount, 2);
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.doesNotMatch(h.el('eval-notice').textContent, /无法读取评估状态/);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.doesNotMatch(h.el('eval-selection-toast').textContent, /无法读取评估状态/);
 
     // 6. start() finishes (e.g. another tab had already started -> 409 or active run) and calls refreshStatus() in finally.
     postRun.resolve({
@@ -741,10 +741,10 @@ for (const targetKind of ['dataset', 'case']) {
 
     // Expect EXACTLY 1 status GET after busy clears (total 3, NOT 4!).
     assert.equal(runGetCount, 3, 'busy clear must consume queued refresh in a single GET');
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.doesNotMatch(h.el('eval-notice').textContent, /无法读取评估状态/);
-    assert.equal(h.el('eval-dataset-delete').disabled, true);
-    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.doesNotMatch(h.el('eval-selection-toast').textContent, /无法读取评估状态/);
+    assert.equal(h.el('eval-dataset-delete').disabled, false);
+    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
   });
 }
 
@@ -785,29 +785,29 @@ for (const targetKind of ['dataset', 'case']) {
     await h.flush();
 
     if (targetKind === 'dataset') {
-      assert.equal(h.el('eval-dataset-delete').disabled, true);
+      assert.equal(h.el('eval-dataset-delete').disabled, false);
       await h.el('eval-dataset-delete').dispatch('click');
     } else {
-      assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
+      assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
       await h.el('eval-case-list').dispatch('click', {target: caseBtn});
     }
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 1);
-    assert.match(h.el('eval-notice').textContent, /删除请求正在处理/);
+    assert.match(h.el('eval-selection-toast').textContent, /删除请求正在处理/);
 
     deleteGate.resolve();
     await firstClick;
     await h.flush();
 
-    // Start another run, verify disabled during run, then complete run and verify deletion recovers.
+    // Start another run; delete remains clickable but is guarded until the run completes.
     h.setRun({
       id: 'run-recovery', mode: 'safety', status: 'running', phase: 'safety',
       created_at: new Date().toISOString(), progress: {completed: 0, total: 22}, models: [], case_ids: [], safety: []
     });
     await h.pollNow();
     await h.flush();
-    assert.equal(h.el('eval-dataset-delete').disabled, true);
+    assert.equal(h.el('eval-dataset-delete').disabled, false);
     if (targetKind === 'case') {
-      assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
+      assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
     }
 
     h.setRun({
@@ -855,9 +855,9 @@ test('keeps the dataset editor open and blocks source or dataset switching durin
   await h.flush();
 
   assert.equal(h.controller.state.datasetMutation?.datasetId, 'ds1');
-  assert.equal(h.el('eval-dataset-save').disabled, true);
-  assert.equal(h.el('eval-dataset-select').disabled, true);
-  assert.equal(h.el('eval-source-switch').disabled, true);
+  assert.equal(h.el('eval-dataset-save').disabled, false);
+  assert.equal(h.el('eval-dataset-select').disabled, false);
+  assert.equal(h.el('eval-source-switch').disabled, false);
   const cancel = await dialog.dispatch('cancel');
   assert.equal(cancel.defaultPrevented, true);
   await dialog.dispatch('click', {target: dialog});
