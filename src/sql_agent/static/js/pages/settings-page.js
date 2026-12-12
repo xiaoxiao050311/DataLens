@@ -363,7 +363,7 @@ function setWorking(value, action = null) {
   byId('add-provider').disabled = state.working || !state.initialized;
   byId('provider-list').querySelectorAll('button').forEach((b) => { b.disabled = state.working; });
   updateDiscoveryButtons();
-  byId('cancel-discovery').disabled = state.working;
+  byId('close-discovery').disabled = state.working;
   byId('discovery-search').disabled = state.working;
   byId('discovery-selected-only').disabled = state.working;
   syncDiscoverySelection();
@@ -462,12 +462,12 @@ function updateDiscoveryButtons() {
   const returned = state.discovered.filter(id => state.remoteModels?.has(id));
   const clearMissing = byId('discovery-clear-missing');
   if (clearMissing) clearMissing.disabled = state.working || !state.discovered.some(id => state.remoteModels && !state.remoteModels.has(id) && state.selectedDiscovered.has(id));
-  byId('select-discovered').disabled = state.working || !returned.some(id => !state.selectedDiscovered.has(id));
+  byId('select-discovered').disabled = state.working || !returned.length;
   byId('clear-discovered').disabled = state.working || !selected;
   byId('discovery-only-available').disabled = state.working || !returned.some(id => ['success','failure'].includes(state.probeResults.get(id)?.state));
   byId('test-discovered').disabled = state.probeController ? state.probeController.signal.aborted : state.working || !returned.some(id => state.selectedDiscovered.has(id));
   byId('test-discovered').textContent = state.probeController ? '停止测试' : '测试模型';
-  byId('import-discovered').disabled = state.working || !(added || removed) || selected > 500;
+  byId('import-discovered').disabled = state.working || ((added || removed) > 0 && selected > 500);
 }
 
 function renderProbeResult(container, id) {
@@ -754,7 +754,7 @@ function syncDiscoverySelection() {
   updateDiscoveryButtons();
 }
 byId('select-discovered').addEventListener('click', () => {
-  if (state.working) return;
+  if (state.working || !state.discovered.some(id => state.remoteModels?.has(id) && !state.selectedDiscovered.has(id))) return;
   for (const id of state.discovered) if (state.remoteModels?.has(id)) state.selectedDiscovered.add(id);
   if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
   byId('clear-discovered').focus();
@@ -772,12 +772,13 @@ byId('discovery-only-available').addEventListener('click', () => {
   if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
 });
 
-for (const id of ['cancel-discovery','close-discovery']) byId(id).addEventListener('click',()=>{if(!state.working)closeDiscovery();});
+byId('close-discovery').addEventListener('click',()=>{if(!state.working)closeDiscovery();});
 byId('discovery-panel').addEventListener('cancel',event=>{event.preventDefault();if(!state.working)closeDiscovery();});
 
 byId('import-discovered').addEventListener('click', () => {
   const {ids, added, removed} = discoveryChanges();
-  if (state.working || !(added || removed)) return;
+  if (state.working) return;
+  if (!(added || removed)) { closeDiscovery(); return; }
   if (ids.length > 500) {
     byId('discovery-error').textContent = '每个供应商最多保存 500 个模型。';
     byId('discovery-error').hidden = false;
