@@ -1056,26 +1056,6 @@
     gap: 8px;
   }
 
-  .suggest-confirm-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 10px 12px;
-    border-radius: var(--radius-md);
-    background: var(--status-warning-bg);
-    border: 1px solid var(--status-warning-border);
-    color: var(--status-warning-fg);
-    font-size: 12.5px;
-    flex-wrap: wrap;
-  }
-
-  .suggest-confirm-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
   .case-preview-actions {
     display: flex;
     align-items: center;
