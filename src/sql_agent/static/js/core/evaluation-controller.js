@@ -1398,7 +1398,10 @@ export function createEvaluationController(env = {}) {
       const matchesStatus = status === 'all' || (status === 'execution_failed'
         ? item.execution_status === 'failed'
         : status === item.status);
-      if (!matchesStatus || !(item.id + ' ' + item.question).toLowerCase().includes(query)) continue;
+      const number = state.run.case_ids.indexOf(item.id) + 1;
+      const questionLabel = number > 0 ? '第 ' + number + ' 题' : '—';
+      const searchText = [item.id, item.question, questionLabel, number > 0 ? '第'+number+'题 Q'+String(number).padStart(2,'0') : ''].join(' ').toLowerCase();
+      if (!matchesStatus || !searchText.includes(query)) continue;
       count++;
       const row = make('tr');
       const sql = make('td');
@@ -1417,7 +1420,7 @@ export function createEvaluationController(env = {}) {
       view.addEventListener('click', () => showDetail(modelIndex, item.id, view));
       action.append(view);
       row.append(
-        make('td', '第 ' + (state.run.case_ids.indexOf(item.id) + 1) + ' 题'),
+        make('td', questionLabel),
         make('td', item.question, 'question-cell'),
         make('td', categories[item.category] || item.category),
         sql,
@@ -1674,7 +1677,7 @@ export function createEvaluationController(env = {}) {
       $('eval-current').textContent = run.current
         ? run.current.type === 'safety'
           ? (safetyPreflight ? 'SQL 安全预检查 · ' : '安全测试 · ') + (run.current.name || run.current.case_id)
-          : [run.current.model, run.current.case_id, run.current.question].filter(Boolean).join(' · ')
+          : [run.current.model, run.case_ids.includes(run.current.case_id) ? '第 ' + (run.case_ids.indexOf(run.current.case_id) + 1) + ' 题' : null, run.current.question].filter(Boolean).join(' · ')
         : safetyPreflight ? '正在执行 SQL 安全预检查，通过后才会调用模型。' : phases[run.phase] || '';
       $('eval-run-note').textContent = historical
         ? ['历史报告 · 只读', run.error || run.result_note].filter(Boolean).join(' · ')
