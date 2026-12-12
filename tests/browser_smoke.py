@@ -818,7 +818,7 @@ def run():
                 expect(page.locator('#select-discovered')).to_be_enabled()
                 expect(page.locator('#clear-discovered')).to_be_enabled()
                 expect(page.locator('#close-discovery')).to_be_enabled()
-                expect(page.locator('#provider-list button').first).to_be_enabled()
+                expect(page.locator('#add-provider')).to_be_enabled()
                 expect(page.locator('#save-model-settings')).to_be_enabled()
                 page.locator('#select-discovered').click()
                 expect(page.locator('#discovery-test-notice')).to_have_text('模型操作正在处理中，请稍候')
