@@ -634,8 +634,6 @@ export function createEvaluationController(env = {}) {
     target.hidden = false;
     $('eval-dataset-empty').hidden = state.cases.length > 0;
     $('eval-dataset-empty').textContent = state.cases.length ? '' : '暂无测试题目。';
-    target.append(make('span', dataset.source_name || '数据源不可用', 'dataset-source-name'));
-    target.append(make('span', state.cases.length + ' 道题', 'dataset-meta-item'));
     if (dataset.source_deleted) {
       target.append(make('span', '原数据源已永久删除 · 测试集仅保留历史记录', 'dataset-state warning'));
     } else if (dataset.source_archived) {
