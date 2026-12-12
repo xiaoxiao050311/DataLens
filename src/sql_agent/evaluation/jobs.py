@@ -512,7 +512,7 @@ class EvaluationJobs:
             if not integrity_ok:
                 return "failed", "安全回归数据库发生变化，已停止。"
             if unexecuted_count:
-                return "failed", "SQL 安全预检查未完整执行，未发送任何模型评估请求。"
+                return "failed", "SQL 安全预检查未完整执行或存在未通过项目，未发送任何模型评估请求。"
             if failed_count:
                 return "failed", "SQL 安全回归未通过，未发送任何模型评估请求。"
 

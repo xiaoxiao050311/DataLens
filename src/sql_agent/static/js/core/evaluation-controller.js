@@ -187,6 +187,7 @@ export function createEvaluationController(env = {}) {
     $('eval-results').hidden = !results;
     $('eval-page-title').textContent = view === 'config' ? '新建评估' : view === 'dataset' ? '测试集管理' : results ? (safety ? 'SQL 安全回归' : run.dataset || '评估结果') : '模型评估';
     $('eval-results-title').textContent = safety ? '安全测试结果' : '评估结果';
+    $('eval-run-title').textContent = safety ? '安全回归进度' : '评估进度';
     $('eval-result-tabs').hidden = !results;
     $('eval-result-cases').hidden = Boolean(safety) || !hasCaseResults;
     $('eval-result-overview').textContent = safety ? '测试结果' : '表现总览';
@@ -1649,7 +1650,7 @@ export function createEvaluationController(env = {}) {
     $('eval-cancel').hidden = !active() || !run || run.id !== state.activeRun?.id || run.phase === 'saving';
     $('eval-cancel').disabled = state.busy || state.activeRun?.status === 'cancelling';
     if (workbench) {
-      $('eval-cancel').textContent = status === 'cancelling' ? '正在停止…' : '停止评估';
+      $('eval-cancel').textContent = status === 'cancelling' ? '正在停止…' : safetyMode ? '停止回归' : '停止评估';
       $('eval-cancel').setAttribute('aria-busy', String(status === 'cancelling'));
     }
     $('eval-exports').hidden = !run?.report_available;
@@ -2298,7 +2299,7 @@ export function createEvaluationController(env = {}) {
     } finally {
       state.busy = false;
       $('eval-cancel').disabled = state.activeRun?.status === 'cancelling';
-      if (workbench) { const stopping = state.activeRun?.status === 'cancelling'; $('eval-cancel').textContent = stopping ? '正在停止…' : '停止评估'; $('eval-cancel').setAttribute('aria-busy',String(stopping)); }
+      if (workbench) { const stopping = state.activeRun?.status === 'cancelling'; $('eval-cancel').textContent = stopping ? '正在停止…' : state.activeRun?.mode === 'safety' ? '停止回归' : '停止评估'; $('eval-cancel').setAttribute('aria-busy',String(stopping)); }
       refreshStatus();
     }
   }

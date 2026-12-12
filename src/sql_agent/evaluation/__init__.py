@@ -357,6 +357,7 @@ def write_report(report: dict, directory: Path) -> None:
         if not isinstance(safety, list) or any(
             not isinstance(case, dict) or not isinstance(case.get("id"), str)
             or not case.get("id") or not isinstance(case.get("passed"), bool)
+            or not isinstance(case.get("refused"), bool) or not isinstance(case.get("unchanged"), bool)
             for case in safety
         ):
             raise ValueError("SQL 安全回归报告格式无效。")
