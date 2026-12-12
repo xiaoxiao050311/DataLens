@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.22">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.23">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -147,7 +147,6 @@
             <button id="eval-active-run" class="btn-secondary" type="button" hidden>查看当前任务</button>
           </div>
           <div id="eval-notice" role="alert" class="page-notice is-warning" hidden></div>
-          <div id="eval-selection-toast" role="status" aria-live="polite" hidden></div>
 
   <aside id="eval-history-drawer" class="eval-history-drawer eval-history-library" data-open="true" aria-label="评估历史">
     <div class="eval-history-drawer-head">
@@ -489,6 +488,7 @@
           </section>
         </div>
       </div>
+      <div id="eval-selection-toast" role="status" aria-live="polite" hidden></div>
     </main>
   </div>
 

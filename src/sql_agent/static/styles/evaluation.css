@@ -1407,12 +1407,15 @@
   @media(max-height:480px) { #eval-config-footer { position:static; } }
 }
 
-/* Evaluation selection feedback is centered in the viewport.
-   Keep the shared bottom toast placement for other pages and dialogs. */
+/* Anchor feedback to the visible workbench, outside its scrolling content.
+   The flex layout accounts for expanded, resized, collapsed and overlay sidebars. */
 @layer utilities {
+  .page-evaluation .eval-main { position:relative; }
   #eval-selection-toast.dl-toast {
+    position:absolute;
     inset:50% auto auto 50%;
     transform:translate(-50%,-50%);
+    max-width:min(50vw,calc(100% - 32px));
   }
   #eval-selection-toast.dl-toast:not([hidden]) {
     animation:dl-eval-toast-enter 160ms ease-out;

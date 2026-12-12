@@ -54,10 +54,13 @@ def assert_selection_toast(page, message):
     expect(toast).to_be_visible()
     assert toast.evaluate("""el => {
         const style = getComputedStyle(el), r = el.getBoundingClientRect();
+        const main = document.querySelector('.eval-main');
+        const bounds = main.getBoundingClientRect();
         return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-            && style.position === 'fixed' && style.pointerEvents === 'none'
-            && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2
-            && Math.abs(r.top + r.height / 2 - innerHeight / 2) < 2;
+            && el.parentElement === main && el.offsetParent === main
+            && style.position === 'absolute' && style.pointerEvents === 'none'
+            && Math.abs(r.left + r.width / 2 - bounds.left - bounds.width / 2) < 2
+            && Math.abs(r.top + r.height / 2 - bounds.top - bounds.height / 2) < 2;
     }""")
     expect(page.locator("dialog[open]")).to_have_count(0)
     expect(toast).to_be_hidden(timeout=3500)
@@ -162,6 +165,23 @@ def run():
                 page.locator("#eval-history-delete-selected").click()
                 assert_selection_toast(page, "请选择要删除的评估记录")
                 expect(page.locator("#eval-history-delete-selected")).to_be_focused()
+                # The main-area center follows real sidebar state, not a hard-coded viewport offset.
+                page.locator("#sidebar-collapse-btn").click()
+                expect(page.locator("#app-shell")).to_have_attribute("data-sidebar-effective", "collapsed")
+                page.locator("#eval-history-delete-selected").click()
+                assert_selection_toast(page, "请选择要删除的评估记录")
+                page.locator("#sidebar-collapse-btn").click()
+                expect(page.locator("#app-shell")).to_have_attribute("data-sidebar-effective", "expanded")
+                page.locator("#sidebar-resizer").press("ArrowRight")
+                page.locator("#eval-history-delete-selected").click()
+                assert_selection_toast(page, "请选择要删除的评估记录")
+                page.locator("#sidebar-resizer").press("ArrowLeft")
+                page.set_viewport_size({"width": 390, "height": 844})
+                expect(page.locator("#app-shell")).to_have_attribute("data-sidebar-effective", "drawer")
+                page.locator("#eval-history-delete-selected").click()
+                assert_selection_toast(page, "请选择要删除的评估记录")
+                page.set_viewport_size({"width": 1536, "height": 960})
+                expect(page.locator("#app-shell")).to_have_attribute("data-sidebar-effective", "expanded")
                 # The mode indicator moves without changing the tab semantics.
                 page.emulate_media(reduced_motion="no-preference")
                 page.locator("#eval-tab-safety").hover()
