@@ -95,7 +95,7 @@ function syncProfileDraftControls() {
   saveBtn.setAttribute('aria-busy', String(Boolean(state.savingSemantics)));
   const ready = state.selected && state.profileSourceId === state.selected
     && state.profileTable === byId('source-table').value;
-  saveBtn.disabled = state.busy || count === 0 || !ready;
+  saveBtn.disabled = state.busy;
   saveBtn.className = count > 0 ? 'btn-primary' : 'btn-secondary';
   saveBtn.closest('.source-draft-controls').hidden = state.activeTab !== 'semantics' && count === 0;
 }
@@ -150,7 +150,7 @@ function setBusy(value) {
   for (const button of byId('source-edit').querySelectorAll('button')) {
     button.disabled = state.busy;
   }
-  byId('source-delete-confirm').disabled = state.busy || !state.deleteCanProceed;
+  byId('source-delete-confirm').disabled = state.busy;
   byId('source-analyze').setAttribute('aria-disabled', String(state.busy));
   for (const link of document.querySelectorAll('.source-row-menu a')) {
     link.setAttribute('aria-disabled', String(state.busy));
@@ -833,8 +833,18 @@ async function refresh(id = state.selected) {
 }
 
 async function saveProfileSemantics() {
-  if (state.busy || !state.selected || state.profileSourceId !== state.selected
-    || state.profileTable !== byId('source-table').value || profileDrafts.size === 0) return;
+  if (state.busy) {
+    showFeedback(byId('source-message'), '当前数据源操作正在处理中，请稍候', 'warning', {transient:true, floating:true});
+    return;
+  }
+  if (!state.selected || state.profileSourceId !== state.selected || state.profileTable !== byId('source-table').value) {
+    showFeedback(byId('source-message'), '请先选择数据表', 'warning', {transient:true, floating:true});
+    return;
+  }
+  if (profileDrafts.size === 0) {
+    showFeedback(byId('source-message'), '没有待保存的字段设置', 'warning', {transient:true, floating:true});
+    return;
+  }
   const sourceId = state.selected;
   const snapshot = [...profileDrafts.entries()];
   const updates = snapshot.map(([, v]) => v);
@@ -1169,8 +1179,8 @@ async function openDeleteDialog(trigger = byId('source-delete')) {
 
     state.deleteCanProceed = !blocked;
     state.pendingDeleteTarget = blocked ? null : { id: sourceId, name: data.source?.name || sourceNameSnapshot };
-    byId('source-delete-confirm').textContent = blocked ? '任务运行中，暂不可删除' : '永久删除数据源';
-    byId('source-delete-confirm').disabled = blocked;
+    byId('source-delete-confirm').textContent = '永久删除数据源';
+    byId('source-delete-confirm').disabled = false;
     byId('source-delete-progress').hidden = true;
     byId('source-delete-dialog').showModal();
     byId('source-delete-cancel').focus();
@@ -1184,7 +1194,14 @@ async function openDeleteDialog(trigger = byId('source-delete')) {
 
 async function confirmDeleteSource() {
   const target = state.pendingDeleteTarget;
-  if (state.busy || !target || !state.deleteCanProceed) return;
+  if (state.busy) {
+    showFeedback(byId('source-message'), '当前数据源操作正在处理中，请稍候', 'warning', {transient:true, floating:true});
+    return;
+  }
+  if (!target || !state.deleteCanProceed) {
+    showFeedback(byId('source-message'), '当前有任务正在使用此数据源，请等待任务结束后再删除', 'warning', {transient:true, floating:true});
+    return;
+  }
   if (state.selected !== target.id || state.detail?.id !== target.id) {
     byId('source-delete-dialog').close();
     message('当前选中数据源已变化，已取消删除操作。', 'warning');
