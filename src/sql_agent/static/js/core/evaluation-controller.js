@@ -420,7 +420,7 @@ export function createEvaluationController(env = {}) {
     if (workbench) {
       $('eval-create-close').disabled = configCloseBlocked();
       $('eval-dataset-source-select').disabled = Boolean(state.datasetMutation);
-      $('eval-manage-questions').disabled = locked || !state.dataset;
+      $('eval-manage-questions').disabled = locked;
       $('eval-manage-category').disabled = locked || !state.dataset;
       $('eval-manage-status').disabled = locked || !state.dataset;
     } else {
@@ -978,7 +978,7 @@ export function createEvaluationController(env = {}) {
       toast.classList.remove('is-inside');
       env.showFeedback(toast, message, 'error', {transient: true});
       const card = $('eval-create-dialog');
-      if (card.open) {
+      if (card?.open && win && message) {
         const bounds = toast.getBoundingClientRect();
         if (bounds.bottom > win.innerHeight - 8) toast.classList.add('is-inside');
       }

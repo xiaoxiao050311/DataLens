@@ -1429,22 +1429,12 @@
 /* Creation cards reuse the settings modal's dimensions and shared dialog tokens. */
 @layer pages {
   .eval-create-dialog.datalens-dialog {
-    position:relative;
+    position:fixed; inset:0;
     width:min(1120px,calc(100vw - 48px));
     height:min(740px,calc(100dvh - 48px));
     max-height:calc(100dvh - 48px);
     max-width:none; margin:auto; overflow:visible;
     border-radius:var(--radius-xl);
-  }
-  #eval-create-dialog #eval-selection-toast.dl-toast {
-    position:absolute;
-    inset:calc(100% + 8px) auto auto 50%;
-    transform:translateX(-50%);
-    max-width:min(50vw,calc(100% - 32px));
-  }
-  #eval-create-dialog #eval-selection-toast.dl-toast.is-inside {
-    inset:auto auto 12px 50%;
-    transform:translateX(-50%);
   }
   .eval-create-dialog::backdrop { background:rgba(24,24,27,.30); }
   .eval-create-dialog[open] { display:flex; flex-direction:column; }
@@ -1470,8 +1460,11 @@
 }
 @layer utilities {
   #eval-create-dialog > #eval-selection-toast.dl-toast {
-    inset:auto auto 16px 50%;
+    inset:calc(100% + 8px) auto auto 50%;
     transform:translateX(-50%);
+  }
+  #eval-create-dialog > #eval-selection-toast.dl-toast.is-inside {
+    inset:auto auto 12px 50%;
   }
 }
 

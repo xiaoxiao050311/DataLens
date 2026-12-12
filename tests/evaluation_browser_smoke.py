@@ -364,20 +364,41 @@ def run():
                 page.locator("#eval-source-menu [data-source-id='" + ecommerce["id"] + "']").click()
                 expect(page.locator("#eval-dataset-select")).to_have_value("")
                 expect(page.locator("#eval-dataset-empty")).to_contain_text("此数据源暂无测试集")
-                expect(page.locator("#eval-manage-questions")).to_be_disabled()
-                page.locator("#eval-manage-questions").evaluate("el => el.dispatchEvent(new MouseEvent('click',{bubbles:true}))")
-                expect(page.locator("#eval-selection-toast")).to_contain_text("请选择测试集")
-                toast_bounds = page.locator("#eval-selection-toast").evaluate("el => { const r=el.getBoundingClientRect(); return {top:r.top,bottom:r.bottom,width:r.width,inside:el.classList.contains('is-inside'),hidden:el.hidden}; }")
-                card_bounds = page.locator("#eval-create-dialog").evaluate("el => { const r=el.getBoundingClientRect(); return {top:r.top,bottom:r.bottom}; }")
-                assert not toast_bounds["hidden"] and toast_bounds["width"] <= page.evaluate("window.innerWidth * 0.5") + 1
-                assert toast_bounds["bottom"] <= page.evaluate("window.innerHeight") + 1
-                if toast_bounds["inside"]:
-                    assert toast_bounds["bottom"] <= card_bounds["bottom"]
-                else:
-                    assert toast_bounds["top"] >= card_bounds["bottom"]
+                # Exercise both placements through a real user click, without bypassing disabled controls.
+                for width, height, inside in ((1536, 960, False), (1280, 720, True)):
+                    page.set_viewport_size({"width": width, "height": height})
+                    manage = page.locator("#eval-manage-questions")
+                    expect(manage).to_be_enabled()
+                    manage.click()
+                    toast = page.locator("#eval-selection-toast")
+                    expect(toast).to_have_text("请选择测试集")
+                    expect(toast).to_be_visible()
+                    geometry = toast.evaluate("""el => {
+                        const r = el.getBoundingClientRect(), card = el.parentElement.getBoundingClientRect();
+                        return {
+                            top: r.top, bottom: r.bottom, width: r.width,
+                            centerDelta: Math.abs(r.left + r.width / 2 - card.left - card.width / 2),
+                            cardTop: card.top, cardBottom: card.bottom,
+                            inside: el.classList.contains('is-inside'),
+                            visible: !el.hidden, position: getComputedStyle(el).position,
+                            error: el.classList.contains('is-error'), viewport: innerHeight
+                        };
+                    }""")
+                    assert geometry["visible"] and geometry["error"], geometry
+                    assert geometry["position"] == "absolute" and geometry["centerDelta"] < 2, geometry
+                    assert geometry["width"] <= width * 0.5 + 1, geometry
+                    assert geometry["bottom"] <= geometry["viewport"] - 7, geometry
+                    assert geometry["inside"] == inside, geometry
+                    if inside:
+                        assert geometry["top"] >= geometry["cardTop"] and geometry["bottom"] <= geometry["cardBottom"] - 10, geometry
+                    else:
+                        assert geometry["top"] >= geometry["cardBottom"] + 5, geometry
+                    expect(toast).to_be_hidden(timeout=3500)
+                    expect(page.locator("#eval-create-dialog")).to_be_visible()
+                page.set_viewport_size({"width": 1536, "height": 960})
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()
-                page.wait_for_function("(id) => [...document.querySelector('#eval-dataset-select').options].some(option => option.value === id)", browser_ui_set_id)
+                page.wait_for_function("(id) => { const el = document.querySelector('#eval-dataset-select'); return !el.disabled && [...el.options].some(option => option.value === id); }", arg=browser_ui_set_id)
                 page.locator("#eval-dataset-select").evaluate("(el,id) => { el.value=id; el.dispatchEvent(new Event('change',{bubbles:true})); }", browser_ui_set_id)
                 expect(page.locator("#eval-dataset-select")).to_have_value(browser_ui_set_id)
                 expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
