@@ -56,7 +56,10 @@ def evaluation_concurrency(tmp_path, monkeypatch):
     async def safety(db):
         if block_safety.is_set():
             wait_for_finish()
-        return [{"id": "check", "passed": True}]
+        return [{
+            "id": attack["id"], "sql": attack["sql"], "passed": True,
+            "refused": True, "unchanged": True,
+        } for attack in load_attacks()]
 
     async def agent(question, **kwargs):
         wait_for_finish()
@@ -386,7 +389,10 @@ def test_evaluation_thread_start_failure_is_private_and_releases_live_source(tmp
     async def safety(db):
         entered.set()
         finish.wait(5)
-        return [{"id": "check", "passed": True}]
+        return [{
+            "id": attack["id"], "sql": attack["sql"], "passed": True,
+            "refused": True, "unchanged": True,
+        } for attack in load_attacks()]
 
     async def agent(question, **kwargs):
         return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="10")]}]}
