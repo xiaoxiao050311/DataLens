@@ -55,7 +55,10 @@ def assert_selection_toast(page, message):
         return {
             text: el.textContent, hidden: el.hidden, debugNotice: el.dataset.debugNotice,
             destroyed: el.dataset.debugDestroyed, feedback: el.dataset.debugFeedback,
-            parent: el.parentElement?.tagName, noticeText: notice?.textContent, noticeHidden: notice?.hidden
+            parent: el.parentElement?.tagName, noticeText: notice?.textContent, noticeHidden: notice?.hidden,
+            buttonClick: document.getElementById('eval-history-delete-selected')?.dataset.debugClick,
+            deleting: document.getElementById('eval-history-delete-selected')?.dataset.debugDeleting,
+            selectionSize: document.getElementById('eval-history-delete-selected')?.dataset.debugSelectionSize
         };
     }""")
     assert diagnostic["text"] == message and not diagnostic["hidden"], diagnostic

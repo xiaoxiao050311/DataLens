@@ -2618,9 +2618,13 @@ export function createEvaluationController(env = {}) {
   }
   $('eval-case-dialog')?.addEventListener('close', clearCasePreview);
   $('eval-history-select-all')?.addEventListener('click', selectAllHistory);
-  $('eval-history-delete-selected')?.addEventListener('click', () =>
-    deleteHistory(undefined, $('eval-history-delete-selected'))
-  );
+  $('eval-history-delete-selected')?.addEventListener('click', () => {
+    const button = $('eval-history-delete-selected');
+    button.dataset.debugClick = 'true';
+    button.dataset.debugDeleting = String(state.historyDeleting);
+    button.dataset.debugSelectionSize = String(state.historySelection.size);
+    return deleteHistory(undefined, button);
+  });
   $('eval-cancel')?.addEventListener('click', cancel);
   doc.querySelectorAll('#eval-comparison [data-sort]').forEach((button) =>
     button.addEventListener('click', () => {
