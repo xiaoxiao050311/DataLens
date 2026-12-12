@@ -143,9 +143,22 @@ export function createEvaluationController(env = {}) {
     }, verb, options);
   }
 
+  function selectionToastElement() {
+    const hosts = [
+      ['eval-case-dialog', 'eval-case-selection-toast'],
+      ['eval-dataset-dialog', 'eval-dataset-selection-toast'],
+      ['eval-manage-dialog', 'eval-manage-selection-toast'],
+      ['eval-create-dialog', 'eval-create-selection-toast'],
+    ];
+    for (const [dialogId, toastId] of hosts) {
+      if ($(dialogId)?.open) return $(toastId);
+    }
+    return $('eval-selection-toast') || $('eval-notice');
+  }
+
   function notice(message,tone='warning') {
     if (destroyed) return;
-    const el = $('eval-selection-toast') || $('eval-notice');
+    const el = selectionToastElement();
     if (!el) return;
     if (env.showFeedback) {
       env.showFeedback(el, message, tone, {transient: Boolean(message), floating: Boolean(message)});
@@ -941,13 +954,13 @@ export function createEvaluationController(env = {}) {
   }
 
   function selectionNotice(message) {
-    const toast = $('eval-selection-toast');
+    const toast = selectionToastElement();
     if (destroyed) return;
     if (env.showFeedback) {
-      env.showFeedback(toast, message, 'error', {transient: true});
+      env.showFeedback(toast, message, 'error', {transient: true, floating: true});
       return;
     }
-    notice(message);
+    notice(message, 'error');
   }
 
   async function deleteDataset(trigger = null) {
