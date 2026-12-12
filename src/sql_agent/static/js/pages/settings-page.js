@@ -422,7 +422,7 @@ function setWorking(value, action = null) {
   state.working = Boolean(value);
   state.workingButton = state.working ? action : null;
   if (state.workingButton) byId(state.workingButton)?.setAttribute('aria-busy','true');
-  if (scope.active) pageShell.setBusy(state.working);
+
   for (const id of [
     'provider-name', 'model-provider', 'model-base-url', 'model-id', 'model-api-key',
     'toggle-model-key', 'add-provider', 'delete-provider', 'discover-models',
@@ -899,7 +899,7 @@ const guard = createLeaveGuard({
 });
 return {
   ready, ...guard,
-  activate() { scope.activate(); renderCatalogViews(); pageShell.setBusy(state.working); },
+  activate() { scope.activate(); renderCatalogViews(); },
   deactivate() { scope.deactivate(); },
   destroy() {
     if (scope.destroyed) return;
