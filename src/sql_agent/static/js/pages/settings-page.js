@@ -37,6 +37,7 @@ const state = {
   selectedDiscovered: new Set(),
   probeResults: new Map(),
   probeProgress: null,
+  probeController: null,
   probeNoticeTimer: null,
   modelRowsKey: '',
   initialized: false,
@@ -365,7 +366,7 @@ function setWorking(value, action = null) {
   byId('cancel-discovery').disabled = state.working;
   byId('discovery-search').disabled = state.working;
   byId('discovery-selected-only').disabled = state.working;
-  byId('discovery-list').querySelectorAll('input').forEach((b) => { b.disabled = state.working; });
+  byId('discovery-list').querySelectorAll('input').forEach((b) => { b.disabled = state.working || b.dataset.missing === 'true'; });
   updateFields();
 }
 
@@ -458,11 +459,14 @@ function updateDiscoveryButtons() {
     ? `测试中 ${state.probeProgress.done}/${state.probeProgress.total}`
     : `已选 ${selected} / 共 ${state.discovered.length}`;
   byId('discovery-change-count').textContent = `新增 ${added} · 移除 ${removed}` + (selected > 500 ? ' · 最多 500 个模型' : selected === 0 && removed ? ' · 保存时至少需要一个模型' : '');
+  const returned = state.discovered.filter(id => state.remoteModels?.has(id));
   const clearMissing = byId('discovery-clear-missing');
   if (clearMissing) clearMissing.disabled = state.working || !state.discovered.some(id => state.remoteModels && !state.remoteModels.has(id) && state.selectedDiscovered.has(id));
-  byId('select-discovered').disabled = state.working || !state.discovered.length || selected === state.discovered.length;
+  byId('select-discovered').disabled = state.working || !returned.some(id => !state.selectedDiscovered.has(id));
   byId('clear-discovered').disabled = state.working || !selected;
-  byId('test-discovered').disabled = state.working || !selected;
+  byId('discovery-only-available').disabled = state.working || !returned.some(id => ['success','failure'].includes(state.probeResults.get(id)?.state));
+  byId('test-discovered').disabled = state.probeController ? state.probeController.signal.aborted : state.working || !returned.some(id => state.selectedDiscovered.has(id));
+  byId('test-discovered').textContent = state.probeController ? '停止测试' : '测试模型';
   byId('import-discovered').disabled = state.working || !(added || removed) || selected > 500;
 }
 
@@ -472,13 +476,11 @@ function renderProbeResult(container, id) {
   container.removeAttribute('title');
   container.removeAttribute('aria-label');
   delete container.dataset.testState;
-  if (!result) return;
+  if (!result || !['success','failure'].includes(result.state)) return;
   container.dataset.testState = result.state;
   container.title = result.message;
   container.setAttribute('aria-label', result.message);
-  if (result.state === 'pending') container.textContent = '测试中';
-  else if (result.state === 'queued') container.textContent = '等待测试';
-  else container.append(createIcon(result.state === 'success' ? 'check' : 'close'));
+  container.append(createIcon(result.state === 'success' ? 'check' : 'close'));
 }
 
 function refreshProbeRow(id) {
@@ -491,18 +493,21 @@ function renderDiscovery() {
   const list = byId('discovery-list');
   list.replaceChildren();
   const items = filteredDiscovered();
-  if (!items.length) {
-    list.append(el('p', 'form-hint', '没有匹配的模型。'));
-  }
-  const configured = new Set(parseModels());
   const groups = state.remoteModels === null
-    ? [{label:'已配置模型（远程列表未确认）', ids:items}]
-    : [{label:'不在供应商列表中', ids:items.filter(id=>!state.remoteModels.has(id)), missing:true}, {label:'供应商返回的模型', ids:items.filter(id=>state.remoteModels.has(id))}];
+    ? [{label:'已配置模型（远程列表未确认）', ids:items, kind:'unconfirmed'}]
+    : [
+      {label:'供应商返回的模型', ids:items.filter(id=>state.remoteModels.has(id)), kind:'returned'},
+      {label:'未返回的模型', ids:items.filter(id=>!state.remoteModels.has(id)), kind:'missing'},
+    ];
+  list.classList.toggle('is-unconfirmed', state.remoteModels === null);
   for (const group of groups) {
-    if (!group.ids.length) continue;
+    const section = el('section','discovery-group');
+    section.dataset.group = group.kind;
     const heading = el('div','discovery-group-head');
-    heading.append(el('span','',group.label));
-    if (group.missing) {
+    const total = state.discovered.filter(id=>group.kind === 'unconfirmed' || state.remoteModels.has(id) === (group.kind === 'returned')).length;
+    const title = el('h3','',group.label + '（' + total + '）');
+    heading.append(title);
+    if (group.kind === 'missing') {
       const clear = el('button','btn-secondary compact-btn','全不选此组');
       clear.type = 'button'; clear.id = 'discovery-clear-missing';
       clear.addEventListener('click', () => {
@@ -512,29 +517,34 @@ function renderDiscovery() {
       });
       heading.append(clear);
     }
-    list.append(heading);
-  for (const id of group.ids) {
-    const already = configured.has(id);
-    const label = el('label', 'discovery-option');
-    const check = el('input');
-    check.type = 'checkbox';
-    check.checked = state.selectedDiscovered.has(id);
-    check.disabled = state.working;
-    check.dataset.configured = String(already);
-    check.value = id;
-    check.setAttribute('aria-label', '选择模型 ' + id);
-    check.addEventListener('change', () => {
-      if (check.checked) state.selectedDiscovered.add(id);
-      else state.selectedDiscovered.delete(id);
-      if (byId('discovery-selected-only').checked) renderDiscovery(); else updateDiscoveryButtons();
-    });
-    const status = el('span', 'discovery-row-status');
-    const result = el('span', 'discovery-test-result');
-    renderProbeResult(result, id);
-    status.append(el('small','discovery-model-status',already?'已添加':''), result);
-    label.append(check, el('span', 'discovery-model-name', id), status);
-    list.append(label);
-  }
+    section.append(heading);
+    const rows = el('div','discovery-group-scroll');
+    rows.tabIndex = 0;
+    rows.setAttribute('role','region');
+    rows.setAttribute('aria-label',group.label);
+    if (!group.ids.length) rows.append(el('p','table-empty-state',total ? '没有匹配的模型' : '暂无模型'));
+    for (const id of group.ids) {
+      const missing = group.kind === 'missing';
+      const label = el(missing ? 'div' : 'label', 'discovery-option');
+      const check = el('input');
+      check.type = 'checkbox';
+      check.checked = state.selectedDiscovered.has(id);
+      check.disabled = state.working || missing;
+      check.dataset.missing = String(missing);
+      check.value = id;
+      check.setAttribute('aria-label', '选择模型 ' + id);
+      if (!missing) check.addEventListener('change', () => {
+        if (check.checked) state.selectedDiscovered.add(id);
+        else state.selectedDiscovered.delete(id);
+        if (byId('discovery-selected-only').checked) renderDiscovery(); else updateDiscoveryButtons();
+      });
+      const result = el('span', 'discovery-test-result');
+      if (!missing) renderProbeResult(result,id);
+      label.append(check, el('span', 'discovery-model-name', id), result);
+      rows.append(label);
+    }
+    section.append(rows);
+    list.append(section);
   }
   updateDiscoveryButtons();
 }
@@ -624,31 +634,45 @@ byId('delete-provider').addEventListener('click', async () => {
 });
 
 byId('test-discovered').addEventListener('click', async () => {
-  if (state.working || !state.selectedDiscovered.size) return;
+  if (state.probeController) {
+    state.probeController.abort();
+    updateDiscoveryButtons();
+    return;
+  }
+  if (state.working) return;
+  const ids = [...state.selectedDiscovered].filter(id=>state.remoteModels?.has(id));
+  if (!ids.length) return;
   const body = payload();
-  const ids = [...state.selectedDiscovered];
+  const controller = new AbortController();
+  state.probeController = controller;
   clearProbeNotice();
   state.probeProgress = {done:0,total:ids.length};
   for (const id of ids) {
-    state.probeResults.set(id,{state:'queued',message:'等待测试'});
+    state.probeResults.delete(id);
     refreshProbeRow(id);
   }
   setWorking(true, 'test-discovered');
-  let next = 0, passed = 0;
+  let next = 0, passed = 0, failed = 0;
   async function worker() {
-    while (next < ids.length) {
+    while (!controller.signal.aborted && next < ids.length) {
       const id = ids[next++];
-      state.probeResults.set(id,{state:'pending',message:'正在测试连接与工具调用'});
-      refreshProbeRow(id);
       try {
-        const result = await jsonRequest('/api/model-catalog/test', 'POST', {...body, models:[id]});
+        const result = await request('/api/model-catalog/test', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({...body,models:[id]}),
+          signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45000)]),
+        });
+        if (controller.signal.aborted) break;
         const ok = result?.ok === true && result?.tool_call_supported === true;
-        if (ok) passed++;
+        if (ok) passed++; else failed++;
         state.probeResults.set(id, {state:ok?'success':'failure',
           message:ok?'测试通过：连接成功且支持工具调用':'测试未通过：未验证工具调用能力'});
       } catch (error) {
+        if (controller.signal.aborted || scope.destroyed) break;
+        failed++;
         state.probeResults.set(id,{state:'failure',message:'测试失败：'+(error.message || '请求失败')});
       }
+      if (scope.destroyed) break;
       refreshProbeRow(id);
       state.probeProgress.done++;
       updateDiscoveryButtons();
@@ -657,10 +681,14 @@ byId('test-discovered').addEventListener('click', async () => {
   try {
     await Promise.all(Array.from({length:Math.min(2,ids.length)},worker));
   } finally {
+    state.probeController = null;
     state.probeProgress = null;
-    setWorking(false);
-    const failed = ids.length-passed;
-    showProbeNotice(`测试完成：${passed} 个通过，${failed} 个未通过`, Boolean(failed));
+    if (!scope.destroyed) {
+      setWorking(false);
+      showProbeNotice(controller.signal.aborted
+        ? `已停止：${passed} 个通过，${failed} 个未通过，${ids.length-passed-failed} 个未测试`
+        : `测试完成：${passed} 个通过，${failed} 个未通过`, Boolean(failed));
+    }
   }
 });
 
@@ -678,7 +706,7 @@ byId('discover-models').addEventListener('click', async () => {
       state.remoteModels = new Set(discovered);
     } catch (error) {
       if (!parseModels().length) throw error;
-      discoveryWarning = '获取远程列表失败，仍可测试已配置模型：' + error.message;
+      discoveryWarning = '获取远程列表失败，暂不能确认或测试模型：' + error.message;
     }
     const configured = parseModels();
     state.discovered = [...new Set([...configured, ...discovered])];
@@ -713,7 +741,7 @@ function syncDiscoverySelection() {
 }
 byId('select-discovered').addEventListener('click', () => {
   if (state.working) return;
-  state.selectedDiscovered = new Set(state.discovered);
+  for (const id of state.discovered) if (state.remoteModels?.has(id)) state.selectedDiscovered.add(id);
   if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
   byId('clear-discovered').focus();
 });
@@ -722,6 +750,12 @@ byId('clear-discovered').addEventListener('click', () => {
   state.selectedDiscovered.clear();
   if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
   byId('select-discovered').focus();
+});
+
+byId('discovery-only-available').addEventListener('click', () => {
+  if (state.working) return;
+  state.selectedDiscovered = new Set(state.discovered.filter(id=>state.remoteModels?.has(id) && state.probeResults.get(id)?.state === 'success'));
+  if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
 });
 
 for (const id of ['cancel-discovery','close-discovery']) byId(id).addEventListener('click',()=>{if(!state.working)closeDiscovery();});
@@ -773,6 +807,7 @@ return {
   deactivate() { scope.deactivate(); },
   destroy() {
     if (scope.destroyed) return;
+    state.probeController?.abort();
     clearProbeNotice();
     scope.destroy(); unsubscribeCatalog();
     apiKeyInput.value = ''; state.discovered = []; state.selectedDiscovered.clear();

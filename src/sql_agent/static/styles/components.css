@@ -309,14 +309,14 @@
   }
 
   /* Table-like grids share track sizing, alignment and cell shrink rules. */
-  :is(.eval-history-columns, .eval-history-library .eval-history-row, .source-list-header, .source-library-row, .discovery-list-head, .settings-discovery-dialog .discovery-option) {
+  :is(.eval-history-columns, .eval-history-library .eval-history-row, .source-list-header, .source-library-row, .settings-discovery-dialog .discovery-option) {
     display: grid;
     grid-template-columns: var(--table-columns);
     align-items: center;
     column-gap: var(--table-gap, 12px);
     min-width: 0;
   }
-  :is(.eval-history-columns, .eval-history-library .eval-history-row, .source-list-header, .source-library-row, .source-library-row .source-item, .discovery-list-head, .settings-discovery-dialog .discovery-option) > * {
+  :is(.eval-history-columns, .eval-history-library .eval-history-row, .source-list-header, .source-library-row, .source-library-row .source-item, .settings-discovery-dialog .discovery-option) > * {
     min-width: 0;
   }
   :is(.status-badge, .status-pill, .mini-status, .timeline-status, .profile-status, .count-chip, .source-kind) {

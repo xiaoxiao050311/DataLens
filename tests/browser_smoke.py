@@ -558,11 +558,14 @@ def run():
                 expect(discovery_search_icon).to_be_visible()
                 expect(discovery_search_icon).to_have_css('width', '18px')
                 expect(discovery_search_icon.locator('use')).to_have_attribute('href', '/static/icons/sprite.svg?v=2.0.12#icon-search')
-                assert page.locator('#discovery-list .discovery-option').first.evaluate("""row => {
-                    const headings = document.querySelector('#discovery-panel .discovery-list-head').children;
-                    return Math.abs(row.children[1].getBoundingClientRect().left - headings[0].getBoundingClientRect().left) < 2
-                        && Math.abs(row.children[2].getBoundingClientRect().left - headings[1].getBoundingClientRect().left) < 2;
+                expect(page.locator('#discovery-panel .discovery-list-head')).to_have_count(0)
+                expect(page.locator('#discovery-list .discovery-model-status')).to_have_count(0)
+                expect(page.locator('#discovery-list .discovery-group')).to_have_count(2)
+                assert page.locator('#discovery-list').evaluate("""el => {
+                    const [left,right] = [...el.children].map(group=>group.getBoundingClientRect());
+                    return left.right <= right.left + 1 && Math.abs(left.top-right.top)<2;
                 }""")
+                expect(page.locator('#discovery-only-available')).to_be_disabled()
                 page.get_by_role('checkbox', name='选择模型 demo-custom-model', exact=True).check()
                 page.get_by_role('checkbox', name='选择模型 demo-second-model', exact=True).check()
                 page.get_by_role('button', name='应用', exact=True).click()
@@ -594,6 +597,10 @@ def run():
                 expect(page.locator('#discovery-test-notice')).to_contain_text('1 个通过，2 个未通过')
                 expect(page.locator('#discovery-test-notice')).to_be_hidden(timeout=3500)
                 expect(page.locator('#discovery-list [data-test-state="failure"]')).to_have_count(2)
+                page.locator('#discovery-only-available').click()
+                expect(page.locator('#discovery-list input:checked')).to_have_count(1)
+                expect(page.get_by_role('checkbox', name='选择模型 demo-custom-model', exact=True)).to_be_checked()
+                expect(page.locator('#discovery-change-count')).to_have_text('新增 0 · 移除 1')
                 page.locator('#cancel-discovery').click()
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(2)
                 # Model selection is a replacement draft, not an append-only import.
@@ -607,7 +614,27 @@ def run():
                 page.route('**/api/model-catalog/discover', lambda route: route.fulfill(json={'models':retained}))
                 page.get_by_role('button', name='获取模型列表', exact=True).click()
                 expect(page.locator('#discovery-list .discovery-option')).to_have_count(152)
-                expect(page.locator('#discovery-list .discovery-group-head').first).to_contain_text('不在供应商列表中')
+                expect(page.locator('#discovery-list [data-group="returned"] .discovery-option')).to_have_count(52)
+                expect(page.locator('#discovery-list [data-group="missing"] .discovery-option')).to_have_count(100)
+                expect(page.locator('#discovery-list [data-group="missing"] input:disabled')).to_have_count(100)
+                tested = []
+                def test_returned(route):
+                    model = route.request.post_data_json['models'][0]
+                    tested.append(model)
+                    route.fulfill(json={'ok':True,'tool_call_supported':model != 'demo-second-model'})
+                page.route('**/api/model-catalog/test', test_returned)
+                page.locator('#test-discovered').click()
+                expect(page.locator('#discovery-list [data-test-state="success"]')).to_have_count(51)
+                expect(page.locator('#discovery-list [data-test-state="failure"]')).to_have_count(1)
+                assert set(tested) == set(retained) and len(tested) == 52
+                page.locator('#discovery-only-available').click()
+                expect(page.locator('#discovery-selection-count')).to_have_text('已选 51 / 共 152')
+                expect(page.locator('#discovery-list [data-group="missing"] input:checked')).to_have_count(0)
+                page.locator('#select-discovered').click()
+                expect(page.locator('#discovery-list [data-group="missing"] input:checked')).to_have_count(0)
+                page.locator('#cancel-discovery').click()
+                page.unroute('**/api/model-catalog/test')
+                page.get_by_role('button', name='获取模型列表', exact=True).click()
                 page.locator('#discovery-clear-missing').click()
                 expect(page.locator('#discovery-selection-count')).to_have_text('已选 52 / 共 152')
                 expect(page.locator('#discovery-change-count')).to_have_text('新增 0 · 移除 100')
@@ -617,6 +644,24 @@ def run():
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(152)
                 page.get_by_role('button', name='获取模型列表', exact=True).click()
                 page.locator('#discovery-clear-missing').click()
+                # Abort a hanging probe without waiting for the entire batch.
+                page.evaluate("""() => {
+                    const original = window.fetch;
+                    window.__restoreProbeFetch = () => { window.fetch = original; };
+                    window.fetch = (path, options) => {
+                        if (String(path).endsWith('/api/model-catalog/test')) return new Promise((resolve,reject)=>{
+                            options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true});
+                        });
+                        return original(path,options);
+                    };
+                }""")
+                page.locator('#test-discovered').click()
+                expect(page.locator('#test-discovered')).to_have_text('停止测试')
+                page.locator('#test-discovered').click()
+                expect(page.locator('#test-discovered')).to_have_text('测试模型')
+                expect(page.locator('#import-discovered')).to_be_enabled()
+                expect(page.locator('#discovery-list [data-test-state]')).to_have_count(0)
+                page.evaluate('window.__restoreProbeFetch()')
                 page.locator('#import-discovered').click()
                 expect(page.locator('#configured-model-list .configured-model-row')).to_have_count(52)
                 expect(page.locator('#configured-model-list')).not_to_contain_text('missing-')

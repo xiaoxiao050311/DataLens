@@ -41,6 +41,8 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'id="test-discovered"' in html
         assert 'id="clear-discovered"' in html
         assert 'id="discovery-selected-only"' in html
+        assert 'id="discovery-only-available"' in html
+        assert 'class="discovery-list-head"' not in html
         assert 'id="discovery-change-count"' in html
         assert 'id="discovery-test-notice"' in html
         assert '全选可见' not in html
