@@ -568,6 +568,7 @@
   .settings-modal .settings-master-detail > .settings-editor-pane {
     min-height:0; border-left:0;
   }
+  .settings-modal #save-model-settings { transform:translateY(10px); }
   .settings-modal .settings-editor-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
   .settings-modal .settings-form { flex:0 0 auto; }
   .settings-modal .settings-editor-head,.settings-modal .settings-section { margin-inline:24px; }
@@ -591,6 +592,7 @@
     .settings-modal .provider-list { flex-direction:row; flex:none; overflow-x:auto; overflow-y:hidden; }
     .settings-modal .provider-item { width:auto; min-width:132px; flex:none; padding:6px 8px; }
     .settings-modal .settings-editor-head,.settings-modal .settings-section { margin-inline:14px; }
+    .settings-modal #save-model-settings { transform:none; }
     .settings-modal .settings-action-bar { padding:8px 14px 6px; gap:8px; }
     .settings-modal .settings-privacy-note { padding:0 14px 8px; font-size:11px; }
     .settings-modal #model-settings-feedback { margin:0 14px 10px; }
