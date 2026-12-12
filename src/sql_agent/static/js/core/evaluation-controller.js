@@ -7,7 +7,6 @@ export function createEvaluationController(env = {}) {
   const setIntervalFn = env.setInterval ?? globalThis.setInterval;
   const clearIntervalFn = env.clearInterval ?? globalThis.clearInterval;
   const confirmDialogFn = env.showConfirmDialog ?? win?.showConfirmDialog ?? null;
-  const onBusyChange = env.onBusyChange ?? null;
   const workbench = env.workbench === true;
 
   const $ = (id) => doc.getElementById(id);
@@ -146,9 +145,12 @@ export function createEvaluationController(env = {}) {
 
   function notice(message,tone='warning') {
     if (destroyed) return;
-    const el = $('eval-notice');
+    const el = $('eval-selection-toast') || $('eval-notice');
     if (!el) return;
-    if (env.showFeedback) { env.showFeedback(el,message,tone); return; }
+    if (env.showFeedback) {
+      env.showFeedback(el, message, tone, {transient: Boolean(message), floating: Boolean(message)});
+      return;
+    }
     el.textContent = message || '';
     el.hidden = !message;
   }
@@ -175,12 +177,9 @@ export function createEvaluationController(env = {}) {
     $('eval-view-history').setAttribute('aria-pressed', String(view === 'history'));
     $('eval-view-datasets').setAttribute('aria-pressed', String(view === 'datasets'));
     $('eval-back').hidden = library;
-    $('eval-back').disabled = Boolean(state.datasetMutation);
     $('eval-back').textContent = '‹ 返回实验记录';
     $('eval-active-run').hidden = !active() || (results && run.id === state.activeRun?.id);
     $('eval-new').hidden = !library || !live || view === 'datasets';
-    $('eval-new').disabled = Boolean(!state.initialized || active() || state.busy || state.datasetLoading || state.datasetMutation);
-    for (const id of ['eval-view-history','eval-view-datasets','eval-tab-live','eval-tab-safety']) $(id).disabled = !state.initialized || Boolean(state.datasetMutation);
     $('eval-history-toggle').hidden = library;
     $('eval-exports').hidden = !results || !run.report_available;
     $('eval-config-panel').hidden = view !== 'config';
@@ -195,9 +194,7 @@ export function createEvaluationController(env = {}) {
     $('eval-result-tabs').hidden = !results;
     $('eval-result-cases').hidden = Boolean(safety) || !hasCaseResults;
     $('eval-result-overview').textContent = safety ? '测试结果' : '表现总览';
-    for (const tab of ['overview','cases','timeline']) {
-      $('eval-result-' + tab).setAttribute('aria-pressed', String(resultTab === tab));
-    }
+    for (const tab of ['overview','cases','timeline']) $('eval-result-' + tab).setAttribute('aria-pressed', String(resultTab === tab));
     $('eval-kpis').hidden = !results || resultTab !== 'overview' || (!safety && !hasCaseResults);
     $('eval-kpis').dataset.safety = String(Boolean(safety));
     for (const id of ['eval-safety-kpi','eval-safety-rate-kpi','eval-safety-integrity-kpi']) $(id).hidden = !safety;
@@ -206,15 +203,11 @@ export function createEvaluationController(env = {}) {
     $('eval-timeline-panel').hidden = !results || resultTab !== 'timeline';
     $('eval-safety-panel').hidden = !results || !safetyEvidence || resultTab !== 'overview' || !run.safety?.length;
     if (results && safetyEvidence && resultTab === 'overview') $('eval-safety-panel').open = true;
-    const create = $('eval-library-create');
-    create.disabled = Boolean(!state.initialized || active() || state.busy || state.datasetLoading || state.datasetMutation || !state.sources.some(s => !s.archived && !s.deleted && !s.unavailable));
-    for (const button of $('eval-dataset-rows').querySelectorAll('button')) {
-      button.disabled = Boolean(active() || state.busy || state.datasetLoading || state.datasetMutation);
-    }
   }
 
   function setWorkbenchView(view, focus = true) {
-    if (!workbench || state.datasetMutation) return;
+    if (!workbench) return;
+    if (state.datasetMutation) return notice('测试集正在保存，请稍候再切换页面。');
     if ((view === 'history' || view === 'datasets') && state.view !== view) state.generation += 1;
     const previous = state.view;
     state.view = view;
@@ -400,65 +393,11 @@ export function createEvaluationController(env = {}) {
 
   function updateConfig() {
     const chosen = pickedCases();
-    const selected = state.cases.filter((c) => state.custom.has(c.id));
-    const pending = selected.some((c) => c.needs_confirmation || (c.reference_sql && !c.expected_result));
-    const stale = !state.dataset || state.dataset.stale || !state.dataset.source_available || state.dataset.source_archived;
-    const locked = Boolean(
-      active() || state.busy || state.datasetMutation ||
-      (workbench && (!state.initialized || state.datasetLoading))
-    );
-    const sourceMismatch = workbench && state.dataset && state.dataset.source_id !== state.sourceId;
-    onBusyChange?.(locked);
-
     $('eval-model-count').textContent = state.selected.size + ' / ' + state.maxModels;
     $('eval-case-count').textContent = chosen.length + ' / ' + state.cases.length + ' 题';
     $('eval-estimate').textContent =
-      '评估题次 ' + state.selected.size * chosen.length + '（' + state.selected.size + ' 模型 × ' + chosen.length + ' 题）';
-    $('eval-start').disabled = locked || sourceMismatch || stale || pending || !state.selected.size || !chosen.length;
-    $('eval-safety-start').disabled = locked;
-    $('eval-refresh-models').disabled = locked;
-    $('eval-source-switch').disabled = locked || !state.sources.length;
-    $('eval-dataset-select').disabled = locked || !state.datasets.some((d) => d.source_id === state.sourceId);
-
-    $('eval-dataset-save').disabled = Boolean(state.datasetMutation);
-    if (workbench) {
-      $('eval-create-close').disabled = configCloseBlocked();
-      $('eval-dataset-source-select').disabled = Boolean(state.datasetMutation);
-      $('eval-manage-questions').disabled = locked;
-      $('eval-manage-category').disabled = locked || !state.dataset;
-      $('eval-manage-status').disabled = locked || !state.dataset;
-    } else {
-      const currentSource = state.sources.find((source) => source.id === state.sourceId);
-      $('eval-dataset-create').disabled = locked || !currentSource || currentSource.deleted || currentSource.archived;
-      $('eval-dataset-rename').disabled = locked || !state.dataset;
-      $('eval-dataset-duplicate').disabled =
-        locked || !state.dataset || !state.dataset.source_available || state.dataset.source_archived;
-      $('eval-dataset-delete').disabled = locked || state.datasetDeleting;
-    }
-    $('eval-case-confirm').disabled = Boolean(state.datasetMutation) || !state.preview;
-    $('eval-case-save-unscored').disabled = Boolean(state.datasetMutation);
-    $('eval-case-add').disabled = locked || sourceMismatch || stale;
-    $('eval-case-select-all').disabled = locked || Boolean(state.dataset && stale);
-
-    $('eval-case-list')
-      .querySelectorAll('input[type=checkbox]')
-      .forEach((el) => {
-        const item = state.cases.find((c) => c.id === el.dataset.caseId);
-        el.disabled = locked || stale || Boolean(item?.needs_confirmation || (item?.reference_sql && !item?.expected_result));
-      });
-    $('eval-case-list')
-      .querySelectorAll('[data-case-edit],[data-case-delete]')
-      .forEach((el) => {
-        el.disabled =
-          locked ||
-          (stale && el.hasAttribute('data-case-edit')) ||
-          (state.caseDeleting && el.hasAttribute('data-case-delete'));
-      });
-    $('eval-model-list')
-      .querySelectorAll('input')
-      .forEach((el) => {
-        el.disabled = locked || (!el.checked && state.selected.size >= state.maxModels);
-      });
+      '评估题次 ' + state.selected.size * chosen.length + '（' + state.selected.size + ' 模型 × ' + chosen.length + ' 题次）';
+    if (workbench) $('eval-dataset-source-select').disabled = Boolean(state.datasetMutation);
     syncWorkbench();
   }
 
@@ -481,12 +420,17 @@ export function createEvaluationController(env = {}) {
         name.title = model;
         checkbox.setAttribute('aria-label', provider.name + '：' + model);
         checkbox.addEventListener('change', () => {
+          if (active() || state.busy || state.datasetMutation) {
+            checkbox.checked = state.selected.has(id);
+            return selectionNotice('当前评估正在运行或保存，请稍候再调整模型。');
+          }
           if (checkbox.checked && state.selected.size < state.maxModels) {
             state.selected.set(id, { provider_id: provider.id, model });
           } else if (!checkbox.checked) {
             state.selected.delete(id);
           } else {
             checkbox.checked = false;
+            selectionNotice('最多选择 ' + state.maxModels + ' 个模型');
           }
           updateConfig();
         });
@@ -508,6 +452,7 @@ export function createEvaluationController(env = {}) {
   }
 
   async function loadModels() {
+    if (active() || state.busy || state.datasetMutation) return notice('当前评估正在运行或保存，请稍候再刷新模型。');
     const initial = state.catalog === null;
     const catalog = await api('/api/model-catalog');
     const available = new Set(catalog.providers.flatMap((p) => p.models.map((m) => key(p.id, m))));
