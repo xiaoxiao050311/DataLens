@@ -1775,6 +1775,9 @@ export function createEvaluationController(env = {}) {
     const target = $('eval-history-list');
     const items = visibleHistory();
     if (workbench) {
+      // Selection follows the displayed results: filtering must not hide selected reports.
+      const visibleIds = new Set(items.map(item => item.id));
+      state.historySelection = new Set([...state.historySelection].filter(id => visibleIds.has(id)));
       $('eval-history-search-wrap').hidden = safetyHistory;
       const columns = $('eval-history-columns');
       columns.parentElement.dataset.historyMode = historyMode();
@@ -1830,13 +1833,12 @@ export function createEvaluationController(env = {}) {
         remove.disabled = state.historyDeleting;
         remove.addEventListener('click', () =>
           deleteHistory(
-            false,
             [item.id],
             () =>
               remove.isConnected
                 ? remove
                 : [...$('eval-history-list').querySelectorAll('.eval-history-remove')].find((btn) => btn.dataset.runId === item.id) ||
-                  (safetyHistory ? $('eval-history-clear-all') : $('eval-history-search'))
+                  (safetyHistory ? $('eval-history-select-all') : $('eval-history-search'))
           )
         );
         if (workbench && safetyHistory) {
@@ -1894,7 +1896,6 @@ export function createEvaluationController(env = {}) {
     $('eval-history-select-all').disabled = state.historyDeleting || !items.length;
     $('eval-history-delete-selected').textContent = '删除' + (state.historySelection.size ? ' (' + state.historySelection.size + ')' : '');
     $('eval-history-delete-selected').disabled = state.historyDeleting || !state.historySelection.size;
-    $('eval-history-clear-all').disabled = state.historyDeleting || Boolean(active()) || !modeHistory().length;
   }
 
   function toggleHistorySelection() {
@@ -1907,23 +1908,19 @@ export function createEvaluationController(env = {}) {
     renderHistory();
   }
 
-  async function deleteHistory(clear, ids = [...state.historySelection], trigger = null) {
+  async function deleteHistory(ids = [...state.historySelection], trigger = null) {
     const targetIds = [...ids];
-    const clearMode = historyMode();
-    const clearLabel = clearMode === 'safety' ? 'SQL 安全回归' : clearMode === 'live' ? 'Text-to-SQL 评估' : '全部评估';
-    if (state.historyDeleting || (!clear && !targetIds.length) || (clear && active())) return;
+    if (state.historyDeleting || !targetIds.length) return;
     const initialTrigger = typeof trigger === 'function' ? trigger() : trigger;
     const ok = await confirmAction(
       {
-        title: clear ? '清空' + clearLabel + '报告' : '删除评估报告',
-        message: clear
-          ? '清空' + clearLabel + '报告（包括筛选隐藏的同类记录）？此操作不可撤销，不会删除其他类型的报告或测试集。'
-          : '删除选中的 ' + targetIds.length + ' 份评估报告？此操作不可撤销，不会删除测试集。',
-        confirmText: clear ? '确认清空' : '确认删除',
+        title: '删除评估报告',
+        message: '删除选中的 ' + targetIds.length + ' 份评估报告？此操作不可撤销，不会删除测试集。',
+        confirmText: '确认删除',
         danger: true,
-        trigger: initialTrigger || (clear ? $('eval-history-clear-all') : $('eval-history-delete-selected')),
+        trigger: initialTrigger || $('eval-history-delete-selected'),
       },
-      clear ? '清空' + clearLabel + '报告？' : '删除选中的评估报告？'
+      '删除选中的评估报告？'
     );
     if (!ok) {
       if (typeof trigger === 'function') {
@@ -1934,12 +1931,12 @@ export function createEvaluationController(env = {}) {
       }
       return;
     }
-    if (state.historyDeleting || (!clear && !targetIds.length) || (clear && active())) return;
+    if (state.historyDeleting || !targetIds.length) return;
     state.historyDeleting = true;
     state.generation += 1;
     renderHistory();
     try {
-      const data = await api('/api/evaluation/history/delete', clear ? { clear_all: true, ...(clearMode === 'all' ? {} : { mode: clearMode }) } : { run_ids: targetIds });
+      const data = await api('/api/evaluation/history/delete', { run_ids: targetIds });
       const deleted = new Set(data.deleted);
       for (const id of deleted) state.historySelection.delete(id);
       if (deleted.has(state.activeRun?.id)) state.activeRun = null;
@@ -2300,10 +2297,7 @@ export function createEvaluationController(env = {}) {
   $('eval-case-dialog')?.addEventListener('close', clearCasePreview);
   $('eval-history-select-all')?.addEventListener('click', toggleHistorySelection);
   $('eval-history-delete-selected')?.addEventListener('click', () =>
-    deleteHistory(false, undefined, $('eval-history-delete-selected'))
-  );
-  $('eval-history-clear-all')?.addEventListener('click', () =>
-    deleteHistory(true, undefined, $('eval-history-clear-all'))
+    deleteHistory(undefined, $('eval-history-delete-selected'))
   );
   $('eval-cancel')?.addEventListener('click', cancel);
   doc.querySelectorAll('#eval-comparison [data-sort]').forEach((button) =>
