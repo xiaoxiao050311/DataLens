@@ -31,6 +31,7 @@ MAX_QUESTION = 2000
 MAX_CATEGORY = 60
 MAX_ROWS = 100
 MAX_COLUMNS = 5
+MAX_PREVIEW_COLUMNS = 20
 MAX_RESULT_BYTES = 256 * 1024
 PREVIEW_TTL_SECONDS = 15 * 60
 _ID = re.compile(r"^[a-f0-9]{32}$")
@@ -99,8 +100,8 @@ def execute_reference_sql(path: Path, sql: str) -> dict:
             raise EvaluationDatasetError("参考 SQL 没有返回结果集，请使用 SELECT 查询。")
         columns = [str(item[0]) for item in cursor.description]
         rows = cursor.fetchmany(MAX_ROWS + 1)
-        if not 1 <= len(columns) <= MAX_COLUMNS:
-            raise EvaluationDatasetError("参考结果必须包含 1–5 列。")
+        if not 1 <= len(columns) <= MAX_PREVIEW_COLUMNS:
+            raise EvaluationDatasetError("预览结果最多支持 20 列。")
         if len(rows) > MAX_ROWS:
             raise EvaluationDatasetError("参考结果超过 100 行，请在 SQL 中增加筛选或聚合。")
         normalized = []
@@ -468,6 +469,8 @@ class EvaluationDatasetStore:
                             or preview["schema_fingerprint"] != dataset["schema_fingerprint"]):
                         raise DatasetStale("本次预览与当前测试集版本不一致，请重新执行预览。")
                     expected_result = preview["expected_result"]
+                    if not 1 <= len(expected_result["columns"]) <= MAX_COLUMNS:
+                        raise EvaluationDatasetError("评分基准必须包含 1–5 列。")
                     if answer_format == "scalar" and (
                         len(expected_result["columns"]) != 1 or len(expected_result["rows"]) != 1
                     ):
