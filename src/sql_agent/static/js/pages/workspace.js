@@ -1404,6 +1404,7 @@ export class WorkspaceApp {
       store:this.evidenceStore, snapshot:null,
     };
     this.activeRun = run;
+    this.syncSendAvailability();
     this.runs.set(run.key,run);
     if (!sessionId) this.sidebarStore.setSectionCollapsed('recent',false);
 
@@ -1695,6 +1696,7 @@ export class WorkspaceApp {
         this.runs.delete(run.key);
         this.activeRun = null;
         this.setBusy(false);
+        this.syncSendAvailability();
         this.syncJumpLatest();
         if (this.visible && this.refreshWhenIdle) void this.refreshOnReturn();
         const focusInInspector = this.inspectorOpen && this.byId('inspector-panel')?.contains(activeEl);
