@@ -40,7 +40,8 @@ function runDialog({ title, message = '', bodyBuilder = null, confirmText = '确
     confirmBtn.className = danger ? 'btn-danger' : 'btn-primary';
     confirmBtn.textContent = confirmText;
 
-    actions.append(cancelBtn, confirmBtn);
+    if (cancelText) actions.append(cancelBtn);
+    actions.append(confirmBtn);
     form.append(actions);
     dialog.append(form);
     document.body.append(dialog);

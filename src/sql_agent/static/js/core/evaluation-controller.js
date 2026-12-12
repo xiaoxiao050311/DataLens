@@ -357,12 +357,12 @@ export function createEvaluationController(env = {}) {
     $('eval-dataset-rename').disabled = locked || !state.dataset;
     $('eval-dataset-duplicate').disabled =
       locked || !state.dataset || !state.dataset.source_available || state.dataset.source_archived;
-    $('eval-dataset-delete').disabled = locked || !state.dataset || state.datasetDeleting;
+    $('eval-dataset-delete').disabled = locked || state.datasetDeleting;
     $('eval-dataset-save').disabled = Boolean(state.datasetMutation);
     $('eval-case-confirm').disabled = Boolean(state.datasetMutation) || !state.preview;
     $('eval-case-save-unscored').disabled = Boolean(state.datasetMutation);
     $('eval-case-add').disabled = locked || sourceMismatch || stale;
-    $('eval-case-select-all').disabled = locked || stale || !state.cases.length;
+    $('eval-case-select-all').disabled = locked || Boolean(state.dataset && stale);
 
     $('eval-case-list')
       .querySelectorAll('input[type=checkbox]')
@@ -621,11 +621,7 @@ export function createEvaluationController(env = {}) {
       row.append(checkbox, main, meta, actions);
       list.append(row);
     }
-    const selectable = visibleCases().filter(
-      (item) => !item.needs_confirmation && !(item.reference_sql && !item.expected_result)
-    );
-    $('eval-case-select-all').textContent =
-      selectable.length && selectable.every((item) => state.custom.has(item.id)) ? '取消全选' : '全选';
+    $('eval-case-select-all').textContent = '全选';
     renderDatasetMeta();
     updateConfig();
   }
@@ -821,6 +817,12 @@ export function createEvaluationController(env = {}) {
     return true;
   }
 
+  async function selectionNotice(message, trigger) {
+    if (destroyed) return;
+    if (!confirmDialogFn) return notice(message);
+    await confirmDialogFn({ title: message, confirmText: '确定', cancelText: '', trigger });
+  }
+
   async function deleteDataset() {
     if (state.datasetDeleting) return notice('删除请求正在处理，请稍候。');
     if (active()) {
@@ -835,7 +837,10 @@ export function createEvaluationController(env = {}) {
     const sourceId = state.sourceId;
     const datasetGeneration = state.datasetGeneration;
     const selectedId = $('eval-dataset-select')?.value || '';
-    if (!target && !state.datasetLoading) return;
+    if (!target && !state.datasetLoading) {
+      if (state.datasetMutation) return;
+      return selectionNotice('请选择要删除的测试集', $('eval-dataset-delete'));
+    }
     if (state.datasetLoading || !target || target.source_id !== sourceId || (selectedId && selectedId !== target.id)) {
       return notice('数据源或测试集正在切换，请等待加载完成后再删除。');
     }
@@ -1201,15 +1206,12 @@ export function createEvaluationController(env = {}) {
   }
 
   function selectAllVisibleCases() {
-    const visible = visibleCases();
-    const selectable = visible.filter(
+    if ($('eval-case-select-all').disabled || !state.dataset) return;
+    const selectable = visibleCases().filter(
       (item) => !item.needs_confirmation && !(item.reference_sql && !item.expected_result)
     );
-    const allSelected = selectable.length && selectable.every((item) => state.custom.has(item.id));
-    for (const item of visible) {
-      if (allSelected) state.custom.delete(item.id);
-      else if (!item.needs_confirmation && !(item.reference_sql && !item.expected_result)) state.custom.add(item.id);
-    }
+    if (!selectable.some(item => !state.custom.has(item.id))) return;
+    for (const item of selectable) state.custom.add(item.id);
     renderCases();
   }
 
@@ -2034,28 +2036,28 @@ export function createEvaluationController(env = {}) {
   }
 
   function updateHistoryActions() {
-    const items = visibleHistory();
-    const all = items.length && items.every((item) => state.historySelection.has(item.id));
-    $('eval-history-select-all').textContent = all ? '取消全选' : '全选';
-    $('eval-history-select-all').disabled = state.historyDeleting || !items.length;
+    $('eval-history-select-all').textContent = '全选';
+    $('eval-history-select-all').disabled = state.historyDeleting;
     $('eval-history-delete-selected').textContent = '删除' + (state.historySelection.size ? ' (' + state.historySelection.size + ')' : '');
-    $('eval-history-delete-selected').disabled = state.historyDeleting || !state.historySelection.size;
+    $('eval-history-delete-selected').disabled = state.historyDeleting;
   }
 
-  function toggleHistorySelection() {
+  function selectAllHistory() {
+    if (state.historyDeleting) return;
     const items = visibleHistory();
-    const all = items.length && items.every((item) => state.historySelection.has(item.id));
-    for (const item of items) {
-      if (all) state.historySelection.delete(item.id);
-      else state.historySelection.add(item.id);
-    }
+    if (!items.some(item => !state.historySelection.has(item.id))) return;
+    for (const item of items) state.historySelection.add(item.id);
     renderHistory();
   }
 
   async function deleteHistory(ids = [...state.historySelection], trigger = null) {
     const targetIds = [...ids];
-    if (state.historyDeleting || !targetIds.length) return;
+    if (state.historyDeleting) return;
     const initialTrigger = typeof trigger === 'function' ? trigger() : trigger;
+    if (!targetIds.length) {
+      const message = historyMode() === 'safety' ? '请选择要删除的安全回归记录' : '请选择要删除的评估记录';
+      return selectionNotice(message, initialTrigger || $('eval-history-delete-selected'));
+    }
     const ok = await confirmAction(
       {
         title: '删除评估报告',
@@ -2445,7 +2447,7 @@ export function createEvaluationController(env = {}) {
     $(id)?.addEventListener('change', renderHistory);
   }
   $('eval-case-dialog')?.addEventListener('close', clearCasePreview);
-  $('eval-history-select-all')?.addEventListener('click', toggleHistorySelection);
+  $('eval-history-select-all')?.addEventListener('click', selectAllHistory);
   $('eval-history-delete-selected')?.addEventListener('click', () =>
     deleteHistory(undefined, $('eval-history-delete-selected'))
   );

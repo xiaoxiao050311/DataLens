@@ -516,8 +516,8 @@ function updateDiscoveryButtons() {
   byId('discovery-change-count').textContent = `新增 ${added} · 移除 ${removed}` + (selected > 500 ? ' · 最多 500 个模型' : selected === 0 && removed ? ' · 保存时至少需要一个模型' : '');
   const returned = state.discovered.filter(id => state.remoteModels?.has(id));
   const clearMissing = byId('discovery-clear-missing');
-  if (clearMissing) clearMissing.disabled = state.working || !state.discovered.some(id => state.remoteModels && !state.remoteModels.has(id) && state.selectedDiscovered.has(id));
-  byId('select-discovered').disabled = state.working || !returned.length;
+  if (clearMissing) clearMissing.disabled = state.working;
+  byId('select-discovered').disabled = state.working;
   byId('clear-discovered').disabled = state.working;
   byId('discovery-only-available').disabled = state.working || !returned.some(id => ['success','failure'].includes(state.probeResults.get(id)?.state));
   byId('test-discovered').disabled = state.probeController ? state.probeController.signal.aborted : state.working;
@@ -566,7 +566,7 @@ function renderDiscovery() {
       const clear = el('button','btn-secondary compact-btn','全不选此组');
       clear.type = 'button'; clear.id = 'discovery-clear-missing';
       clear.addEventListener('click', () => {
-        if (state.working) return;
+        if (state.working || !state.discovered.some(id => state.remoteModels && !state.remoteModels.has(id) && state.selectedDiscovered.has(id))) return;
         for (const id of state.discovered) if (!state.remoteModels.has(id)) state.selectedDiscovered.delete(id);
         if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
       });
