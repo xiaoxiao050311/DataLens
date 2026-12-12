@@ -38,8 +38,8 @@
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
       "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.24",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.16",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.16"
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.17",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.17"
     }
   }
   </script>
@@ -183,7 +183,7 @@
         </select>
       </div>
     </div>
-    <div class="eval-history-table-wrap" tabindex="0" role="region" aria-label="评估历史列表"><div id="eval-history-columns" class="eval-history-columns" aria-hidden="true"><span></span><span>测试集 / 数据源</span><span>模型</span><span>题次 / 项目</span><span>综合通过率</span><span>状态</span><span>运行时间</span><span></span></div><div id="eval-history-list" class="eval-history-list"></div><p id="eval-history-empty" class="eval-history-empty table-empty-state" role="status">暂无评估记录</p></div>
+    <div class="eval-history-table-wrap" tabindex="0" role="region" aria-label="评估历史列表"><div id="eval-history-columns" class="eval-history-columns" aria-hidden="true"><span></span><span>测试集 / 数据源</span><span>模型</span><span>题次 / 项目</span><span>基准题通过率</span><span>状态</span><span>运行时间</span><span></span></div><div id="eval-history-list" class="eval-history-list"></div><p id="eval-history-empty" class="eval-history-empty table-empty-state" role="status">暂无评估记录</p></div>
   </aside>
           <section id="eval-datasets-library" hidden aria-label="测试集">
             <div class="eval-library-toolbar">
@@ -337,9 +337,9 @@
             </nav>
             <div id="eval-kpis" class="kpi-strip">
               <article class="kpi-item">
-                <span class="kpi-label">综合通过率</span>
+                <span class="kpi-label">基准题综合通过率</span>
                 <strong id="eval-overall" class="kpi-value">—</strong>
-                <small id="eval-overall-note" class="kpi-note">全部指标同时通过</small>
+                <small id="eval-overall-note" class="kpi-note">已确认基准题；SQL 与适用回答格式均准确</small>
               </article>
               <article class="kpi-item">
                 <span class="kpi-label">SQL 结果准确率</span>
@@ -384,7 +384,7 @@
                 <div class="eval-surface-head">
                   <div>
                     <h3 id="comparison-title">模型效果对比</h3>
-                    <p class="form-hint">各指标按适用题目统计。</p>
+                    <p class="form-hint">准确率仅统计已完成调用的基准题；探索题仅参与执行统计。</p>
                   </div>
                 </div>
                 <div class="data-table-wrap">
@@ -396,9 +396,9 @@
                         <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="execution_success">执行成功率<span class="sort-indicator" aria-hidden="true"></span></button></th>
                         <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="execution_accuracy">SQL 准确率<span class="sort-indicator" aria-hidden="true"></span></button></th>
                         <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="answer_accuracy">回答准确率<span class="sort-indicator" aria-hidden="true"></span></button></th>
-                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="repair_within_budget">重试预算<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="repair_within_budget">一次重试内修复率<span class="sort-indicator" aria-hidden="true"></span></button></th>
                         <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="mean_duration_ms">平均耗时<span class="sort-indicator" aria-hidden="true"></span></button></th>
-                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="errors">异常<span class="sort-indicator" aria-hidden="true"></span></button></th>
+                        <th scope="col" aria-sort="none"><button type="button" class="sort-button" data-sort="errors">调用异常<span class="sort-indicator" aria-hidden="true"></span></button></th>
                       </tr>
                     </thead>
                     <tbody></tbody>
@@ -443,6 +443,7 @@
                     <option value="failed">未通过</option>
                     <option value="error">异常</option>
                     <option value="unscored">仅统计执行</option>
+                    <option value="execution_failed">执行失败</option>
                   </select>
                   <label class="sr-only" for="eval-filter-query">搜索问题</label>
                   <div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="eval-filter-query" class="form-input" type="search" placeholder="搜索题号或问题"></div>
@@ -454,7 +455,7 @@
                         <th scope="col">题号</th>
                         <th scope="col">问题</th>
                         <th scope="col">分类</th>
-                        <th scope="col">SQL</th>
+                        <th scope="col">SQL 执行 / 准确</th>
                         <th scope="col">回答</th>
                         <th scope="col">状态</th>
                         <th scope="col">耗时</th>

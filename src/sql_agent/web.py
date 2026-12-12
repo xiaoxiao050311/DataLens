@@ -568,6 +568,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 'sql': sql,
                 'query_result': query_results[-1] if query_results else None,
                 'source_name': source.get('name'),
+                'model': settings.model,
             }
         except SourceDeleted as exc:
             raise HTTPException(410, str(exc)) from None

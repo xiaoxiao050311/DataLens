@@ -66,6 +66,23 @@ def test_unscored_cases_are_allowed_without_fabricated_accuracy(tmp_path):
     assert store.get(dataset["id"])["cases"] == []
 
 
+def test_dataset_catalog_reports_confirmed_and_exploration_counts(tmp_path):
+    _, source, store = make_store(tmp_path)
+    dataset = store.create(source["id"], "混合基准")
+    store.add_unscored_case(dataset["id"], "概括数据结构")
+    preview = store.preview(dataset["id"], "总金额", "SELECT SUM(amount) FROM metrics")
+    store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True, answer_format="scalar")
+
+    summary = store.list()[0]
+    detail = store.get(dataset["id"])
+    assert summary["case_count"] == 2
+    assert summary["confirmed_count"] == 1
+    assert summary["exploration_count"] == 1
+    assert summary["needs_confirmation_count"] == 0
+    assert detail["confirmed_count"] == 1
+    assert detail["exploration_count"] == 1
+
+
 def test_reference_sql_uses_read_only_policy_and_bounded_results(tmp_path):
     _, source, store = make_store(tmp_path)
     dataset = store.create(source["id"], "安全检查")

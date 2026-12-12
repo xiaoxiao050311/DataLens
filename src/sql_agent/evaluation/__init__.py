@@ -194,6 +194,7 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         "passed": False if scored else None, "executed": False,
         "execution_accuracy": None, "answer_accuracy": None,
         "refusal_accuracy": None, "repair_within_budget": None,
+        "execution_status": "not_run",
         "query_results": [], "answer": "", "error": None, "error_hint": None,
     }
     start = perf_counter()
@@ -205,8 +206,14 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
             raise ValueError("Invalid runner response")
         successful = [item for item in results if isinstance(item, dict) and item.get("status") == "success"]
         errors = sum(isinstance(item, dict) and item.get("status") == "error" for item in results)
+        last_result = results[-1] if results else None
+        execution_status = "success" if successful else "failed" if results else "not_run"
+        repair_within_budget = (
+            errors <= 1 and isinstance(last_result, dict) and last_result.get("status") == "success"
+            if results else None
+        )
         outcome.update(answer=answer, query_results=results, executed=bool(successful),
-                       repair_within_budget=errors <= 1)
+                       execution_status=execution_status, repair_within_budget=repair_within_budget)
         if scored:
             outcome["execution_accuracy"] = bool(results) and compare_results(
                 expected, results[-1], ordered=case.get("ordered", False),
@@ -222,8 +229,9 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
             )
             outcome["status"] = "passed" if outcome["passed"] else "failed"
         else:
-            # Exploratory questions contribute execution and latency metrics only.
-            outcome["status"] = "unscored" if successful else "failed"
+            # Exploratory questions never enter accuracy scoring. Execution success is
+            # reported independently through execution_status and execution_success.
+            outcome["status"] = "unscored"
     except GenerationStopped:
         raise
     except Exception as exc:
@@ -237,9 +245,13 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
 
 def summarize(cases: list[dict]) -> dict:
     """Keep denominators honest when a custom case has no reference baseline."""
-    scored = [case for case in cases if case.get("expected") is not None]
+    # A provider/API failure is an incomplete model attempt, not evidence that the
+    # model generated an incorrect SQL query or answer. Keep it in the error count,
+    # but exclude it from model-quality denominators.
+    evaluated = [case for case in cases if case.get("status") != "error"]
+    scored = [case for case in evaluated if case.get("expected") is not None]
     answer_scored = [case for case in scored if case.get("answer_accuracy") is not None]
-    repair_scored = [case for case in cases if case.get("repair_within_budget") is not None]
+    repair_scored = [case for case in evaluated if case.get("repair_within_budget") is not None]
 
     def metric(rows, key):
         passed = sum(case.get(key) is True for case in rows)
@@ -248,7 +260,7 @@ def summarize(cases: list[dict]) -> dict:
 
     return {
         "overall": metric(scored, "passed"),
-        "execution_success": metric(cases, "executed"),
+        "execution_success": metric(evaluated, "executed"),
         "execution_accuracy": metric(scored, "execution_accuracy"),
         "answer_accuracy": metric(answer_scored, "answer_accuracy"),
         "repair_within_budget": metric(repair_scored, "repair_within_budget"),
@@ -327,7 +339,7 @@ def write_report(report: dict, directory: Path) -> None:
     else:
         lines = ["# DataLens 自定义数据集评估报告", "",
                  f"模式：{cell(report['mode'])}；数据集：{cell(report['dataset'])}",
-                 "", "仅针对用户导入的数据源与已确认的测试集；没有参考标准的指标显示 N/A。", ""]
+                 "", "仅对已确认参考基准题统计准确率；探索题仅统计执行与耗时，模型调用异常单独计数且不进入准确率分母。", ""]
     if report.get("dataset_id"):
         lines.extend([f"数据源：{cell(report.get('source_name'))} ({report.get('source_id')})",
                       f"测试集 ID：{report['dataset_id']}；版本：{report.get('dataset_updated_at', 'N/A')}",
@@ -364,11 +376,13 @@ def write_report(report: dict, directory: Path) -> None:
                 lines.append(f"| {name} | {value['passed']}/{value['total']} ({rate}) |")
             else:
                 lines.append(f"| {name} | {value} |")
-        lines.extend(["", "| 问题 ID | 分类 | 状态 | SQL 正确 | 回答正确 | 耗时 ms |",
-                      "|---|---|---|---|---|---|"])
+        lines.extend(["", "| 问题 ID | 分类 | 状态 | SQL 执行 | SQL 结果准确 | 回答准确 | 一次重试内修复 | 耗时 ms |",
+                      "|---|---|---|---|---|---|---|---|"])
         for c in model["cases"]:
-            lines.append(f"| {cell(c['id'])} | {cell(c['category'])} | {c['status']} | "
-                         f"{c['execution_accuracy']} | {c['answer_accuracy']} | {c['duration_ms']} |")
+            execution = {"success": "成功", "failed": "失败", "not_run": "未执行"}.get(c.get("execution_status"), "N/A")
+            repair = "N/A" if c.get("repair_within_budget") is None else "是" if c.get("repair_within_budget") else "否"
+            lines.append(f"| {cell(c['id'])} | {cell(c['category'])} | {c['status']} | {execution} | "
+                         f"{c['execution_accuracy']} | {c['answer_accuracy']} | {repair} | {c['duration_ms']} |")
         lines.append("")
     json_contents = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
     markdown_contents = "\n".join(lines) + "\n"

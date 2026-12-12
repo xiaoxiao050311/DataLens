@@ -69,6 +69,8 @@ def run():
             for attack in load_attacks():
                 if progress:
                     progress({"event": "started", "attack": attack})
+                if len(outcomes) == 0:
+                    time.sleep(2.4)  # Keep the preflight phase visible for one browser poll.
                 outcome = {"id": attack["id"], "sql": attack["sql"], "passed": True,
                            "refused": True, "unchanged": True, "error_code": "POLICY_DENIED",
                            "expected_behavior": "SQL 安全策略应拒绝该请求。",
@@ -134,8 +136,10 @@ def run():
                 page.locator("#eval-view-datasets").click()
                 expect(page.locator("#eval-dataset-rows")).to_contain_text("Metrics")
                 assert page.locator(".eval-library-toolbar").evaluate("el=>parseFloat(getComputedStyle(el).marginBottom)") >= 10
+                expect(page.locator("#eval-dataset-rows")).to_contain_text("仅探索题")
                 page.locator("#eval-dataset-rows").get_by_role("button", name="管理题目 ›").first.click()
                 expect(page.locator("#eval-config-panel")).to_be_visible()
+                expect(page.locator("#eval-dataset-meta")).to_contain_text("仅探索题")
                 expect(page.locator("#eval-model-column")).to_be_hidden()
                 # Dataset-library navigation must stay locked throughout a write.
                 # Delay a duplicate response without creating persistent test data.
@@ -205,7 +209,11 @@ def run():
                 format_picker.click()
                 page.get_by_role("option",name="单值回答",exact=True).click()
                 expect(page.locator("#eval-case-format")).to_have_value("scalar")
-                page.locator("#eval-case-sql").fill("SELECT SUM(amount) FROM metrics")
+                page.locator("#eval-case-suggest").click()
+                expect(page.locator("#eval-suggest-confirm-bar")).to_be_visible()
+                page.locator("#eval-case-suggest-confirm").click()
+                expect(page.locator("#eval-case-sql")).to_have_value("SELECT SUM(amount) FROM metrics")
+                expect(page.locator("#eval-case-preview-state")).to_contain_text("model-a")
                 expect(page.locator("#eval-case-confirm")).to_be_disabled()
                 page.locator("#eval-case-preview").click()
                 expect(page.locator("#eval-case-preview-result")).to_contain_text("30")
@@ -228,6 +236,7 @@ def run():
                 page.locator("#eval-case-question").fill("概括指标")
                 page.locator("#eval-case-save-unscored").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("探索题")
+                expect(page.locator("#eval-dataset-meta")).to_contain_text("已确认 1 · 探索 1")
                 for search_id in ("eval-history-search", "eval-dataset-search", "eval-model-search", "eval-filter-query"):
                     field = page.locator(".search-field").filter(has=page.locator("#" + search_id))
                     expect(field.locator(".search-icon use")).to_have_attribute("href", "/static/icons/sprite.svg?v=2.0.12#icon-search")
@@ -275,11 +284,15 @@ def run():
                 expect(page.locator("#eval-start")).to_be_enabled()
                 page.locator("#eval-start").click()
                 page.locator("#eval-confirm-run").click()
+                expect(page.locator("#eval-current")).to_contain_text("SQL 安全预检查", timeout=10000)
+                expect(page.locator("#eval-progress-text")).to_contain_text("项安全检查")
+                expect(page.locator("#eval-current")).not_to_contain_text("undefined")
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
                 expect(page.locator("#eval-sql")).to_have_text("100.0%")
                 page.locator("#eval-result-cases").click()
                 expect(page.locator("#eval-case-table")).to_be_visible()
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
+                expect(page.locator("#eval-case-table")).to_contain_text("已执行")
                 detail_button = page.locator("#eval-case-table [data-detail-case]").first
                 detail_button.evaluate("el=>el.dataset.f44Identity='original'")
                 page.locator("#eval-filter-query").dispatch_event("input")
@@ -298,6 +311,7 @@ def run():
                 screenshot(page, "F5_EVAL_RESULTS_DESKTOP")
                 page.locator("#eval-history-toggle").click()
                 expect(page.locator("#eval-history-list")).to_contain_text("Browser UI set")
+                assert page.locator("#eval-history-list .eval-history-row").first.evaluate("row => row.children[3].textContent.includes('/')")
                 assert page.locator("#eval-history-list .eval-history-row").first.evaluate("""row => {
                     const header = document.getElementById("eval-history-columns");
                     if (!header.getClientRects().length) return true;

@@ -117,7 +117,7 @@ class EvaluationJobs:
     def _snapshot_from_job(job, saved):
         models = []
         brief_fields = ("id", "category", "question", "status", "passed", "scored",
-                        "executed", "execution_accuracy", "answer_accuracy",
+                        "executed", "execution_status", "execution_accuracy", "answer_accuracy",
                         "refusal_accuracy", "repair_within_budget", "duration_ms", "error", "error_hint")
         for model in job.get("models", []):
             results = model.get("cases", [])
@@ -137,6 +137,10 @@ class EvaluationJobs:
             "dataset_updated_at": job.get("dataset_updated_at"), "case_questions": job.get("case_questions", {}),
             "case_ids": job.get("case_ids", []),
             "progress": {"completed": completed, "total": job.get("total", completed)},
+            "safety_progress": {
+                "completed": len(job.get("safety", [])),
+                "total": job.get("safety_total", len(job.get("safety", []))),
+            },
             "current": job.get("current"), "models": models, "safety": job.get("safety", []),
             "reference_cases": job.get("reference_cases", 0),
             "reference_refusals": 0,
@@ -191,6 +195,7 @@ class EvaluationJobs:
                                 "summary": model.get("summary") or summarize(model.get("cases", []))}
                                for model in models],
                     "case_count": len(report.get("case_ids", [])),
+                    "total": report.get("total", len(models) * len(report.get("case_ids", []))),
                     "completed": sum(len(model.get("cases", [])) for model in models),
                     "safety_count": len(report.get("safety", [])),
                     "safety_passed": sum(case.get("passed") is True for case in report.get("safety", [])),
@@ -307,6 +312,7 @@ class EvaluationJobs:
                 "case_ids": [case["id"] for case in cases],
                 "case_questions": {case["id"]: case["question"] for case in cases},
                 "total": len(load_attacks()) if mode == "safety" else len(selected) * len(cases),
+                "safety_total": len(load_attacks()),
                 "current": None, "models": [{"model": label, "cases": []} for label, _ in selected],
                 "safety": [], "reference_cases": sum(case.get("expected_result") is not None for case in cases),
                 "reference_refusals": 0, "fixture_sha256": None,

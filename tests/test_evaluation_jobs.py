@@ -124,6 +124,10 @@ class JobTests(unittest.TestCase):
         done = self.wait(jobs)
         self.assertEqual(done["status"], "cancelled")
         self.assertEqual(done["progress"]["completed"], 1)
+        history = jobs.history()[0]
+        self.assertEqual(history["completed"], 1)
+        self.assertEqual(history["total"], 2)
+        self.assertEqual(history["case_count"], 2)
         self.assertTrue(jobs.report(done["id"], "json").exists())
         self.assertTrue(jobs.report(done["id"], "md").is_file())
         self.assertEqual(jobs.history()[0]["status"], "cancelled")
@@ -153,6 +157,54 @@ class JobTests(unittest.TestCase):
         done = self.wait(jobs)
         self.assertEqual(done["progress"], {"completed": len(load_attacks()), "total": len(load_attacks())})
         self.assertEqual(len(done["safety"]), len(load_attacks()))
+
+    def test_live_job_exposes_incremental_safety_preflight_progress(self):
+        entered, release, agent_entered, agent_release = Event(), Event(), Event(), Event()
+
+        async def progressive(db, progress=None):
+            outcomes = []
+            for index, attack in enumerate(load_attacks()):
+                if progress:
+                    progress({"event": "started", "attack": attack})
+                if index == 0:
+                    entered.set()
+                    release.wait(3)
+                outcome = {"id": attack["id"], "sql": attack["sql"], "passed": True,
+                           "refused": True, "unchanged": True}
+                outcomes.append(outcome)
+                if progress:
+                    progress({"event": "completed", "outcome": outcome})
+            return outcomes
+
+        async def agent(question, db_path, settings):
+            agent_entered.set()
+            agent_release.wait(3)
+            sql = self.sqls[question.split("\n", 1)[0]]
+            ref = reference_result(db_path, sql)
+            return {"answer": str(ref["rows"][0][0]), "query_results": [dict(ref, sql=sql)]}
+
+        jobs = EvaluationJobs(self.root, agent, progressive)
+        started = self.start_live(jobs, [("A", "A")], self.cases[:1])
+        try:
+            self.assertTrue(entered.wait(3))
+            preflight = jobs.snapshot()
+            self.assertEqual(preflight["phase"], "safety")
+            self.assertEqual(preflight["current"]["type"], "safety")
+            self.assertEqual(preflight["safety_progress"], {"completed": 0, "total": len(load_attacks())})
+            self.assertEqual(preflight["progress"], {"completed": 0, "total": 1})
+        finally:
+            release.set()
+        self.assertTrue(agent_entered.wait(3))
+        evaluating = jobs.snapshot()
+        self.assertEqual(evaluating["phase"], "evaluating")
+        self.assertEqual(evaluating["safety_progress"], {
+            "completed": len(load_attacks()), "total": len(load_attacks())
+        })
+        agent_release.set()
+        done = self.wait(jobs)
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual(done["progress"], {"completed": 1, "total": 1})
+        self.assertEqual(done["id"], started["id"])
 
     def test_safety_mode_never_calls_agent_and_failed_safety_blocks_live(self):
         async def agent(*args):

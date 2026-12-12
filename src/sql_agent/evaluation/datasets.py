@@ -213,11 +213,22 @@ class EvaluationDatasetStore:
 
     def _decorate(self, dataset: dict) -> dict:
         result = deepcopy(dataset)
-        result["case_count"] = len(result.get("cases", []))
+        cases = result.get("cases", [])
+        result["case_count"] = len(cases)
         result["needs_confirmation_count"] = sum(
             bool(case.get("needs_confirmation")
                  or (case.get("reference_sql") and case.get("expected_result") is None))
-            for case in result.get("cases", [])
+            for case in cases
+        )
+        result["confirmed_count"] = sum(
+            not case.get("needs_confirmation") and bool(case.get("reference_sql"))
+            and case.get("expected_result") is not None
+            for case in cases
+        )
+        result["exploration_count"] = sum(
+            not case.get("needs_confirmation") and not case.get("reference_sql")
+            and case.get("expected_result") is None
+            for case in cases
         )
         result["stale"] = False
         result["source_archived"] = False
