@@ -463,9 +463,9 @@ function updateDiscoveryButtons() {
   const clearMissing = byId('discovery-clear-missing');
   if (clearMissing) clearMissing.disabled = state.working || !state.discovered.some(id => state.remoteModels && !state.remoteModels.has(id) && state.selectedDiscovered.has(id));
   byId('select-discovered').disabled = state.working || !returned.length;
-  byId('clear-discovered').disabled = state.working || !selected;
+  byId('clear-discovered').disabled = state.working;
   byId('discovery-only-available').disabled = state.working || !returned.some(id => ['success','failure'].includes(state.probeResults.get(id)?.state));
-  byId('test-discovered').disabled = state.probeController ? state.probeController.signal.aborted : state.working || !returned.some(id => state.selectedDiscovered.has(id));
+  byId('test-discovered').disabled = state.probeController ? state.probeController.signal.aborted : state.working;
   byId('test-discovered').textContent = state.probeController ? '停止测试' : '测试模型';
   byId('import-discovered').disabled = state.working || ((added || removed) > 0 && selected > 500);
 }
@@ -650,7 +650,10 @@ byId('test-discovered').addEventListener('click', async () => {
   }
   if (state.working) return;
   const ids = [...state.selectedDiscovered].filter(id=>state.remoteModels?.has(id));
-  if (!ids.length) return;
+  if (!ids.length) {
+    showProbeNotice(state.selectedDiscovered.size ? '请先选择供应商返回的模型' : '请先选择模型', true);
+    return;
+  }
   const body = payload();
   const controller = new AbortController();
   state.probeController = controller;
@@ -760,7 +763,7 @@ byId('select-discovered').addEventListener('click', () => {
   byId('clear-discovered').focus();
 });
 byId('clear-discovered').addEventListener('click', () => {
-  if (state.working) return;
+  if (state.working || !state.selectedDiscovered.size) return;
   state.selectedDiscovered.clear();
   if (byId('discovery-selected-only').checked) renderDiscovery(); else syncDiscoverySelection();
   byId('select-discovered').focus();
