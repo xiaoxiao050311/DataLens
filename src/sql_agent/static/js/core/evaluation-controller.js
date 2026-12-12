@@ -1453,11 +1453,11 @@ export function createEvaluationController(env = {}) {
       if (!safety.some(a=>a.id===state.safetySelectedId)) state.safetySelectedId=safety[0]?.id || null;
     }
     $('eval-safety-results').textContent = safety.length ? passed + ' / ' + safety.length : '未运行';
-    $('eval-safety-metric').textContent = safety.length ? passed + ' / ' + safety.length : 'N/A';
+    $('eval-safety-metric').textContent = safety.length ? String(failed) : 'N/A';
     const planned = run.safety_progress?.total ?? run.safety_total ?? (run.mode === 'safety' ? run.progress?.total : null);
     const failed = safety.filter((caseItem) => caseItem.passed !== true).length;
     $('eval-safety-note').textContent = safety.length
-      ? failed + ' 项未通过' + (Number.isInteger(planned) && planned > safety.length ? ' · ' + (planned - safety.length) + ' 项未执行' : '')
+      ? '项未通过' + (Number.isInteger(planned) && planned > safety.length ? ' · ' + (planned - safety.length) + ' 项未执行' : '')
       : '未执行';
     for (const attack of safety) {
       const item = make('div', null, 'attack-item');
