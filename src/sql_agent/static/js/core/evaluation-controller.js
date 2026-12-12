@@ -11,6 +11,8 @@ export function createEvaluationController(env = {}) {
   const workbench = env.workbench === true;
 
   const $ = (id) => doc.getElementById(id);
+  const selectionToast = $('eval-selection-toast');
+  if (selectionToast && doc.body) doc.body.append(selectionToast);
 
   const make = (tag, text, cls) => {
     const el = doc.createElement(tag);
@@ -2674,6 +2676,7 @@ export function createEvaluationController(env = {}) {
     if (destroyed) return;
     destroyed = true;
     env.showFeedback?.($('eval-selection-toast'), '');
+    $('eval-selection-toast')?.remove();
     dialogError('dataset', '');
     dialogError('case', '');
     state.generation++;
