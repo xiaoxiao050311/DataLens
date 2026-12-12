@@ -1296,8 +1296,11 @@ def run():
                 expect(page.locator('#current-model .model-dot')).to_have_count(0)
                 assert page.locator('#send').evaluate("el=>{const r=el.getBoundingClientRect();return Math.abs(r.width-r.height)<1 && parseFloat(getComputedStyle(el).borderTopLeftRadius)>=r.width/2}")
                 expect(page.locator('#chat-source > svg')).to_have_count(0)
-                expect(page.locator('#send')).to_be_disabled()
-                assert page.locator('#send').evaluate("el=>getComputedStyle(el).cursor") == 'default'
+                expect(page.locator('#send')).to_be_enabled()
+                page.locator('#send').click()
+                expect(page.locator('#notice')).to_have_text('请先输入问题')
+                expect(page.locator('#notice')).to_have_css('position', 'fixed')
+                assert page.locator('#send').evaluate("el=>getComputedStyle(el).cursor") == 'pointer'
                 assert page.locator('.composer-right').evaluate("el=>parseFloat(getComputedStyle(el).gap)") == 14
                 expect(page.locator('#source-disclosure')).to_have_class('sr-only')
                 expect(page.locator('#question')).to_have_attribute('aria-describedby', 'source-disclosure')
