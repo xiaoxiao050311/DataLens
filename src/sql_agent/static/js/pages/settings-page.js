@@ -150,7 +150,7 @@ function applyBatch() {
   if (state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
   const ids = parseModelIds(byId('batch-model-input').value);
   if (!ids.length) return showEditorToast('请先填写模型 ID', 'error');
-  if (ids.length > 500) return showEditorToast('每个供应商最多保存 500 个模型', 'error');
+  if (ids.length > 500) return showFeedback(byId('batch-model-error'), '每个供应商最多保存 500 个模型', 'error', {transient:true, floating:true});
   const next = ids.join('\n');
   if (next !== parseModels().join('\n')) {
     modelsInput.value = next;
