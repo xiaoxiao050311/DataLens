@@ -785,7 +785,12 @@ export function createEvaluationController(env = {}) {
       }
     }
     state.sources.push(...historical.values());
-    if (!state.sources.some((item) => item.id === state.sourceId)) {
+    // A preferred dataset is authoritative: its source may differ from the
+    // currently selected source (for example, when creating from the library).
+    const preferredDataset = state.datasets.find((item) => item.id === preferredId);
+    if (preferredDataset && state.sources.some((item) => item.id === preferredDataset.source_id)) {
+      state.sourceId = preferredDataset.source_id;
+    } else if (!state.sources.some((item) => item.id === state.sourceId)) {
       state.sourceId = state.sources.find((item) => item.id === state.dataset?.source_id)?.id || state.sources[0]?.id || null;
     }
     renderSourceSwitcher();
