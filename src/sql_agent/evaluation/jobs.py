@@ -202,8 +202,10 @@ class EvaluationJobs:
         return items[:max(1, min(int(limit), 200))]
 
 
-    def delete_history(self, run_ids=None):
+    def delete_history(self, run_ids=None, *, mode=None):
         """Delete saved reports only; active jobs and their temporary state are protected."""
+        if mode not in (None, 'live', 'safety') or (mode is not None and run_ids is not None):
+            raise ValueError('仅清空历史时可指定评估类型。')
         with self.lock:
             if run_ids is None:
                 if self._job and self._job.get("status") not in TERMINAL:
@@ -212,11 +214,12 @@ class EvaluationJobs:
                 if self.directory.exists():
                     for folder in self.directory.iterdir():
                         try:
-                            self._read_saved_report(folder.name)
+                            report = self._read_saved_report(folder.name)
                         except JobNotFound:
                             continue
-                        ids.append(folder.name)
-                if self._job and self._job.get("status") in TERMINAL:
+                        if mode is None or report.get('mode') == mode:
+                            ids.append(folder.name)
+                if self._job and self._job.get("status") in TERMINAL and (mode is None or self._job.get('mode') == mode):
                     ids.append(self._job["run_id"])
                 ids = list(dict.fromkeys(ids))
             else:

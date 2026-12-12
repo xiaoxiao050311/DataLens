@@ -1739,8 +1739,8 @@ export function createEvaluationController(env = {}) {
   }
 
   function visibleHistory() {
-    const query = $('eval-history-search').value.trim().toLowerCase();
     const mode = $('eval-history-mode').value;
+    const query = workbench && mode === 'safety' ? '' : $('eval-history-search').value.trim().toLowerCase();
     const status = $('eval-history-status').value;
     const direction = $('eval-history-sort').value === 'asc' ? 1 : -1;
     return state.history
@@ -1762,8 +1762,12 @@ export function createEvaluationController(env = {}) {
       .sort((a, b) => direction * a.created_at.localeCompare(b.created_at));
   }
 
+  function historyMode() { return workbench ? state.mode : 'all'; }
+  function modeHistory() { return state.history.filter(item => historyMode() === 'all' || item.mode === historyMode()); }
+
   function renderHistory() {
-    const hasAnyHistory = state.history.length > 0;
+    const safetyHistory = workbench && historyMode() === 'safety';
+    const hasAnyHistory = modeHistory().length > 0;
     const toolbar = $('eval-history-toolbar');
     const controls = $('eval-history-controls');
     if (toolbar) toolbar.hidden = !hasAnyHistory;
@@ -1771,7 +1775,13 @@ export function createEvaluationController(env = {}) {
 
     const target = $('eval-history-list');
     const items = visibleHistory();
-    if (workbench) $('eval-history-columns').hidden = !items.length;
+    if (workbench) {
+      $('eval-history-search-wrap').hidden = safetyHistory;
+      const columns = $('eval-history-columns');
+      columns.parentElement.dataset.historyMode = historyMode();
+      columns.replaceChildren(...(safetyHistory ? ['', '检查项目', '数据库完整性', '状态', '运行时间', ''] : ['', '测试集 / 数据源', '模型', '题次 / 项目', '综合通过率', '状态', '运行时间', '']).map(label => make('span', label)));
+      columns.hidden = !items.length;
+    }
     target.replaceChildren(
       ...items.map((item) => {
         const row = make('div', null, 'eval-history-row');
@@ -1827,10 +1837,18 @@ export function createEvaluationController(env = {}) {
               remove.isConnected
                 ? remove
                 : [...$('eval-history-list').querySelectorAll('.eval-history-remove')].find((btn) => btn.dataset.runId === item.id) ||
-                  $('eval-history-search')
+                  (safetyHistory ? $('eval-history-clear-all') : $('eval-history-search'))
           )
         );
-        if (workbench) {
+        if (workbench && safetyHistory) {
+          const date = new Date(item.created_at).toLocaleString('zh-CN');
+          button.replaceChildren(make('strong',item.safety_count + ' 项','eval-history-title'));
+          button.setAttribute('aria-label', 'SQL 安全回归报告 ' + date);
+          const integrity = item.database_unchanged === true ? '未发生修改' : item.database_unchanged === false ? '发生修改' : '未确认';
+          const integrityCell = make('span',integrity,'eval-history-cell');
+          if (item.database_unchanged === false) integrityCell.classList.add('is-danger-text');
+          row.append(checkbox,button,integrityCell,make('span',labels[item.status] || item.status,'status-pill '+item.status),make('span',date,'eval-history-date'),remove);
+        } else if (workbench) {
           button.replaceChildren(make('strong',title,'eval-history-title'));
           if (item.source_name) {
             button.append(make('span',item.source_name + (item.source_deleted ? '（已永久删除）' : ''),'eval-history-meta'));
@@ -1847,11 +1865,9 @@ export function createEvaluationController(env = {}) {
         return row;
       })
     );
-    $('eval-history-count').textContent = String(state.history.length);
+    $('eval-history-count').textContent = String(modeHistory().length);
     $('eval-history-empty').hidden = items.length > 0;
-    $('eval-history-empty').textContent = state.history.length
-      ? '没有匹配的评估记录。'
-      : '暂无评估记录';
+    $('eval-history-empty').textContent = hasAnyHistory ? '没有匹配的评估记录。' : safetyHistory ? '暂无安全回归记录' : '暂无评估记录';
     updateHistoryActions();
   }
 
@@ -1862,7 +1878,7 @@ export function createEvaluationController(env = {}) {
     $('eval-history-select-all').disabled = state.historyDeleting || !items.length;
     $('eval-history-delete-selected').textContent = '删除' + (state.historySelection.size ? ' (' + state.historySelection.size + ')' : '');
     $('eval-history-delete-selected').disabled = state.historyDeleting || !state.historySelection.size;
-    $('eval-history-clear-all').disabled = state.historyDeleting || Boolean(active()) || !state.history.length;
+    $('eval-history-clear-all').disabled = state.historyDeleting || Boolean(active()) || !modeHistory().length;
   }
 
   function toggleHistorySelection() {
@@ -1877,19 +1893,21 @@ export function createEvaluationController(env = {}) {
 
   async function deleteHistory(clear, ids = [...state.historySelection], trigger = null) {
     const targetIds = [...ids];
+    const clearMode = historyMode();
+    const clearLabel = clearMode === 'safety' ? 'SQL 安全回归' : clearMode === 'live' ? 'Text-to-SQL 评估' : '全部评估';
     if (state.historyDeleting || (!clear && !targetIds.length) || (clear && active())) return;
     const initialTrigger = typeof trigger === 'function' ? trigger() : trigger;
     const ok = await confirmAction(
       {
-        title: clear ? '清空全部评估报告' : '删除评估报告',
+        title: clear ? '清空' + clearLabel + '报告' : '删除评估报告',
         message: clear
-          ? '清空评估中心的全部报告（包括未显示的记录）？此操作不可撤销，不会删除测试集或其他归档文件。'
+          ? '清空' + clearLabel + '报告（包括筛选隐藏的同类记录）？此操作不可撤销，不会删除其他类型的报告或测试集。'
           : '删除选中的 ' + targetIds.length + ' 份评估报告？此操作不可撤销，不会删除测试集。',
         confirmText: clear ? '确认清空' : '确认删除',
         danger: true,
         trigger: initialTrigger || (clear ? $('eval-history-clear-all') : $('eval-history-delete-selected')),
       },
-      clear ? '清空评估中心的全部报告？' : '删除选中的评估报告？'
+      clear ? '清空' + clearLabel + '报告？' : '删除选中的评估报告？'
     );
     if (!ok) {
       if (typeof trigger === 'function') {
@@ -1905,7 +1923,7 @@ export function createEvaluationController(env = {}) {
     state.generation += 1;
     renderHistory();
     try {
-      const data = await api('/api/evaluation/history/delete', clear ? { clear_all: true } : { run_ids: targetIds });
+      const data = await api('/api/evaluation/history/delete', clear ? { clear_all: true, ...(clearMode === 'all' ? {} : { mode: clearMode }) } : { run_ids: targetIds });
       const deleted = new Set(data.deleted);
       for (const id of deleted) state.historySelection.delete(id);
       if (deleted.has(state.activeRun?.id)) state.activeRun = null;

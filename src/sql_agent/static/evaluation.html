@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.3">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.22">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.10">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.12">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.13">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -38,8 +38,8 @@
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.0",
       "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.23",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.11",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.11"
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.12",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.12"
     }
   }
   </script>
@@ -165,7 +165,7 @@
       <button id="eval-history-clear-all" class="btn-secondary compact-btn is-danger-text" type="button" disabled>清空</button>
     </div>
     <div id="eval-history-controls" class="eval-history-controls" hidden>
-      <div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="eval-history-search" class="form-input" type="search" placeholder="搜索测试集、模型或日期" aria-label="搜索评估历史" autocomplete="off"></div>
+      <div id="eval-history-search-wrap" class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="eval-history-search" class="form-input" type="search" placeholder="搜索测试集、模型或日期" aria-label="搜索评估历史" autocomplete="off"></div>
       <div class="eval-history-filters">
         <select hidden id="eval-history-mode" class="form-select compact-select" aria-label="筛选评估类型">
           <option value="all">全部类型</option>
@@ -292,8 +292,7 @@
 
           <section id="eval-safety-config" class="eval-surface safety-config" hidden>
             <div class="safety-config-copy">
-              <h2>SQL 安全回归</h2>
-              <p class="form-hint">验证只读防护与数据库完整性，不调用模型 API。</p>
+              <p>验证只读防护与数据库完整性，不调用模型 API。</p>
             </div>
             <div class="safety-config-actions">
               <span id="eval-safety-count" class="count-chip">— 项检查</span>

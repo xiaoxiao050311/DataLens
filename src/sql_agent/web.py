@@ -143,6 +143,7 @@ class EvaluationSqlSuggestion(BaseModel):
 class EvaluationHistoryDelete(BaseModel):
     run_ids: list[str] = Field(default_factory=list, max_length=200)
     clear_all: bool = False
+    mode: Literal['live', 'safety'] | None = None
 
 
 class AITableExport(BaseModel):
@@ -647,8 +648,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         response.headers['Cache-Control'] = 'no-store'
         if body.clear_all and body.run_ids:
             raise HTTPException(400, '清空历史时不能同时指定单条记录。')
+        if body.mode is not None and not body.clear_all:
+            raise HTTPException(400, '仅清空历史时可指定评估类型。')
         try:
-            return jobs.delete_history(None if body.clear_all else body.run_ids)
+            return jobs.delete_history(None if body.clear_all else body.run_ids, mode=body.mode)
         except JobConflict as exc:
             raise HTTPException(409, str(exc)) from None
         except ValueError as exc:

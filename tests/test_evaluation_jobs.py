@@ -270,6 +270,14 @@ class JobTests(unittest.TestCase):
         self.assertEqual(jobs.detail(first["id"], 0, self.cases[0]["id"])["reference_sql"],
                          self.cases[0]["reference_sql"])
         self.assertTrue(jobs.report(first["id"], "json").is_file())
+        with self.assertRaises(ValueError):
+            jobs.delete_history([first["id"]], mode="safety")
+        result = jobs.delete_history(mode="safety")
+        self.assertEqual(result["deleted"], [second["id"]])
+        self.assertEqual([item["id"] for item in jobs.history()], [first["id"]])
+        self.assertTrue(jobs.report(first["id"], "json").is_file())
+        self.assertEqual(jobs.delete_history(mode="live")["deleted"], [first["id"]])
+        self.assertEqual(jobs.history(), [])
 
 
 def join_job(jobs):
