@@ -554,6 +554,8 @@ def run():
                 page.locator('#model-api-key').fill('fake-browser-test-key')
                 page.get_by_role('button', name='获取模型列表', exact=True).click()
                 expect(page.locator('#discovery-panel')).to_be_visible()
+                expect(page.locator('#discovery-panel .settings-modal-head h2')).to_have_text('选择模型')
+                expect(page.locator('#discovery-panel .settings-modal-head p')).to_have_count(0)
                 discovery_search_icon = page.locator('.search-field').filter(has=page.locator('#discovery-search')).locator('.search-icon')
                 expect(discovery_search_icon).to_be_visible()
                 expect(discovery_search_icon).to_have_css('width', '18px')

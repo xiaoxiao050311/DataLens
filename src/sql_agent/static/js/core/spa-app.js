@@ -7,11 +7,11 @@ import { bindSidebarResize } from './sidebar-resize.js?v=1';
 import { SidebarView } from '@components/sidebar';
 import { showFeedback } from '../components/feedback.js?v=2.0.0';
 import { WorkspaceApp } from '../pages/workspace.js?v=2.0.19';
-import { prepareSecondaryController } from './spa-secondary.js?v=2.0.13';
+import { prepareSecondaryController } from './spa-secondary.js?v=2.0.14';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
 import { createSpaOutlet } from './spa-outlet.js?v=2.0.2';
 import { parseAppRoute, getInternalNavigation } from './spa-route.js?v=2.0.1';
-import { createSettingsModal } from './settings-modal.js?v=7';
+import { createSettingsModal } from './settings-modal.js?v=8';
 
 const initial = parseAppRoute(location.href, location.href);
 const shell = document.getElementById('app-shell');

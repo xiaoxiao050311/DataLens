@@ -56,6 +56,8 @@ def test_settings_page_is_standalone_and_contains_existing_model_controls(tmp_pa
         assert 'model-settings-dialog' not in html
         assert '<dialog id="provider-create-dialog"' in html
         assert '<dialog id="discovery-panel"' in html
+        assert 'id="discovery-provider-label"' not in html
+        assert '点击模型选中或取消。' not in html
         assert '<dialog id="batch-model-editor"' in html
         assert 'id="batch-model-input"' in html
         parser = ScriptReferences()

@@ -724,7 +724,6 @@ byId('discover-models').addEventListener('click', async () => {
     clearProbeNotice();
     byId('discovery-search').value = '';
     byId('discovery-selected-only').checked = false;
-    byId('discovery-provider-label').textContent = providerNameInput.value.trim() || '当前供应商';
     byId('discovery-error').textContent = discoveryWarning;
     byId('discovery-error').hidden = !discoveryWarning;
     renderDiscovery();
