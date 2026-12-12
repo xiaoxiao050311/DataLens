@@ -598,6 +598,7 @@ def run():
                     'source_id':recovered_id,'name':'恢复数据测试'
                 })
                 assert created.ok,created.text()
+                created_dataset_id=created.json()['dataset']['id']
                 assert page.request.put(url+'/api/sources/'+recovered_id,data={'archived':True}).ok
                 page.reload()
                 page.locator('#eval-new').click()
@@ -621,8 +622,9 @@ def run():
                 page.locator('#eval-new').click()
                 page.locator('#eval-source-switch').click()
                 page.locator('#eval-source-menu button').filter(has_text='恢复质量数据').click()
-                expect(page.locator('#eval-dataset-meta')).to_contain_text('恢复质量数据')
-                expect(page.locator('#eval-dataset-meta')).to_contain_text('0 道题')
+                expect(page.locator('#eval-source-switch')).to_have_text('恢复质量数据')
+                expect(page.locator('#eval-dataset-select')).to_have_value(created_dataset_id)
+                expect(page.locator('#eval-dataset-meta')).to_contain_text('暂无测试题')
                 expect(page.locator('#eval-case-add')).to_be_enabled()
                 # E9.3: real Chromium keyboard, viewport and destructive-action checks.
                 page.goto(url+'/sources')
