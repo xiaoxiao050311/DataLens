@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.18">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.19">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -136,10 +136,6 @@
               <button id="eval-tab-live" class="segmented-tab is-active" type="button" role="tab" aria-selected="true" data-mode="live">Text-to-SQL 评估</button>
               <button id="eval-tab-safety" class="segmented-tab" type="button" role="tab" aria-selected="false" data-mode="safety">SQL 安全回归</button>
             </nav>
-            <button id="eval-new" class="btn-primary" type="button">
-              <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-plus"></use></svg>
-              <span>新建评估</span>
-            </button>
           </div>
 
           <div id="eval-workbench-nav" class="eval-workbench-nav">
@@ -182,6 +178,10 @@
           <option value="asc">最早优先</option>
         </select>
       </div>
+      <button id="eval-new" class="btn-primary" type="button" hidden>
+        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-plus"></use></svg>
+        <span>新建评估</span>
+      </button>
     </div>
     <div class="eval-history-table-wrap" tabindex="0" role="region" aria-label="评估历史列表"><div id="eval-history-columns" class="eval-history-columns" aria-hidden="true"><span></span><span>测试集 / 数据源</span><span>模型</span><span>题次 / 项目</span><span>基准题通过率</span><span>状态</span><span>运行时间</span><span></span></div><div id="eval-history-list" class="eval-history-list"></div><p id="eval-history-empty" class="eval-history-empty table-empty-state" role="status">暂无评估记录</p></div>
   </aside>

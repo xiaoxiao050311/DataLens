@@ -120,6 +120,17 @@ def run():
                 expect(page.locator("#eval-history-drawer")).to_be_visible()
                 expect(page.locator("#eval-config-panel")).to_be_hidden()
                 expect(page.locator("#eval-run-panel")).to_be_hidden()
+                # The create action belongs to the experiment history toolbar, not the mode selector.
+                expect(page.locator("#eval-history-controls > #eval-new")).to_be_visible()
+                expect(page.locator(".eval-mode-bar #eval-new")).to_have_count(0)
+                assert page.locator("#eval-new").evaluate("""el => {
+                    const button = el.getBoundingClientRect();
+                    const toolbar = el.parentElement.getBoundingClientRect();
+                    const search = document.querySelector('#eval-history-search-wrap').getBoundingClientRect();
+                    return Math.abs(button.right - toolbar.right) < 2
+                        && Math.abs((button.top + button.bottom - search.top - search.bottom) / 2) < 2
+                        && button.top > document.querySelector('#eval-library-tabs').getBoundingClientRect().bottom;
+                }""")
                 # The mode indicator moves without changing the tab semantics.
                 page.emulate_media(reduced_motion="no-preference")
                 page.locator("#eval-tab-safety").hover()
@@ -127,6 +138,7 @@ def run():
                 page.wait_for_function("""() => Math.abs(parseFloat(getComputedStyle(document.querySelector('#eval-tab-safety')).scale)-.98)<.001""")
                 page.mouse.up()
                 expect(page.locator("#eval-tab-safety")).to_have_attribute("aria-selected", "true")
+                expect(page.locator("#eval-new")).to_be_hidden()
                 page.wait_for_function("""() => {
                     const s=getComputedStyle(document.querySelector('.eval-mode-segment'),'::before');
                     return new DOMMatrix(s.transform).m41 > 0;
@@ -138,6 +150,8 @@ def run():
                     return Math.abs(new DOMMatrix(s.transform).m41)<0.5;
                 }""")
                 page.locator("#eval-view-datasets").click()
+                expect(page.locator("#eval-new")).to_be_hidden()
+                expect(page.locator("#eval-library-create")).to_be_visible()
                 expect(page.locator("#eval-dataset-rows")).to_contain_text("Metrics")
                 assert page.locator(".eval-library-toolbar").evaluate("el=>parseFloat(getComputedStyle(el).marginBottom)") >= 10
                 expect(page.locator("#eval-dataset-rows")).to_contain_text("仅探索题")

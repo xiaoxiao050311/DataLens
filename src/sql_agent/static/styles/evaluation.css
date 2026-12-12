@@ -1217,7 +1217,7 @@
   .eval-safety-progress { color:var(--ink-secondary); font-variant-numeric:tabular-nums; }
   .eval-library-toolbar > .search-field { width:min(100%,320px); }
   .eval-library-toolbar select { width:auto; max-width:100%; }
-  #eval-library-create { margin-left:auto; }
+  #eval-library-create, #eval-new { margin-left:auto; flex-shrink:0; }
   .eval-dataset-table { width:100%; min-width:650px; }
   .eval-library-name { padding:0; text-align:left; font-weight:600; overflow-wrap:anywhere; }
   .eval-library-meta { display:block; color:var(--ink-muted); font-size:12px; margin-top:3px; overflow-wrap:anywhere; }
