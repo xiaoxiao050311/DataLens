@@ -612,10 +612,24 @@ def run():
                     unexpected_probes.append(route.request.url)
                     route.abort()
                 page.route('**/api/model-catalog/test', reject_empty_probe)
+                geometry_before = page.locator('#discovery-panel').evaluate("""dialog => [dialog, dialog.querySelector('.settings-modal-body'), dialog.querySelector('.settings-modal-foot')].map(el => { const r=el.getBoundingClientRect(); return [r.x,r.y,r.width,r.height]; })""")
                 page.locator('#test-discovered').click()
                 notice = page.locator('#discovery-test-notice')
                 expect(notice).to_have_text('请先选择模型')
                 expect(notice).to_have_class('discovery-test-notice is-error')
+                assert notice.evaluate("""el => {
+                    const style=getComputedStyle(el), r=el.getBoundingClientRect();
+                    return style.position==='fixed' && style.pointerEvents==='none' && r.width<innerWidth/2 && Math.abs(r.left+r.width/2-innerWidth/2)<2 && r.bottom>=innerHeight-30;
+                }""")
+                geometry_after = page.locator('#discovery-panel').evaluate("""dialog => [dialog, dialog.querySelector('.settings-modal-body'), dialog.querySelector('.settings-modal-foot')].map(el => { const r=el.getBoundingClientRect(); return [r.x,r.y,r.width,r.height]; })""")
+                assert geometry_before == geometry_after, (geometry_before, geometry_after)
+                assert notice.evaluate("""el => {
+                    const original=el.textContent, shortWidth=el.getBoundingClientRect().width;
+                    el.textContent='模型测试结果：'.repeat(30);
+                    const longWidth=el.getBoundingClientRect().width;
+                    el.textContent=original;
+                    return longWidth>shortWidth && longWidth<=innerWidth/2+1;
+                }""")
                 expect(notice).to_be_hidden(timeout=3500)
                 assert not unexpected_probes
                 page.unroute('**/api/model-catalog/test', reject_empty_probe)
