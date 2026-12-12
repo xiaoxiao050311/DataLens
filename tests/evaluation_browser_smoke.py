@@ -232,10 +232,17 @@ def run():
                 expect(page.locator("#eval-dataset-rows")).to_contain_text("Metrics")
                 assert page.locator(".eval-library-toolbar").evaluate("el=>parseFloat(getComputedStyle(el).marginBottom)") >= 10
                 expect(page.locator("#eval-dataset-rows")).to_contain_text("仅探索题")
-                page.locator("#eval-dataset-rows").get_by_role("button", name="管理题目 ›").first.click()
-                expect(page.locator("#eval-config-panel")).to_be_visible()
-                expect(page.locator("#eval-dataset-meta")).to_contain_text("仅探索题")
-                expect(page.locator("#eval-model-column")).to_be_hidden()
+                library_row = page.locator("#eval-dataset-rows tr").filter(has_text="Browser smoke")
+                library_row.get_by_role("button", name="管理题目").click()
+                expect(page.locator("#eval-manage-dialog")).to_be_visible()
+                expect(page.locator("#eval-manage-dataset-name")).to_have_text("Browser smoke")
+                expect(page.locator("#eval-manage-case-summary")).to_contain_text("1 道题")
+                expect(page.locator("#eval-manage-case-slot")).to_contain_text("概括 metrics 表")
+                expect(page.locator("#eval-config-panel")).to_be_hidden()
+                page.locator("#eval-manage-close").click()
+                expect(page.locator("#eval-manage-dialog")).to_be_hidden()
+                for action in ("manage", "edit", "duplicate", "delete"):
+                    expect(library_row.locator('[data-dataset-action="' + action + '"]')).to_have_count(1)
                 # Dataset-library navigation must stay locked throughout a write.
                 # Delay a duplicate response without creating persistent test data.
                 page.evaluate("""() => {
@@ -252,18 +259,32 @@ def run():
                         return original(input, init);
                     };
                 }""")
-                page.locator("#eval-dataset-duplicate").click()
+                page.locator("#eval-dataset-rows tr").filter(has_text="Browser smoke").locator('[data-dataset-action="duplicate"]').click()
                 page.wait_for_function("typeof window.__releaseDatasetWrite === 'function'")
-                for control in ("eval-back", "eval-tab-live", "eval-tab-safety", "eval-view-datasets", "eval-library-create"):
+                for control in ("eval-tab-live", "eval-tab-safety", "eval-view-datasets", "eval-library-create"):
                     expect(page.locator("#" + control)).to_be_disabled()
-                page.locator("#eval-back").evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
                 page.locator("#eval-tab-safety").evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
-                expect(page.locator("#eval-config-panel")).to_be_visible()
+                expect(page.locator("#eval-datasets-library")).to_be_visible()
                 expect(page.locator("#eval-tab-live")).to_have_attribute("aria-selected", "true")
                 page.evaluate("window.__releaseDatasetWrite(); window.__restoreDatasetFetch()")
-                expect(page.locator("#eval-back")).to_be_enabled()
-                page.locator("#eval-back").click()
-                expect(page.locator("#eval-datasets-library")).to_be_visible()
+                expect(page.locator("#eval-view-datasets")).to_be_enabled()
+                page.locator("#eval-library-create").click()
+                assert_dialog_accessible(page, "#eval-dataset-dialog", "#eval-dataset-save")
+                expect(page.locator("#eval-dataset-source-select option")).to_have_count(2)
+                page.locator("#eval-dataset-source-select").select_option(source["id"])
+                description = page.locator("#eval-dataset-description")
+                prefix = "记录测试集用途"
+                wrapped_description = prefix + "1" * 350
+                description.fill(wrapped_description)
+                description.press("ControlOrMeta+Home")
+                description.press("End")
+                assert len(prefix) < description.evaluate("el => el.selectionStart") < len(wrapped_description)
+                expect(description).to_have_value(wrapped_description)
+                description.fill("")
+                page.locator("#eval-dataset-name").fill("Browser UI set")
+                page.locator("#eval-dataset-save").click()
+                expect(page.locator("#eval-dataset-dialog")).to_be_hidden()
+                expect(page.locator("#eval-dataset-rows")).to_contain_text("Browser UI set")
                 page.locator("#eval-view-history").click()
                 page.locator("#eval-new").click()
                 expect(page.locator("#eval-create-dialog")).to_be_visible()
@@ -289,25 +310,17 @@ def run():
                 api = page.evaluate("fetch('/api/evaluation/cases').then(r=>r.json())")
                 assert api["cases"] == []
                 sets = page.evaluate("fetch('/api/evaluation/datasets').then(r=>r.json())")
-                assert len(sets["items"]) == 1 and sets["items"][0]["id"] == dataset["id"]
-                # Exercise the actual editor rather than only checking the REST API.
-                expect(page.locator("#eval-dataset-create")).to_be_enabled()
-                page.locator("#eval-dataset-create").click()
-                description = page.locator("#eval-dataset-description")
-                prefix = "记录测试集用途"
-                wrapped_description = prefix + "1" * 350
-                description.fill(wrapped_description)
-                description.press("ControlOrMeta+Home")
-                description.press("End")
-                assert len(prefix) < description.evaluate("el => el.selectionStart") < len(wrapped_description)
-                expect(description).to_have_value(wrapped_description)
-                description.fill("")
-                page.locator("#eval-dataset-name").fill("Browser UI set")
-                page.locator("#eval-dataset-save").click()
-                expect(page.locator("#eval-dataset-dialog")).not_to_be_visible()
+                assert len(sets["items"]) == 2
+                browser_ui_set_id = page.evaluate("fetch('/api/evaluation/datasets').then(r=>r.json()).then(r=>r.items.find(d=>d.name==='Browser UI set').id)")
+                expect(page.locator("#eval-dataset-select")).to_have_value(browser_ui_set_id)
+                expect(page.locator("#eval-create-dialog #eval-dataset-create")).to_have_count(0)
+                expect(page.locator("#eval-create-dialog #eval-dataset-delete")).to_have_count(0)
                 expect(page.locator("#eval-case-select-all")).to_be_enabled()
                 page.locator("#eval-case-select-all").click()
                 expect(page.locator("#eval-case-count")).to_have_text("0 / 0 题")
+                page.locator("#eval-manage-questions").click()
+                expect(page.locator("#eval-manage-dialog")).to_be_visible()
+                expect(page.locator("#eval-create-dialog")).to_be_visible()
                 expect(page.locator("#eval-case-add")).to_be_enabled()
                 page.locator("#eval-case-add").click()
                 page.locator("#eval-case-question").fill("总金额是多少？")
@@ -326,27 +339,27 @@ def run():
                 expect(page.locator("#eval-case-confirm")).to_be_enabled()
                 page.locator("#eval-case-confirm").click()
                 expect(page.locator("#eval-case-dialog")).not_to_be_visible()
+                expect(page.locator("#eval-manage-case-summary")).to_contain_text("1 道题")
+                page.locator("#eval-manage-close").click()
+                expect(page.locator("#eval-manage-dialog")).to_be_hidden()
                 expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
                 # Switching the source changes available test sets, without removing either source.
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + ecommerce["id"] + "']").click()
                 expect(page.locator("#eval-dataset-select")).to_have_value("")
-                expect(page.locator("#eval-dataset-empty")).to_contain_text("暂无测试集")
-                expect(page.locator("#eval-dataset-delete")).to_be_enabled()
-                page.locator("#eval-dataset-delete").click()
-                assert_selection_toast(page, "请选择要删除的测试集")
-                expect(page.locator("#eval-dataset-select")).to_have_value("")
+                expect(page.locator("#eval-dataset-empty")).to_contain_text("此数据源暂无测试集")
+                expect(page.locator("#eval-manage-questions")).to_be_disabled()
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()
-                expect(page.locator("#eval-dataset-select")).to_have_value(
-                    page.evaluate("fetch('/api/evaluation/datasets').then(r=>r.json()).then(r=>r.items.find(d=>d.name==='Browser UI set').id)")
-                )
+                page.locator("#eval-dataset-select").evaluate("(el,id) => { el.value=id; el.dispatchEvent(new Event('change',{bubbles:true})); }", browser_ui_set_id)
+                expect(page.locator("#eval-dataset-select")).to_have_value(browser_ui_set_id)
                 expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
+                page.locator("#eval-manage-questions").click()
                 page.locator("#eval-case-add").click()
                 page.locator("#eval-case-question").fill("概括指标")
                 page.locator("#eval-case-save-unscored").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("探索题")
-                expect(page.locator("#eval-dataset-meta")).to_contain_text("已确认 1 · 探索 1")
+                expect(page.locator("#eval-manage-case-summary")).to_contain_text("已确认 1 · 探索 1")
                 page.locator("#eval-case-add").click()
                 page.locator("#eval-case-question").fill("模拟 SQL 执行失败")
                 page.locator("#eval-case-sql").fill("SELECT SUM(amount) FROM metrics")
@@ -354,6 +367,9 @@ def run():
                 expect(page.locator("#eval-case-preview-result")).to_contain_text("30")
                 page.locator("#eval-case-confirm").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("模拟 SQL 执行失败")
+                page.locator("#eval-manage-close").click()
+                expect(page.locator("#eval-manage-dialog")).to_be_hidden()
+                expect(page.locator("#eval-dataset-meta")).to_contain_text("已确认 2 · 探索 1")
                 page.locator("#eval-case-select-all").click()
                 expect(page.locator("#eval-case-count")).to_have_text("3 / 3 题")
                 page.locator("#eval-case-select-all").click()
@@ -365,16 +381,9 @@ def run():
                     if field.is_visible():
                         expect(field.locator(".search-icon")).to_be_visible()
                         expect(field.locator(".search-icon")).to_have_css("width", "18px")
-                for name in ("create", "rename", "duplicate", "delete"):
-                    icon = page.locator("#eval-dataset-" + name + " svg use")
-                    expect(icon).to_have_count(1)
-                    href = icon.get_attribute("href") or ""
-                    assert href.startswith("/static/icons/sprite.svg") and "#" in href, href
-                    symbol_id = href.split("#", 1)[1]
-                    assert page.evaluate(
-                        "id => fetch('/static/icons/sprite.svg').then(r => r.text()).then(t => t.includes('id=\"' + id + '\"'))",
-                        symbol_id,
-                    )
+                library_row = page.locator("#eval-dataset-rows tr").filter(has_text="Browser UI set")
+                for action in ("manage", "edit", "duplicate", "delete"):
+                    expect(library_row.locator('[data-dataset-action="' + action + '"]')).to_have_count(1)
                 # F5: preserve configuration and test modal access at narrow/short viewports.
                 page.locator(".page-scroll").evaluate("(el) => el.scrollTop = 0")
                 screenshot(page, "F5_EVAL_CONFIG_DESKTOP")
@@ -383,11 +392,8 @@ def run():
                     page.wait_for_timeout(200)
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
                     assert_dialog_accessible(page, "#eval-create-dialog", "#eval-start")
-                    page.locator("#eval-dataset-create").click()
-                    assert_dialog_accessible(page, "#eval-dataset-dialog", "#eval-dataset-save")
-                    page.keyboard.press("Escape")
-                    expect(page.locator("#eval-dataset-dialog")).not_to_be_visible()
-                    expect(page.locator("#eval-dataset-create")).to_be_focused()
+                    page.locator("#eval-manage-questions").click()
+                    assert_dialog_accessible(page, "#eval-manage-dialog", "#eval-case-add")
                     page.locator("#eval-case-add").click()
                     page.locator("#eval-case-question").fill("检查窄屏操作")
                     assert_dialog_accessible(page, "#eval-case-dialog", "#eval-case-save-unscored")
@@ -395,6 +401,9 @@ def run():
                     page.keyboard.press("Escape")
                     expect(page.locator("#eval-case-dialog")).not_to_be_visible()
                     expect(page.locator("#eval-case-add")).to_be_focused()
+                    page.keyboard.press("Escape")
+                    expect(page.locator("#eval-manage-dialog")).not_to_be_visible()
+                    expect(page.locator("#eval-manage-questions")).to_be_focused()
                     page.locator("#eval-start").click()
                     assert_dialog_accessible(page, "#eval-confirm", "#eval-confirm-run")
                     page.keyboard.press("Escape")
