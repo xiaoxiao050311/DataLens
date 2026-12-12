@@ -582,6 +582,9 @@ def run():
                 expect(page.locator('#cancel-discovery')).to_have_count(0)
                 expect(page.locator('#import-discovered')).to_be_enabled()
                 page.locator('#import-discovered').click()
+                expect(page.locator('#discovery-test-notice')).to_have_text('没有需要导入的模型')
+                expect(page.locator('#discovery-panel')).to_be_visible()
+                page.locator('#close-discovery').click()
                 expect(page.locator('#discovery-panel')).not_to_be_visible()
                 page.get_by_role('button', name='获取模型列表', exact=True).click()
                 expect(page.locator('#discovery-panel')).to_be_visible()
@@ -596,7 +599,10 @@ def run():
                     const [left,right] = [...el.children].map(group=>group.getBoundingClientRect());
                     return left.right <= right.left + 1 && Math.abs(left.top-right.top)<2;
                 }""")
-                expect(page.locator('#discovery-only-available')).to_be_disabled()
+                expect(page.locator('#discovery-only-available')).to_be_enabled()
+                page.locator('#discovery-only-available').click()
+                expect(page.locator('#discovery-test-notice')).to_have_text('请先测试模型')
+                expect(page.locator('#discovery-test-notice')).to_be_hidden(timeout=3500)
                 expect(page.locator('#discovery-list input')).to_have_count(0)
                 first_model = page.get_by_role('button', name='选择模型 demo-custom-model', exact=True)
                 first_model.focus()
@@ -684,7 +690,9 @@ def run():
                 batch_error = page.locator('#batch-model-error')
                 expect(batch_error).to_have_text('每个供应商最多保存 500 个模型')
                 expect(batch_error).to_be_visible()
-                expect(page.locator('#apply-batch')).to_be_disabled()
+                expect(page.locator('#apply-batch')).to_be_enabled()
+                page.locator('#apply-batch').click()
+                expect(batch_error).to_have_text('每个供应商最多保存 500 个模型')
                 page.wait_for_timeout(200)
                 assert batch_error.evaluate("""el => {
                     const r=el.getBoundingClientRect();
@@ -740,8 +748,12 @@ def run():
                 expect(missing_rows.first).to_have_attribute('aria-pressed','true')
                 missing_rows.first.click()
                 expect(missing_rows.first).to_have_attribute('aria-pressed','false')
-                expect(missing_rows.first).to_be_disabled()
+                expect(missing_rows.first).to_be_enabled()
                 expect(page.locator('#discovery-change-count')).to_have_text('新增 0 · 移除 1')
+                missing_rows.first.click()
+                expect(missing_rows.first).to_have_attribute('aria-pressed','false')
+                expect(page.locator('#discovery-test-notice')).to_have_text('该模型未由供应商返回，无法选中')
+                expect(page.locator('#discovery-test-notice')).to_be_hidden(timeout=3500)
                 # Even a programmatic click and global select-all cannot restore missing models.
                 missing_rows.first.evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
                 expect(missing_rows.first).to_have_attribute('aria-pressed','false')
