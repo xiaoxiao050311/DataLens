@@ -318,7 +318,7 @@ export class WorkspaceApp {
 
   syncSendAvailability() {
     const send = this.byId('send');
-    if (send) send.disabled = Boolean(this.activeRun);
+    if (send) send.disabled = Boolean(this.busy || this.activeRun);
   }
 
   syncComposerGutter() {
