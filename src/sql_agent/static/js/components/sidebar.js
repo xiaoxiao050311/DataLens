@@ -471,7 +471,6 @@ export class SidebarView {
 
     const btn = el('button', 'session-link' + (isCurrent ? ' selected' : ''));
     btn.type = 'button';
-    btn.disabled = this.busy;
     btn.title = `${session.title} · ${sourceLabel} · ${session.turn_count} 轮`;
     if (run) {
       btn.dataset.runState = run.status;
@@ -567,7 +566,6 @@ export class SidebarView {
       }, true);
       const create = this._rowAction('folder-row-new', 'compose', `在「${group.name}」中新建会话`,
         () => this.callbacks.onNewSessionInGroup?.(group));
-      create.disabled = this.busy;
       actions.append(more, create);
       row.append(actions);
     }
@@ -691,7 +689,6 @@ export class SidebarView {
     if (runningSessions !== undefined) this.runningSessions = runningSessions;
     if (activeSessionId !== undefined) this.activeSessionId = activeSessionId;
     if (sources !== undefined) this.sources = sources;
-    this.newBtn.disabled = this.busy;
     this._syncNewSessionCurrent();
     this.renderSessions();
   }
@@ -766,7 +763,6 @@ export class SidebarView {
     const newSessionBtn = el('button', 'icon-btn');
     newSessionBtn.id = 'sidebar-recent-new-session';
     newSessionBtn.type = 'button';
-    newSessionBtn.disabled = this.busy;
     newSessionBtn.title = '新建会话';
     newSessionBtn.setAttribute('aria-label', '新建会话（会话列表）');
     newSessionBtn.append(createIcon('compose'));
@@ -778,7 +774,7 @@ export class SidebarView {
           const current = run.key === this.activeSessionId || (run.sessionId && run.sessionId===this.activeSessionId);
           const row = el('div','sidebar-session-row' + (current ? ' is-selected' : ''));
           const btn = el('button','session-link' + (current ? ' selected' : ''));
-          btn.type = 'button'; btn.disabled = this.busy;
+          btn.type = 'button';
           btn.dataset.runState = run.status;
           btn.dataset.pendingSession = run.key;
           btn.title = run.title + (run.status==='failed' ? ' · 分析未完成' : run.status==='running' ? ' · 正在分析' : '');
@@ -797,7 +793,6 @@ export class SidebarView {
           const retry = el('button', 'btn-secondary');
           retry.id = 'retry-sessions';
           retry.type = 'button';
-          retry.disabled = this.busy;
           retry.textContent = '重新加载会话';
           retry.addEventListener('click', () => this.callbacks.onRetry?.());
           body.append(retry);
