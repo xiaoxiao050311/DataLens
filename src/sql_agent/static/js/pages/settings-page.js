@@ -366,7 +366,7 @@ function setWorking(value, action = null) {
   byId('cancel-discovery').disabled = state.working;
   byId('discovery-search').disabled = state.working;
   byId('discovery-selected-only').disabled = state.working;
-  byId('discovery-list').querySelectorAll('.discovery-option').forEach(row => { row.disabled = state.working || row.dataset.missing === 'true'; });
+  syncDiscoverySelection();
   updateFields();
 }
 
@@ -529,17 +529,23 @@ function renderDiscovery() {
       row.type = 'button';
       row.dataset.modelId = id;
       row.dataset.missing = String(missing);
-      row.disabled = state.working || missing;
-      row.setAttribute('aria-pressed', String(state.selectedDiscovered.has(id)));
+      updateDiscoveryRowSelection(row);
       row.setAttribute('aria-label', '选择模型 ' + id);
-      if (!missing) row.addEventListener('click', () => {
+      row.addEventListener('click', () => {
         if (state.working) return;
         if (state.selectedDiscovered.has(id)) state.selectedDiscovered.delete(id);
-        else state.selectedDiscovered.add(id);
+        else if (!missing) state.selectedDiscovered.add(id);
+        else return;
         if (byId('discovery-selected-only').checked && !state.selectedDiscovered.has(id)) {
           renderDiscovery();
           byId('discovery-selected-only').focus();
-        } else syncDiscoverySelection();
+        } else {
+          syncDiscoverySelection();
+          if (missing) {
+            const next = rows.querySelector('.discovery-option:not(:disabled)');
+            (next || byId('discovery-search')).focus({preventScroll:true});
+          }
+        }
       });
       const result = el('span', 'discovery-test-result');
       if (!missing) renderProbeResult(result,id);
@@ -736,9 +742,15 @@ byId('discover-models').addEventListener('click', async () => {
 byId('discovery-search').addEventListener('input', renderDiscovery);
 byId('discovery-selected-only').addEventListener('change', renderDiscovery);
 
+function updateDiscoveryRowSelection(row) {
+  const selected = state.selectedDiscovered.has(row.dataset.modelId);
+  row.setAttribute('aria-pressed', String(selected));
+  row.disabled = state.working || (row.dataset.missing === 'true' && !selected);
+}
+
 function syncDiscoverySelection() {
   for (const row of byId('discovery-list').querySelectorAll('.discovery-option')) {
-    row.setAttribute('aria-pressed', String(state.selectedDiscovered.has(row.dataset.modelId)));
+    updateDiscoveryRowSelection(row);
   }
   updateDiscoveryButtons();
 }

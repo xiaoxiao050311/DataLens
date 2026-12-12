@@ -659,7 +659,8 @@
   .discovery-option[aria-pressed="true"] { background:var(--bg-selected-accent); }
   .discovery-option:focus-visible { outline-offset:-2px; }
   .discovery-option:disabled { cursor:default; }
-  .discovery-group[data-group="missing"] .discovery-option { cursor:default; }
+  .discovery-group[data-group="missing"] .discovery-option:not(:disabled) { cursor:pointer; }
+  .discovery-group[data-group="missing"] .discovery-option[aria-pressed="true"]:not(:disabled):hover { box-shadow:inset 0 0 0 1px var(--border-input); }
   .discovery-test-result { width:18px; }
   @media(max-width:760px) {
     .settings-discovery-dialog .discovery-groups { grid-template-columns:minmax(0,1fr); }

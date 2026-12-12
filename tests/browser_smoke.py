@@ -623,7 +623,27 @@ def run():
                 expect(page.locator('#discovery-list .discovery-option')).to_have_count(152)
                 expect(page.locator('#discovery-list [data-group="returned"] .discovery-option')).to_have_count(52)
                 expect(page.locator('#discovery-list [data-group="missing"] .discovery-option')).to_have_count(100)
-                expect(page.locator('#discovery-list [data-group="missing"] .discovery-option:disabled')).to_have_count(100)
+                missing_rows = page.locator('#discovery-list [data-group="missing"] .discovery-option')
+                expect(missing_rows).to_have_count(100)
+                expect(missing_rows.first).to_be_enabled()
+                expect(missing_rows.first).to_have_attribute('aria-pressed','true')
+                missing_rows.first.click()
+                expect(missing_rows.first).to_have_attribute('aria-pressed','false')
+                expect(missing_rows.first).to_be_disabled()
+                expect(page.locator('#discovery-change-count')).to_have_text('新增 0 · 移除 1')
+                # Even a programmatic click and global select-all cannot restore missing models.
+                missing_rows.first.evaluate("el => el.dispatchEvent(new MouseEvent('click', {bubbles:true}))")
+                expect(missing_rows.first).to_have_attribute('aria-pressed','false')
+                missing_rows.nth(1).focus()
+                missing_rows.nth(1).press('Space')
+                expect(missing_rows.nth(1)).to_have_attribute('aria-pressed','false')
+                expect(missing_rows.nth(1)).to_be_disabled()
+                expect(page.locator('#discovery-change-count')).to_have_text('新增 0 · 移除 2')
+                returned_row = page.locator('#discovery-list [data-group="returned"] .discovery-option').first
+                returned_row.click()
+                page.locator('#select-discovered').click()
+                expect(returned_row).to_have_attribute('aria-pressed','true')
+                expect(page.locator('#discovery-list [data-group="missing"] .discovery-option:disabled')).to_have_count(2)
                 tested = []
                 def test_returned(route):
                     model = route.request.post_data_json['models'][0]
