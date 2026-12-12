@@ -50,8 +50,15 @@ def assert_dialog_accessible(page, selector, action):
 
 def assert_selection_toast(page, message):
     toast = page.locator("#eval-selection-toast")
-    expect(toast).to_have_text(message)
-    expect(toast).to_be_visible()
+    diagnostic = toast.evaluate("""el => {
+        const notice = document.getElementById('eval-notice');
+        return {
+            text: el.textContent, hidden: el.hidden, debugNotice: el.dataset.debugNotice,
+            destroyed: el.dataset.debugDestroyed, feedback: el.dataset.debugFeedback,
+            parent: el.parentElement?.tagName, noticeText: notice?.textContent, noticeHidden: notice?.hidden
+        };
+    }""")
+    assert diagnostic["text"] == message and not diagnostic["hidden"], diagnostic
     assert toast.evaluate("""el => {
         const style = getComputedStyle(el), r = el.getBoundingClientRect();
         return el.classList.contains('dl-toast') && el.classList.contains('is-error')

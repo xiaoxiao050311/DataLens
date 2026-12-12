@@ -970,9 +970,15 @@ export function createEvaluationController(env = {}) {
   }
 
   function selectionNotice(message) {
+    const toast = $('eval-selection-toast');
+    if (toast) {
+      toast.dataset.debugNotice = message;
+      toast.dataset.debugDestroyed = String(destroyed);
+      toast.dataset.debugFeedback = typeof env.showFeedback;
+    }
     if (destroyed) return;
     if (env.showFeedback) {
-      env.showFeedback($('eval-selection-toast'), message, 'error', {transient: true});
+      env.showFeedback(toast, message, 'error', {transient: true});
       return;
     }
     notice(message);
