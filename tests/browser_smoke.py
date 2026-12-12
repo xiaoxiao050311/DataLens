@@ -876,6 +876,9 @@ def run():
                 expect(page.locator('#settings-tab-defaults, #defaults-runtime-panel, #provider-active-badge')).to_have_count(0)
                 expect(page.locator('.provider-live-dot, .configured-model-active')).to_have_count(0)
                 expect(page.locator('#settings-modal')).to_be_visible()
+                assert page.locator('#settings-dirty-dot').evaluate("el => getComputedStyle(el).backgroundColor === 'rgb(21, 128, 61)'")
+                assert page.locator('#settings-modal .settings-action-bar').evaluate("el => getComputedStyle(el).borderTopColor === 'rgba(0, 0, 0, 0)' && getComputedStyle(el).paddingTop === '10px' && getComputedStyle(el).paddingBottom === '6px'")
+                assert page.locator('#settings-modal .settings-privacy-note').evaluate("el => getComputedStyle(el).paddingBottom === '8px'")
                 for width, height in [(1440,900), (1024,768), (390,844), (320,568)]:
                     page.set_viewport_size({'width':width, 'height':height})
                     assert page.locator('#settings-modal .page-inner').evaluate('el=>el.scrollWidth<=el.clientWidth+1'), width
