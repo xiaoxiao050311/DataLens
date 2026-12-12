@@ -354,9 +354,15 @@ def write_report(report: dict, directory: Path) -> None:
              f"统计口径版本：v{metrics_version}", ""]
     if mode == "safety":
         safety = report.get("safety", [])
+        if not isinstance(safety, list) or any(
+            not isinstance(case, dict) or not isinstance(case.get("id"), str)
+            or not case.get("id") or not isinstance(case.get("passed"), bool)
+            for case in safety
+        ):
+            raise ValueError("SQL 安全回归报告格式无效。")
         planned = report.get("safety_total", report.get("total", len(safety)))
         passed = sum(case.get("passed") is True for case in safety)
-        failed = sum(case.get("passed") is False for case in safety)
+        failed = len(safety) - passed
         integrity = ("未发生修改" if report.get("database_unchanged") is True
                      else "发生修改" if report.get("database_unchanged") is False else "未确认")
         rate = f"{passed / len(safety):.1%}" if safety else "N/A"

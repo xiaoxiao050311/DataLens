@@ -1450,7 +1450,7 @@ export function createEvaluationController(env = {}) {
     $('eval-safety-results').textContent = safety.length ? passed + ' / ' + safety.length : '未运行';
     $('eval-safety-metric').textContent = safety.length ? passed + ' / ' + safety.length : 'N/A';
     const planned = run.safety_progress?.total ?? run.safety_total ?? (run.mode === 'safety' ? run.progress?.total : null);
-    const failed = safety.filter((caseItem) => caseItem.passed === false).length;
+    const failed = safety.filter((caseItem) => caseItem.passed !== true).length;
     $('eval-safety-note').textContent = safety.length
       ? failed + ' 项未通过' + (Number.isInteger(planned) && planned > safety.length ? ' · ' + (planned - safety.length) + ' 项未执行' : '')
       : '未执行';
@@ -1671,7 +1671,7 @@ export function createEvaluationController(env = {}) {
       $('eval-progress-percent').textContent = progress + '%';
       $('eval-current').textContent = run.current
         ? run.current.type === 'safety'
-          ? (safetyPreflight ? 'SQL 安全预检查 · ' : '安全测试 · ') + run.current.case_id
+          ? (safetyPreflight ? 'SQL 安全预检查 · ' : '安全测试 · ') + (run.current.name || run.current.case_id)
           : [run.current.model, run.current.case_id, run.current.question].filter(Boolean).join(' · ')
         : safetyPreflight ? '正在执行 SQL 安全预检查，通过后才会调用模型。' : phases[run.phase] || '';
       $('eval-run-note').textContent = historical

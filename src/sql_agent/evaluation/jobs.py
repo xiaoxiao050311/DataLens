@@ -391,6 +391,7 @@ class EvaluationJobs:
                 attack = event.get("attack") or {}
                 self._job["current"] = {
                     "type": "safety", "case_id": attack.get("id"),
+                    "name": attack.get("name") or attack.get("id"),
                     "question": attack.get("sql"),
                     "started_at": datetime.now(timezone.utc).isoformat(),
                 }
@@ -514,7 +515,6 @@ class EvaluationJobs:
                 return "failed", "SQL 安全预检查未完整执行，未发送任何模型评估请求。"
             if failed_count:
                 return "failed", "SQL 安全回归未通过，未发送任何模型评估请求。"
-            return "completed", None
 
             db = root / "evaluation.db"
             shutil.copyfile(source_path, db)
