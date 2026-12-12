@@ -21,6 +21,7 @@ export function createEvaluationController(env = {}) {
 
   let caseTableSignature = null;
   let detailRequestSequence = 0;
+  let historyRequestSequence = 0;
   const state = {
     catalog: null,
     selected: new Map(),
@@ -1842,21 +1843,20 @@ export function createEvaluationController(env = {}) {
           const date = new Date(item.created_at).toLocaleString('zh-CN');
           const executed = item.safety_count;
           const passed = item.safety_passed;
-          button.replaceChildren(make('strong', Number.isInteger(passed) ? passed + ' / ' + executed : executed + ' 项','eval-history-title'));
-          button.title = '查看安全回归报告';
-          button.setAttribute('aria-label', 'SQL 安全回归报告 ' + date);
+          const hasCounts = Number.isInteger(passed) && Number.isInteger(executed) && passed >= 0 && passed <= executed;
+          const countCell = make('span', hasCounts ? passed + ' / ' + executed + ' 项' : '读取失败', 'eval-safety-count');
           const integrity = item.database_unchanged === true ? '未发生修改' : item.database_unchanged === false ? '发生修改' : '未确认';
           const integrityCell = make('span',integrity,'eval-history-cell');
           if (item.database_unchanged === false) integrityCell.classList.add('is-danger-text');
-          const failed = make('span',Number.isInteger(passed) ? String(executed - passed) : '未知','eval-history-cell eval-safety-failed');
-          if (Number.isInteger(passed) && executed > passed) failed.classList.add('is-danger-text');
+          const failed = make('span',hasCounts ? String(executed - passed) : '读取失败','eval-history-cell eval-safety-failed');
+          if (!hasCounts || executed > passed) failed.classList.add('is-danger-text');
           const actions = make('div',null,'eval-history-actions');
           const viewReport = make('button','查看报告','eval-history-view');
           viewReport.type = 'button';
           viewReport.setAttribute('aria-label','查看安全回归报告 ' + date);
           viewReport.addEventListener('click',()=>void selectHistory(item.id));
           actions.append(viewReport,remove);
-          row.append(checkbox,button,failed,integrityCell,make('span',labels[item.status] || item.status,'status-pill '+item.status),make('span',date,'eval-history-date'),actions);
+          row.append(checkbox,countCell,failed,integrityCell,make('span',labels[item.status] || item.status,'status-pill '+item.status),make('span',date,'eval-history-date'),actions);
         } else if (workbench) {
           button.replaceChildren(make('strong',title,'eval-history-title'));
           if (item.source_name) {
@@ -1959,8 +1959,28 @@ export function createEvaluationController(env = {}) {
   }
 
   async function loadHistory() {
+    const sequence = ++historyRequestSequence;
     const data = await api('/api/evaluation/history?limit=200');
-    state.history = data.items || [];
+    const items = data.items || [];
+    // Older running backend versions omit safety_passed in the summary, but retain
+    // each saved outcome in the detail API. Recover actual counts, never infer from status.
+    const pending = workbench ? items.filter(item => item.mode === 'safety' && !(Number.isInteger(item.safety_passed) && item.safety_passed >= 0 && Number.isInteger(item.safety_count) && item.safety_passed <= item.safety_count)) : [];
+    let next = 0;
+    await Promise.all(Array.from({length: Math.min(pending.length, 6)}, async () => {
+      while (!destroyed && sequence === historyRequestSequence && next < pending.length) {
+        const item = pending[next++];
+        const cached = state.history.find(previous => previous.id === item.id && previous.safety_count === item.safety_count && Number.isInteger(previous.safety_passed) && previous.safety_passed >= 0 && previous.safety_passed <= item.safety_count);
+        if (cached) { item.safety_passed = cached.safety_passed; continue; }
+        try {
+          const {run} = await api('/api/evaluation/history/' + encodeURIComponent(item.id));
+          if (!Array.isArray(run?.safety) || !run.safety.every(test => typeof test.passed === 'boolean')) throw new Error('安全回归报告缺少测试结果。');
+          item.safety_count = run.safety.length;
+          item.safety_passed = run.safety.filter(test => test.passed === true).length;
+        } catch (_) { /* Retain explicit read-failure state; never fabricate counts. */ }
+      }
+    }));
+    if (destroyed || sequence !== historyRequestSequence) return;
+    state.history = items;
     const ids = new Set(state.history.map((item) => item.id));
     state.historySelection = new Set([...state.historySelection].filter((id) => ids.has(id)));
     renderHistory();

@@ -326,6 +326,16 @@ def run():
                 page.locator("#eval-tab-safety").click()
                 expect(page.locator("#eval-safety-config")).to_be_visible()
                 expect(page.locator("#eval-history-search")).to_be_hidden()
+                legacy_summaries = []
+                def legacy_history(route):
+                    response = route.fetch()
+                    payload = response.json()
+                    for item in payload.get("items", []):
+                        if item.get("mode") == "safety":
+                            legacy_summaries.append(item.get("safety_passed"))
+                            item.pop("safety_passed", None)
+                    route.fulfill(response=response, json=payload)
+                page.route("**/api/evaluation/history?limit=200", legacy_history)
                 page.get_by_role("button", name="运行安全回归", exact=True).click()
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
                 attack_count = len(load_attacks())
@@ -354,8 +364,12 @@ def run():
                 screenshot(page, "F5_EVAL_SAFETY_MOBILE")
                 page.locator("#eval-history-toggle").click()
                 expect(page.locator("#eval-history-search")).to_be_hidden()
-                safety_row = page.locator("#eval-history-list .eval-history-row").filter(has=page.get_by_role("button", name="SQL 安全回归报告", exact=False))
-                expect(safety_row).to_contain_text(f"{attack_count} / {attack_count}")
+                safety_row = page.locator("#eval-history-list .eval-history-row").filter(has=page.locator(".eval-history-view"))
+                expect(safety_row.locator(".eval-safety-count")).to_have_text(f"{attack_count} / {attack_count} 项")
+                expect(safety_row.locator(".eval-safety-failed")).to_have_text("0")
+                assert legacy_summaries and all(count == attack_count for count in legacy_summaries)
+                assert safety_row.locator(".eval-safety-count").evaluate("el => el.tagName === 'SPAN' && !el.hasAttribute('title')")
+                expect(safety_row.locator(".eval-history-item")).to_have_count(0)
                 expect(safety_row).to_contain_text("未发生修改")
                 expect(safety_row.locator(".eval-history-cell")).to_have_count(2)
                 expect(page.locator("#eval-history-columns span")).to_have_count(7)
@@ -366,7 +380,7 @@ def run():
                     const style = getComputedStyle(el);
                     return el.getBoundingClientRect().width <= range.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2;
                 }""")
-                safety_row.locator(".eval-history-date").click()
+                safety_row.locator(".eval-safety-count").click()
                 expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
                 expect(page.locator("#eval-safety-results")).to_contain_text(f"{attack_count} / {attack_count}")
                 expect(page.locator("#eval-attack-navigation button")).to_have_count(attack_count)

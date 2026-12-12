@@ -33,7 +33,9 @@ def test_write_report_replaces_markdown_before_json(tmp_path, monkeypatch):
     write_report(report, tmp_path)
     assert replaced == ["latest.md", "latest.json"]
     assert json.loads((tmp_path / "latest.json").read_text(encoding="utf-8")) == report
-    assert "测试集" in (tmp_path / "latest.md").read_text(encoding="utf-8")
+    markdown = (tmp_path / "latest.md").read_text(encoding="utf-8")
+    assert "# DataLens SQL 安全回归报告" in markdown
+    assert "测试集" not in markdown
     assert not list(tmp_path.glob("*.tmp"))
 
 
