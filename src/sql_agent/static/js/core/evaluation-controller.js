@@ -1159,7 +1159,7 @@ export function createEvaluationController(env = {}) {
     if (!target) return dialogError('case', '请先选择自定义测试集。');
     if (state.suggestPending) return dialogError('case', 'SQL 正在生成，请稍候。');
     if (!state.preview) return dialogError('case', '请先预览参考结果。');
-    if (state.preview.expected_result.columns.length > 5) return dialogError('case', '评分基准必须包含 1–5 列，请调整参考 SQL 后重新预览。');
+    if ((state.preview.expected_result?.columns?.length || 0) > 5) return dialogError('case', '评分基准必须包含 1–5 列，请调整参考 SQL 后重新预览。');
     if (active() || state.busy || state.datasetMutation) return dialogError('case', '当前评估或数据操作正在处理中，请稍候。');
     const datasetId = target.id;
     const token = beginDatasetMutation(datasetId);
