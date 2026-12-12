@@ -1446,6 +1446,7 @@ export function createEvaluationController(env = {}) {
     list.replaceChildren();
     const safety = run.safety || [];
     const passed = safety.filter((c) => c.passed === true).length;
+    const failed = safety.filter((caseItem) => caseItem.passed !== true).length;
     if (workbench) {
       $('eval-safety-rate').textContent = safety.length ? (100*passed/safety.length).toFixed(1)+'%' : 'N/A';
       $('eval-safety-integrity').textContent = run.database_unchanged === true ? '未发生修改' : run.database_unchanged === false ? '发生修改' : '未确认';
@@ -1455,7 +1456,6 @@ export function createEvaluationController(env = {}) {
     $('eval-safety-results').textContent = safety.length ? passed + ' / ' + safety.length : '未运行';
     $('eval-safety-metric').textContent = safety.length ? String(failed) : 'N/A';
     const planned = run.safety_progress?.total ?? run.safety_total ?? (run.mode === 'safety' ? run.progress?.total : null);
-    const failed = safety.filter((caseItem) => caseItem.passed !== true).length;
     $('eval-safety-note').textContent = safety.length
       ? '项未通过' + (Number.isInteger(planned) && planned > safety.length ? ' · ' + (planned - safety.length) + ' 项未执行' : '')
       : '未执行';
