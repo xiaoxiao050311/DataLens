@@ -480,7 +480,7 @@
           </section>
         </div>
       </div>
-      <div id="eval-selection-toast" role="status" aria-live="polite" hidden></div>
+      <div id="eval-selection-toast" class="eval-feedback-toast-host" role="status" aria-live="polite" hidden></div>
     </main>
   </div>
 
@@ -493,6 +493,7 @@
       </button>
     </div>
     <div id="eval-create-body" class="eval-create-body"></div>
+    <div id="eval-create-selection-toast" class="eval-feedback-toast-host" role="status" aria-live="polite" hidden></div>
   </dialog>
 
   <dialog id="eval-manage-dialog" class="datalens-dialog eval-manage-dialog" aria-labelledby="eval-manage-title">
@@ -533,6 +534,7 @@
     <div class="dialog-foot">
       <button class="btn-secondary" type="button" data-close="eval-manage-dialog">关闭</button>
     </div>
+    <div id="eval-manage-selection-toast" class="eval-feedback-toast-host" role="status" aria-live="polite" hidden></div>
   </dialog>
 
   <!-- Dataset Modal -->
@@ -565,6 +567,7 @@
       <button id="eval-dataset-save" class="btn-primary" type="button">保存</button>
     </div>
     <div id="eval-dataset-error" role="alert" hidden></div>
+    <div id="eval-dataset-selection-toast" class="eval-feedback-toast-host" role="status" aria-live="polite" hidden></div>
   </dialog>
 
   <!-- Case Modal -->
@@ -632,6 +635,7 @@
       <button id="eval-case-save-unscored" class="btn-secondary" type="button">保存为探索题</button>
       <button id="eval-case-confirm" class="btn-primary" type="button">确认参考结果</button>
     </div>
+    <div id="eval-case-selection-toast" class="eval-feedback-toast-host" role="status" aria-live="polite" hidden></div>
     <div id="eval-suggest-confirm-toast" class="dl-toast is-warning eval-action-toast" role="alertdialog" aria-labelledby="eval-suggest-confirm-message" hidden>
       <span id="eval-suggest-confirm-message" class="eval-action-message">AI 生成候选 SQL 可能消耗模型 API 额度，是否继续？</span>
       <div class="eval-action-buttons">
