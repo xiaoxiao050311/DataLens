@@ -367,6 +367,28 @@ def run():
                 safety_row = page.locator("#eval-history-list .eval-history-row").filter(has=page.locator(".eval-history-view"))
                 expect(safety_row.locator(".eval-safety-count")).to_have_text(f"{attack_count} / {attack_count} 项")
                 expect(safety_row.locator(".eval-safety-failed")).to_have_text("0")
+                # Simulate many saved rows without executing extra regression jobs.
+                for width, height in ((1536, 960), (1280, 720), (390, 844)):
+                    page.set_viewport_size({"width": width, "height": height})
+                    page.locator("#eval-history-list").evaluate("""list => {
+                        list.querySelectorAll("[data-overflow-fixture]").forEach(el => el.remove());
+                        const row = list.firstElementChild;
+                        for (let i=0; i<35; i++) {
+                            const copy = row.cloneNode(true); copy.dataset.overflowFixture = "1"; list.append(copy);
+                        }
+                    }""")
+                    assert page.locator(".eval-history-table-wrap").evaluate("""el => {
+                        const rect = el.getBoundingClientRect(), outer = el.closest(".page-scroll");
+                        const run = document.querySelector("#eval-safety-start").getBoundingClientRect();
+                        const limit = outer.getBoundingClientRect().bottom;
+                        if (el.scrollHeight <= el.clientHeight + 1 || run.bottom > limit + 2 || rect.bottom > run.top + 2) return false;
+                        el.scrollTop = el.scrollHeight;
+                        return el.scrollTop > 0 && document.querySelector("#eval-safety-start").getBoundingClientRect().bottom <= limit + 2;
+                    }"""), (width, height)
+                    page.locator("#eval-history-list").evaluate("""list => {
+                        list.querySelectorAll("[data-overflow-fixture]").forEach(el => el.remove());
+                        list.parentElement.scrollTop = 0;
+                    }""")
                 assert legacy_summaries and all(count == attack_count for count in legacy_summaries)
                 assert safety_row.locator(".eval-safety-count").evaluate("el => el.tagName === 'SPAN' && !el.hasAttribute('title')")
                 expect(safety_row.locator(".eval-history-item")).to_have_count(0)

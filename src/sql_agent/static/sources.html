@@ -7,10 +7,10 @@
   <link rel="icon" type="image/svg+xml" href="/static/icons/datalens-logo.svg?v=1">
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.2">
-  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.3">
+  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.22">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.10">
-  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.11">
+  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.12">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -46,7 +46,7 @@
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.15"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.16"></script>
 </head>
 <body class="page-sources">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -135,12 +135,12 @@
                 <input id="source-search" type="search" placeholder="搜索数据源名称或类型…" aria-label="搜索数据源" autocomplete="off">
               </label>
 
-              <div id="active-source-group" class="sources-group">
+              <div id="active-source-group" class="sources-group" tabindex="0" role="region" aria-label="可用数据源列表">
                 <div class="source-list-header" aria-hidden="true"><span>名称</span><span>类型</span><span>数据表</span><span>记录数</span><span>导入时间</span><span></span></div>
                 <div id="source-list" class="sources-list"></div>
               </div>
 
-              <div class="sources-group" id="archived-source-group" hidden>
+              <div class="sources-group" id="archived-source-group" tabindex="0" role="region" aria-label="已归档数据源列表" hidden>
                 <div class="source-list-header" aria-hidden="true"><span>名称</span><span>类型</span><span>数据表</span><span>记录数</span><span>导入时间</span><span></span></div>
                 <div id="source-archived-list" class="sources-list"></div>
               </div>

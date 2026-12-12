@@ -1340,3 +1340,31 @@
     .eval-mode-segment::before,.source-switch-button::after { transition:none; }
   }
 }
+
+/* Long histories use the available workbench height, not the document height. */
+@layer pages {
+  .page-evaluation .page-inner:has(> #eval-history-drawer:not([hidden])) {
+    height:100%; min-height:500px;
+  }
+  .page-evaluation .page-inner:has(> #eval-history-drawer:not([hidden])) > :not(#eval-history-drawer) { flex-shrink:0; }
+  .eval-history-library { flex:0 1 auto; min-height:0; }
+  .eval-history-library > :not(.eval-history-table-wrap) { flex-shrink:0; }
+  .eval-history-table-wrap { flex:0 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; }
+  .eval-history-table-wrap:has(.eval-history-row) { min-height:100px; }
+  .eval-history-library .eval-history-list { flex:none; overflow:visible; }
+  .eval-history-library .eval-history-row { flex:none; }
+  .eval-history-columns { position:sticky; top:0; z-index:2; background:var(--bg-canvas); }
+  #eval-datasets-library > .table-scroll { max-height:min(560px,56dvh); overflow:auto; overscroll-behavior:contain; }
+  #eval-config-panel[data-workbench-view="dataset"] .case-list { max-height:min(560px,54dvh); }
+  #eval-config-panel .model-list { max-height:min(280px,35dvh); }
+  #eval-config-panel .case-list { max-height:min(280px,35dvh); }
+  #eval-config-panel[data-workbench-view="dataset"] .case-list { max-height:min(560px,54dvh); }
+  #eval-config-footer { position:sticky; bottom:0; z-index:3; background:var(--bg-canvas); padding-bottom:12px; }
+  .eval-attack-navigation { max-height:min(480px,45dvh); overflow:auto; overscroll-behavior:contain; }
+  .eval-attack-select { flex:none; }
+  @media(max-width:768px) {
+    .page-evaluation .page-inner:has(> #eval-history-drawer:not([hidden])) { min-height:560px; }
+    .eval-attack-navigation { max-height:min(240px,30dvh); }
+  }
+  @media(max-height:480px) { #eval-config-footer { position:static; } }
+}

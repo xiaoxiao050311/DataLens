@@ -7,10 +7,10 @@
   <link rel="icon" type="image/svg+xml" href="/static/icons/datalens-logo.svg?v=1">
   <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.2">
-  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.3">
+  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.22">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.10">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.15">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.16">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -46,7 +46,7 @@
   <script defer src="/static/charts.js?v=2.0.0"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.15"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.16"></script>
 </head>
 <body class="page-evaluation">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -183,7 +183,7 @@
         </select>
       </div>
     </div>
-    <div class="eval-history-table-wrap"><div id="eval-history-columns" class="eval-history-columns" aria-hidden="true" hidden><span></span><span>测试集 / 数据源</span><span>模型</span><span>题次 / 项目</span><span>综合通过率</span><span>状态</span><span>运行时间</span><span></span></div><div id="eval-history-list" class="eval-history-list"></div></div>
+    <div class="eval-history-table-wrap" tabindex="0" role="region" aria-label="评估历史列表"><div id="eval-history-columns" class="eval-history-columns" aria-hidden="true" hidden><span></span><span>测试集 / 数据源</span><span>模型</span><span>题次 / 项目</span><span>综合通过率</span><span>状态</span><span>运行时间</span><span></span></div><div id="eval-history-list" class="eval-history-list"></div></div>
     <p id="eval-history-empty" class="eval-history-empty">暂无评估记录</p>
   </aside>
           <section id="eval-datasets-library" hidden aria-label="测试集">

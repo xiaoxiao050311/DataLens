@@ -633,3 +633,14 @@
   .discovery-test-notice[hidden] { display:none!important; }
   .discovery-option .discovery-row-status { font-family:var(--font-sans); overflow:visible; }
 }
+
+/* Standalone settings also keep Save available when the model list grows. */
+@layer pages {
+  .page-settings .settings-main:not(.settings-modal .settings-main) .settings-editor-scroll { max-height: max(180px, calc(100dvh - 280px)); overflow:auto; overscroll-behavior:contain; }
+  .page-settings .settings-main:not(.settings-modal .settings-main) .settings-editor-scroll > .settings-form { flex:none; }
+  .configured-model-row { flex:none; }
+  .settings-discovery-dialog .discovery-option { flex:none; }
+  @media(max-width:768px) {
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-editor-scroll { max-height:max(180px,calc(100dvh - 340px)); }
+  }
+}

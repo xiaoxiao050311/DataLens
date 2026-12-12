@@ -166,6 +166,20 @@ def run():
                     if (!header.getClientRects().length) return true;
                     return [...row.children].every((cell,i) => Math.abs(cell.getBoundingClientRect().left - header.children[i].getBoundingClientRect().left) < 2);
                 }""")
+                page.locator('#source-list').evaluate("""list => {
+                    const row = list.firstElementChild;
+                    for (let i=0;i<35;i++) { const copy=row.cloneNode(true); copy.dataset.overflowFixture='1'; list.append(copy); }
+                }""")
+                assert page.locator('#active-source-group').evaluate("""el => {
+                    const header=el.querySelector('.source-list-header');
+                    const before=header.getBoundingClientRect().top;
+                    if (el.scrollHeight <= el.clientHeight) return false;
+                    el.scrollTop=el.scrollHeight;
+                    return el.scrollTop>0 && Math.abs(header.getBoundingClientRect().top-before)<2;
+                }""")
+                page.locator('#source-list').evaluate("""list => {
+                    list.querySelectorAll('[data-overflow-fixture]').forEach(el=>el.remove()); list.parentElement.scrollTop=0;
+                }""")
                 row_menu=page.locator('.source-library-row').filter(has_text='库存表').locator('.source-row-menu')
                 row_menu.locator('summary').click()
                 expect(row_menu.get_by_role('link',name='开始分析 ↗')).to_be_visible()

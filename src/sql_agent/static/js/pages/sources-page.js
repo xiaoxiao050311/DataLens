@@ -219,7 +219,21 @@ function renderSourceItems(target, items) {
       });
       actions.append(action);
     }
-    menu.append(summary, actions); row.append(button, menu); return row;
+    menu.append(summary, actions);
+    menu.addEventListener('toggle', () => {
+      if (!menu.open || !menu.isConnected) return;
+      const viewport = summary.ownerDocument.defaultView;
+      const anchor = summary.getBoundingClientRect();
+      const margin = 8;
+      actions.style.maxHeight = Math.max(80, viewport.innerHeight - 2 * margin) + 'px';
+      const width = actions.offsetWidth;
+      const height = actions.offsetHeight;
+      actions.style.left = Math.max(margin, Math.min(anchor.right - width, viewport.innerWidth - width - margin)) + 'px';
+      const below = anchor.bottom + 5;
+      const above = anchor.top - height - 5;
+      actions.style.top = Math.max(margin, Math.min(below + height <= viewport.innerHeight - margin ? below : above, viewport.innerHeight - height - margin)) + 'px';
+    });
+    row.append(button, menu); return row;
   }));
 }
 
@@ -1394,6 +1408,14 @@ async function refreshWithLock(errorPrefix) {
 }
 byId('source-refresh').addEventListener('click', () => void refreshWithLock('刷新失败：'));
 byId('source-search').addEventListener('input', renderList);
+// Fixed-position row menus escape the scroll clip; close when their anchor moves.
+const closeLibraryMenus = () => {
+  for (const menu of document.querySelectorAll('.source-row-menu[open]')) menu.open = false;
+};
+for (const id of ['active-source-group','archived-source-group']) {
+  byId(id).addEventListener('scroll', closeLibraryMenus, {passive:true});
+}
+document.querySelector('.page-scroll')?.addEventListener('scroll', closeLibraryMenus, {passive:true});
 
 setActiveTab('preview');
 const ready = refreshWithLock('加载失败：');

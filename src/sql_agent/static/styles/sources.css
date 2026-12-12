@@ -1001,3 +1001,17 @@
     .source-action-list { max-width:calc(100vw - 32px); }
   }
 }
+
+/* Keep library filters and data-preparation controls outside growing lists. */
+@layer pages {
+  .sources-group { max-height:min(640px,58dvh); overflow:auto; overscroll-behavior:contain; gap:0; }
+  .source-list-header { position:sticky; top:0; z-index:2; flex:none; background:var(--bg-canvas); }
+  .sources-group > .sources-list { flex:none; }
+  .source-library-row { flex:none; }
+  .source-row-menu > .source-action-list { position:fixed; right:auto; top:auto; z-index:30; overflow:auto; }
+  .profile-table-scroll { max-height:min(520px,48dvh); overflow:auto; overscroll-behavior:contain; }
+  .source-preview-wrap { max-height:min(520px,48dvh); overscroll-behavior:contain; }
+  #source-schema { max-height:min(520px,48dvh); overflow:auto; overscroll-behavior:contain; }
+  #source-schema > * { flex:none; }
+  @media(max-width:768px) { .sources-group { max-height:min(520px,52dvh); } }
+}
