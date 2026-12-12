@@ -91,9 +91,15 @@ def test_reference_sql_uses_read_only_policy_and_bounded_results(tmp_path):
     with pytest.raises(EvaluationDatasetError, match="不允许"):
         store.preview(dataset["id"], "加载扩展", "SELECT load_extension('x')")
 
-    db_path, _ = store.sources.resolve(source["id"])
-    with pytest.raises(EvaluationDatasetError, match="5 列"):
-        execute_reference_sql(db_path, "SELECT 1,2,3,4,5,6")
+    six_column_sql = "SELECT 1 AS a,2 AS b,3 AS c,4 AS d,5 AS e,6 AS f"
+    preview = store.preview(dataset["id"], "查看六列结果", six_column_sql)
+    assert len(preview["expected_result"]["columns"]) == 6
+    with pytest.raises(EvaluationDatasetError, match="评分基准必须包含 1–5 列"):
+        store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
+
+    twenty_one_columns = ", ".join(f"{index} AS c{index}" for index in range(1, 22))
+    with pytest.raises(EvaluationDatasetError, match="最多支持 20 列"):
+        store.preview(dataset["id"], "查看超宽结果", "SELECT " + twenty_one_columns)
 
 
 def test_source_change_invalidates_confirmed_reference_results(tmp_path):
