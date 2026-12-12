@@ -319,7 +319,7 @@ export class WorkspaceApp {
   syncSendAvailability() {
     const input = this.byId('question');
     const send = this.byId('send');
-    if (input && send) send.disabled = Boolean(input.disabled || this.busy || this.activeRun || this.modelCatalogStore.isBusy());
+    if (send) send.disabled = Boolean(this.activeRun);
   }
 
   syncComposerGutter() {
