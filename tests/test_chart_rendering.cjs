@@ -1141,6 +1141,13 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
       assert.equal(freshApp.sourceId, 'src1');
       assert.equal(freshQ.disabled, false, 'composer must stay enabled when initial sidebar load fails');
       assert.equal(freshQ.value, 'from-url');
+      const sendButton = getEl('send');
+      freshQ.value = '';
+      freshApp.syncSendAvailability();
+      assert.equal(sendButton.disabled, false, 'empty composer keeps the send action clickable');
+      await freshApp.submitQuestion({preventDefault() {}});
+      assert.equal(getEl('notice').textContent, '请先输入问题');
+      freshQ.value = 'from-url';
       const retryInitBtn = descendants(freshSidebar).find((n) => n.id === 'retry-sessions');
       assert.ok(retryInitBtn);
 
@@ -1199,7 +1206,7 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
         assert.match(freshNotice.textContent, /数据集分组已创建，但会话归类失败：Assign Err/);
         assert.doesNotMatch(freshNotice.textContent, /会话列表加载失败/);
 
-        // 5. In-flight handleTogglePin blocks concurrent selectSession until PATCH completes, keeping active.pinned consistent
+        // 5. Session navigation stays clickable during a sidebar write and opens the latest requested session after it completes.
         let releaseSlowPin;
         slowPinGate = new Promise((resolve) => {
           releaseSlowPin = resolve;
@@ -1208,12 +1215,17 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
         const pinPromise = freshApp.handleTogglePin({session_id: 's3', title: 'Other Session', pinned: false});
         await new Promise((resolve) => setTimeout(resolve, 10));
         assert.equal(freshApp.busy, true);
-        await freshApp.selectSession('s3');
-        assert.equal(fetchLog.includes('GET /api/conversations/s3'), false, 'concurrent selectSession must be serialized while pin PATCH is in flight');
+        const queuedSelection = await freshApp.selectSession('s3');
+        assert.equal(queuedSelection, false, 'the click is queued rather than starting a concurrent request');
+        assert.equal(freshApp.pendingSessionSelection.id, 's3');
+        assert.equal(fetchLog.includes('GET /api/conversations/s3'), false, 'the conversation request waits for the write to finish');
         releaseSlowPin();
         await pinPromise;
+        for (let attempt = 0; attempt < 20 && freshApp.active?.session_id !== 's3'; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
         assert.equal(freshApp.busy, false);
-        await freshApp.selectSession('s3');
+        assert.equal(fetchLog.includes('GET /api/conversations/s3'), true, 'queued navigation runs after the write');
         assert.equal(freshApp.active.session_id, 's3');
         assert.equal(freshApp.active.pinned, true);
 
@@ -1364,6 +1376,11 @@ test('SidebarView supports read-only secondary mode and idempotent destroy()', a
       assert.equal(currentLinks[0].href, '/sources');
       assert.equal(docListeners.length, 3, 'pointer, keyboard and capture-phase scroll listeners are registered');
       assert.equal(viewportListeners.length, 1, 'viewport resize listener is registered');
+      view.setState({busy: true});
+      const sessionLinks = descendants(root).filter((node) => node.className.includes('session-link'));
+      assert.ok(sessionLinks.length > 0);
+      assert.equal(sessionLinks.every((node) => !node.disabled), true, 'session navigation stays clickable while lists refresh');
+      view.setState({busy: false});
       view.destroy();
       view.destroy();
       assert.equal(docListeners.length, 0);
