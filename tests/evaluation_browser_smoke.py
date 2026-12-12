@@ -208,6 +208,22 @@ def run():
                 assert_dialog_accessible(page, "#eval-dataset-dialog", "#eval-dataset-save")
                 expect(page.locator("#eval-datasets-library")).to_be_visible()
                 expect(page.locator("#eval-dataset-source-select option")).to_have_count(2)
+                dialog = page.locator("#eval-dataset-dialog")
+                original = dialog.bounding_box()
+                page.locator("#eval-dataset-save").click()
+                error = page.locator("#eval-dataset-error")
+                expect(error).to_have_text("请填写测试集名称")
+                expect(error).to_be_visible()
+                assert error.evaluate("""el => {
+                    const card = el.parentElement.getBoundingClientRect(), r = el.getBoundingClientRect();
+                    return el.classList.contains('dl-toast') && el.classList.contains('is-error')
+                        && getComputedStyle(el).position === 'absolute'
+                        && Math.abs(r.left + r.width / 2 - card.left - card.width / 2) < 2
+                        && r.top >= card.bottom + 5 && r.bottom <= innerHeight;
+                }""")
+                assert abs(dialog.bounding_box()["height"] - original["height"]) < 1
+                expect(error).to_be_hidden(timeout=3500)
+                expect(dialog).to_be_visible()
                 page.locator("#eval-dataset-name").fill("未保存测试集")
                 page.keyboard.press("Escape")
                 expect(page.locator("#eval-dataset-dialog")).to_be_hidden()

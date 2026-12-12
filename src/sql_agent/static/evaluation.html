@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.24">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.25">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -38,8 +38,8 @@
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.2",
       "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.24",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.24",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.24"
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.25",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.25"
     }
   }
   </script>
@@ -515,7 +515,6 @@
       </button>
     </div>
     <div class="dialog-body">
-      <p id="eval-dataset-error" class="page-notice is-error" role="alert" hidden></p>
       <div id="eval-dataset-source-field" class="form-field" hidden>
         <label class="form-label" for="eval-dataset-source-select">数据源</label>
         <select id="eval-dataset-source-select" class="form-select"></select>
@@ -533,6 +532,7 @@
       <button class="btn-secondary" type="button" data-close="eval-dataset-dialog">取消</button>
       <button id="eval-dataset-save" class="btn-primary" type="button">保存</button>
     </div>
+    <div id="eval-dataset-error" role="alert" hidden></div>
   </dialog>
 
   <!-- Case Modal (with inline AI SQL confirmation bar) -->

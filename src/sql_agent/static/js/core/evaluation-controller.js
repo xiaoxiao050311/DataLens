@@ -744,6 +744,7 @@ export function createEvaluationController(env = {}) {
     const dialog = $(dialogId);
     if (!dialog) return;
     dialog.addEventListener('close', () => {
+      if (dialogId === 'eval-dataset-dialog' && !dialog.open) dialogError('dataset', '');
       const trigger = dialogTriggers.get(dialogId);
       dialogTriggers.delete(dialogId);
       if (dialogId === 'eval-create-dialog' && !destroyed && state.view === 'config' && !dialog.open) {
@@ -768,6 +769,14 @@ export function createEvaluationController(env = {}) {
   function dialogError(kind, message) {
     const el = $('eval-' + kind + '-error');
     if (!el) return;
+    if (kind === 'dataset' && env.showFeedback) {
+      el.classList.remove('is-inside');
+      env.showFeedback(el, message, 'error', {transient: true});
+      if (message && win && el.getBoundingClientRect().bottom > win.innerHeight - 8) {
+        el.classList.add('is-inside');
+      }
+      return;
+    }
     el.textContent = message;
     el.hidden = !message;
   }
@@ -2576,6 +2585,7 @@ export function createEvaluationController(env = {}) {
     if (destroyed) return;
     destroyed = true;
     env.showFeedback?.($('eval-selection-toast'), '');
+    dialogError('dataset', '');
     state.generation++;
     state.statusRefreshQueued = false;
     clearIntervalFn(pollInterval);
