@@ -1363,7 +1363,7 @@ byId('sources-tab-manage').addEventListener('click', (event) => {
   if (!state.busy && state.detail) {
     lastManageTrigger = closeSourceActionMenu(event.currentTarget);
     byId('edit-name').value = state.detail.name;
-    byId('rename-error').hidden = true;
+    showFeedback(byId('rename-error'), '');
     byId('panel-manage').showModal();
   }
 });

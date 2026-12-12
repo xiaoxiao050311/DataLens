@@ -680,7 +680,7 @@ def run():
                 # Configured models use display-only family groups and wrapping chips.
                 expect(page.locator('#provider-count')).to_have_count(0)
                 page.locator('#toggle-batch-models').click()
-                page.locator('#batch-model-input').fill('\\n'.join(f'model-{i}' for i in range(501)))
+                page.locator('#batch-model-input').fill('\n'.join(f'model-{i}' for i in range(501)))
                 batch_error = page.locator('#batch-model-error')
                 expect(batch_error).to_have_text('每个供应商最多保存 500 个模型')
                 expect(batch_error).to_be_visible()

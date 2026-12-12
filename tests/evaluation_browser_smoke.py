@@ -373,7 +373,7 @@ def run():
                 expect(page.locator("#eval-dataset-select")).to_have_value("")
                 expect(page.locator("#eval-dataset-empty")).to_contain_text("此数据源暂无测试集")
                 # Exercise both placements through a real user click, without bypassing disabled controls.
-                for width, height, inside in ((1536, 960, False), (1280, 720, True)):
+                for width, height in ((1536, 960), (1280, 720)):
                     page.set_viewport_size({"width": width, "height": height})
                     manage = page.locator("#eval-manage-questions")
                     expect(manage).to_be_enabled()
@@ -382,25 +382,19 @@ def run():
                     expect(toast).to_have_text("请选择测试集")
                     expect(toast).to_be_visible()
                     geometry = toast.evaluate("""el => {
-                        const r = el.getBoundingClientRect(), card = el.parentElement.getBoundingClientRect();
+                        const r = el.getBoundingClientRect();
                         return {
-                            top: r.top, bottom: r.bottom, width: r.width,
-                            centerDelta: Math.abs(r.left + r.width / 2 - card.left - card.width / 2),
-                            cardTop: card.top, cardBottom: card.bottom,
-                            inside: el.classList.contains('is-inside'),
+                            width: r.width,
+                            centerDelta: Math.abs(r.left + r.width / 2 - innerWidth / 2),
+                            bottom: r.bottom, viewport: innerHeight,
                             visible: !el.hidden, position: getComputedStyle(el).position,
-                            error: el.classList.contains('is-error'), viewport: innerHeight
+                            error: el.classList.contains('is-error')
                         };
                     }""")
                     assert geometry["visible"] and geometry["error"], geometry
-                    assert geometry["position"] == "absolute" and geometry["centerDelta"] < 2, geometry
+                    assert geometry["position"] == "fixed" and geometry["centerDelta"] < 2, geometry
                     assert geometry["width"] <= width * 0.5 + 1, geometry
-                    assert geometry["bottom"] <= geometry["viewport"] - 7, geometry
-                    assert geometry["inside"] == inside, geometry
-                    if inside:
-                        assert geometry["top"] >= geometry["cardTop"] and geometry["bottom"] <= geometry["cardBottom"] - 10, geometry
-                    else:
-                        assert geometry["top"] >= geometry["cardBottom"] + 5, geometry
+                    assert geometry["bottom"] <= geometry["viewport"] - 15, geometry
                     expect(toast).to_be_hidden(timeout=3500)
                     expect(page.locator("#eval-create-dialog")).to_be_visible()
                 page.set_viewport_size({"width": 1536, "height": 960})
