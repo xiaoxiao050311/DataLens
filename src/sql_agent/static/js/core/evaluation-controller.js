@@ -221,7 +221,7 @@ export function createEvaluationController(env = {}) {
       const anchor = $('eval-safety-config');
       anchor.before($('eval-config-panel'));
       $('eval-history-drawer').before($('eval-notice'));
-      doc.querySelector('.eval-main').append($('eval-selection-toast'));
+      doc.body.append($('eval-selection-toast'));
       env.showFeedback?.($('eval-selection-toast'), '');
     }
     if (view === 'config' && previous !== 'config') {
