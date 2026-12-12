@@ -1,4 +1,4 @@
-import { showFeedback } from '../components/feedback.js?v=2.0.0';
+import { showFeedback } from '../components/feedback.js?v=2.0.1';
 import { request as baseRequest } from '@core/api';
 import { showConfirmDialog } from '@components/confirm-dialog';
 

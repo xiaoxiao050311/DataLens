@@ -1,5 +1,5 @@
 import { loadRouteView, preloadStyle } from './spa-outlet.js?v=2.0.2';
-import { prepareSecondaryController } from './spa-secondary.js?v=2.0.16';
+import { prepareSecondaryController } from './spa-secondary.js?v=2.0.17';
 
 // Mount a scoped settings controller above the current route, never replace the workbench.
 export function createSettingsModal({sharedShell, canOpen, beforeOpen, onError, doc = document}) {

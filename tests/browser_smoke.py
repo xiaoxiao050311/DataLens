@@ -616,7 +616,8 @@ def run():
                 page.locator('#test-discovered').click()
                 notice = page.locator('#discovery-test-notice')
                 expect(notice).to_have_text('请先选择模型')
-                expect(notice).to_have_class('discovery-test-notice is-error')
+                expect(notice).to_have_class(re.compile(r'\bdl-toast\b'))
+                expect(notice).to_have_class(re.compile(r'\bis-error\b'))
                 assert notice.evaluate("""el => {
                     const style=getComputedStyle(el), r=el.getBoundingClientRect();
                     return style.position==='fixed' && style.pointerEvents==='none' && r.width<innerWidth/2 && Math.abs(r.left+r.width/2-innerWidth/2)<2 && r.bottom>=innerHeight-30;
@@ -753,9 +754,12 @@ def run():
                 expect(page.locator('#provider-create-dialog')).not_to_be_visible()
                 expect(page.locator('#save-model-settings')).to_have_attribute('aria-busy','false')
                 expect(page.locator('#model-settings-feedback')).to_contain_text('供应商已保存')
-                expect(page.locator('#model-settings-feedback .dl-feedback-close')).to_be_visible()
-                page.locator('#model-settings-feedback .dl-feedback-close').click()
-                expect(page.locator('#model-settings-feedback')).to_be_hidden()
+                saved_notice = page.locator('#model-settings-feedback')
+                expect(saved_notice).to_have_class(re.compile(r'\bdl-toast\b'))
+                expect(saved_notice).to_have_css('position','fixed')
+                expect(saved_notice.locator('.dl-feedback-close')).to_have_count(0)
+                assert saved_notice.evaluate("""el => {const r=el.getBoundingClientRect(); return r.width<=innerWidth/2+1 && Math.abs(r.left+r.width/2-innerWidth/2)<2;}""")
+                expect(saved_notice).to_be_hidden(timeout=3500)
 
                 # Once a provider is saved, the picker contains real model rows.
                 # Assert row sizing only after the fixture has created those rows.

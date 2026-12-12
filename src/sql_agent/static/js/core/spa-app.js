@@ -5,13 +5,13 @@ import { SidebarStore } from '@core/sidebar-store';
 import { readSidebarPreference, writeSidebarPreference, readSidebarWidth, writeSidebarWidth } from '@core/layout-state';
 import { bindSidebarResize } from './sidebar-resize.js?v=1';
 import { SidebarView } from '@components/sidebar';
-import { showFeedback } from '../components/feedback.js?v=2.0.0';
-import { WorkspaceApp } from '../pages/workspace.js?v=2.0.19';
-import { prepareSecondaryController } from './spa-secondary.js?v=2.0.16';
+import { showFeedback } from '../components/feedback.js?v=2.0.1';
+import { WorkspaceApp } from '../pages/workspace.js?v=2.0.20';
+import { prepareSecondaryController } from './spa-secondary.js?v=2.0.17';
 import { createSpaRouter } from './spa-router.js?v=2.0.1';
 import { createSpaOutlet } from './spa-outlet.js?v=2.0.2';
 import { parseAppRoute, getInternalNavigation } from './spa-route.js?v=2.0.1';
-import { createSettingsModal } from './settings-modal.js?v=10';
+import { createSettingsModal } from './settings-modal.js?v=11';
 
 const initial = parseAppRoute(location.href, location.href);
 const shell = document.getElementById('app-shell');
@@ -34,7 +34,7 @@ notice.setAttribute('role','status');
 notice.hidden = true;
 document.body.append(notice);
 function report(error) {
-  showFeedback(notice, error?.message || String(error), 'error');
+  showFeedback(notice, error?.message || String(error), 'error', {floating:true});
 }
 function renderSidebar() {
   const scroll = sidebar.groupsContainer.scrollTop;

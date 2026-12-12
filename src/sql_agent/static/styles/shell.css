@@ -793,7 +793,6 @@
 
 /* SPA navigation failures are actionable, without a persistent banner. */
 @layer shell {
-  .spa-navigation-notice { position: fixed; z-index: 60; right: 16px; bottom: 16px; max-width: min(420px, calc(100vw - 32px)); }
 }
 
 @layer utilities {

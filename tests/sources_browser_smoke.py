@@ -480,6 +480,8 @@ def run():
                 page.locator('#sources-tab-semantics').click()
                 page.locator('#profile-save').click()
                 expect(page.locator('#source-message')).to_contain_text('字段语义已保存')
+                expect(page.locator('#source-message')).to_have_css('position','fixed')
+                assert page.locator('#source-message').evaluate("""el => { const r=el.getBoundingClientRect(); return el.classList.contains('dl-toast') && r.width<=innerWidth/2+1 && Math.abs(r.left+r.width/2-innerWidth/2)<2; }""")
                 expect(page.locator('#profile-save')).to_have_text('保存字段设置')
                 expect(page.locator('#profile-save')).to_have_attribute('aria-busy','false')
                 expect(page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.profile-status')).to_have_text('已确认')

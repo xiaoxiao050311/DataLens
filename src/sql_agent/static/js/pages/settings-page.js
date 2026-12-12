@@ -1,4 +1,4 @@
-import { showFeedback } from '../components/feedback.js?v=2.0.0';
+import { showFeedback } from '../components/feedback.js?v=2.0.1';
 import { request as baseRequest } from '@core/api';
 import { showConfirmDialog } from '@components/confirm-dialog';
 import { createIcon } from '@components/icons';
@@ -38,7 +38,6 @@ const state = {
   probeResults: new Map(),
   probeProgress: null,
   probeController: null,
-  probeNoticeTimer: null,
   modelRowsKey: '',
   initialized: false,
   createReturnId: null,
@@ -438,18 +437,11 @@ function discoveryChanges() {
 }
 
 function clearProbeNotice() {
-  if (state.probeNoticeTimer !== null) window.clearTimeout(state.probeNoticeTimer);
-  state.probeNoticeTimer = null;
-  byId('discovery-test-notice').hidden = true;
+  showFeedback(byId('discovery-test-notice'), '');
 }
 
 function showProbeNotice(message, failed) {
-  clearProbeNotice();
-  const notice = byId('discovery-test-notice');
-  notice.textContent = message;
-  notice.classList.toggle('is-error', failed);
-  notice.hidden = false;
-  state.probeNoticeTimer = window.setTimeout(clearProbeNotice, 2000);
+  showFeedback(byId('discovery-test-notice'), message, failed ? 'error' : 'success', {transient:true});
 }
 
 function updateDiscoveryButtons() {
