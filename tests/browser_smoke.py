@@ -552,6 +552,25 @@ def run():
                 page.locator('#model-provider').select_option('openai')
                 page.locator('#model-base-url').fill('http://127.0.0.1:3425/v1')
                 page.locator('#model-api-key').fill('fake-browser-test-key')
+                # Model discovery is a cancellable read, not a whole-editor write lock.
+                page.evaluate("""() => {
+                    const original=window.fetch;
+                    window.__restoreDiscoveryFetch=()=>{window.fetch=original;};
+                    window.fetch=(path,options)=>String(path).endsWith('/api/model-catalog/discover')
+                      ? new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true}))
+                      : original(path,options);
+                }""")
+                page.get_by_role('button', name='获取模型列表', exact=True).click()
+                expect(page.locator('#discover-models')).to_have_attribute('aria-busy','true')
+                expect(page.locator('#provider-name')).to_be_enabled()
+                expect(page.locator('#save-model-settings')).to_be_enabled()
+                expect(page.locator('#model-settings-feedback')).to_be_hidden()
+                name_before_discovery = page.locator('#provider-name').input_value()
+                page.locator('#provider-name').fill(name_before_discovery + ' temp')
+                expect(page.locator('#discover-models')).to_have_attribute('aria-busy','false')
+                expect(page.locator('#discovery-panel')).not_to_be_visible()
+                page.locator('#provider-name').fill(name_before_discovery)
+                page.evaluate('window.__restoreDiscoveryFetch()')
                 page.get_by_role('button', name='获取模型列表', exact=True).click()
                 expect(page.locator('#discovery-panel')).to_be_visible()
                 expect(page.locator('#discovery-panel .settings-modal-head h2')).to_have_text('选择模型')

@@ -38,6 +38,7 @@ const state = {
   probeResults: new Map(),
   probeProgress: null,
   probeController: null,
+  discoveryController: null,
   modelRowsKey: '',
   initialized: false,
   createReturnId: null,
@@ -152,7 +153,21 @@ function hideKey() {
   keyToggleBtn.setAttribute('aria-pressed', 'false');
 }
 
+function syncDiscoveryRequest() {
+  const button = byId('discover-models');
+  button.disabled = state.working || Boolean(state.discoveryController);
+  button.setAttribute('aria-busy', String(state.workingButton === 'discover-models' || Boolean(state.discoveryController)));
+}
+
+function cancelDiscoveryRequest() {
+  const controller = state.discoveryController;
+  state.discoveryController = null;
+  controller?.abort();
+  syncDiscoveryRequest();
+}
+
 function closeDiscovery() {
+  cancelDiscoveryRequest();
   const dialog = byId('discovery-panel');
   if (dialog.open) { dialog.close(); byId('discover-models').focus(); }
   byId('discovery-error').hidden = true;
@@ -346,6 +361,7 @@ async function cancelProviderCreate(trigger) {
 }
 
 function setWorking(value, action = null) {
+  if (value) cancelDiscoveryRequest();
   if (state.workingButton) byId(state.workingButton)?.setAttribute('aria-busy','false');
   state.working = Boolean(value);
   state.workingButton = state.working ? action : null;
@@ -359,6 +375,7 @@ function setWorking(value, action = null) {
     const control = byId(id);
     if (control) control.disabled = state.working;
   }
+  syncDiscoveryRequest();
   byId('add-provider').disabled = state.working || !state.initialized;
   byId('provider-list').querySelectorAll('button').forEach((b) => { b.disabled = state.working; });
   updateDiscoveryButtons();
@@ -570,6 +587,7 @@ document.addEventListener('keydown',event=>{const menu=byId('provider-actions');
 
 form.addEventListener('input', (event) => {
   if (event.target.closest('#discovery-panel')) return;
+  cancelDiscoveryRequest();
   state.dirty = true;
   showEditorMessage('');
   updateFields();
@@ -697,21 +715,30 @@ byId('test-discovered').addEventListener('click', async () => {
 });
 
 byId('discover-models').addEventListener('click', async () => {
-  if (!state.initialized || state.working || !form.reportValidity()) return;
-  setWorking(true, 'discover-models');
-  showEditorMessage('正在获取供应商模型列表…', 'pending');
+  if (!state.initialized || state.working || state.discoveryController || !form.reportValidity()) return;
+  const controller = new AbortController();
+  const body = JSON.stringify(payload());
+  const isCurrent = () => scope.active && !state.working && !state.closingCreate && state.discoveryController === controller && !controller.signal.aborted && JSON.stringify(payload()) === body;
+  state.discoveryController = controller;
+  syncDiscoveryRequest();
+  showEditorMessage('');
   try {
     let discovered = [], discoveryWarning = '';
     state.remoteModels = null;
     try {
-      const data = await jsonRequest('/api/model-catalog/discover', 'POST', payload());
+      const data = await baseRequest('/api/model-catalog/discover', {method:'POST', headers:{'Content-Type':'application/json'}, body, signal:AbortSignal.any([controller.signal, AbortSignal.timeout(45000)])});
+      if (!isCurrent()) return;
       if (!Array.isArray(data.models) || !data.models.every(id=>typeof id === 'string')) throw new Error('供应商模型列表格式无效。');
       discovered = data.models;
       state.remoteModels = new Set(discovered);
     } catch (error) {
+      if (!isCurrent()) return;
       if (!parseModels().length) throw error;
       discoveryWarning = '获取远程列表失败，暂不能确认或测试模型：' + error.message;
     }
+    if (!isCurrent() || byId('batch-model-editor').open) return;
+    const openDialog = document.querySelector('dialog[open]');
+    if (openDialog && openDialog !== byId('provider-create-dialog')) return;
     const configured = parseModels();
     state.discovered = [...new Set([...configured, ...discovered])];
     state.selectedDiscovered = new Set(configured);
@@ -726,10 +753,15 @@ byId('discover-models').addEventListener('click', async () => {
     showEditorMessage('');
 
   } catch (error) {
-    showEditorMessage(error.message, 'error');
+    if (isCurrent()) showEditorMessage(error.message, 'error');
   } finally {
-    setWorking(false);
-    if (byId('discovery-panel').open) byId('discovery-search').focus();
+    if (state.discoveryController === controller) {
+      state.discoveryController = null;
+      if (!scope.destroyed) {
+        syncDiscoveryRequest();
+        if (byId('discovery-panel').open) byId('discovery-search').focus();
+      }
+    }
   }
 });
 
@@ -818,6 +850,7 @@ return {
   destroy() {
     if (scope.destroyed) return;
     state.probeController?.abort();
+    cancelDiscoveryRequest();
     clearProbeNotice();
     scope.destroy(); unsubscribeCatalog();
     apiKeyInput.value = ''; state.discovered = []; state.selectedDiscovered.clear();
