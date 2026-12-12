@@ -605,10 +605,17 @@ def run():
                 page.locator('#eval-source-menu button').filter(has_text='恢复质量数据（已归档）').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('数据源已归档')
                 expect(page.locator('#eval-start')).to_be_disabled()
-                expect(page.locator('#eval-dataset-create')).to_be_disabled()
-                expect(page.locator('#eval-dataset-duplicate')).to_be_disabled()
                 expect(page.locator('#eval-case-add')).to_be_disabled()
-                expect(page.locator('#eval-dataset-delete')).to_be_enabled()
+                # Test-set maintenance belongs to the library, not the run-configuration card.
+                expect(page.locator('#eval-create-dialog #eval-library-create')).to_have_count(0)
+                expect(page.locator('#eval-create-dialog #eval-dataset-create, #eval-create-dialog #eval-dataset-rename, #eval-create-dialog #eval-dataset-duplicate, #eval-create-dialog #eval-dataset-delete')).to_have_count(0)
+                page.locator('#eval-create-close').click()
+                page.locator('#eval-view-datasets').click()
+                expect(page.locator('#eval-datasets-library')).to_be_visible()
+                page.locator('#eval-library-create').click()
+                available_source_ids = page.locator('#eval-dataset-source-select option').evaluate_all("(options) => options.map(option => option.value)")
+                assert recovered_id not in available_source_ids, available_source_ids
+                page.locator('#eval-dataset-dialog [data-close="eval-dataset-dialog"]').first.click()
                 assert page.request.put(url+'/api/sources/'+recovered_id,data={'archived':False}).ok
                 page.reload()
                 page.locator('#eval-new').click()
@@ -616,7 +623,6 @@ def run():
                 page.locator('#eval-source-menu button').filter(has_text='恢复质量数据').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('恢复质量数据')
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('0 道题')
-                expect(page.locator('#eval-dataset-create')).to_be_enabled()
                 expect(page.locator('#eval-case-add')).to_be_enabled()
                 # E9.3: real Chromium keyboard, viewport and destructive-action checks.
                 page.goto(url+'/sources')
