@@ -54,14 +54,10 @@ def assert_selection_toast(page, message):
     expect(toast).to_be_visible()
     assert toast.evaluate("""el => {
         const style = getComputedStyle(el), r = el.getBoundingClientRect();
-        const main = el.parentElement;
-        const inCard = main.id === 'eval-create-dialog';
-        const bounds = main.getBoundingClientRect();
         return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-            && (main.matches('.eval-main') || inCard) && el.offsetParent === main
-            && style.position === 'absolute' && style.pointerEvents === 'none'
-            && Math.abs(r.left + r.width / 2 - bounds.left - bounds.width / 2) < 2
-            && (inCard ? Math.abs(bounds.bottom - r.bottom - 17) < 2 : Math.abs(r.top + r.height / 2 - bounds.top - bounds.height / 2) < 2);
+            && style.position === 'fixed' && style.pointerEvents === 'none'
+            && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2
+            && r.width <= innerWidth * .5 + 1 && r.bottom <= innerHeight - 15;
     }""")
     expect(page.locator("dialog[open]:not(#eval-create-dialog)")).to_have_count(0)
     expect(toast).to_be_hidden(timeout=3500)
@@ -215,11 +211,11 @@ def run():
                 expect(error).to_have_text("请填写测试集名称")
                 expect(error).to_be_visible()
                 assert error.evaluate("""el => {
-                    const card = el.parentElement.getBoundingClientRect(), r = el.getBoundingClientRect();
+                    const r = el.getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && getComputedStyle(el).position === 'absolute'
-                        && Math.abs(r.left + r.width / 2 - card.left - card.width / 2) < 2
-                        && r.top >= card.bottom + 5 && r.bottom <= innerHeight;
+                        && getComputedStyle(el).position === 'fixed'
+                        && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2
+                        && r.width <= innerWidth * .5 + 1 && r.bottom <= innerHeight - 15;
                 }""")
                 assert abs(dialog.bounding_box()["height"] - original["height"]) < 1
                 expect(error).to_be_hidden(timeout=3500)
@@ -339,6 +335,18 @@ def run():
                 expect(page.locator("#eval-create-dialog")).to_be_visible()
                 expect(page.locator("#eval-case-add")).to_be_enabled()
                 page.locator("#eval-case-add").click()
+                page.locator("#eval-case-suggest").click()
+                case_error = page.locator("#eval-case-error")
+                expect(case_error).to_have_text("请先填写用户问题")
+                expect(case_error).to_be_visible()
+                assert case_error.evaluate("""el => {
+                    const r = el.getBoundingClientRect();
+                    return el.classList.contains('dl-toast') && el.classList.contains('is-error')
+                        && getComputedStyle(el).position === 'fixed'
+                        && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2
+                        && r.width <= innerWidth * .5 + 1 && r.bottom <= innerHeight - 15;
+                }""")
+                expect(case_error).to_be_hidden(timeout=3500)
                 page.locator("#eval-case-question").fill("总金额是多少？")
                 format_picker=page.locator(".dl-select").filter(has=page.locator("#eval-case-format")).locator(".dl-select-trigger")
                 format_picker.click()

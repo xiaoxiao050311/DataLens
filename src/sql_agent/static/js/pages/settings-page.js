@@ -71,7 +71,8 @@ function editingProvider() {
 }
 
 function setFeedback(targetEl, text, tone = '') {
-  showFeedback(targetEl,text,tone || 'info');
+  const kind = tone || 'info';
+  showFeedback(targetEl, text, kind, kind === 'error' ? {transient:true} : {});
 }
 
 function showEditorMessage(text, tone = '') {
@@ -112,12 +113,15 @@ function setBatchEditor(open) {
   const button = byId('toggle-batch-models');
   if (open && !dialog.open && !state.working) {
     byId('batch-model-input').value = modelsInput.value;
-    byId('batch-model-error').hidden = true;
+    showFeedback(byId('batch-model-error'), '');
+    byId('batch-model-error').dataset.overLimit = 'false';
     updateBatchCount();
     dialog.showModal();
     button.setAttribute('aria-expanded','true');
     byId('batch-model-input').focus();
   } else if (!open && dialog.open) {
+    showFeedback(byId('batch-model-error'), '');
+    byId('batch-model-error').dataset.overLimit = 'false';
     dialog.close();
     button.setAttribute('aria-expanded','false');
     button.focus();
@@ -128,8 +132,14 @@ function updateBatchCount() {
   const count = parseModelIds(byId('batch-model-input').value).length;
   byId('batch-model-count').textContent = count + ' 个模型';
   byId('apply-batch').disabled = count > 500;
-  byId('batch-model-error').hidden = count <= 500;
-  byId('batch-model-error').textContent = count > 500 ? '每个供应商最多保存 500 个模型。' : '';
+  const error = byId('batch-model-error');
+  const overLimit = count > 500;
+  if (overLimit && error.dataset.overLimit !== 'true') {
+    showFeedback(error, '每个供应商最多保存 500 个模型。', 'error', {transient:true});
+  } else if (!overLimit) {
+    showFeedback(error, '');
+  }
+  error.dataset.overLimit = String(overLimit);
 }
 
 function applyBatch() {
@@ -170,7 +180,7 @@ function closeDiscovery() {
   cancelDiscoveryRequest();
   const dialog = byId('discovery-panel');
   if (dialog.open) { dialog.close(); byId('discover-models').focus(); }
-  byId('discovery-error').hidden = true;
+  showFeedback(byId('discovery-error'), '');
   state.discovered = [];
   state.remoteModels = null;
   state.selectedDiscovered.clear();
@@ -792,8 +802,7 @@ byId('discover-models').addEventListener('click', async () => {
     clearProbeNotice();
     byId('discovery-search').value = '';
     byId('discovery-selected-only').checked = false;
-    byId('discovery-error').textContent = discoveryWarning;
-    byId('discovery-error').hidden = !discoveryWarning;
+    showFeedback(byId('discovery-error'), discoveryWarning, 'warning', {transient:true});
     renderDiscovery();
     byId('discovery-panel').showModal();
     showEditorMessage('');
@@ -853,8 +862,7 @@ byId('import-discovered').addEventListener('click', () => {
   if (state.working) return;
   if (!(added || removed)) { closeDiscovery(); return; }
   if (ids.length > 500) {
-    byId('discovery-error').textContent = '每个供应商最多保存 500 个模型。';
-    byId('discovery-error').hidden = false;
+    showFeedback(byId('discovery-error'), '每个供应商最多保存 500 个模型。', 'error', {transient:true});
     return;
   }
   modelsInput.value = ids.join('\n');

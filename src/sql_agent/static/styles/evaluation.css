@@ -1407,25 +1407,6 @@
   @media(max-height:480px) { #eval-config-footer { position:static; } }
 }
 
-/* Anchor feedback to the visible workbench, outside its scrolling content.
-   The flex layout accounts for expanded, resized, collapsed and overlay sidebars. */
-@layer utilities {
-  .page-evaluation .eval-main { position:relative; }
-  #eval-selection-toast.dl-toast {
-    position:absolute;
-    inset:50% auto auto 50%;
-    transform:translate(-50%,-50%);
-    max-width:min(50vw,calc(100% - 32px));
-  }
-  #eval-selection-toast.dl-toast:not([hidden]) {
-    animation:dl-eval-toast-enter 160ms ease-out;
-  }
-  @keyframes dl-eval-toast-enter {
-    from { opacity:0; }
-    to { opacity:1; }
-  }
-}
-
 /* Creation cards reuse the settings modal's dimensions and shared dialog tokens. */
 @layer pages {
   .eval-create-dialog.datalens-dialog {
@@ -1458,30 +1439,14 @@
     .eval-create-body #eval-config-panel > .config-grid { gap:18px; }
   }
 }
-@layer utilities {
-  #eval-create-dialog > #eval-selection-toast.dl-toast {
-    inset:calc(100% + 8px) auto auto 50%;
-    transform:translateX(-50%);
-  }
-  #eval-create-dialog > #eval-selection-toast.dl-toast.is-inside {
-    inset:auto auto 12px 50%;
-  }
-}
-
-/* Dataset validation uses the existing transient feedback bubble, outside the card. */
+/* Dialog content scrolls independently; short validation feedback uses the shared viewport toast. */
 @layer utilities {
   #eval-dataset-dialog { overflow:visible; max-height:calc(100dvh - 112px); }
   #eval-dataset-dialog[open] { display:flex; flex-direction:column; }
   #eval-dataset-dialog > :is(.dialog-head,.dialog-foot) { flex:none; }
   #eval-dataset-dialog > .dialog-body { min-height:0; overflow:auto; overscroll-behavior:contain; }
-  #eval-dataset-error.dl-toast {
-    position:absolute; inset:calc(100% + 8px) auto auto 50%;
-    max-width:calc(100% - 24px);
-  }
-  #eval-dataset-error.dl-toast.is-inside { inset:auto auto 12px 50%; }
   @media(max-height:420px) {
     #eval-dataset-dialog { max-height:calc(100dvh - 24px); }
-    #eval-dataset-error.dl-toast { inset:auto auto 12px 50%; }
   }
 }
 

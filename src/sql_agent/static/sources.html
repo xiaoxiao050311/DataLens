@@ -26,7 +26,7 @@
       "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.5",
       "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
       "@components/icons": "/static/js/components/icons.js?v=2.0.13",
-      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.2",
+      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.3",
       "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.24",
       "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
       "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.6",
@@ -36,10 +36,10 @@
       "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.5",
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
-      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.2",
+      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.3",
       "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.24",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.26",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.26"
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.27",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.27"
     }
   }
   </script>
@@ -265,7 +265,7 @@
     </main>
   </div>
 
-                <dialog id="panel-manage" class="datalens-dialog is-medium" aria-labelledby="rename-title"><div class="dialog-head"><h2 id="rename-title" class="datalens-dialog-title">重命名数据源</h2><button id="rename-close" class="icon-btn" type="button" aria-label="关闭">×</button></div><div class="dialog-body"><p id="rename-error" class="page-notice is-error" role="alert" hidden></p>
+                <dialog id="panel-manage" class="datalens-dialog is-medium" aria-labelledby="rename-title"><div class="dialog-head"><h2 id="rename-title" class="datalens-dialog-title">重命名数据源</h2><button id="rename-close" class="icon-btn" type="button" aria-label="关闭">×</button></div><div class="dialog-body"><p id="rename-error" role="alert" hidden></p>
                   <div class="manage-stack">
                     <form id="source-edit" class="manage-row" hidden>
                       <div class="manage-row-info" hidden>
@@ -323,7 +323,7 @@
         </div>
 
         <p id="source-import-progress" class="page-notice is-pending" role="status" hidden></p>
-        <p id="source-import-error" class="page-notice is-error" role="alert" hidden></p>
+        <p id="source-import-error" role="alert" hidden></p>
       </div>
       <div class="dialog-foot">
         <button id="source-import-cancel" class="btn-secondary" type="button">取消</button>
@@ -364,7 +364,7 @@
       </div>
       <p id="source-export-note" class="form-hint">备份不含聊天记录、评估报告或模型密钥。ZIP 可在导入数据源处恢复为独立数据源，不会覆盖原数据。</p>
       <p id="source-export-progress" class="page-notice is-pending" role="status" hidden></p>
-      <p id="source-export-error" class="page-notice is-error" role="alert" hidden></p>
+      <p id="source-export-error" role="alert" hidden></p>
     </div>
     <div class="dialog-foot">
       <button id="source-export-cancel" class="btn-secondary" type="button">关闭</button>

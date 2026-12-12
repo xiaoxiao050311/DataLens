@@ -222,7 +222,6 @@ export function createEvaluationController(env = {}) {
       anchor.before($('eval-config-panel'));
       $('eval-history-drawer').before($('eval-notice'));
       doc.querySelector('.eval-main').append($('eval-selection-toast'));
-      $('eval-selection-toast').classList.remove('is-inside');
       env.showFeedback?.($('eval-selection-toast'), '');
     }
     if (view === 'config' && previous !== 'config') {
@@ -826,6 +825,7 @@ export function createEvaluationController(env = {}) {
     if (!dialog) return;
     dialog.addEventListener('close', () => {
       if (dialogId === 'eval-dataset-dialog' && !dialog.open) dialogError('dataset', '');
+      if (dialogId === 'eval-case-dialog' && !dialog.open) dialogError('case', '');
       if (dialogId === 'eval-manage-dialog') {
         state.manageOpen = false;
         const slot = $('eval-case-list-slot');
@@ -858,12 +858,8 @@ export function createEvaluationController(env = {}) {
   function dialogError(kind, message) {
     const el = $('eval-' + kind + '-error');
     if (!el) return;
-    if (kind === 'dataset' && env.showFeedback) {
-      el.classList.remove('is-inside');
+    if (env.showFeedback) {
       env.showFeedback(el, message, 'error', {transient: true});
-      if (message && win && el.getBoundingClientRect().bottom > win.innerHeight - 8) {
-        el.classList.add('is-inside');
-      }
       return;
     }
     el.textContent = message;
@@ -974,14 +970,7 @@ export function createEvaluationController(env = {}) {
   function selectionNotice(message) {
     if (destroyed) return;
     if (env.showFeedback) {
-      const toast = $('eval-selection-toast');
-      toast.classList.remove('is-inside');
-      env.showFeedback(toast, message, 'error', {transient: true});
-      const card = $('eval-create-dialog');
-      if (card?.open && win && message) {
-        const bounds = toast.getBoundingClientRect();
-        if (bounds.bottom > win.innerHeight - 8) toast.classList.add('is-inside');
-      }
+      env.showFeedback($('eval-selection-toast'), message, 'error', {transient: true});
       return;
     }
     notice(message);
@@ -2686,6 +2675,7 @@ export function createEvaluationController(env = {}) {
     destroyed = true;
     env.showFeedback?.($('eval-selection-toast'), '');
     dialogError('dataset', '');
+    dialogError('case', '');
     state.generation++;
     state.statusRefreshQueued = false;
     clearIntervalFn(pollInterval);

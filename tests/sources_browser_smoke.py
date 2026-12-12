@@ -552,8 +552,8 @@ def run():
                 page.locator('#eval-source-menu button').filter(has_text='库存表（已永久删除）').click()
                 expect(page.locator('#eval-dataset-meta')).to_contain_text('原数据源已永久删除')
                 expect(page.locator('#eval-start')).to_be_disabled()
-                expect(page.locator('#eval-dataset-create')).to_be_disabled()
-                expect(page.locator('#eval-dataset-delete')).to_be_enabled()
+                expect(page.locator('#eval-manage-questions')).to_be_enabled()
+                expect(page.locator('#eval-case-add')).to_be_disabled()
                 # E8: download both portable formats and restore through the same import UI.
                 page.goto(url+'/sources')
                 page.locator('.source-item[title="质量数据"]').click()
@@ -685,7 +685,15 @@ def run():
                 assert page.locator('#source-actions-menu').get_attribute('open') is None
                 expect(page.locator('#source-export-dialog')).to_be_visible()
                 page.locator('#source-export-zip').click()
-                expect(page.locator('#source-export-error')).to_contain_text('请先保存字段语义修改')
+                export_error = page.locator('#source-export-error')
+                expect(export_error).to_contain_text('请先保存字段语义修改')
+                expect(export_error).to_be_visible()
+                assert export_error.evaluate("""el => {
+                    const r=el.getBoundingClientRect();
+                    return el.classList.contains('dl-toast') && el.classList.contains('is-error')
+                        && getComputedStyle(el).position==='fixed'
+                        && Math.abs(r.left+r.width/2-innerWidth/2)<2 && r.bottom<=innerHeight-15;
+                }""")
                 expect(page.locator('#source-export-dialog')).to_be_visible()
                 page.keyboard.press('Escape')
                 expect(page.locator('#source-export-dialog')).to_be_hidden()
@@ -701,7 +709,15 @@ def run():
                 expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
                 expect(page.locator('#source-name')).to_have_attribute('placeholder','默认使用备份中的名称')
                 page.locator('#source-upload-button').click()
-                expect(page.locator('#source-import-error')).to_contain_text('恢复失败')
+                import_error = page.locator('#source-import-error')
+                expect(import_error).to_contain_text('恢复失败')
+                expect(import_error).to_be_visible()
+                assert import_error.evaluate("""el => {
+                    const r=el.getBoundingClientRect();
+                    return el.classList.contains('dl-toast') && el.classList.contains('is-error')
+                        && getComputedStyle(el).position==='fixed'
+                        && Math.abs(r.left+r.width/2-innerWidth/2)<2 && r.bottom<=innerHeight-15;
+                }""")
                 page.locator('#source-import-cancel').click()
                 expect(page.locator('#detail-title')).to_have_text('恢复质量数据')
                 assert len(page.request.get(url+'/api/sources').json())==count

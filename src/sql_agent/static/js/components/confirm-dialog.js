@@ -1,3 +1,5 @@
+import { showFeedback } from './feedback.js?v=2.0.2';
+
 function runDialog({ title, message = '', bodyBuilder = null, confirmText = '确认', cancelText = '取消', danger = false, trigger = null, onConfirm = null }) {
   return new Promise((resolve) => {
     const returnFocusTo = trigger || document.activeElement;
@@ -49,6 +51,7 @@ function runDialog({ title, message = '', bodyBuilder = null, confirmText = '确
     const finish = (value) => {
       if (settled) return;
       settled = true;
+      showFeedback(errorEl, '');
       if (dialog.open) dialog.close();
       dialog.remove();
       if (returnFocusTo && typeof returnFocusTo.focus === 'function') {
@@ -70,8 +73,7 @@ function runDialog({ title, message = '', bodyBuilder = null, confirmText = '确
       event.preventDefault();
       if (onConfirm) {
         const res = onConfirm(extra, (errText) => {
-          errorEl.textContent = errText || '';
-          errorEl.hidden = !errText;
+          showFeedback(errorEl, errText, 'error', {transient:true});
         });
         if (!res.ok) return;
         finish(res.value);

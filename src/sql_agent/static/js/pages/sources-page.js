@@ -84,7 +84,7 @@ const profileDrafts = new Map();
 const pageShell = sharedShell;
 
 function message(text, tone = 'info') {
-  showFeedback(byId('source-message'),text,tone);
+  showFeedback(byId('source-message'),text,tone,tone === 'error' ? {transient:true} : {});
 }
 
 function syncProfileDraftControls() {
@@ -877,9 +877,7 @@ function syncImportFileDisplay() {
 }
 
 function setImportDialogError(text) {
-  const errEl = byId('source-import-error');
-  errEl.textContent = text || '';
-  errEl.hidden = !text;
+  showFeedback(byId('source-import-error'), text, 'error', {transient:true});
 }
 
 function hideImportDraftConfirm() {
@@ -961,6 +959,7 @@ importDialog.addEventListener('click', (event) => {
 });
 importDialog.addEventListener('close', () => {
   hideImportDraftConfirm();
+  setImportDialogError('');
   if (!state.busy) byId('open-import-dialog')?.focus();
 });
 
@@ -1060,7 +1059,7 @@ byId('source-upload').addEventListener('submit', (event) => {
 // Update / Archive / Rename
 async function updateSource(changes) {
   if (state.busy || !state.detail) return false;
-  byId('rename-error').hidden = true;
+  showFeedback(byId('rename-error'), '');
   const id = state.detail.id;
   setBusy(true);
   message('');
@@ -1068,8 +1067,11 @@ async function updateSource(changes) {
   try {
     updated = await jsonRequest('/api/sources/' + encodeURIComponent(id), 'PUT', changes);
   } catch (error) {
-    message('更新失败：' + error.message, 'error');
-    if (byId('panel-manage').open) { byId('rename-error').textContent = error.message; byId('rename-error').hidden = false; }
+    if (byId('panel-manage').open) {
+      showFeedback(byId('rename-error'), error.message, 'error', {transient:true});
+    } else {
+      message('更新失败：' + error.message, 'error');
+    }
     setBusy(false);
     return false;
   }
@@ -1224,11 +1226,8 @@ async function confirmDeleteSource() {
       message('数据源已删除，但列表刷新失败，请手动刷新。', 'warning');
     }
   } catch (error) {
-    message('删除失败：' + error.message, 'error');
     const activeEl = byId('source-delete-active');
-    activeEl.hidden = false;
-    activeEl.className = 'page-notice is-error';
-    activeEl.textContent = error.message;
+    showFeedback(activeEl, error.message, 'error', {transient:true});
     if (error.message.includes('运行中的任务')) state.deleteCanProceed = false;
   } finally {
     byId('source-delete-progress').hidden = true;
@@ -1246,7 +1245,7 @@ function openExportDialog(trigger) {
   if (state.busy || !state.detail) return;
   lastExportTrigger = closeSourceActionMenu(trigger || byId('source-export'));
   byId('source-export-name').textContent = state.detail.name;
-  byId('source-export-error').hidden = true;
+  showFeedback(byId('source-export-error'), '');
   byId('source-export-progress').hidden = true;
   exportDialog.showModal();
   byId('source-export-db').focus();
@@ -1264,6 +1263,7 @@ exportDialog.addEventListener('cancel', (event) => {
   if (state.busy) event.preventDefault();
 });
 exportDialog.addEventListener('close', () => {
+  showFeedback(byId('source-export-error'), '');
   if (!state.busy) lastExportTrigger?.focus();
 });
 exportDialog.addEventListener('click', (event) => {
@@ -1273,10 +1273,9 @@ exportDialog.addEventListener('click', (event) => {
 async function downloadSource(fmtExt) {
   if (state.busy || !state.detail) return;
   const errorNode = byId('source-export-error');
-  errorNode.hidden = true;
+  showFeedback(errorNode, '');
   if (fmtExt === 'zip' && profileDrafts.size) {
-    errorNode.textContent = '请先保存字段语义修改，再创建完整备份。';
-    errorNode.hidden = false;
+    showFeedback(errorNode, '请先保存字段语义修改，再创建完整备份。', 'error', {transient:true});
     return;
   }
   const id = state.detail.id;
@@ -1315,9 +1314,7 @@ async function downloadSource(fmtExt) {
     exportDialog.close();
     message(fmtExt === 'zip' ? '备份生成成功，已开始下载。' : '数据库导出成功，已开始下载。', 'success');
   } catch (error) {
-    errorNode.textContent = error.message;
-    errorNode.hidden = false;
-    message('导出失败：' + error.message, 'error');
+    showFeedback(errorNode, error.message, 'error', {transient:true});
   } finally {
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     progress.hidden = true;
@@ -1351,6 +1348,7 @@ byId('source-delete-dialog').addEventListener('cancel', (event) => {
   if (state.busy) event.preventDefault();
 });
 byId('source-delete-dialog').addEventListener('close', () => {
+  showFeedback(byId('source-delete-active'), '');
   state.deleteCanProceed = false;
   state.pendingDeleteTarget = null;
   byId('source-delete-confirm').disabled = true;
@@ -1369,7 +1367,10 @@ byId('sources-tab-manage').addEventListener('click', (event) => {
     byId('panel-manage').showModal();
   }
 });
-byId('panel-manage').addEventListener('close', () => lastManageTrigger?.focus());
+byId('panel-manage').addEventListener('close', () => {
+  showFeedback(byId('rename-error'), '');
+  lastManageTrigger?.focus();
+});
 byId('rename-close').addEventListener('click', () => { if (!state.busy) byId('panel-manage').close(); });
 byId('panel-manage').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
 byId('field-inspector-close').addEventListener('click', () => {

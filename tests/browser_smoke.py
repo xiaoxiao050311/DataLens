@@ -680,6 +680,18 @@ def run():
                 # Configured models use display-only family groups and wrapping chips.
                 expect(page.locator('#provider-count')).to_have_count(0)
                 page.locator('#toggle-batch-models').click()
+                page.locator('#batch-model-input').fill('\\n'.join(f'model-{i}' for i in range(501)))
+                batch_error = page.locator('#batch-model-error')
+                expect(batch_error).to_have_text('每个供应商最多保存 500 个模型')
+                expect(batch_error).to_be_visible()
+                expect(page.locator('#apply-batch')).to_be_disabled()
+                assert batch_error.evaluate("""el => {
+                    const r=el.getBoundingClientRect();
+                    return el.classList.contains('dl-toast') && el.classList.contains('is-error')
+                        && getComputedStyle(el).position==='fixed'
+                        && Math.abs(r.left+r.width/2-innerWidth/2)<2 && r.bottom<=innerHeight-15;
+                }""")
+                expect(batch_error).to_be_hidden(timeout=3500)
                 grouped_ids = ['auto/gpt-5', 'webai2api/GLM-5.3', 'anthropic/claude-sonnet-4', 'auto/gpt-5-mini', 'custom-model', 'auto/deepseek-v4.1-flash', 'gemini-3-flash', 'raccoon/sn-deepseek-v4-1-flash-1017', 'raccoon/sn-sensenova-6-8-flash', 'sensenova-token-plan/sensenova-6.8-flash', 'kilo/baidu/ernie-5.5-flash-preview:free', 'nvidia/stepfun-ai/step-5-preview', 'raccoon/notdeepseek-v4', 'raccoon/sn-deepseek-gpt-5', 'raccoon/sn-GLM-5.3', 'vercel/meta/muse-ember-1.1', 'raccoon/sn-muse-ember', 'meta/llama-3.3-70b']
                 page.locator('#batch-model-input').fill('\n'.join(grouped_ids))
                 page.locator('#apply-batch').click()
