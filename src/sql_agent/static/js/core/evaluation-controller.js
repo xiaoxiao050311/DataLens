@@ -222,6 +222,7 @@ export function createEvaluationController(env = {}) {
       anchor.before($('eval-config-panel'));
       $('eval-history-drawer').before($('eval-notice'));
       doc.querySelector('.eval-main').append($('eval-selection-toast'));
+      $('eval-selection-toast').classList.remove('is-inside');
       env.showFeedback?.($('eval-selection-toast'), '');
     }
     if (view === 'config' && previous !== 'config') {
@@ -975,7 +976,14 @@ export function createEvaluationController(env = {}) {
   function selectionNotice(message) {
     if (destroyed) return;
     if (env.showFeedback) {
-      env.showFeedback($('eval-selection-toast'), message, 'error', {transient: true});
+      const toast = $('eval-selection-toast');
+      toast.classList.remove('is-inside');
+      env.showFeedback(toast, message, 'error', {transient: true});
+      const card = $('eval-create-dialog');
+      if (card.open) {
+        const bounds = toast.getBoundingClientRect();
+        if (bounds.bottom > win.innerHeight - 8) toast.classList.add('is-inside');
+      }
       return;
     }
     notice(message);
