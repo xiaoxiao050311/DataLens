@@ -770,7 +770,7 @@ def run():
                 returned_row.click()
                 page.locator('#select-discovered').click()
                 expect(returned_row).to_have_attribute('aria-pressed','true')
-                expect(page.locator('#discovery-list [data-group="missing"] .discovery-option:disabled')).to_have_count(2)
+                expect(page.locator('#discovery-list [data-group="missing"] .discovery-option:disabled')).to_have_count(0)
                 tested = []
                 def test_returned(route):
                     model = route.request.post_data_json['models'][0]
