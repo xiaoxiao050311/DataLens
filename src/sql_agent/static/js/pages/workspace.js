@@ -66,6 +66,7 @@ export class WorkspaceApp {
     this.fieldUnits = {};
     this.unitsSeq = 0;
     this.busy = false;
+    this.sidebarMutationBusy = false;
     this.pendingSessionSelection = null;
     this.activeRun = null;
     this.runs = new Map();
@@ -479,7 +480,7 @@ export class WorkspaceApp {
   syncSidebarState() {
     this.sidebar.setState({
       busy: this.busy,
-      mutationBusy: this.busy,
+      mutationBusy: this.sidebarMutationBusy,
       activeSessionId: this.active?.session_id || this.activeRun?.key || null,
       sources: this.sources,
       runningSessions: [...this.runs.values()].map(run => ({
@@ -565,10 +566,10 @@ export class WorkspaceApp {
       sourceTrigger.disabled = this.busy || generating || Boolean(this.active) || !sourceUsable;
       if (sourceTrigger.disabled && !this.byId('source-menu').hidden) this.setSourcePickerOpen(false);
     }
-    if (loadEarlierBtn) loadEarlierBtn.disabled = this.busy;
-    if (titleBtn) titleBtn.disabled = this.busy || !this.active;
+    if (loadEarlierBtn) loadEarlierBtn.disabled = this.busy && !generating;
+    if (titleBtn) titleBtn.disabled = (this.busy && !generating) || !this.active;
     this.main.querySelectorAll('.turn-action, [data-prompt]').forEach((el) => {
-      el.disabled = this.busy;
+      el.disabled = this.busy && !generating;
     });
     this.modelPicker.syncDisabled();
     this.syncSidebarState();
@@ -591,6 +592,11 @@ export class WorkspaceApp {
         void this.selectSession(pending.id, pending.groupId, pending.options);
       });
     }
+  }
+
+  setSidebarMutationBusy(busy) {
+    this.sidebarMutationBusy = Boolean(busy);
+    this.syncSidebarState();
   }
 
   async loadSourceUnits(sourceId = this.sourceId, sourceDeleted = false) {
@@ -1008,8 +1014,8 @@ export class WorkspaceApp {
   }
 
   async loadEarlier() {
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (this.activeRun) return this.showActionToast('当前会话正在运行，暂不能加载历史');
+    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (!this.active || this.nextBefore === null) return this.showActionToast('没有更多历史记录');
     const sessionId = this.active.session_id;
     const cursor = this.nextBefore;
@@ -1059,8 +1065,8 @@ export class WorkspaceApp {
   }
 
   async deleteTurn(turnId, sessionId, trigger = null) {
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (this.isSessionRunning(sessionId)) return this.showActionToast('当前会话正在运行，暂不能删除问答');
+    if (this.busy && !this.activeRun) return this.showActionToast('当前操作正在处理中，请稍候');
     if (!this.active || this.active.session_id !== sessionId) return this.showActionToast('会话已切换，请重新选择问答');
     const ok = await showConfirmDialog({
       title: '删除问答',
@@ -1070,8 +1076,8 @@ export class WorkspaceApp {
       trigger,
     });
     if (!ok) return;
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (this.isSessionRunning(sessionId)) return this.showActionToast('当前会话正在运行，暂不能删除问答');
+    if (this.busy && !this.activeRun) return this.showActionToast('当前操作正在处理中，请稍候');
     if (this.active?.session_id !== sessionId) return this.showActionToast('会话已切换，请重新选择问答');
     this.setBusy(true);
     try {
@@ -1085,9 +1091,9 @@ export class WorkspaceApp {
   }
 
   async handleDeleteSession(session, trigger = null) {
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (!session) return this.showActionToast('请先选择会话');
     if (this.isSessionRunning(session.session_id)) return this.showActionToast('当前会话正在运行，暂不能删除');
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
     const ok = await showConfirmDialog({
       title: '删除整个会话',
       message: `确定删除会话「${session.title}」及其中所有查询记录？删除后无法恢复。`,
@@ -1096,9 +1102,9 @@ export class WorkspaceApp {
       trigger,
     });
     if (!ok) return;
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (this.isSessionRunning(session.session_id)) return this.showActionToast('当前会话正在运行，暂不能删除');
-    this.setBusy(true);
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
+    this.setSidebarMutationBusy(true);
     try {
       await request('/api/conversations/' + encodeURIComponent(session.session_id), { method: 'DELETE' });
       for (const run of this.runs.values()) if (run.sessionId === session.session_id || run.resultSessionId === session.session_id) this.runs.delete(run.key);
@@ -1109,13 +1115,13 @@ export class WorkspaceApp {
     } catch (error) {
       this.setQueryMessage('删除会话失败：' + error.message);
     } finally {
-      this.setBusy(false);
+      this.setSidebarMutationBusy(false);
     }
   }
 
   async handleCreateGroup(trigger = null, session = null) {
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (session && this.isSessionRunning(session.session_id)) return this.showActionToast('当前会话正在运行，暂不能归类');
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
     const name = await showPromptDialog({
       title: session ? '创建并归类到数据集' : '新建数据集分组',
       message: session ? `将会话「${session.title}」归入新数据集。` : '数据集用于归类多个相关的分析会话（不影响会话绑定的底层数据源）。',
@@ -1125,9 +1131,9 @@ export class WorkspaceApp {
       trigger,
     });
     if (!name) return;
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (session && this.isSessionRunning(session.session_id)) return this.showActionToast('当前会话正在运行，暂不能归类');
-    this.setBusy(true);
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
+    this.setSidebarMutationBusy(true);
     let group;
     try {
       group = await this.sidebarStore.createGroup(name);
@@ -1139,13 +1145,13 @@ export class WorkspaceApp {
       if (group) await this.refreshSidebarLists();
       this.showNotice((group ? '数据集分组已创建，但会话归类失败：' : '创建数据集分组失败：') + error.message);
     } finally {
-      this.setBusy(false);
+      this.setSidebarMutationBusy(false);
     }
   }
 
   async handleRenameGroup(group, trigger = null) {
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (!group) return this.showActionToast('请先选择数据集');
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
     const name = await showPromptDialog({
       title: '重命名数据集分组',
       label: '新名称',
@@ -1154,8 +1160,8 @@ export class WorkspaceApp {
       trigger,
     });
     if (!name || name === group.name) return;
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
-    this.setBusy(true);
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
+    this.setSidebarMutationBusy(true);
     try {
       await this.sidebarStore.renameGroup(group.id, name);
       if (this.active?.group_id === group.id) {
@@ -1166,14 +1172,14 @@ export class WorkspaceApp {
     } catch (error) {
       this.showNotice('重命名数据集分组失败：' + error.message);
     } finally {
-      this.setBusy(false);
+      this.setSidebarMutationBusy(false);
     }
   }
 
   async handleDeleteGroup(group, trigger = null) {
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (!group) return this.showActionToast('请先选择数据集');
     if (this.isGroupRunning(group.id)) return this.showActionToast('该数据集内有正在运行的会话，暂不能删除');
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
     const ok = await showConfirmDialog({
       title: '删除数据集分组',
       message: `确定删除数据集分组「${group.name}」？该分组下的历史会话不会被删除，仅解除归类关联。`,
@@ -1182,9 +1188,9 @@ export class WorkspaceApp {
       trigger,
     });
     if (!ok) return;
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (this.isGroupRunning(group.id)) return this.showActionToast('该数据集内有正在运行的会话，暂不能删除');
-    this.setBusy(true);
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
+    this.setSidebarMutationBusy(true);
     try {
       await this.sidebarStore.deleteGroup(group.id);
       this.sidebarStore.removePin('folder:' + group.id);
@@ -1197,7 +1203,7 @@ export class WorkspaceApp {
     } catch (error) {
       this.showNotice('删除数据集分组失败：' + error.message);
     } finally {
-      this.setBusy(false);
+      this.setSidebarMutationBusy(false);
     }
   }
 
@@ -1206,9 +1212,9 @@ export class WorkspaceApp {
   }
 
   async handleRenameSession(session, trigger = null) {
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (!session) return this.showActionToast('请先选择会话');
     if (this.isSessionRunning(session.session_id)) return this.showActionToast('当前会话正在运行，暂不能重命名');
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
     const title = await showPromptDialog({
       title: '重命名会话',
       label: '会话标题',
@@ -1219,10 +1225,10 @@ export class WorkspaceApp {
   }
 
   async handleSidebarSessionUpdate(session, patch, position = null) {
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (!session) return this.showActionToast('请先选择会话');
     if (this.isSessionRunning(session.session_id)) return this.showActionToast('当前会话正在运行，暂不能修改');
-    this.setBusy(true);
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
+    this.setSidebarMutationBusy(true);
     try {
       const updated = await this.sidebarStore.updateSessionMeta(session.session_id, patch);
       if (patch.group_id && updated.group_id === patch.group_id) this.sidebarStore.revealFolder(updated.group_id);
@@ -1242,14 +1248,14 @@ export class WorkspaceApp {
     } catch (error) {
       this.showNotice('更新会话失败：' + error.message);
     } finally {
-      this.setBusy(false);
+      this.setSidebarMutationBusy(false);
     }
   }
 
   async handleAssignGroup(session, trigger = null) {
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
     if (!session) return this.showActionToast('请先选择会话');
     if (this.isSessionRunning(session.session_id)) return this.showActionToast('当前会话正在运行，暂不能归类');
+    if (this.sidebarMutationBusy) return this.showActionToast('当前侧栏操作正在处理中，请稍候');
     if (!this.sidebarStore.groups.length) return this.handleCreateGroup(trigger, session);
     const options = [
       ...this.sidebarStore.groups.map((g) => ({ value: g.id, label: g.name })),
@@ -1285,7 +1291,7 @@ export class WorkspaceApp {
       this.closeTopbarSessionMenu();
       return;
     }
-    if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
+    if (this.busy && !this.activeRun) return this.showActionToast('当前操作正在处理中，请稍候');
     if (!this.active) return this.showActionToast('请先选择会话');
     const session = this.active;
     const targetSessionId = session.session_id;
@@ -1335,7 +1341,7 @@ export class WorkspaceApp {
       btn.addEventListener('click', () => {
         if (this._topbarMenuEl !== menu) return;
         this.closeTopbarSessionMenu(menu);
-        if (this.busy) return this.showActionToast('当前操作正在处理中，请稍候');
+        if (this.busy && !this.activeRun) return this.showActionToast('当前操作正在处理中，请稍候');
         if (this.active?.session_id !== targetSessionId) return this.showActionToast('会话已切换，请重新打开菜单');
         item.action();
       });
