@@ -285,7 +285,7 @@ export class WorkspaceApp {
   }
 
   showActionToast(text) {
-    showFeedback(this.byId('notice'),text,'warning',{transient:true,floating:true,onDismiss:()=>this._renderNotice()});
+    showFeedback(this.byId('notice'),text,'warning',{transient:true,floating:true,onDismiss:()=>{if(this.actionNoticeText||this.sidebarNoticeText)this._renderNotice();}});
   }
 
   setSidebarNotice(text) {
