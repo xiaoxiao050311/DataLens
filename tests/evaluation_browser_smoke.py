@@ -538,9 +538,11 @@ def run():
                 expect(page.locator("#eval-progress-text")).to_contain_text("项安全检查")
                 expect(page.locator("#eval-current")).not_to_contain_text("undefined")
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
-                expect(page.locator("#eval-sql")).to_have_text("50.0%")
                 page.locator("#eval-result-cases").click()
                 expect(page.locator("#eval-case-table")).to_be_visible()
+                sql_rate = page.locator("#eval-sql").inner_text()
+                case_rows = page.locator("#eval-case-table tbody tr").all_text_contents()
+                assert sql_rate == "50.0%", {"sql_rate": sql_rate, "case_rows": case_rows}
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
                 expect(page.locator("#eval-case-table")).to_contain_text("成功")
                 expect(page.locator("#eval-case-table thead")).to_contain_text("SQL 结果准确")
