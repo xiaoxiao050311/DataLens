@@ -140,6 +140,7 @@ function setBusy(value) {
   byId('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy', state.busy);
   for (const control of byId('profile-fields').querySelectorAll('input, select, button')) {
     if (control.classList.contains('dl-select-trigger')) continue;
+    if (control.classList.contains('field-open')) { control.disabled = false; continue; }
     control.disabled = state.busy ? true : control.dataset.semanticDisabled === '1';
   }
   syncFieldInspector();
@@ -279,7 +280,6 @@ function syncFieldInspector() {
 }
 
 function openFieldInspector(row, field) {
-  if (state.busy) return showBusyNotice();
   if (!row.isConnected) return;
   closeFieldInspector();
   const content = byId('field-inspector-content');
