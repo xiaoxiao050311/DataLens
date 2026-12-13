@@ -508,7 +508,6 @@ export class SidebarView {
         });
         this._openContextMenu(trigger, menuItems);
       }, true);
-      if (run?.status === 'running') { pin.disabled = true; more.disabled = true; }
       row.append(pin, more);
     }
     return row;
@@ -558,7 +557,6 @@ export class SidebarView {
           {
             icon: 'trash',
             label: '删除数据集分组',
-            disabled: this.runningSessions.some(run=>run.status==='running' && run.groupId===group.id),
             danger: true,
             action: () => this.callbacks.onDeleteGroup?.(group, trigger),
           },
