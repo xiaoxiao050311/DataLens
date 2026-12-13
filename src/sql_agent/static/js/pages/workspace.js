@@ -592,13 +592,10 @@ export class WorkspaceApp {
 
   flushPendingSessionSelection() {
     if (this.busy || this.sidebarMutationBusy || !this.pendingSessionSelection) return;
-    const pending = this.pendingSessionSelection;
-    this.pendingSessionSelection = null;
     queueMicrotask(() => {
-      if (this.busy || this.sidebarMutationBusy) {
-        this.pendingSessionSelection = pending;
-        return;
-      }
+      if (this.busy || this.sidebarMutationBusy || !this.pendingSessionSelection) return;
+      const pending = this.pendingSessionSelection;
+      this.pendingSessionSelection = null;
       void this.selectSession(pending.id, pending.groupId, pending.options);
     });
   }
