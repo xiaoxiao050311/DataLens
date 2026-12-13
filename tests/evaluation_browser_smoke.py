@@ -422,6 +422,10 @@ def run():
                 expect(case_error).to_have_text("评分基准必须包含 1–5 列，请调整参考 SQL 后重新预览")
                 expect(page.locator("#eval-case-confirm")).to_be_enabled()
                 expect(case_error).to_be_hidden(timeout=3500)
+                page.locator("#eval-case-sql").fill("SELECT 1 AS value WHERE 0")
+                page.locator("#eval-case-preview").click()
+                expect(page.locator("#eval-case-preview-result")).to_contain_text("结果为空 · 0 行 · 1 列")
+                expect(page.locator("#eval-case-preview-result tbody tr")).to_have_count(0)
                 page.locator("#eval-case-sql").fill(
                     "SELECT 1 AS value UNION ALL SELECT 2 UNION ALL SELECT 3 "
                     "UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7"
