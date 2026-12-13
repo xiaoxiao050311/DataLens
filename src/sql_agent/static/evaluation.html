@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
-  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.33">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.13">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.34">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -93,7 +93,7 @@
     </aside>
     <button id="sidebar-overlay" class="sidebar-backdrop" type="button" aria-label="关闭导航抽屉" hidden></button>
 
-    <main id="eval-main" class="page-main eval-main">
+    <main id="eval-main" class="page-main eval-main" data-feedback-anchor>
       <div class="page-mobile-bar">
         <div class="page-mobile-bar-left">
           <button id="open-sidebar" class="icon-btn mobile-menu-btn" type="button" aria-label="打开导航抽屉" aria-controls="sidebar" aria-expanded="false">
@@ -148,7 +148,7 @@
           </div>
           <div id="eval-notice" role="alert" class="page-notice is-warning" hidden></div>
 
-  <aside id="eval-history-drawer" class="eval-history-drawer eval-history-library" data-open="true" aria-label="评估历史">
+  <aside id="eval-history-drawer" class="eval-history-drawer eval-history-library" data-feedback-anchor data-open="true" aria-label="评估历史">
     <div class="eval-history-drawer-head">
       <h2 class="sr-only">实验记录</h2>
       <button id="eval-history-close" class="icon-btn" hidden type="button" aria-label="关闭评估历史">
@@ -187,7 +187,7 @@
     </div>
     <div class="eval-history-table-wrap" tabindex="0" role="region" aria-label="评估历史列表"><div id="eval-history-columns" class="eval-history-columns" aria-hidden="true"><span></span><span>测试集 / 数据源</span><span>模型</span><span>题次 / 项目</span><span>基准题通过率</span><span>状态</span><span>运行时间</span><span></span></div><div id="eval-history-list" class="eval-history-list"></div><p id="eval-history-empty" class="eval-history-empty table-empty-state" role="status">暂无评估记录</p></div>
   </aside>
-          <section id="eval-datasets-library" hidden aria-label="测试集">
+          <section id="eval-datasets-library" data-feedback-anchor hidden aria-label="测试集">
             <div class="eval-library-toolbar">
               <div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="eval-dataset-search" class="form-input" type="search" placeholder="搜索测试集…" aria-label="搜索测试集"></div>
               <select id="eval-dataset-filter-source" class="form-select" aria-label="筛选数据源"><option value="">全部数据源</option></select>
@@ -196,7 +196,7 @@
             <div class="table-scroll"><table class="data-table eval-dataset-table"><thead><tr><th>测试集名称</th><th>数据源</th><th>题目</th><th>基准状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody id="eval-dataset-rows"></tbody></table></div>
             <p id="eval-dataset-library-empty" class="eval-history-empty table-empty-state" role="status" hidden>暂无测试集</p>
           </section>
-          <section id="eval-config-panel" class="eval-surface config-panel" hidden aria-labelledby="eval-config-title">
+          <section id="eval-config-panel" class="eval-surface config-panel" data-feedback-anchor hidden aria-labelledby="eval-config-title">
             <h2 id="eval-config-title" class="sr-only">创建评估任务</h2>
             <span class="status-badge is-neutral" hidden>自定义数据集</span>
 
@@ -282,7 +282,7 @@
             </div>
           </section>
 
-          <section id="eval-safety-config" class="eval-surface safety-config" hidden>
+          <section id="eval-safety-config" class="eval-surface safety-config" data-feedback-anchor hidden>
             <div class="safety-config-copy">
               <p>在隔离的临时数据库中验证 SQL 只读防护，不调用模型 API。</p>
             </div>
@@ -295,8 +295,8 @@
             </div>
           </section>
 
-          <section id="eval-run-panel" class="eval-surface run-panel" hidden aria-labelledby="eval-run-title">
-            <div class="eval-surface-head">
+          <section id="eval-run-panel" class="eval-surface run-panel" data-feedback-anchor hidden aria-labelledby="eval-run-title">
+            <div class="eval-surface-head" data-feedback-anchor>
               <div>
                 <h2 id="eval-run-title">评估进度</h2>
                 <p id="eval-run-note" class="form-hint">任务在后台运行。切换页面或刷新不会中断任务。</p>
@@ -368,8 +368,8 @@
             </div>
 
             <div id="eval-result-content" class="eval-result-content" hidden>
-              <section id="eval-timeline-panel" class="eval-surface" aria-labelledby="eval-timeline-title">
-                <div class="eval-surface-head">
+              <section id="eval-timeline-panel" class="eval-surface" data-feedback-anchor aria-labelledby="eval-timeline-title">
+                <div class="eval-surface-head" data-feedback-anchor>
                   <div>
                     <h3 id="eval-timeline-title">逐题执行时间线</h3>
                     <p id="eval-timeline-note" class="sr-only"></p>
@@ -379,8 +379,8 @@
                 <div id="eval-timeline" class="eval-timeline" role="log" aria-live="polite"></div>
               </section>
 
-              <section id="eval-comparison-panel" class="eval-surface" aria-labelledby="comparison-title">
-                <div class="eval-surface-head">
+              <section id="eval-comparison-panel" class="eval-surface" data-feedback-anchor aria-labelledby="comparison-title">
+                <div class="eval-surface-head" data-feedback-anchor>
                   <div>
                     <h3 id="comparison-title">模型效果对比</h3>
                     <p class="form-hint">准确率仅统计已完成调用的基准题；探索题仅参与执行统计。</p>
@@ -424,8 +424,8 @@
                 </div>
               </section>
 
-              <section id="eval-case-panel" class="eval-surface" aria-labelledby="case-title">
-                <div class="eval-surface-head">
+              <section id="eval-case-panel" class="eval-surface" data-feedback-anchor aria-labelledby="case-title">
+                <div class="eval-surface-head" data-feedback-anchor>
                   <div>
                     <h3 id="case-title">逐题测试详情</h3>
                     
@@ -468,7 +468,7 @@
                 <p id="eval-case-empty" class="form-hint" hidden>当前筛选条件下暂无已完成题目。</p>
               </section>
 
-              <details id="eval-safety-panel" class="eval-surface safety-panel">
+              <details id="eval-safety-panel" class="eval-surface safety-panel" data-feedback-anchor>
                 <summary class="safety-panel-summary">
                   <span>SQL 安全回归明细</span>
                   <span id="eval-safety-results" class="count-chip">未运行</span>
@@ -480,7 +480,7 @@
           </section>
         </div>
       </div>
-      <div id="eval-selection-toast" class="eval-feedback-toast-host" role="status" aria-live="polite" hidden></div>
+      <div id="eval-selection-toast" class="eval-feedback-toast-host" data-feedback-anchor-id="eval-main" role="status" aria-live="polite" hidden></div>
     </main>
   </div>
 

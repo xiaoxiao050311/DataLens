@@ -57,30 +57,26 @@ def assert_selection_toast(page, message):
     page.wait_for_timeout(200)
     geometry = toast.evaluate("""el => {
         const style = getComputedStyle(el), r = el.getBoundingClientRect();
-        const card = el.closest('dialog')?.getBoundingClientRect() || null;
+        const card = el.closest('[data-feedback-anchor]')?.getBoundingClientRect()
+            || el.closest('dialog')?.getBoundingClientRect() || null;
         return {
             toast: el.classList.contains('dl-toast'), pageNotice: el.classList.contains('page-notice'),
             error: el.classList.contains('is-error'), position: style.position,
             pointerEvents: style.pointerEvents,
-            centerDelta: Math.abs(r.left + r.width / 2 - (card ? card.left + card.width / 2 : innerWidth / 2)),
+            centerDelta: card ? Math.abs(r.left + r.width / 2 - card.left - card.width / 2) : Infinity,
             width: r.width, maxWidth: style.maxWidth, bottom: r.bottom, animationName: style.animationName,
             viewport: innerHeight, cardBottom: card ? card.bottom : null, cardWidth: card ? card.width : null,
             parent: el.parentElement?.className, transform: style.transform
         };
     }""")
     assert geometry["error"] and geometry["centerDelta"] < 2, geometry
-    if geometry["cardBottom"] is not None:
-        assert geometry["toast"] and not geometry["pageNotice"], geometry
-        assert geometry["position"] == "absolute", geometry
-        assert geometry["pointerEvents"] == "none", geometry
-        assert geometry["width"] <= geometry["cardWidth"] - 24 + 1, geometry
-        cardGap = geometry["cardBottom"] - geometry["bottom"]
-        assert 10 <= cardGap <= 18, {**geometry, "cardGap": cardGap}
-    else:
-        assert geometry["toast"] and geometry["position"] == "fixed", geometry
-        assert geometry["pointerEvents"] == "none", geometry
-        assert geometry["width"] <= geometry["viewport"] * .5 + 1, geometry
-        assert geometry["bottom"] <= geometry["viewport"] - 15, geometry
+    assert geometry["cardBottom"] is not None, geometry
+    assert geometry["toast"] and not geometry["pageNotice"], geometry
+    assert geometry["position"] == "absolute", geometry
+    assert geometry["pointerEvents"] == "none", geometry
+    assert geometry["width"] <= geometry["cardWidth"] * .5 + 1, geometry
+    cardGap = geometry["cardBottom"] - geometry["bottom"]
+    assert 10 <= cardGap <= 18, {**geometry, "cardGap": cardGap}
     expect(page.locator("dialog[open]:not(#eval-create-dialog)")).to_have_count(0)
     expect(toast).to_be_hidden(timeout=3500)
 
@@ -303,7 +299,7 @@ def run():
                 toast = page.locator("#eval-selection-toast")
                 expect(toast).to_have_text("测试集正在保存，请稍候再切换模式")
                 expect(toast).to_be_visible()
-                expect(toast).to_have_css("position", "fixed")
+                expect(toast).to_have_css("position", "absolute")
                 expect(page.locator("#eval-datasets-library")).to_be_visible()
                 expect(page.locator("#eval-tab-live")).to_have_attribute("aria-selected", "true")
                 page.locator("#eval-library-create").click()

@@ -1,4 +1,4 @@
-import { showFeedback } from './feedback.js?v=2.0.2';
+import { showFeedback } from './feedback.js?v=2.0.3';
 
 function runDialog({ title, message = '', bodyBuilder = null, confirmText = '确认', cancelText = '取消', danger = false, trigger = null, onConfirm = null }) {
   return new Promise((resolve) => {

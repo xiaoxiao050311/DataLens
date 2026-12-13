@@ -836,10 +836,10 @@
 /* One layout-neutral feedback surface for every short notification. */
 @layer utilities {
   .dl-toast {
-    position:fixed; z-index:60;
-    inset:auto auto max(16px,env(safe-area-inset-bottom,0px)) 50%;
+    position:absolute; z-index:60;
+    inset:auto auto 14px 50%;
     transform:translateX(-50%);
-    box-sizing:border-box; width:max-content; max-width:50vw; min-width:0;
+    box-sizing:border-box; width:max-content; max-width:min(50%,calc(100% - 24px)); min-width:0;
     display:flex; align-items:center; justify-content:center; gap:8px;
     margin:0; padding:7px 16px;
     background:var(--status-info-bg); color:var(--status-info-fg);

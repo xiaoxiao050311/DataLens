@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
-  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.15">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.13">
+  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.16">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -95,7 +95,7 @@
 
     <main id="analysis" class="app-main" aria-labelledby="chat-title">
       <section class="chat-pane">
-        <div id="notice" class="workspace-notice" role="status" hidden></div>
+        <div id="notice" class="workspace-notice" data-feedback-anchor-id="composer-area" role="status" hidden></div>
 
         <header class="chat-topbar">
           <div class="chat-topbar-left">
@@ -134,7 +134,7 @@
           </div>
         </div>
 
-        <div class="composer-area">
+        <div id="composer-area" class="composer-area" data-feedback-anchor>
           <button id="jump-latest" class="jump-latest-btn" type="button" aria-label="返回最新消息" title="返回最新消息" hidden><svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-arrow-up"></use></svg></button>
           <div class="composer-wrap">
             <form id="query-form" class="composer-box" novalidate>

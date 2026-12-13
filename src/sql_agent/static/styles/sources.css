@@ -1015,3 +1015,9 @@
   #source-schema > * { flex:none; }
   @media(max-width:768px) { .sources-group { max-height:min(520px,52dvh); } }
 }
+
+@layer utilities {
+  .sources-workspace[data-feedback-anchor],
+  .sources-browser-pane[data-feedback-anchor],
+  .sources-detail-pane[data-feedback-anchor] { position:relative; }
+}

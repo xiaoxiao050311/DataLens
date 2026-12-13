@@ -649,7 +649,11 @@ def run():
                 expect(notice).to_have_class(re.compile(r'\bis-error\b'))
                 assert notice.evaluate("""el => {
                     const style=getComputedStyle(el), r=el.getBoundingClientRect();
-                    return style.position==='fixed' && style.pointerEvents==='none' && r.width<innerWidth/2 && Math.abs(r.left+r.width/2-innerWidth/2)<2 && r.bottom>=innerHeight-30;
+                    const card=el.closest('dialog').getBoundingClientRect();
+                    return style.position==='absolute' && style.pointerEvents==='none'
+                        && r.width<=card.width/2+1
+                        && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
+                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
                 }""")
                 geometry_after = page.locator('#discovery-panel').evaluate("""dialog => [dialog, dialog.querySelector('.settings-modal-body'), dialog.querySelector('.settings-modal-foot')].map(el => { const r=el.getBoundingClientRect(); return [r.x,r.y,r.width,r.height]; })""")
                 assert geometry_before == geometry_after, (geometry_before, geometry_after)
@@ -658,7 +662,8 @@ def run():
                     el.textContent='模型测试结果：'.repeat(30);
                     const longWidth=el.getBoundingClientRect().width;
                     el.textContent=original;
-                    return longWidth>shortWidth && longWidth<=innerWidth/2+1;
+                    const card=el.closest('dialog').getBoundingClientRect();
+                    return longWidth>shortWidth && longWidth<=card.width/2+1;
                 }""")
                 expect(notice).to_be_hidden(timeout=3500)
                 assert not unexpected_probes
@@ -695,10 +700,12 @@ def run():
                 expect(batch_error).to_have_text('每个供应商最多保存 500 个模型')
                 page.wait_for_timeout(200)
                 assert batch_error.evaluate("""el => {
-                    const r=el.getBoundingClientRect();
+                    const r=el.getBoundingClientRect(), card=el.closest('dialog').getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && getComputedStyle(el).position==='fixed'
-                        && Math.abs(r.left+r.width/2-innerWidth/2)<2 && r.bottom<=innerHeight-15;
+                        && getComputedStyle(el).position==='absolute'
+                        && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
+                        && r.width<=card.width/2+1
+                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
                 }""")
                 expect(batch_error).to_be_hidden(timeout=3500)
                 grouped_ids = ['auto/gpt-5', 'webai2api/GLM-5.3', 'anthropic/claude-sonnet-4', 'auto/gpt-5-mini', 'custom-model', 'auto/deepseek-v4.1-flash', 'gemini-3-flash', 'raccoon/sn-deepseek-v4-1-flash-1017', 'raccoon/sn-sensenova-6-8-flash', 'sensenova-token-plan/sensenova-6.8-flash', 'kilo/baidu/ernie-5.5-flash-preview:free', 'nvidia/stepfun-ai/step-5-preview', 'raccoon/notdeepseek-v4', 'raccoon/sn-deepseek-gpt-5', 'raccoon/sn-GLM-5.3', 'vercel/meta/muse-ember-1.1', 'raccoon/sn-muse-ember', 'meta/llama-3.3-70b']
@@ -842,7 +849,7 @@ def run():
                 saved_notice = page.locator('#model-settings-feedback')
                 # Shared toast formatting preserves inner punctuation, strips only the ending.
                 assert page.evaluate("""async () => {
-                    const {showFeedback}=await import('/static/js/components/feedback.js?v=2.0.2');
+                    const {showFeedback}=await import('/static/js/components/feedback.js?v=2.0.3');
                     const node=document.createElement('div');
                     showFeedback(node,'新增 1 个，移除 0 个模型，尚未保存。','info');
                     const info=node.querySelector('.dl-feedback-text').textContent;
@@ -854,9 +861,13 @@ def run():
                     return info==='新增 1 个，移除 0 个模型，尚未保存' && error==='操作失败' && inline==='需要重试。';
                 }""")
                 expect(saved_notice).to_have_class(re.compile(r'\bdl-toast\b'))
-                expect(saved_notice).to_have_css('position','fixed')
+                expect(saved_notice).to_have_css('position','absolute')
                 expect(saved_notice.locator('.dl-feedback-close')).to_have_count(0)
-                assert saved_notice.evaluate("""el => {const r=el.getBoundingClientRect(); return r.width<=innerWidth/2+1 && Math.abs(r.left+r.width/2-innerWidth/2)<2;}""")
+                assert saved_notice.evaluate("""el => {
+                    const r=el.getBoundingClientRect(), card=el.closest('[data-feedback-dialog-anchor]').getBoundingClientRect();
+                    return r.width<=card.width/2+1 && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
+                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
+                }""")
                 expect(saved_notice).to_be_hidden(timeout=3500)
 
                 # Once a provider is saved, the picker contains real model rows.
@@ -1323,7 +1334,13 @@ def run():
                 expect(page.locator('#send')).to_be_enabled()
                 page.locator('#send').click()
                 expect(page.locator('#notice')).to_have_text('请先输入问题')
-                expect(page.locator('#notice')).to_have_css('position', 'fixed')
+                expect(page.locator('#notice')).to_have_css('position', 'absolute')
+                assert page.locator('#notice').evaluate("""el => {
+                    const r=el.getBoundingClientRect(), card=el.closest('[data-feedback-anchor]').getBoundingClientRect();
+                    return el.parentElement===card && r.width<=card.width/2+1
+                        && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
+                        && card.top-r.bottom>=7 && card.top-r.bottom<=9;
+                }""")
                 assert page.locator('#send').evaluate("el=>getComputedStyle(el).cursor") == 'pointer'
                 assert page.locator('.composer-right').evaluate("el=>parseFloat(getComputedStyle(el).gap)") == 14
                 expect(page.locator('#source-disclosure')).to_have_class('sr-only')

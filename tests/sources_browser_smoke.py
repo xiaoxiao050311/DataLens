@@ -506,8 +506,14 @@ def run():
                 pending_semantics.pop().continue_()
                 page.unroute(semantics_route, hold_semantics)
                 expect(page.locator('#source-message')).to_contain_text('字段语义已保存')
-                expect(page.locator('#source-message')).to_have_css('position','fixed')
-                assert page.locator('#source-message').evaluate("""el => { const r=el.getBoundingClientRect(); return el.classList.contains('dl-toast') && r.width<=innerWidth/2+1 && Math.abs(r.left+r.width/2-innerWidth/2)<2; }""")
+                expect(page.locator('#source-message')).to_have_css('position','absolute')
+                assert page.locator('#source-message').evaluate("""el => {
+                    const r=el.getBoundingClientRect(), card=el.closest('[data-feedback-anchor]').getBoundingClientRect();
+                    return el.classList.contains('dl-toast') && getComputedStyle(el).position==='absolute'
+                        && r.width<=card.width/2+1
+                        && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
+                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
+                }""")
                 expect(page.locator('#profile-save')).to_have_text('保存字段设置')
                 expect(page.locator('#profile-save')).to_have_attribute('aria-busy','false')
                 expect(page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.profile-status')).to_have_text('已确认')
@@ -776,10 +782,12 @@ def run():
                 expect(export_error).to_be_visible()
                 page.wait_for_timeout(200)
                 assert export_error.evaluate("""el => {
-                    const r=el.getBoundingClientRect();
+                    const r=el.getBoundingClientRect(), card=el.closest('dialog').getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && getComputedStyle(el).position==='fixed'
-                        && Math.abs(r.left+r.width/2-innerWidth/2)<2 && r.bottom<=innerHeight-15;
+                        && getComputedStyle(el).position==='absolute'
+                        && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
+                        && r.width<=card.width/2+1
+                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
                 }""")
                 expect(page.locator('#source-export-dialog')).to_be_visible()
                 page.keyboard.press('Escape')
@@ -801,10 +809,12 @@ def run():
                 expect(import_error).to_be_visible()
                 page.wait_for_timeout(200)
                 assert import_error.evaluate("""el => {
-                    const r=el.getBoundingClientRect();
+                    const r=el.getBoundingClientRect(), card=el.closest('dialog').getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && getComputedStyle(el).position==='fixed'
-                        && Math.abs(r.left+r.width/2-innerWidth/2)<2 && r.bottom<=innerHeight-15;
+                        && getComputedStyle(el).position==='absolute'
+                        && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
+                        && r.width<=card.width/2+1
+                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
                 }""")
                 page.locator('#source-import-cancel').click()
                 expect(page.locator('#detail-title')).to_have_text('恢复质量数据')

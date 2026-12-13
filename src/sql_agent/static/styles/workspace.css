@@ -1285,3 +1285,7 @@
     .chat-scroll { min-height:0; }
   }
 }
+
+@layer utilities {
+  .composer-area > #notice.dl-toast { inset:auto auto calc(100% + 8px) 50%; }
+}

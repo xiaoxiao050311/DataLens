@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
-  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.13">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.13">
+  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.14">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -120,10 +120,10 @@
             </div>
           </header>
 
-          <div id="source-message" class="page-notice" role="status" aria-live="polite" hidden></div>
+          <div id="source-message" class="page-notice" data-feedback-anchor-id="sources-workspace" role="status" aria-live="polite" hidden></div>
 
-          <div id="sources-workspace" class="sources-workspace" data-view="library">
-            <section id="source-library" class="sources-browser-pane" aria-label="数据源列表">
+          <div id="sources-workspace" class="sources-workspace" data-feedback-anchor data-view="library">
+            <section id="source-library" class="sources-browser-pane" data-feedback-anchor aria-label="数据源列表">
               <div class="source-library-tabs" aria-label="数据源分类"><button id="library-active" type="button" aria-pressed="true">可用 <span id="source-active-count">0</span></button><button id="library-archived" type="button" aria-pressed="false">已归档 <span id="source-archived-count">0</span></button></div>
               <label class="sources-search-wrap search-field">
                 <svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg>
@@ -143,7 +143,7 @@
               <p id="source-empty" class="sources-empty-hint table-empty-state" role="status" hidden>暂无数据源</p>
             </section>
 
-            <section id="source-detail-pane" class="sources-detail-pane" aria-label="数据准备工作区" hidden>
+            <section id="source-detail-pane" class="sources-detail-pane" data-feedback-anchor aria-label="数据准备工作区" hidden>
               <div class="source-context-bar"><button id="source-back" class="btn-secondary" type="button">‹ 数据源</button><label class="sr-only" for="source-switch">切换数据源</label><select id="source-switch" class="form-select" aria-label="切换数据源"></select></div>
               <div id="detail-empty" class="empty-state">
                 <span class="empty-state-icon">
