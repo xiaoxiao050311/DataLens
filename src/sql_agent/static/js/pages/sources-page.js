@@ -88,7 +88,12 @@ function message(text, tone = 'info') {
 }
 
 function showBusyNotice() {
-  showFeedback(byId('source-message'), '当前数据源操作正在处理中，请稍候', 'warning', {transient:true, floating:true});
+  const dialogHosts = [
+    ['source-import-dialog', 'source-import-error'],
+    ['panel-manage', 'rename-error'],
+  ];
+  const activeHost = dialogHosts.find(([dialogId]) => byId(dialogId).open)?.[1] || 'source-message';
+  showFeedback(byId(activeHost), '当前数据源操作正在处理中，请稍候', 'warning', {transient:true, floating:true});
 }
 
 function syncProfileDraftControls() {
@@ -1274,7 +1279,6 @@ function openExportDialog(trigger) {
 }
 
 function closeExportDialog() {
-  if (state.busy) return showBusyNotice();
   if (exportDialog.open) exportDialog.close();
 }
 
@@ -1282,9 +1286,6 @@ byId('source-export').addEventListener('click', (e) => openExportDialog(e.curren
 
 byId('source-export-close').addEventListener('click', closeExportDialog);
 byId('source-export-cancel').addEventListener('click', closeExportDialog);
-exportDialog.addEventListener('cancel', (event) => {
-  if (state.busy) { event.preventDefault(); showBusyNotice(); }
-});
 exportDialog.addEventListener('close', () => {
   showFeedback(byId('source-export-error'), '');
   if (!state.busy) lastExportTrigger?.focus();
@@ -1311,8 +1312,6 @@ async function downloadSource(fmtExt) {
   const buttons = [
     byId('source-export-db'),
     byId('source-export-zip'),
-    byId('source-export-close'),
-    byId('source-export-cancel'),
   ];
   buttons.forEach((btn) => { btn.disabled = true; });
   const progress = byId('source-export-progress');
@@ -1341,7 +1340,11 @@ async function downloadSource(fmtExt) {
     exportDialog.close();
     message(fmtExt === 'zip' ? '备份生成成功，已开始下载。' : '数据库导出成功，已开始下载。', 'success');
   } catch (error) {
-    showFeedback(errorNode, error.message, 'error', {transient:true});
+    if (exportDialog.open) {
+      showFeedback(errorNode, error.message, 'error', {transient:true});
+    } else {
+      showFeedback(byId('source-message'), error.message, 'error', {transient:true, floating:true});
+    }
   } finally {
     if (objectUrl) URL.revokeObjectURL(objectUrl);
     progress.hidden = true;
