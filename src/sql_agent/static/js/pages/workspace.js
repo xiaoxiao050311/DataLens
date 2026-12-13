@@ -561,10 +561,10 @@ export class WorkspaceApp {
       sourceTrigger.disabled = this.busy || generating || Boolean(this.active) || !sourceUsable;
       if (sourceTrigger.disabled && !this.byId('source-menu').hidden) this.setSourcePickerOpen(false);
     }
-    if (loadEarlierBtn) loadEarlierBtn.disabled = this.busy || generating;
-    if (titleBtn) titleBtn.disabled = this.busy || generating || !this.active;
+    if (loadEarlierBtn) loadEarlierBtn.disabled = this.busy;
+    if (titleBtn) titleBtn.disabled = this.busy || !this.active;
     this.main.querySelectorAll('.turn-action, [data-prompt]').forEach((el) => {
-      el.disabled = this.busy || (generating && el.matches('.turn-actions > .turn-action:last-child, [data-prompt]'));
+      el.disabled = this.busy;
     });
     this.modelPicker.syncDisabled();
     this.syncSidebarState();
@@ -1004,7 +1004,9 @@ export class WorkspaceApp {
   }
 
   async loadEarlier() {
-    if (this.busy || this.activeRun || !this.active || this.nextBefore === null) return;
+    if (this.busy) return this.showNotice('当前操作正在处理中，请稍候');
+    if (this.activeRun) return this.showNotice('当前会话正在运行，暂不能加载历史');
+    if (!this.active || this.nextBefore === null) return this.showNotice('没有更多历史记录');
     const sessionId = this.active.session_id;
     const cursor = this.nextBefore;
     this.setBusy(true);
@@ -1053,7 +1055,9 @@ export class WorkspaceApp {
   }
 
   async deleteTurn(turnId, sessionId, trigger = null) {
-    if (this.busy || this.activeRun || this.isSessionRunning(sessionId) || !this.active || this.active.session_id !== sessionId) return;
+    if (this.busy) return this.showNotice('当前操作正在处理中，请稍候');
+    if (this.isSessionRunning(sessionId)) return this.showNotice('当前会话正在运行，暂不能删除问答');
+    if (!this.active || this.active.session_id !== sessionId) return this.showNotice('会话已切换，请重新选择问答');
     const ok = await showConfirmDialog({
       title: '删除问答',
       message: '确定删除这轮问答？它也将从后续上下文中移除。',
@@ -1061,7 +1065,10 @@ export class WorkspaceApp {
       danger: true,
       trigger,
     });
-    if (!ok || this.busy || this.activeRun || this.isSessionRunning(sessionId) || this.active?.session_id !== sessionId) return;
+    if (!ok) return;
+    if (this.busy) return this.showNotice('当前操作正在处理中，请稍候');
+    if (this.isSessionRunning(sessionId)) return this.showNotice('当前会话正在运行，暂不能删除问答');
+    if (this.active?.session_id !== sessionId) return this.showNotice('会话已切换，请重新选择问答');
     this.setBusy(true);
     try {
       await request('/api/history/' + turnId, { method: 'DELETE' });
@@ -1236,7 +1243,9 @@ export class WorkspaceApp {
   }
 
   async handleAssignGroup(session, trigger = null) {
-    if (this.busy || this.activeRun || !session || this.isSessionRunning(session.session_id)) return;
+    if (this.busy) return this.showNotice('当前操作正在处理中，请稍候');
+    if (!session) return this.showNotice('请先选择会话');
+    if (this.isSessionRunning(session.session_id)) return this.showNotice('当前会话正在运行，暂不能归类');
     if (!this.sidebarStore.groups.length) return this.handleCreateGroup(trigger, session);
     const options = [
       ...this.sidebarStore.groups.map((g) => ({ value: g.id, label: g.name })),
@@ -1272,7 +1281,8 @@ export class WorkspaceApp {
       this.closeTopbarSessionMenu();
       return;
     }
-    if (this.busy || this.activeRun || !this.active) return;
+    if (this.busy) return this.showNotice('当前操作正在处理中，请稍候');
+    if (!this.active) return this.showNotice('请先选择会话');
     const session = this.active;
     const targetSessionId = session.session_id;
     const source = this.sources.find((item) => item.id === session.source_id);
@@ -1321,7 +1331,8 @@ export class WorkspaceApp {
       btn.addEventListener('click', () => {
         if (this._topbarMenuEl !== menu) return;
         this.closeTopbarSessionMenu(menu);
-        if (this.busy || this.activeRun || this.active?.session_id !== targetSessionId) return;
+        if (this.busy) return this.showNotice('当前操作正在处理中，请稍候');
+        if (this.active?.session_id !== targetSessionId) return this.showNotice('会话已切换，请重新打开菜单');
         item.action();
       });
       menu.append(btn);
