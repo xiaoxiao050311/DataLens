@@ -1214,7 +1214,8 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
         fetchLog.length = 0;
         const pinPromise = freshApp.handleTogglePin({session_id: 's3', title: 'Other Session', pinned: false});
         await new Promise((resolve) => setTimeout(resolve, 10));
-        assert.equal(freshApp.busy, true);
+        assert.equal(freshApp.sidebarMutationBusy, true);
+        assert.equal(freshApp.busy, false, 'sidebar writes do not lock the chat workspace');
         const queuedSelection = await freshApp.selectSession('s3');
         assert.equal(queuedSelection, false, 'the click is queued rather than starting a concurrent request');
         assert.equal(freshApp.pendingSessionSelection.id, 's3');
