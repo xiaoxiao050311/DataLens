@@ -1151,9 +1151,15 @@ export function createEvaluationController(env = {}) {
       if (generation !== state.dialogGeneration || !$('eval-case-dialog').open) return;
       state.preview = data.preview;
       const target = $('eval-case-preview-result');
-      const columnCount = data.preview.expected_result.columns.length;
-      target.replaceChildren(make('p', data.preview.expected_result.rows.length + ' 行 · ' + columnCount + ' 列', 'hint'));
-      target.append(evidenceTable(data.preview.expected_result));
+      const result = data.preview.expected_result;
+      const columnCount = result.columns.length;
+      const rowCount = result.rows.length;
+      const visibleResult = rowCount > 5 ? { ...result, rows: result.rows.slice(0, 5) } : result;
+      const summary = rowCount > 5
+        ? `共 ${rowCount} 行 · ${columnCount} 列，仅展示前 5 行`
+        : `${rowCount} 行 · ${columnCount} 列`;
+      target.replaceChildren(make('p', summary, 'hint'));
+      target.append(evidenceTable(visibleResult));
       target.hidden = false;
       $('eval-case-preview-state').textContent = columnCount > 5
         ? '预览成功 · 超过评分基准列数上限'
