@@ -97,8 +97,6 @@ function syncProfileDraftControls() {
   if (!saveBtn) return;
   saveBtn.textContent = state.savingSemantics ? '正在保存…' : count ? `保存 ${count} 项修改` : '保存字段设置';
   saveBtn.setAttribute('aria-busy', String(Boolean(state.savingSemantics)));
-  const ready = state.selected && state.profileSourceId === state.selected
-    && state.profileTable === byId('source-table').value;
   saveBtn.disabled = Boolean(state.savingSemantics);
   saveBtn.className = count > 0 ? 'btn-primary' : 'btn-secondary';
   saveBtn.closest('.source-draft-controls').hidden = state.activeTab !== 'semantics' && count === 0;
