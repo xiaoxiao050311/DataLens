@@ -100,7 +100,7 @@ def run():
         calls = []
         chosen_models = []
         release_spa_run = threading.Event()
-        parallel_release = {name: threading.Event() for name in ('并行会话A', '并行会话B')}
+        parallel_release = {name: threading.Event() for name in ('并行会话A', '并行会话B', '运行中操作校验')}
 
         async def runner(question, **kwargs):
             calls.append(kwargs['conversation_history'])
@@ -1646,6 +1646,28 @@ def run():
                 expect(page.locator('.chat-turn')).to_have_count(1)
                 expect(page.locator('.chat-turn')).to_contain_text('并行会话A')
                 expect(page.locator('.chat-turn')).not_to_contain_text('并行会话B')
+
+                # A running session keeps its action menu clickable; only that session's
+                # mutation is blocked, while unrelated completed sessions remain manageable.
+                page.locator('#question').fill('运行中操作校验')
+                page.locator('#send').click()
+                expect(page.locator('.live-pill')).to_be_visible()
+                running_a_row = page.locator('.sidebar-session-row').filter(has_text='并行会话A')
+                running_a_row.hover()
+                expect(running_a_row.locator('.session-row-more')).to_be_enabled()
+                running_a_row.locator('.session-row-more').click()
+                page.get_by_role('menuitem', name='重命名').click()
+                expect(page.locator('#notice')).to_have_text('当前会话正在运行，暂不能重命名')
+                expect(page.locator('#notice')).to_have_class(re.compile(r'dl-toast'))
+                expect(page.locator('#notice')).to_be_hidden(timeout=3500)
+
+                saved_b_row = page.locator('.sidebar-session-row').filter(has_text='并行会话B')
+                saved_b_row.hover()
+                expect(saved_b_row.locator('.session-row-pin')).to_be_enabled()
+                saved_b_row.locator('.session-row-pin').click()
+                expect(saved_b_row.locator('.session-row-pin')).to_have_attribute('aria-pressed', 'true')
+                parallel_release['运行中操作校验'].set()
+                expect(page.locator('.pending-turn')).to_have_count(0)
                 assert not unload_is_prevented()
                 assert not errors, errors
                 browser.close()
