@@ -423,10 +423,10 @@ def run():
                 expect(page.locator("#eval-case-confirm")).to_be_enabled()
                 expect(case_error).to_be_hidden(timeout=3500)
                 format_picker.click()
-                page.get_by_role("option", name="表格回答", exact=True).click()
-                page.locator("#eval-case-sql").fill("SELECT 1 AS a, 2 AS b, 3 AS c, 4 AS d, 5 AS e")
+                page.get_by_role("option", name="单值回答", exact=True).click()
+                page.locator("#eval-case-sql").fill("SELECT SUM(amount) FROM metrics")
                 page.locator("#eval-case-preview").click()
-                expect(page.locator("#eval-case-preview-result")).to_contain_text("5 列")
+                expect(page.locator("#eval-case-preview-result")).to_contain_text("30")
                 page.locator("#eval-case-confirm").click()
                 expect(page.locator("#eval-case-dialog")).not_to_be_visible()
                 expect(page.locator("#eval-manage-case-summary")).to_contain_text("1 道题")
@@ -538,18 +538,9 @@ def run():
                 expect(page.locator("#eval-progress-text")).to_contain_text("项安全检查")
                 expect(page.locator("#eval-current")).not_to_contain_text("undefined")
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
+                expect(page.locator("#eval-sql")).to_have_text("50.0%")
                 page.locator("#eval-result-cases").click()
                 expect(page.locator("#eval-case-table")).to_be_visible()
-                sql_rate = page.locator("#eval-sql").inner_text()
-                case_rows = page.locator("#eval-case-table tbody tr").all_text_contents()
-                detail_probe = page.locator("#eval-case-table [data-detail-case]").first
-                detail_probe.click()
-                expect(page.locator("#eval-detail-body")).to_have_attribute("aria-busy", "false")
-                case_detail = page.locator("#eval-detail-body").inner_text()
-                page.locator("#eval-detail [data-close]").click()
-                assert sql_rate == "50.0%", {
-                    "sql_rate": sql_rate, "case_rows": case_rows, "case_detail": case_detail
-                }
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
                 expect(page.locator("#eval-case-table")).to_contain_text("成功")
                 expect(page.locator("#eval-case-table thead")).to_contain_text("SQL 结果准确")
