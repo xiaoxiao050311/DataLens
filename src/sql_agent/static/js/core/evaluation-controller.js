@@ -161,8 +161,7 @@ export function createEvaluationController(env = {}) {
     const el = selectionToastElement();
     if (!el) return;
     if (env.showFeedback) {
-      const cardNotice = el.id === 'eval-create-selection-toast';
-      env.showFeedback(el, message, tone, {transient: Boolean(message), floating: !cardNotice});
+      env.showFeedback(el, message, tone, {transient: Boolean(message), floating: Boolean(message)});
       return;
     }
     el.textContent = message || '';
@@ -958,8 +957,7 @@ export function createEvaluationController(env = {}) {
     const toast = selectionToastElement();
     if (destroyed) return;
     if (env.showFeedback) {
-      const cardNotice = toast?.id === 'eval-create-selection-toast';
-      env.showFeedback(toast, message, 'error', {transient: true, floating: !cardNotice});
+      env.showFeedback(toast, message, 'error', {transient: true, floating: true});
       return;
     }
     notice(message, 'error');
