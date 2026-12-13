@@ -1339,8 +1339,10 @@ def run():
                 expect(page.locator('#notice')).to_have_css('position', 'absolute')
                 page.wait_for_timeout(200)
                 assert page.locator('#notice').evaluate("""el => {
-                    const r=el.getBoundingClientRect(), card=el.closest('[data-feedback-anchor]').getBoundingClientRect();
-                    return el.parentElement===card && r.width<=card.width/2+1
+                    const anchor=el.closest('[data-feedback-anchor]');
+                    const r=el.getBoundingClientRect(), card=anchor.getBoundingClientRect();
+                    return el.parentElement===anchor && el.offsetParent===anchor
+                        && anchor.id==='composer-area' && r.width<=card.width/2+1
                         && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
                         && card.top-r.bottom>=7 && card.top-r.bottom<=9;
                 }""")
