@@ -57,18 +57,29 @@ def assert_selection_toast(page, message):
     page.wait_for_timeout(200)
     geometry = toast.evaluate("""el => {
         const style = getComputedStyle(el), r = el.getBoundingClientRect();
+        const card = el.closest('#eval-create-dialog')?.getBoundingClientRect() || null;
         return {
-            toast: el.classList.contains('dl-toast'), error: el.classList.contains('is-error'),
-            position: style.position, pointerEvents: style.pointerEvents,
-            centerDelta: Math.abs(r.left + r.width / 2 - innerWidth / 2),
-            width: r.width, maxWidth: style.maxWidth, bottom: r.bottom, viewport: innerHeight,
+            toast: el.classList.contains('dl-toast'), pageNotice: el.classList.contains('page-notice'),
+            error: el.classList.contains('is-error'), position: style.position,
+            pointerEvents: style.pointerEvents,
+            centerDelta: Math.abs(r.left + r.width / 2 - (card ? card.left + card.width / 2 : innerWidth / 2)),
+            width: r.width, maxWidth: style.maxWidth, bottom: r.bottom,
+            viewport: innerHeight, cardBottom: card?.bottom, cardWidth: card?.width,
             parent: el.parentElement?.className, transform: style.transform
         };
     }""")
-    assert geometry["toast"] and geometry["error"] and geometry["position"] == "fixed", geometry
-    assert geometry["pointerEvents"] == "none" and geometry["centerDelta"] < 2, geometry
-    assert geometry["width"] <= geometry["viewport"] * .5 + 1, geometry
-    assert geometry["bottom"] <= geometry["viewport"] - 15, geometry
+    assert geometry["error"] and geometry["centerDelta"] < 2, geometry
+    if geometry["cardBottom"] is not None:
+        assert geometry["pageNotice"] and not geometry["toast"], geometry
+        assert geometry["position"] == "static", geometry
+        assert geometry["width"] <= geometry["cardWidth"] - 32 + 1, geometry
+        cardGap = geometry["cardBottom"] - geometry["bottom"]
+        assert 10 <= cardGap <= 18, {**geometry, "cardGap": cardGap}
+    else:
+        assert geometry["toast"] and geometry["position"] == "fixed", geometry
+        assert geometry["pointerEvents"] == "none", geometry
+        assert geometry["width"] <= geometry["viewport"] * .5 + 1, geometry
+        assert geometry["bottom"] <= geometry["viewport"] - 15, geometry
     expect(page.locator("dialog[open]:not(#eval-create-dialog)")).to_have_count(0)
     expect(toast).to_be_hidden(timeout=3500)
 
