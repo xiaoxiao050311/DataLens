@@ -542,7 +542,14 @@ def run():
                 expect(page.locator("#eval-case-table")).to_be_visible()
                 sql_rate = page.locator("#eval-sql").inner_text()
                 case_rows = page.locator("#eval-case-table tbody tr").all_text_contents()
-                assert sql_rate == "50.0%", {"sql_rate": sql_rate, "case_rows": case_rows}
+                detail_probe = page.locator("#eval-case-table [data-detail-case]").first
+                detail_probe.click()
+                expect(page.locator("#eval-detail-body")).to_have_attribute("aria-busy", "false")
+                case_detail = page.locator("#eval-detail-body").inner_text()
+                page.locator("#eval-detail [data-close]").click()
+                assert sql_rate == "50.0%", {
+                    "sql_rate": sql_rate, "case_rows": case_rows, "case_detail": case_detail
+                }
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
                 expect(page.locator("#eval-case-table")).to_contain_text("成功")
                 expect(page.locator("#eval-case-table thead")).to_contain_text("SQL 结果准确")
