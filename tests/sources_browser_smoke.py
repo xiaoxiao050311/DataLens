@@ -498,6 +498,10 @@ def run():
                 expect(page.locator('#source-back')).to_be_enabled()
                 page.locator('#source-back').click()
                 expect(page.locator('#source-message')).to_contain_text('当前数据源操作正在处理中')
+                page.locator('#profile-fields tbody tr').filter(has_text='segment').locator('.field-open').click()
+                expect(page.locator('#field-inspector')).to_be_visible()
+                expect(page.locator('#field-inspector .profile-role')).to_be_disabled()
+                page.locator('#field-inspector-close').click()
                 assert len(pending_semantics) == 1
                 pending_semantics.pop().continue_()
                 page.unroute(semantics_route, hold_semantics)
