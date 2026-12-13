@@ -1429,7 +1429,7 @@
   @media(max-width:768px) {
     .eval-create-dialog.datalens-dialog {
       width:calc(100vw - 16px); height:auto;
-      max-height:calc(100dvh - 16px); border-radius:var(--radius-lg);
+      max-height:min(510px,calc(100dvh - 16px)); border-radius:var(--radius-lg);
     }
     .eval-create-body #eval-config-panel > .config-grid { gap:12px; }
     .eval-create-body #eval-config-panel .model-list,
@@ -1477,7 +1477,7 @@
   .eval-dataset-table { min-width:820px; }
   .eval-manage-dialog.datalens-dialog {
     width:min(960px,calc(100vw - 48px));
-    height:auto; min-height:0; max-height:min(620px,calc(100dvh - 48px));
+    height:auto; min-height:0; max-height:min(510px,calc(100dvh - 48px));
     max-width:none; margin:auto; overflow:hidden; border-radius:var(--radius-xl);
   }
   .eval-manage-dialog::backdrop { background:rgba(24,24,27,.30); }
