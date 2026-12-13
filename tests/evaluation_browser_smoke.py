@@ -64,7 +64,7 @@ def assert_selection_toast(page, message):
             pointerEvents: style.pointerEvents,
             centerDelta: Math.abs(r.left + r.width / 2 - (card ? card.left + card.width / 2 : innerWidth / 2)),
             width: r.width, maxWidth: style.maxWidth, bottom: r.bottom,
-            viewport: innerHeight, cardBottom: card?.bottom, cardWidth: card?.width,
+            viewport: innerHeight, cardBottom: card ? card.bottom : null, cardWidth: card ? card.width : null,
             parent: el.parentElement?.className, transform: style.transform
         };
     }""")
