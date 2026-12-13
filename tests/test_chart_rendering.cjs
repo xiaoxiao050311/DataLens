@@ -1216,9 +1216,12 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
         await new Promise((resolve) => setTimeout(resolve, 10));
         assert.equal(freshApp.sidebarMutationBusy, true);
         assert.equal(freshApp.busy, false, 'sidebar writes do not lock the chat workspace');
+        const firstQueuedSelection = await freshApp.selectSession('s2');
+        assert.equal(firstQueuedSelection, false);
         const queuedSelection = await freshApp.selectSession('s3');
         assert.equal(queuedSelection, false, 'the click is queued rather than starting a concurrent request');
-        assert.equal(freshApp.pendingSessionSelection.id, 's3');
+        assert.equal(freshApp.pendingSessionSelection.id, 's3', 'the latest requested session wins');
+        assert.equal(fetchLog.includes('GET /api/conversations/s2'), false);
         assert.equal(fetchLog.includes('GET /api/conversations/s3'), false, 'the conversation request waits for the write to finish');
         releaseSlowPin();
         await pinPromise;
