@@ -613,8 +613,22 @@ def run():
                 open_source_menu()
                 page.locator('#source-export').click()
                 expect(page.locator('#source-export-dialog')).to_be_visible()
+                pending_export = []
+                def hold_export(route):
+                    pending_export.append(route)
+                export_route = '**/api/sources/*/export/db'
+                page.route(export_route, hold_export)
                 with page.expect_download() as raw_info:
-                    page.locator('#source-export-db').click()
+                    with page.expect_request(export_route):
+                        page.locator('#source-export-db').click()
+                    expect(page.locator('#source-export-db')).to_be_disabled()
+                    expect(page.locator('#source-export-close')).to_be_enabled()
+                    expect(page.locator('#source-export-cancel')).to_be_enabled()
+                    page.locator('#source-export-close').click()
+                    expect(page.locator('#source-export-dialog')).to_be_hidden()
+                    assert len(pending_export) == 1
+                    pending_export.pop().continue_()
+                page.unroute(export_route, hold_export)
                 raw=raw_info.value
                 assert raw.suggested_filename.endswith('.db')
                 assert Path(raw.path()).read_bytes()[:16] == b'SQLite format 3\x00'
