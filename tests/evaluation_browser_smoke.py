@@ -417,6 +417,7 @@ def run():
                 page.locator("#eval-case-suggest").click()
                 ai_confirm = page.locator("#eval-suggest-confirm-toast")
                 expect(ai_confirm).to_be_visible()
+                page.wait_for_timeout(200)
                 expect(ai_confirm).to_have_css("position", "absolute")
                 expect(ai_confirm).to_have_css("pointer-events", "auto")
                 assert ai_confirm.evaluate("""el => {
