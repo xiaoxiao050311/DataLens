@@ -1693,8 +1693,15 @@ def run():
                 expect(saved_b_row.locator('.session-row-pin')).to_be_enabled()
                 saved_b_row.locator('.session-row-pin').click()
                 expect(saved_b_row.locator('.session-row-pin')).to_have_attribute('aria-pressed', 'true')
+                expect(saved_b_row.locator('.session-row-pin')).to_be_enabled()
                 parallel_release['运行中操作校验'].set()
                 expect(page.locator('.pending-turn')).to_have_count(0)
+                expect(page.locator('#stop-answer')).to_be_hidden()
+                page.wait_for_function("""() => {
+                    const event = new Event('beforeunload', {cancelable: true});
+                    window.dispatchEvent(event);
+                    return !event.defaultPrevented;
+                }""")
                 assert not unload_is_prevented()
                 assert not errors, errors
                 browser.close()
