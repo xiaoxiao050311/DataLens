@@ -318,7 +318,11 @@ def run():
                 page.locator("#eval-view-history").click()
                 page.locator("#eval-new").click()
                 expect(page.locator("#eval-create-dialog")).to_be_visible()
-                assert page.locator("#eval-create-dialog").bounding_box()["height"] < 740
+                dialog_box = page.locator("#eval-create-dialog").bounding_box()
+                footer_box = page.locator("#eval-config-footer").bounding_box()
+                assert dialog_box["height"] < 700, f"creation dialog should shrink to content, got {dialog_box['height']:.0f}px"
+                bottom_gap = dialog_box["y"] + dialog_box["height"] - (footer_box["y"] + footer_box["height"])
+                assert bottom_gap <= 24, f"creation dialog has excessive bottom whitespace: {bottom_gap:.0f}px"
                 expect(page.locator(".eval-data-section")).to_be_visible()
                 expect(page.locator(".eval-case-section")).to_be_visible()
                 expect(page.locator("#eval-start")).to_be_enabled()
