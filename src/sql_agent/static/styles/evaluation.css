@@ -1565,14 +1565,15 @@
   .eval-action-message { flex-basis: 100%; }
 }
 
-/* The creation-card notice belongs to the card, not the viewport. */
+/* Keep the existing toast style, but anchor it in the creation card's flow. */
 @layer utilities {
-  .eval-create-dialog > #eval-create-selection-toast.page-notice {
-    flex:none;
+  .eval-create-dialog > #eval-create-selection-toast.dl-toast {
+    position:static;
+    inset:auto;
+    transform:none;
     width:max-content;
     max-width:calc(100% - 32px);
     margin:0 auto 14px;
-    overflow-wrap:anywhere;
   }
   .eval-create-dialog > #eval-create-selection-toast[hidden] {
     display:none!important;
