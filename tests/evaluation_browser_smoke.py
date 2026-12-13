@@ -63,7 +63,7 @@ def assert_selection_toast(page, message):
             error: el.classList.contains('is-error'), position: style.position,
             pointerEvents: style.pointerEvents,
             centerDelta: Math.abs(r.left + r.width / 2 - (card ? card.left + card.width / 2 : innerWidth / 2)),
-            width: r.width, maxWidth: style.maxWidth, bottom: r.bottom,
+            width: r.width, maxWidth: style.maxWidth, bottom: r.bottom, animationName: style.animationName,
             viewport: innerHeight, cardBottom: card ? card.bottom : null, cardWidth: card ? card.width : null,
             parent: el.parentElement?.className, transform: style.transform
         };
@@ -72,6 +72,7 @@ def assert_selection_toast(page, message):
     if geometry["cardBottom"] is not None:
         assert geometry["toast"] and not geometry["pageNotice"], geometry
         assert geometry["position"] == "static", geometry
+        assert geometry["animationName"] == "dl-opacity-enter", geometry
         assert geometry["pointerEvents"] == "none", geometry
         assert geometry["width"] <= geometry["cardWidth"] - 32 + 1, geometry
         cardGap = geometry["cardBottom"] - geometry["bottom"]
