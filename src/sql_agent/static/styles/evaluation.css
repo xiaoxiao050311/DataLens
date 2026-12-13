@@ -1392,7 +1392,7 @@
   .eval-create-dialog.datalens-dialog {
     position:fixed; inset:0;
     width:min(1120px,calc(100vw - 48px));
-    height:auto; max-height:min(740px,calc(100dvh - 48px));
+    height:fit-content; max-height:min(740px,calc(100dvh - 48px));
     max-width:none; margin:auto; overflow:hidden;
     border-radius:var(--radius-xl);
   }
@@ -1428,7 +1428,7 @@
   }
   @media(max-width:768px) {
     .eval-create-dialog.datalens-dialog {
-      width:calc(100vw - 16px); height:auto;
+      width:calc(100vw - 16px); height:fit-content;
       max-height:calc(100dvh - 16px); border-radius:var(--radius-lg);
     }
     .eval-create-body #eval-config-panel > .config-grid { gap:12px; }
