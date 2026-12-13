@@ -87,6 +87,10 @@ function message(text, tone = 'info') {
   showFeedback(byId('source-message'),text,tone,tone === 'error' ? {transient:true} : {});
 }
 
+function showBusyNotice() {
+  showFeedback(byId('source-message'), '当前数据源操作正在处理中，请稍候', 'warning', {transient:true, floating:true});
+}
+
 function syncProfileDraftControls() {
   const count = profileDrafts.size;
   const saveBtn = byId('profile-save');
@@ -95,7 +99,7 @@ function syncProfileDraftControls() {
   saveBtn.setAttribute('aria-busy', String(Boolean(state.savingSemantics)));
   const ready = state.selected && state.profileSourceId === state.selected
     && state.profileTable === byId('source-table').value;
-  saveBtn.disabled = state.busy || !ready;
+  saveBtn.disabled = Boolean(state.savingSemantics);
   saveBtn.className = count > 0 ? 'btn-primary' : 'btn-secondary';
   saveBtn.closest('.source-draft-controls').hidden = state.activeTab !== 'semantics' && count === 0;
 }
@@ -132,32 +136,10 @@ function setActiveTab(tab) {
 
 function setBusy(value) {
   state.busy = Boolean(value);
-
-
-  byId('open-import-dialog').disabled = state.busy;
-  byId('source-upload-button').disabled = state.busy;
-  byId('source-import-cancel').disabled = state.busy;
-  byId('source-import-close').disabled = state.busy;
   byId('source-table').disabled = state.busy;
-  byId('source-archive').disabled = state.busy;
-  byId('source-export').disabled = state.busy;
-  byId('source-delete').disabled = state.busy;
-  for (const id of ['source-back','source-switch','library-active','library-archived','sources-tab-manage']) byId(id).disabled = state.busy;
-  byId('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy', state.busy);
-
-  byId('rename-close').disabled = state.busy;
+  byId('source-switch').disabled = state.busy;
   byId('edit-name').disabled = state.busy;
-  for (const button of byId('source-edit').querySelectorAll('button')) {
-    button.disabled = state.busy;
-  }
-  byId('source-delete-confirm').disabled = state.busy;
-  byId('source-analyze').setAttribute('aria-disabled', String(state.busy));
-  for (const link of document.querySelectorAll('.source-row-menu a')) {
-    link.setAttribute('aria-disabled', String(state.busy));
-  }
-  for (const button of document.querySelectorAll('#source-list button, #source-archived-list button, .source-row-menu button')) {
-    button.disabled = state.busy;
-  }
+  byId('profile-fields').closest('.profile-table-scroll')?.classList.toggle('is-busy', state.busy);
   for (const control of byId('profile-fields').querySelectorAll('input, select, button')) {
     if (control.classList.contains('dl-select-trigger')) continue;
     control.disabled = state.busy ? true : control.dataset.semanticDisabled === '1';
@@ -187,7 +169,6 @@ function renderSourceItems(target, items) {
     const button = el('button', 'source-item');
     button.type = 'button';
     button.title = s.name;
-    button.disabled = state.busy;
     if (s.id === state.selected) button.setAttribute('aria-current', 'true');
     const label = el('span', 'source-item-text');
     label.append(el('strong', '', s.name), el('small', '', s.filename || '—'));
@@ -202,17 +183,19 @@ function renderSourceItems(target, items) {
     if (!s.archived) {
       const link = el('a', 'btn-secondary', '开始分析 ↗');
       link.href = '/?source=' + encodeURIComponent(s.id) + '#analysis';
-      link.setAttribute('aria-disabled', String(state.busy));
-      link.addEventListener('click', event => { if (state.busy) event.preventDefault(); });
+      link.addEventListener('click', event => {
+        if (state.busy) { event.preventDefault(); showBusyNotice(); }
+      });
       actions.append(link);
     }
     for (const [id, labelText] of [['sources-tab-manage','重命名'],['source-export','导出 / 备份'],['source-archive',s.archived?'恢复':'归档'],['source-delete','永久删除']]) {
       const action = el('button', 'btn-secondary' + (id==='source-delete'?' is-danger-text':''), labelText);
-      action.type = 'button'; action.disabled = state.busy;
+      action.type = 'button';
       action.addEventListener('click', async () => {
-        if (state.busy) return;
+        if (state.busy) return showBusyNotice();
         await selectSource(s.id, button);
-        if (state.selected !== s.id || state.detail?.id !== s.id || state.busy) return;
+        if (state.selected !== s.id || state.detail?.id !== s.id) return;
+        if (state.busy) return showBusyNotice();
         byId('source-actions-menu').open = true;
         byId(id).click();
       });
@@ -268,11 +251,11 @@ function setWorkspaceView(view) {
 }
 
 async function returnToLibrary() {
-  if (state.busy) return;
+  if (state.busy) return showBusyNotice();
   if (profileDrafts.size && !await showConfirmDialog({
     title:'放弃未保存的语义修改？', message:'返回数据源列表将丢弃未保存的修改。', confirmText:'放弃修改并返回', danger:true, trigger:byId('source-back'),
   })) return;
-  if (state.busy) return;
+  if (state.busy) return showBusyNotice();
   state.serial += 1; state.selected = null; state.detail = null;
   state.profileData = null; state.profileSourceId = null; state.profileTable = null;
   profileDrafts.clear(); closeFieldInspector(); syncProfileDraftControls();
@@ -298,7 +281,8 @@ function syncFieldInspector() {
 }
 
 function openFieldInspector(row, field) {
-  if (state.busy || !row.isConnected) return;
+  if (state.busy) return showBusyNotice();
+  if (!row.isConnected) return;
   closeFieldInspector();
   const content = byId('field-inspector-content');
   const heading = el('h2','',field.name);
@@ -697,6 +681,11 @@ async function preview() {
 
 async function selectSource(id, trigger = null) {
   if (!id) return;
+  if (state.busy) {
+    showBusyNotice();
+    byId('source-switch').value = state.selected || '';
+    return;
+  }
   const previousTable = state.selected === id ? byId('source-table').value : null;
   if (state.selected !== id && profileDrafts.size > 0) {
     const proceed = await showConfirmDialog({
@@ -706,7 +695,12 @@ async function selectSource(id, trigger = null) {
       danger: true,
       trigger,
     });
-    if (!proceed || state.busy) { byId('source-switch').value = state.selected || ''; return; }
+    if (!proceed) { byId('source-switch').value = state.selected || ''; return; }
+    if (state.busy) {
+      showBusyNotice();
+      byId('source-switch').value = state.selected || '';
+      return;
+    }
   }
 
   if (state.selected !== id) {
@@ -834,7 +828,7 @@ async function refresh(id = state.selected) {
 
 async function saveProfileSemantics() {
   if (state.busy) {
-    showFeedback(byId('source-message'), '当前数据源操作正在处理中，请稍候', 'warning', {transient:true, floating:true});
+    showBusyNotice();
     return;
   }
   if (!state.selected || state.profileSourceId !== state.selected || state.profileTable !== byId('source-table').value) {
@@ -896,7 +890,7 @@ function hideImportDraftConfirm() {
 }
 
 function openImportDialog() {
-  if (state.busy) return;
+  if (state.busy) return showBusyNotice();
   state.droppedFile = null;
   byId('source-upload').reset();
   syncImportFileDisplay();
@@ -908,7 +902,7 @@ function openImportDialog() {
 }
 
 function closeImportDialog(discard = true) {
-  if (state.busy) return;
+  if (state.busy) return showBusyNotice();
   hideImportDraftConfirm();
   if (discard) {
     state.droppedFile = null;
@@ -960,12 +954,13 @@ byId('source-import-draft-proceed').addEventListener('click', () => {
 importDialog.addEventListener('cancel', (event) => {
   if (state.busy) {
     event.preventDefault();
+    showBusyNotice();
     return;
   }
   closeImportDialog(true);
 });
 importDialog.addEventListener('click', (event) => {
-  if (!state.busy && event.target === importDialog) closeImportDialog(true);
+  if (event.target === importDialog) closeImportDialog(true);
 });
 importDialog.addEventListener('close', () => {
   hideImportDraftConfirm();
@@ -974,7 +969,7 @@ importDialog.addEventListener('close', () => {
 });
 
 async function runImportSubmit(confirmDiscardDrafts = false) {
-  if (state.busy) return;
+  if (state.busy) return showBusyNotice();
   const file = getActiveImportFile();
   if (!file) {
     setImportDialogError('请选择要导入的数据文件。');
@@ -1068,7 +1063,11 @@ byId('source-upload').addEventListener('submit', (event) => {
 
 // Update / Archive / Rename
 async function updateSource(changes) {
-  if (state.busy || !state.detail) return false;
+  if (state.busy) { showBusyNotice(); return false; }
+  if (!state.detail) {
+    showFeedback(byId('source-message'), '请先选择数据源', 'warning', {transient:true, floating:true});
+    return false;
+  }
   showFeedback(byId('rename-error'), '');
   const id = state.detail.id;
   setBusy(true);
@@ -1135,7 +1134,11 @@ function deleteStat(label, value, detailText = '') {
 }
 
 async function openDeleteDialog(trigger = byId('source-delete')) {
-  if (state.busy || !state.detail) return;
+  if (state.busy) return showBusyNotice();
+  if (!state.detail) {
+    showFeedback(byId('source-message'), '请先选择数据源', 'warning', {transient:true, floating:true});
+    return;
+  }
   const sourceId = state.detail.id;
   const sourceNameSnapshot = state.detail.name;
   setBusy(true);
@@ -1195,7 +1198,7 @@ async function openDeleteDialog(trigger = byId('source-delete')) {
 async function confirmDeleteSource() {
   const target = state.pendingDeleteTarget;
   if (state.busy) {
-    showFeedback(byId('source-message'), '当前数据源操作正在处理中，请稍候', 'warning', {transient:true, floating:true});
+    showBusyNotice();
     return;
   }
   if (!target || !state.deleteCanProceed) {
@@ -1259,7 +1262,11 @@ const exportDialog = byId('source-export-dialog');
 let lastExportTrigger = byId('source-export');
 
 function openExportDialog(trigger) {
-  if (state.busy || !state.detail) return;
+  if (state.busy) return showBusyNotice();
+  if (!state.detail) {
+    showFeedback(byId('source-message'), '请先选择数据源', 'warning', {transient:true, floating:true});
+    return;
+  }
   lastExportTrigger = closeSourceActionMenu(trigger || byId('source-export'));
   byId('source-export-name').textContent = state.detail.name;
   showFeedback(byId('source-export-error'), '');
@@ -1269,7 +1276,8 @@ function openExportDialog(trigger) {
 }
 
 function closeExportDialog() {
-  if (!state.busy && exportDialog.open) exportDialog.close();
+  if (state.busy) return showBusyNotice();
+  if (exportDialog.open) exportDialog.close();
 }
 
 byId('source-export').addEventListener('click', (e) => openExportDialog(e.currentTarget));
@@ -1277,7 +1285,7 @@ byId('source-export').addEventListener('click', (e) => openExportDialog(e.curren
 byId('source-export-close').addEventListener('click', closeExportDialog);
 byId('source-export-cancel').addEventListener('click', closeExportDialog);
 exportDialog.addEventListener('cancel', (event) => {
-  if (state.busy) event.preventDefault();
+  if (state.busy) { event.preventDefault(); showBusyNotice(); }
 });
 exportDialog.addEventListener('close', () => {
   showFeedback(byId('source-export-error'), '');
@@ -1288,7 +1296,11 @@ exportDialog.addEventListener('click', (event) => {
 });
 
 async function downloadSource(fmtExt) {
-  if (state.busy || !state.detail) return;
+  if (state.busy) return showBusyNotice();
+  if (!state.detail) {
+    showFeedback(byId('source-message'), '请先选择数据源', 'warning', {transient:true, floating:true});
+    return;
+  }
   const errorNode = byId('source-export-error');
   showFeedback(errorNode, '');
   if (fmtExt === 'zip' && profileDrafts.size) {
@@ -1353,16 +1365,20 @@ byId('source-delete').addEventListener('click', (e) => {
 
 byId('source-delete-confirm').addEventListener('click', () => void confirmDeleteSource());
 byId('source-delete-cancel').addEventListener('click', () => {
-  if (!state.busy) byId('source-delete-dialog').close();
+  if (state.busy) return showBusyNotice();
+  byId('source-delete-dialog').close();
 });
 byId('source-delete-close').addEventListener('click', () => {
-  if (!state.busy) byId('source-delete-dialog').close();
+  if (state.busy) return showBusyNotice();
+  byId('source-delete-dialog').close();
 });
 byId('source-delete-dialog').addEventListener('click', (event) => {
-  if (!state.busy && event.target === byId('source-delete-dialog')) byId('source-delete-dialog').close();
+  if (event.target !== byId('source-delete-dialog')) return;
+  if (state.busy) return showBusyNotice();
+  byId('source-delete-dialog').close();
 });
 byId('source-delete-dialog').addEventListener('cancel', (event) => {
-  if (state.busy) event.preventDefault();
+  if (state.busy) { event.preventDefault(); showBusyNotice(); }
 });
 byId('source-delete-dialog').addEventListener('close', () => {
   showFeedback(byId('source-delete-active'), '');
@@ -1377,26 +1393,34 @@ byId('sources-tab-preview').addEventListener('click', () => setActiveTab('previe
 byId('sources-tab-profile').addEventListener('click', () => setActiveTab('profile'));
 let lastManageTrigger = byId('sources-tab-manage');
 byId('sources-tab-manage').addEventListener('click', (event) => {
-  if (!state.busy && state.detail) {
-    lastManageTrigger = closeSourceActionMenu(event.currentTarget);
-    byId('edit-name').value = state.detail.name;
-    showFeedback(byId('rename-error'), '');
-    byId('panel-manage').showModal();
+  if (state.busy) return showBusyNotice();
+  if (!state.detail) {
+    showFeedback(byId('source-message'), '请先选择数据源', 'warning', {transient:true, floating:true});
+    return;
   }
+  lastManageTrigger = closeSourceActionMenu(event.currentTarget);
+  byId('edit-name').value = state.detail.name;
+  showFeedback(byId('rename-error'), '');
+  byId('panel-manage').showModal();
 });
 byId('panel-manage').addEventListener('close', () => {
   showFeedback(byId('rename-error'), '');
   lastManageTrigger?.focus();
 });
-byId('rename-close').addEventListener('click', () => { if (!state.busy) byId('panel-manage').close(); });
-byId('panel-manage').addEventListener('cancel', event => { if (state.busy) event.preventDefault(); });
+byId('rename-close').addEventListener('click', () => {
+  if (state.busy) return showBusyNotice();
+  byId('panel-manage').close();
+});
+byId('panel-manage').addEventListener('cancel', event => {
+  if (state.busy) { event.preventDefault(); showBusyNotice(); }
+});
 byId('field-inspector-close').addEventListener('click', () => {
   const button = state.inspector?.row.querySelector('.field-open');
   closeFieldInspector(); button?.focus();
 });
 byId('source-back').addEventListener('click', () => void returnToLibrary());
 byId('source-switch').addEventListener('change', () => {
-  if (!state.busy) void selectSource(byId('source-switch').value, byId('source-switch'));
+  void selectSource(byId('source-switch').value, byId('source-switch'));
 });
 byId('library-active').addEventListener('click', () => setLibraryFilter('active'));
 byId('library-archived').addEventListener('click', () => setLibraryFilter('archived'));
@@ -1415,9 +1439,11 @@ document.addEventListener('keydown', event => {
 
 byId('source-table').addEventListener('change', () => void preview());
 byId('profile-save').addEventListener('click', () => void saveProfileSemantics());
-byId('source-analyze').addEventListener('click', event => { if (state.busy) event.preventDefault(); });
+byId('source-analyze').addEventListener('click', event => {
+  if (state.busy) { event.preventDefault(); showBusyNotice(); }
+});
 async function refreshWithLock(errorPrefix) {
-  if (state.busy) return;
+  if (state.busy) return showBusyNotice();
   setBusy(true);
   try { await refresh(); }
   catch (error) { message(errorPrefix + error.message, 'error'); }
