@@ -1575,6 +1575,9 @@
     max-width:calc(100% - 32px);
     margin:0 auto 14px;
   }
+  .eval-create-dialog > #eval-create-selection-toast.dl-toast:not([hidden]) {
+    animation:dl-opacity-enter var(--motion-feedback) var(--ease-standard) both;
+  }
   .eval-create-dialog > #eval-create-selection-toast[hidden] {
     display:none!important;
   }
