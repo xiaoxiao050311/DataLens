@@ -91,7 +91,7 @@ async function refreshSidebar() {
   renderSidebar();
 }
 const action = method => (...args) => {
-  if (activePage === 'workspace' && workspace && !workspace.busy && !workspace.activeRun) void workspace[method](...args);
+  if (activePage === 'workspace' && workspace) void workspace[method](...args);
 };
 const sidebar = new SidebarView(document.getElementById('sidebar'), {
   store: sidebarStore, activePage, allowSessionMutations: activePage === 'workspace',
