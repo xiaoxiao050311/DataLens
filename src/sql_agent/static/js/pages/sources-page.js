@@ -95,7 +95,7 @@ function syncProfileDraftControls() {
   saveBtn.setAttribute('aria-busy', String(Boolean(state.savingSemantics)));
   const ready = state.selected && state.profileSourceId === state.selected
     && state.profileTable === byId('source-table').value;
-  saveBtn.disabled = state.busy;
+  saveBtn.disabled = state.busy || !ready;
   saveBtn.className = count > 0 ? 'btn-primary' : 'btn-secondary';
   saveBtn.closest('.source-draft-controls').hidden = state.activeTab !== 'semantics' && count === 0;
 }
