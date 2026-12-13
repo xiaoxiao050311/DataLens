@@ -1667,6 +1667,7 @@ def run():
 
                 running_a_row = page.locator('.sidebar-session-row').filter(has_text='并行会话A')
                 expect(running_a_row.locator('.session-link')).to_have_attribute('data-run-state', 'running')
+                expect(running_a_row.locator('.session-link')).to_have_attribute('aria-current', 'true')
                 running_a_row.hover()
                 expect(running_a_row.locator('.session-row-more')).to_be_enabled()
                 page.evaluate("""() => {
@@ -1676,11 +1677,13 @@ def run():
                         const text = notice.textContent.trim();
                         if (text) window.__noticeEvents.push(text);
                     });
-                    window.__noticeObserver.observe(notice, {childList:true, subtree:true});
+                    window.__noticeObserver.observe(notice, {
+                        childList:true, subtree:true, characterData:true, attributes:true
+                    });
                 }""")
                 running_a_row.locator('.session-row-more').click()
-                page.get_by_role('menuitem', name='重命名').click()
-                page.wait_for_function("() => window.__noticeEvents?.includes('当前会话正在运行，暂不能重命名')")
+                page.get_by_role('menuitem', name='置顶会话').click()
+                page.wait_for_function("() => window.__noticeEvents?.includes('当前会话正在运行，暂不能修改')")
                 page.evaluate("window.__noticeObserver?.disconnect()")
                 expect(page.locator('dialog[open]')).to_have_count(0)
                 expect(page.locator('#notice')).to_be_hidden(timeout=3500)
