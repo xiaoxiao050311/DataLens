@@ -1652,13 +1652,25 @@ def run():
                 page.locator('#question').fill('运行中操作校验')
                 page.locator('#send').click()
                 expect(page.locator('.live-pill')).to_be_visible()
+                expect(page.locator('#chat-title-btn')).to_be_enabled()
+                page.locator('#chat-title-btn').click()
+                page.get_by_role('button', name='删除整个会话').click()
+                expect(page.locator('#notice')).to_have_text('当前会话正在运行，暂不能删除')
+                expect(page.locator('#notice')).to_have_class(re.compile(r'dl-toast'))
+                expect(page.locator('#notice')).to_be_hidden(timeout=3500)
+
+                turn_delete = page.locator('.chat-turn:not(.pending-turn) .turn-actions .turn-action').last
+                expect(turn_delete).to_be_enabled()
+                turn_delete.click()
+                expect(page.locator('#notice')).to_have_text('当前会话正在运行，暂不能删除问答')
+                expect(page.locator('#notice')).to_be_hidden(timeout=3500)
+
                 running_a_row = page.locator('.sidebar-session-row').filter(has_text='并行会话A')
                 running_a_row.hover()
                 expect(running_a_row.locator('.session-row-more')).to_be_enabled()
                 running_a_row.locator('.session-row-more').click()
                 page.get_by_role('menuitem', name='重命名').click()
                 expect(page.locator('#notice')).to_have_text('当前会话正在运行，暂不能重命名')
-                expect(page.locator('#notice')).to_have_class(re.compile(r'dl-toast'))
                 expect(page.locator('#notice')).to_be_hidden(timeout=3500)
 
                 saved_b_row = page.locator('.sidebar-session-row').filter(has_text='并行会话B')
