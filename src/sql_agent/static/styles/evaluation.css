@@ -1564,3 +1564,17 @@
   }
   .eval-action-message { flex-basis: 100%; }
 }
+
+/* The creation-card notice belongs to the card, not the viewport. */
+@layer utilities {
+  .eval-create-dialog > #eval-create-selection-toast.page-notice {
+    flex:none;
+    width:max-content;
+    max-width:calc(100% - 32px);
+    margin:0 auto 14px;
+    overflow-wrap:anywhere;
+  }
+  .eval-create-dialog > #eval-create-selection-toast[hidden] {
+    display:none!important;
+  }
+}
