@@ -647,6 +647,7 @@ def run():
                 expect(notice).to_have_text('请先选择模型')
                 expect(notice).to_have_class(re.compile(r'\bdl-toast\b'))
                 expect(notice).to_have_class(re.compile(r'\bis-error\b'))
+                page.wait_for_timeout(200)
                 assert notice.evaluate("""el => {
                     const style=getComputedStyle(el), r=el.getBoundingClientRect();
                     const card=el.closest('dialog').getBoundingClientRect();
@@ -863,6 +864,7 @@ def run():
                 expect(saved_notice).to_have_class(re.compile(r'\bdl-toast\b'))
                 expect(saved_notice).to_have_css('position','absolute')
                 expect(saved_notice.locator('.dl-feedback-close')).to_have_count(0)
+                page.wait_for_timeout(200)
                 assert saved_notice.evaluate("""el => {
                     const r=el.getBoundingClientRect(), card=el.closest('[data-feedback-dialog-anchor]').getBoundingClientRect();
                     return r.width<=card.width/2+1 && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
@@ -1335,6 +1337,7 @@ def run():
                 page.locator('#send').click()
                 expect(page.locator('#notice')).to_have_text('请先输入问题')
                 expect(page.locator('#notice')).to_have_css('position', 'absolute')
+                page.wait_for_timeout(200)
                 assert page.locator('#notice').evaluate("""el => {
                     const r=el.getBoundingClientRect(), card=el.closest('[data-feedback-anchor]').getBoundingClientRect();
                     return el.parentElement===card && r.width<=card.width/2+1

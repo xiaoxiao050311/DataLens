@@ -507,6 +507,7 @@ def run():
                 page.unroute(semantics_route, hold_semantics)
                 expect(page.locator('#source-message')).to_contain_text('字段语义已保存')
                 expect(page.locator('#source-message')).to_have_css('position','absolute')
+                page.wait_for_timeout(200)
                 assert page.locator('#source-message').evaluate("""el => {
                     const r=el.getBoundingClientRect(), card=el.closest('[data-feedback-anchor]').getBoundingClientRect();
                     return el.classList.contains('dl-toast') && getComputedStyle(el).position==='absolute'
