@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.12">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.32">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.33">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -582,7 +582,6 @@
       </button>
     </div>
     <div class="dialog-body">
-      <p id="eval-case-error" role="alert" hidden></p>
       <div class="form-field">
         <label class="form-label" for="eval-case-question">用户问题</label>
         <textarea id="eval-case-question" class="form-textarea" rows="2" maxlength="2000" placeholder="输入希望 Agent 回答的问题"></textarea>
@@ -635,6 +634,7 @@
       <button id="eval-case-save-unscored" class="btn-secondary" type="button">保存为探索题</button>
       <button id="eval-case-confirm" class="btn-primary" type="button">确认参考结果</button>
     </div>
+    <p id="eval-case-error" role="alert" hidden></p>
     <div id="eval-case-selection-toast" class="eval-feedback-toast-host" role="status" aria-live="polite" hidden></div>
     <div id="eval-suggest-confirm-toast" class="dl-toast is-warning eval-action-toast" role="alertdialog" aria-labelledby="eval-suggest-confirm-message" hidden>
       <span id="eval-suggest-confirm-message" class="eval-action-message">AI 生成候选 SQL 可能消耗模型 API 额度，是否继续？</span>

@@ -57,7 +57,7 @@ def assert_selection_toast(page, message):
     page.wait_for_timeout(200)
     geometry = toast.evaluate("""el => {
         const style = getComputedStyle(el), r = el.getBoundingClientRect();
-        const card = el.closest('#eval-create-dialog')?.getBoundingClientRect() || null;
+        const card = el.closest('dialog')?.getBoundingClientRect() || null;
         return {
             toast: el.classList.contains('dl-toast'), pageNotice: el.classList.contains('page-notice'),
             error: el.classList.contains('is-error'), position: style.position,
@@ -71,10 +71,9 @@ def assert_selection_toast(page, message):
     assert geometry["error"] and geometry["centerDelta"] < 2, geometry
     if geometry["cardBottom"] is not None:
         assert geometry["toast"] and not geometry["pageNotice"], geometry
-        assert geometry["position"] == "static", geometry
-        assert geometry["animationName"] == "dl-opacity-enter", geometry
+        assert geometry["position"] == "absolute", geometry
         assert geometry["pointerEvents"] == "none", geometry
-        assert geometry["width"] <= geometry["cardWidth"] - 32 + 1, geometry
+        assert geometry["width"] <= geometry["cardWidth"] - 24 + 1, geometry
         cardGap = geometry["cardBottom"] - geometry["bottom"]
         assert 10 <= cardGap <= 18, {**geometry, "cardGap": cardGap}
     else:
@@ -235,11 +234,12 @@ def run():
                 expect(error).to_be_visible()
                 page.wait_for_timeout(200)
                 assert error.evaluate("""el => {
-                    const r = el.getBoundingClientRect();
+                    const r = el.getBoundingClientRect(), card = el.closest('dialog').getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && getComputedStyle(el).position === 'fixed'
-                        && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2
-                        && r.width <= innerWidth * .5 + 1 && r.bottom <= innerHeight - 15;
+                        && getComputedStyle(el).position === 'absolute'
+                        && Math.abs(r.left + r.width / 2 - card.left - card.width / 2) < 2
+                        && r.width <= card.width * .5 + 1
+                        && card.bottom - r.bottom >= 14 && card.bottom - r.bottom <= 16;
                 }""")
                 assert abs(dialog.bounding_box()["height"] - original["height"]) < 1
                 expect(error).to_be_hidden(timeout=3500)
@@ -399,11 +399,12 @@ def run():
                 expect(case_error).to_be_visible()
                 page.wait_for_timeout(200)
                 assert case_error.evaluate("""el => {
-                    const r = el.getBoundingClientRect();
+                    const r = el.getBoundingClientRect(), card = el.closest('dialog').getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && getComputedStyle(el).position === 'fixed'
-                        && Math.abs(r.left + r.width / 2 - innerWidth / 2) < 2
-                        && r.width <= innerWidth * .5 + 1 && r.bottom <= innerHeight - 15;
+                        && getComputedStyle(el).position === 'absolute'
+                        && Math.abs(r.left + r.width / 2 - card.left - card.width / 2) < 2
+                        && r.width <= card.width * .5 + 1
+                        && card.bottom - r.bottom >= 14 && card.bottom - r.bottom <= 16;
                 }""")
                 expect(case_error).to_be_hidden(timeout=3500)
                 page.locator("#eval-case-question").fill("总金额是多少？")
@@ -420,9 +421,14 @@ def run():
                 page.locator("#eval-case-suggest").click()
                 ai_confirm = page.locator("#eval-suggest-confirm-toast")
                 expect(ai_confirm).to_be_visible()
-                expect(ai_confirm).to_have_css("position", "fixed")
+                expect(ai_confirm).to_have_css("position", "absolute")
                 expect(ai_confirm).to_have_css("pointer-events", "auto")
-                assert ai_confirm.evaluate("el => el.getBoundingClientRect().width <= Math.min(innerWidth * 0.5, 720) + 1")
+                assert ai_confirm.evaluate("""el => {
+                    const r = el.getBoundingClientRect(), card = el.closest('dialog').getBoundingClientRect();
+                    return r.width <= Math.min(card.width - 32, 720) + 1
+                        && Math.abs(r.left + r.width / 2 - card.left - card.width / 2) < 2
+                        && card.bottom - r.bottom >= 14 && card.bottom - r.bottom <= 16;
+                }""")
                 ai_confirm.get_by_role("button", name="取消").click()
                 expect(ai_confirm).to_be_hidden()
                 page.locator("#eval-case-suggest").click()
@@ -471,27 +477,30 @@ def run():
                     page.set_viewport_size({"width": width, "height": height})
                     manage = page.locator("#eval-manage-questions")
                     expect(manage).to_be_enabled()
+                    card = page.locator("#eval-create-dialog")
+                    original = card.bounding_box()
                     manage.click()
                     toast = page.locator("#eval-create-selection-toast")
                     expect(toast).to_have_text("请选择测试集")
                     expect(toast).to_be_visible()
                     page.wait_for_timeout(200)
                     geometry = toast.evaluate("""el => {
-                        const r = el.getBoundingClientRect();
+                        const r = el.getBoundingClientRect(), card = el.closest('dialog').getBoundingClientRect();
                         return {
-                            width: r.width,
-                            centerDelta: Math.abs(r.left + r.width / 2 - innerWidth / 2),
-                            bottom: r.bottom, viewport: innerHeight,
+                            width: r.width, cardWidth: card.width,
+                            centerDelta: Math.abs(r.left + r.width / 2 - card.left - card.width / 2),
+                            bottomGap: card.bottom - r.bottom,
                             visible: !el.hidden, position: getComputedStyle(el).position,
                             error: el.classList.contains('is-error')
                         };
                     }""")
                     assert geometry["visible"] and geometry["error"], geometry
-                    assert geometry["position"] == "fixed" and geometry["centerDelta"] < 2, geometry
-                    assert geometry["width"] <= width * 0.5 + 1, geometry
-                    assert geometry["bottom"] <= geometry["viewport"] - 15, geometry
+                    assert geometry["position"] == "absolute" and geometry["centerDelta"] < 2, geometry
+                    assert geometry["width"] <= geometry["cardWidth"] * .5 + 1, geometry
+                    assert 14 <= geometry["bottomGap"] <= 16, geometry
+                    assert abs(card.bounding_box()["height"] - original["height"]) < 1
                     expect(toast).to_be_hidden(timeout=3500)
-                    expect(page.locator("#eval-create-dialog")).to_be_visible()
+                    expect(card).to_be_visible()
                 page.set_viewport_size({"width": 1536, "height": 960})
                 page.locator("#eval-source-switch").click()
                 page.locator("#eval-source-menu [data-source-id='" + source["id"] + "']").click()

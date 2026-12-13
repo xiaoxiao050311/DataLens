@@ -1436,7 +1436,7 @@
     .eval-create-body #eval-config-panel .case-list { max-height:200px; }
   }
 }
-/* Dialog content scrolls independently; short validation feedback uses the shared viewport toast. */
+/* Dialog content scrolls independently of card-local validation feedback. */
 @layer utilities {
   #eval-dataset-dialog { overflow:visible; max-height:calc(100dvh - 112px); }
   #eval-dataset-dialog[open] { display:flex; flex-direction:column; }
@@ -1565,20 +1565,25 @@
   .eval-action-message { flex-basis: 100%; }
 }
 
-/* Keep the existing toast style, but anchor it in the creation card's flow. */
+/* Modal feedback follows the card, without changing its height or scrolling with its body. */
 @layer utilities {
-  .eval-create-dialog > #eval-create-selection-toast.dl-toast {
-    position:static;
-    inset:auto;
-    transform:none;
-    width:max-content;
-    max-width:calc(100% - 32px);
-    margin:0 auto 14px;
+  #eval-case-dialog { overflow:hidden; }
+  #eval-case-dialog[open] { display:flex; flex-direction:column; }
+  #eval-case-dialog > :is(.dialog-head,.dialog-foot) { flex:none; }
+  #eval-case-dialog > .dialog-body { min-height:0; overflow:auto; overscroll-behavior:contain; }
+  :is(#eval-create-dialog,#eval-manage-dialog,#eval-dataset-dialog,#eval-case-dialog) > .dl-toast {
+    position:absolute;
+    inset:auto auto 14px 50%;
+    transform:translateX(-50%);
+    max-width:min(50%,calc(100% - 32px));
+    margin:0;
   }
-  .eval-create-dialog > #eval-create-selection-toast.dl-toast:not([hidden]) {
-    animation:dl-opacity-enter var(--motion-feedback) var(--ease-standard) both;
+  #eval-case-dialog > .eval-action-toast {
+    max-width:min(720px,calc(100% - 32px));
   }
-  .eval-create-dialog > #eval-create-selection-toast[hidden] {
-    display:none!important;
+  @media(max-width:640px) {
+    :is(#eval-create-dialog,#eval-manage-dialog,#eval-dataset-dialog,#eval-case-dialog) > .dl-toast {
+      max-width:calc(100% - 24px);
+    }
   }
 }
