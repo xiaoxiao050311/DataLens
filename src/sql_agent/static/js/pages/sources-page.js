@@ -677,9 +677,9 @@ async function preview() {
   }
 }
 
-async function selectSource(id, trigger = null) {
+async function selectSource(id, trigger = null, allowBusy = false) {
   if (!id) return;
-  if (state.busy) {
+  if (state.busy && !allowBusy) {
     showBusyNotice();
     byId('source-switch').value = state.selected || '';
     return;
@@ -694,7 +694,7 @@ async function selectSource(id, trigger = null) {
       trigger,
     });
     if (!proceed) { byId('source-switch').value = state.selected || ''; return; }
-    if (state.busy) {
+    if (state.busy && !allowBusy) {
       showBusyNotice();
       byId('source-switch').value = state.selected || '';
       return;
@@ -802,7 +802,7 @@ async function refresh(id = state.selected) {
   const wantedId = state.selected !== initialSelected ? state.selected : id;
   const source = state.sources.find((s) => s.id === wantedId);
   if (source) {
-    await selectSource(source.id);
+    await selectSource(source.id, null, true);
   } else {
     setWorkspaceView('library');
     state.selected = null;
