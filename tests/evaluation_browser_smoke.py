@@ -444,7 +444,7 @@ def run():
                     manage = page.locator("#eval-manage-questions")
                     expect(manage).to_be_enabled()
                     manage.click()
-                    toast = page.locator("#eval-selection-toast")
+                    toast = page.locator("#eval-create-selection-toast")
                     expect(toast).to_have_text("请选择测试集")
                     expect(toast).to_be_visible()
                     page.wait_for_timeout(200)
