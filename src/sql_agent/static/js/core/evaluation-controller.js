@@ -1155,9 +1155,11 @@ export function createEvaluationController(env = {}) {
       const columnCount = result.columns.length;
       const rowCount = result.rows.length;
       const visibleResult = rowCount > 5 ? { ...result, rows: result.rows.slice(0, 5) } : result;
-      const summary = rowCount > 5
-        ? `共 ${rowCount} 行 · ${columnCount} 列，仅展示前 5 行`
-        : `${rowCount} 行 · ${columnCount} 列`;
+      const summary = rowCount === 0
+        ? `结果为空 · 0 行 · ${columnCount} 列`
+        : rowCount > 5
+          ? `共 ${rowCount} 行 · ${columnCount} 列，仅展示前 5 行`
+          : `${rowCount} 行 · ${columnCount} 列`;
       target.replaceChildren(make('p', summary, 'hint'));
       target.append(evidenceTable(visibleResult));
       target.hidden = false;
