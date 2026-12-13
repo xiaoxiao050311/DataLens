@@ -70,8 +70,9 @@ def assert_selection_toast(page, message):
     }""")
     assert geometry["error"] and geometry["centerDelta"] < 2, geometry
     if geometry["cardBottom"] is not None:
-        assert geometry["pageNotice"] and not geometry["toast"], geometry
+        assert geometry["toast"] and not geometry["pageNotice"], geometry
         assert geometry["position"] == "static", geometry
+        assert geometry["pointerEvents"] == "none", geometry
         assert geometry["width"] <= geometry["cardWidth"] - 32 + 1, geometry
         cardGap = geometry["cardBottom"] - geometry["bottom"]
         assert 10 <= cardGap <= 18, {**geometry, "cardGap": cardGap}
