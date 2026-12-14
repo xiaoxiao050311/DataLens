@@ -77,6 +77,171 @@ def fixture_answer(question, path):
                             'truncated': False, 'duration_ms': 1.4, 'error': None}]
 
 
+def assert_query_citations(browser, base_url, session_id):
+    page = browser.new_page(viewport={'width': 1440, 'height': 900})
+    successful = lambda value: {
+        'sql': 'SELECT 1', 'status': 'success', 'columns': ['audit_label'],
+        'rows': [[value]],
+        'duration_ms': 1.0, 'truncated': False,
+    }
+    failed = {'sql': 'SELECT missing', 'status': 'error', 'columns': [], 'rows': [], 'error': 'fixture'}
+    answer = (
+        'Saved finding [[query:3]] and **another finding [[query:2]]**\n\n'
+        'Invalid references [[query:1]] [[query:4]] [[query:02]] [[query:9007199254740993]] '
+        'and code `[[query:2]]`, non-historical [[history-query:3]]\n\n'
+        '<img src=x onerror=alert(1) data-citation="[[query:3]]">\n\n'
+        '```sql\n[[query:3]]\n```\n\n'
+        '| label |\n| --- |\n| [[query:3]] |'
+    )
+
+    def fixture(route):
+        response = route.fetch()
+        payload = response.json()
+        assert len(payload['turns']) == 2
+        for turn, text, value in [
+            (payload['turns'][0], answer, 'first-turn-query-three'),
+            (payload['turns'][1], 'Independent finding [[query:3]]', 'second-turn-query-three'),
+        ]:
+            turn['answer'] = text
+            turn['query_results'] = [failed, {**successful('query-two'), 'truncated': True}, successful(value)]
+        route.fulfill(json=payload)
+
+    try:
+        page.route('**/api/conversations/' + session_id, fixture)
+        page.goto(base_url + '/?session=' + session_id + '#analysis')
+        turns = page.locator('#messages .chat-turn')
+        expect(turns).to_have_count(2)
+        expect(turns.nth(0).locator('.answer-query-citation')).to_have_count(2)
+        expect(turns.nth(1).locator('.answer-query-citation')).to_have_count(1)
+        expect(turns.nth(0).locator('pre code')).to_have_text('[[query:3]]')
+        expect(turns.nth(0).locator('p code')).to_have_text('[[query:2]]')
+        expect(turns.nth(0).locator('.answer-content')).to_contain_text('[[query:9007199254740993]]')
+        expect(turns.nth(0).locator('.answer-content img')).to_have_count(0)
+        expect(turns.nth(0).locator('.ai-table-anchor')).to_have_count(1)
+
+        panel = page.locator('#inspector-panel')
+        raw = panel.locator('table').first
+        third = turns.nth(0).get_by_role('button', name='\u67e5\u770b\u67e5\u8be2 3 \u7684\u539f\u59cb\u7ed3\u679c')
+        third.focus()
+        page.keyboard.press('Enter')
+        expect(panel.get_by_role('tab').filter(has_text='\u6570\u636e\u7ed3\u679c')).to_have_attribute('aria-selected', 'true')
+        expect(raw).to_contain_text('first-turn-query-three')
+        expect(panel.locator('.inspector-subtabs .is-active')).to_have_text('\u67e5\u8be2 3')
+        expect(panel.locator('.inspector-subtabs button')).to_have_count(2)
+        page.locator('#inspector-close').click()
+        expect(third).to_be_focused()
+        partial = turns.nth(0).get_by_role('button', name='查看查询 2 的原始结果（仅部分数据）')
+        expect(partial).to_have_text('查询 2（部分）')
+        partial.click()
+        expect(raw).to_contain_text('query-two')
+        expect(panel.locator('.inspector-body')).to_contain_text('仅显示部分数据')
+        turns.nth(1).get_by_role('button', name='\u67e5\u770b\u67e5\u8be2 3 \u7684\u539f\u59cb\u7ed3\u679c').click()
+        expect(raw).to_contain_text('second-turn-query-three')
+
+
+        # Historical evidence uses server-issued original IDs, not current-turn anchors.
+        page.unroute('**/api/conversations/' + session_id, fixture)
+
+        inline_history = True
+        race_fixture = False
+
+        def with_historical_reference(route):
+            payload = route.fetch().json()
+            origin, followup = payload['turns']
+            followup['answer'] = ('以下解释基于历史结果，本轮未重新查库。'
+                                  '\n\n广州销售额最高 [[history-query:1]]。'
+                                  '\n\n[[history-query:99]] [[query:1]] `[[history-query:1]]`')
+            followup['query_results'] = []
+            if not inline_history:
+                followup['answer'] = '旧版历史解释，不含行内标记。'
+            origin['run_stats']['applied_basis'] = {'filters': ['已结算', '华东', '2025 年']}
+            followup['run_stats'] = {'historical_evidence': {'turn_id': origin['id'], 'queries': [1]}}
+            if race_fixture:
+                followup['answer'] = '第一项 [[history-query:1]]。第二项 [[history-query:2]]。'
+                followup['run_stats']['historical_evidence']['queries'] = [1, 2]
+            route.fulfill(json=payload)
+
+        page.route('**/api/conversations/' + session_id, with_historical_reference)
+        page.goto(base_url + '/?session=' + session_id + '#analysis')
+        expect(turns.nth(0).locator('.applied-basis')).to_contain_text('已结算 · 华东 · 2025 年')
+        expect(turns.nth(1).locator('.applied-basis')).to_have_count(0)
+        reference = turns.nth(1).get_by_role('button', name='查看历史查询 1 的原始结果')
+        expect(reference).to_be_visible()
+        expect(turns.nth(1).locator('.answer-content .answer-query-citation')).to_have_count(1)
+        expect(turns.nth(1).locator('.answer-content')).to_contain_text('[[history-query:99]]')
+        expect(turns.nth(1).locator('.answer-content')).to_contain_text('[[query:1]]')
+        expect(turns.nth(1).locator('code')).to_have_text('[[history-query:1]]')
+        origin_id = turns.nth(0).get_attribute('data-turn-id')
+        with page.expect_response(lambda response: response.url.endswith('/turns/' + origin_id)) as loaded:
+            reference.focus()
+            page.keyboard.press('Enter')
+        assert loaded.value.ok
+        original = loaded.value.json()
+        raw_rows = original['query_results'][0]['rows']
+        expect(panel.locator('table').first).to_contain_text(str(raw_rows[0][0]))
+        page.locator('#inspector-close').click()
+        expect(reference).to_be_focused()
+        expect(turns.nth(1).locator('.answer-query-citation')).to_have_count(1)
+        inline_history = False
+        page.reload()
+        expect(turns.nth(1).locator('.answer-content .answer-query-citation')).to_have_count(0)
+        expect(turns.nth(1).get_by_role('button', name='查看历史查询 1 的原始结果')).to_be_visible()
+        inline_history = True
+        race_fixture = True
+        page.reload()
+        page.evaluate("""() => {
+            window.copiedAnswer = null;
+            Object.defineProperty(navigator.clipboard, 'writeText', {
+                configurable: true, value: async text => { window.copiedAnswer = text; }
+            });
+        }""")
+        turns.nth(1).get_by_role('button', name='复制回答').click()
+        assert page.evaluate('window.copiedAnswer') == '第一项 （原查询 1）。第二项 （原查询 2）。'
+
+        held = []
+        endpoint = '**/api/conversations/' + session_id + '/turns/' + origin_id
+        original['query_results'] = [successful('original-one'), successful('original-two')]
+        page.route(endpoint, lambda route: held.append(route))
+        first_link = turns.nth(1).get_by_role('button', name='查看历史查询 1 的原始结果')
+        second_link = turns.nth(1).get_by_role('button', name='查看历史查询 2 的原始结果')
+        with page.expect_request(lambda request: request.url.endswith('/turns/' + origin_id)):
+            first_link.click()
+        with page.expect_request(lambda request: request.url.endswith('/turns/' + origin_id)):
+            second_link.click()
+        assert len(held) == 2
+        held[1].fulfill(json=original)
+        expect(raw).to_contain_text('original-two')
+        with page.expect_response(lambda response: response.url.endswith('/turns/' + origin_id)) as delayed:
+            held[0].fulfill(json=original)
+        delayed.value.finished()
+        page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+        expect(raw).to_contain_text('original-two')
+        page.locator('#inspector-close').click()
+        expect(second_link).to_be_focused()
+        page.unroute(endpoint)
+        page.unroute('**/api/conversations/' + session_id, with_historical_reference)
+
+        # The unmodified legacy history continues to render as before.
+        page.goto(base_url + '/?session=' + session_id + '#analysis')
+        expect(turns).to_have_count(2)
+        expect(turns.locator('.answer-query-citation')).to_have_count(0)
+        expect(turns.locator('.ai-table-anchor')).to_have_count(1)
+    finally:
+        page.close()
+
+
+def plan_fixture(status='running', current='scope'):
+    ids = ('scope', 'evidence', 'summary')
+    titles = ('核对统计口径', '查找支持证据', '总结已核实结果')
+    index = ids.index(current)
+    return {'status': status, 'steps': [
+        {'id': name, 'title': title, 'status': (
+            'completed' if status == 'completed' or i < index else 'running' if i == index else 'pending'
+        ), 'query_indices': [1] if name == 'evidence' and (status == 'completed' or i < index) else []}
+        for i, (name, title) in enumerate(zip(ids, titles))
+    ]}
+
+
 def run():
     os.environ['LLM_PROVIDER'] = 'openai'
     os.environ['OPENAI_MODEL'] = ''
@@ -88,15 +253,26 @@ def run():
         store = HistoryStore(history)
         store.initialize()
 
-        def add(session, question):
+        def add(session, question, run_stats=None):
             revision, _ = store.context(session)
             return store.append(session, revision, question, *fixture_answer(question, data),
-                                source_id=source['id'], source_name=source['name'])
+                                source_id=source['id'], source_name=source['name'], run_stats=run_stats)
 
-        city = add(None, '哪个城市的销售额最高？')['session_id']
-        add(city, '这个城市每个月的销售额是多少？')
-        for q in ['年度销售趋势', '商品分类排行', '客单价分析']:
-            add(None, q)
+        usage = {"input_tokens": 120, "output_tokens": 35, "total_tokens": 155}
+        context = {"question_chars": 11, "system_chars": 280, "history_turns": 0,
+                   "history_sample_turns": 0, "tools": ["get_schema", "run_sql"],
+                   "schema_results": 0, "field_context": False, "sql_results": 0, "sql_rows": 0,
+                   "budget": {"estimated": True, "input_tokens_before": 8200, "input_tokens_after": 5500,
+                              "input_budget": 9000, "mode": "compacted", "compacted_turns": 8, "dropped_turns": 0}}
+        city = add(None, '哪个城市的销售额最高？', {
+            "duration_ms": 30, "model_calls": 1, "tool_calls": 0, "usage": usage,
+            "steps": [{"type": "model_start", "context": context}, {"type": "model_end", "usage": usage}],
+        })['session_id']
+        partial = add(city, '这个城市每个月的销售额是多少？', {
+            'working_uncommitted': True, 'partial_analysis': {'status':'incomplete', 'run_id':'fixture-partial'},
+            'analysis_plan': plan_fixture(current='summary'),
+        })
+        auxiliary_sessions = {q: add(None, q) for q in ['年度销售趋势', '商品分类排行', '客单价分析']}
         calls = []
         chosen_models = []
         release_spa_run = threading.Event()
@@ -110,9 +286,14 @@ def run():
             if question == '这个城市每个月的销售额是多少？':
                 a += '\n\n' + '\n\n'.join('第 %d 项：这是用于验证长回答滚动的测试内容。' % n for n in range(1, 18))
             emit = kwargs['event_sink']
+            planned = question in ('停止生成测试', '跨页流式测试')
+            if planned:
+                emit({'type': 'analysis_plan', 'plan': plan_fixture()})
             emit({'type': 'model_start'})
             emit({'type': 'tool_start', 'tool': 'run_sql', 'sql': sql[0]})
             emit({'type': 'tool_end', 'tool': 'run_sql', 'status': 'success', 'duration_ms': 1.4, 'row_count': len(results[0]['rows'])})
+            if planned:
+                emit({'type': 'analysis_plan', 'plan': plan_fixture(current='summary')})
             emit({'type': 'delta', 'text': a[:5]})
             if question == '跨页流式测试':
                 while not release_spa_run.is_set():
@@ -124,8 +305,12 @@ def run():
                 await asyncio.sleep(30 if question == '停止生成测试' else 0.6)
             emit({'type': 'delta', 'text': a[5:]})
             emit({'type': 'model_end', 'mode': 'stream', 'duration_ms': 600, 'usage': None, 'has_tools': False})
+            final_plan = plan_fixture(status='completed') if planned else None
+            if final_plan:
+                emit({'type': 'analysis_plan', 'plan': final_plan})
             return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text=a)]}],
-                    'executed_sql': sql, 'query_results': results}
+                    'executed_sql': sql, 'query_results': results,
+                    **({'analysis_plan': final_plan} if final_plan else {})}
 
         def probe(settings):
             assert settings.api_key == 'fake-browser-test-key'
@@ -161,6 +346,108 @@ def run():
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 base_url = f'http://127.0.0.1:{port}'
+                # Saved per-turn tokens and the request breakdown are reachable at narrow widths.
+                diagnostics = browser.new_page(viewport={'width': 390, 'height': 844})
+                try:
+                    details_url = base_url + '/?session=' + city + '#analysis'
+                    diagnostics.goto(details_url)
+                    turns = diagnostics.locator('.chat-turn')
+                    expect(turns.first.locator('.turn-metadata')).to_contain_text('输入 120 · 输出 35 Token')
+                    expect(turns.nth(1).locator('.turn-metadata')).to_contain_text('Token 未记录')
+                    expect(turns.first.locator('.analysis-plan')).to_have_count(0)
+                    paused = turns.nth(1).locator('.analysis-plan')
+                    expect(paused.locator('li')).to_have_count(3)
+                    expect(paused.locator('[data-step="summary"]')).to_have_attribute('data-status', 'paused')
+                    expect(paused.locator('[data-step="summary"]')).to_contain_text('已暂停')
+                    assert paused.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+                    turns.first.get_by_role('button', name='查看本轮模型上下文').click()
+                    active = diagnostics.locator('.model-context[open]')
+                    expect(active).to_contain_text('第 1 次模型调用')
+                    expect(active).to_contain_text('合计 155 Token')
+                    expect(active).to_contain_text('历史问答：0 轮')
+                    expect(active).to_contain_text('工具定义：读表结构、查询 SQL')
+                    expect(active).to_contain_text('估算输入：8200 → 5500 Token')
+                    expect(active).to_contain_text('压缩历史：8 轮')
+                    expect(active).not_to_contain_text('省略历史')
+                    diagnostics.locator('#inspector-close').click()
+                    resumed = {**partial, 'answer': '这是从旧查询证据继续生成的总结。', 'run_stats': {'summary_recovered': True}}
+                    diagnostics.route('**/api/history/*/resume-summary', lambda route: route.fulfill(json=resumed))
+                    with diagnostics.expect_request(lambda req: req.method == 'POST' and req.url.endswith('/resume-summary')):
+                        turns.nth(1).get_by_role('button', name='继续总结').click()
+                    expect(turns.nth(1)).to_contain_text('这是从旧查询证据继续生成的总结')
+                    expect(turns.nth(1).get_by_role('button', name='继续总结')).to_have_count(0)
+                    diagnostics.reload()
+                    expect(diagnostics.locator('.chat-turn').first.locator('.turn-metadata')).to_contain_text('输入 120 · 输出 35 Token')
+                    diagnostics.locator('#chat-title-btn').click()
+                    diagnostics.get_by_role('button', name='管理分析口径…').click()
+                    dialog = diagnostics.locator('dialog[open]')
+                    dialog.get_by_label('分析主题').fill('销售额')
+                    dialog.get_by_label('确认沿用的口径').fill('按实收金额\n排除退款')
+                    dialog.get_by_role('button', name='本次分析沿用').click()
+                    scope_bar = diagnostics.locator('#analysis-scope-bar')
+                    expect(scope_bar).to_contain_text('当前分析口径 · 销售额')
+                    diagnostics.reload()
+                    expect(scope_bar).to_contain_text('当前分析口径 · 销售额')
+                    scope_bar.locator('summary').click()
+                    expect(scope_bar.get_by_text('排除退款', exact=True)).to_be_visible()
+                    scope_bar.get_by_role('button', name='取消沿用').click()
+                    diagnostics.locator('dialog[open]').get_by_role('button', name='取消沿用').click()
+                    expect(scope_bar).to_be_hidden()
+
+                finally:
+                    diagnostics.close()
+
+                # A temporary failure to open a conversation must leave the deep link
+                # and last good selection intact, both on first load and in the SPA.
+                recovery = browser.new_page(viewport={'width': 1440, 'height': 900})
+                try:
+                    session_key = 'sales-studio-active-session'
+                    session_url = base_url + '/?session=' + city + '#analysis'
+                    session_api = '**/api/conversations/' + city
+                    recovery.goto(base_url + '/#analysis')
+                    expect(recovery.locator('#question')).to_be_enabled()
+                    recovery.evaluate("(key) => localStorage.setItem(key, 'last-good-audit-session')", session_key)
+                    fail_session = lambda route: route.fulfill(status=503, json={'detail': 'temporary conversation failure'})
+                    recovery.route(session_api, fail_session)
+                    recovery.goto(session_url)
+                    expect(recovery.locator('#notice')).to_contain_text('temporary conversation failure')
+                    expect(recovery).to_have_url(session_url)
+                    assert recovery.evaluate('(key) => localStorage.getItem(key)', session_key) == 'last-good-audit-session'
+                    recovery.unroute(session_api, fail_session)
+                    recovery.reload()
+                    expect(recovery.locator('.chat-turn')).to_have_count(2)
+                    expect(recovery).to_have_url(base_url + '/#analysis')
+
+                    # A command triggered inside the SPA must not consume the target URL
+                    # before the GET succeeds, nor clear the currently displayed history.
+                    other_id = next(iter(auxiliary_sessions.values()))['session_id']
+                    other_url = base_url + '/?session=' + other_id + '#analysis'
+                    other_api = '**/api/conversations/' + other_id
+                    recovery.route(other_api, fail_session)
+                    recovery.evaluate("""url => {
+                        const link = document.createElement('a');
+                        link.href = url;
+                        document.body.append(link);
+                        link.click();
+                        link.remove();
+                    }""", other_url)
+                    expect(recovery.locator('#notice')).to_contain_text('temporary conversation failure')
+                    expect(recovery).to_have_url(other_url)
+                    expect(recovery.locator('.chat-turn')).to_have_count(2)
+                    assert recovery.evaluate('(key) => localStorage.getItem(key)', session_key) == city
+                    recovery.unroute(other_api, fail_session)
+                    recovery.reload()
+                    expect(recovery).to_have_url(base_url + '/#analysis')
+                    expect(recovery.locator('.chat-turn')).to_have_count(1)
+                    assert recovery.evaluate('(key) => localStorage.getItem(key)', session_key) == other_id
+                    # The genuine 404 still opens a blank conversation and consumes the link.
+                    recovery.goto(base_url + '/?session=nonexistent-audit-session#analysis')
+                    expect(recovery).to_have_url(base_url + '/#analysis')
+                    expect(recovery.locator('.chat-turn')).to_have_count(0)
+                finally:
+                    recovery.close()
+
+                assert_query_citations(browser, base_url, city)
                 page.goto(base_url + '/#analysis')
 
                 def assert_sidebar_nav():
@@ -861,16 +1148,15 @@ def run():
                     showFeedback(node,'');
                     return info==='新增 1 个，移除 0 个模型，尚未保存' && error==='操作失败' && inline==='需要重试。';
                 }""")
-                expect(saved_notice).to_have_class(re.compile(r'\bdl-toast\b'))
-                expect(saved_notice).to_have_css('position','absolute')
+                expect(saved_notice).not_to_have_class(re.compile(r'\bdl-toast\b'))
                 expect(saved_notice.locator('.dl-feedback-close')).to_have_count(0)
-                page.wait_for_timeout(200)
                 assert saved_notice.evaluate("""el => {
-                    const r=el.getBoundingClientRect(), card=el.closest('[data-feedback-dialog-anchor]').getBoundingClientRect();
-                    return r.width<=card.width/2+1 && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
-                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
+                    const r=el.getBoundingClientRect(), privacy=el.parentElement.querySelector('.settings-privacy-note');
+                    return r.height>0 && r.bottom <= privacy.getBoundingClientRect().top;
                 }""")
-                expect(saved_notice).to_be_hidden(timeout=3500)
+                page.locator('#toggle-batch-models').click()
+                expect(saved_notice).to_be_hidden()
+                page.keyboard.press('Escape')
 
                 # Once a provider is saved, the picker contains real model rows.
                 # Assert row sizing only after the fixture has created those rows.
@@ -968,8 +1254,9 @@ def run():
                 page.locator('#provider-name').fill('Unsaved draft')
                 page.get_by_role('button', name='关闭设置', exact=True).click()
                 leave_dialog = page.get_by_role('dialog').filter(has=page.get_by_role('heading', name='离开当前页面？', exact=True))
-                expect(leave_dialog).to_be_visible()
-                leave_dialog.get_by_role('button', name='取消', exact=True).click()
+                expect(leave_dialog).to_have_attribute('aria-labelledby', re.compile(r'.+'))
+                expect(leave_dialog.get_by_role('button', name='取消', exact=True)).to_be_focused()
+                page.keyboard.press('Enter')
                 expect(page.locator('#settings-modal')).to_be_visible()
                 expect(page.locator('#provider-name')).to_have_value('Unsaved draft')
                 page.get_by_role('button', name='关闭设置', exact=True).click()
@@ -1485,8 +1772,13 @@ def run():
                         brand.getBoundingClientRect().left>=logo.getBoundingClientRect().right&&
                         Math.abs(pill.getBoundingClientRect().left-x)<=1;
                 }""")
+                plan = page.locator('.pending-turn .analysis-plan')
+                expect(plan.locator('li')).to_have_count(3)
+                expect(plan.locator('[data-step="summary"]')).to_have_attribute('data-status', 'running')
+                expect(plan).to_contain_text('可停止生成后修改问题')
                 page.locator('#stop-answer').click()
                 expect(page.locator('#question')).to_have_value('停止生成测试')
+                expect(page.locator('#query-message')).to_contain_text('可修改原问题后再发送')
                 expect(page.locator('#stop-answer')).to_be_hidden()
                 expect(page.locator('#send')).to_be_enabled()
                 expect(page.locator('.pending-turn')).to_have_count(0)
@@ -1515,6 +1807,7 @@ def run():
                 page.locator('#question').fill('跨页流式测试')
                 page.locator('#send').click()
                 expect(page.locator('.pending-turn')).to_be_visible()
+                expect(page.locator('.pending-turn .analysis-plan [data-step="summary"]')).to_have_attribute('data-status', 'running')
                 assert unload_is_prevented(), 'An active SSE run must protect against page unload'
                 page.locator('#open-model-settings').click()
                 expect(page.locator('#settings-modal')).to_be_visible()
@@ -1534,6 +1827,8 @@ def run():
                 assert_same_spa_document()
                 page.reload()
                 expect(page.locator('.chat-turn')).to_have_count(3)
+                stored = page.locator('.chat-turn').filter(has_text='跨页流式测试').locator('.analysis-plan')
+                expect(stored.locator('[data-status="completed"]')).to_have_count(3)
                 assert len(calls) == before_calls + 1
 
                 # Simulate the browser receiving an early EOF after the server has saved the answer.

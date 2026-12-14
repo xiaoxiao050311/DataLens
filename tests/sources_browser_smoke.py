@@ -84,8 +84,10 @@ def run():
                 expect(page.locator('#chat-source')).to_be_disabled()
                 expect(page.locator('#chat-import-cta')).to_be_visible()
                 assert_empty_analysis_home()
-                expect(page.locator('#question')).to_be_disabled()
-                expect(page.locator('#send')).to_be_disabled()
+                # New conversations can chat without an imported database. The
+                # deleted-source history check below must still block the composer.
+                expect(page.locator('#question')).to_be_enabled()
+                expect(page.locator('#send')).to_be_enabled()
                 page.goto(url+'/sources')
                 expect(page.locator('#source-count')).to_have_count(0)
                 expect(page.locator('#source-refresh')).to_have_count(0)
@@ -128,7 +130,11 @@ def run():
                 assert page.locator('#panel-semantics .profile-table-scroll').evaluate('(el)=>el.scrollWidth<=el.clientWidth+1')
                 expect(page.locator('#profile-save')).to_be_enabled()
                 page.locator('#profile-save').click()
-                expect(page.locator('#source-message')).to_have_text('没有待保存的字段设置')
+                expect(page.locator('#profile-save-feedback')).to_have_text('没有待保存的字段设置')
+                assert page.locator('#profile-save-feedback').evaluate("""el => {
+                    const table=el.closest('#panel-semantics').querySelector('.profile-table-scroll');
+                    return el.getBoundingClientRect().top >= table.getBoundingClientRect().bottom;
+                }""")
                 expect(page.locator('#profile-save')).to_be_enabled()
                 amount_row=page.locator('#profile-fields tbody tr').filter(has_text='amount')
                 expect(amount_row.locator('.profile-status')).to_have_text('自动识别')
@@ -218,7 +224,17 @@ def run():
                 expect(page.locator('#source-library')).to_be_hidden()
                 expect(page.locator('#panel-preview')).to_be_visible()
                 expect(page.locator('#sources-tab-preview')).to_have_attribute('aria-selected','true')
-                assert page.locator('.page-inner').evaluate('(el)=>getComputedStyle(el).maxWidth')=='none'
+                # Detail and library share the centered layout at every breakpoint.
+                for width,height in [(2048,1008),(1440,900),(1280,800),(390,844)]:
+                    page.set_viewport_size({'width':width,'height':height})
+                    frame=page.locator('.page-inner')
+                    assert frame.evaluate("(el)=>getComputedStyle(el).maxWidth")=='1180px'
+                    assert frame.evaluate("""el => {
+                        const r=el.getBoundingClientRect(), p=el.parentElement.getBoundingClientRect();
+                        return Math.abs((r.left-p.left)-(p.right-r.right)) <= 2;
+                    }""")
+                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
+                page.set_viewport_size({'width':1440,'height':900})
                 page.locator('#source-analyze').click()
                 expect(page.locator('#chat-source-name')).to_have_text('库存表')
                 assert_empty_analysis_home()
@@ -474,7 +490,7 @@ def run():
                 expect(page.locator('#profile-summary')).to_have_text('数据画像读取失败')
                 expect(page.locator('#profile-save')).to_be_enabled()
                 page.locator('#profile-save').click()
-                expect(page.locator('#source-message')).to_contain_text('请先选择数据表')
+                expect(page.locator('#profile-save-feedback')).to_contain_text('请先选择数据表')
                 expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
                 expect(page.locator('#source-table')).to_have_value('Event_Log')
                 page.unroute(profile_route)
@@ -505,15 +521,10 @@ def run():
                 assert len(pending_semantics) == 1
                 pending_semantics.pop().continue_()
                 page.unroute(semantics_route, hold_semantics)
-                expect(page.locator('#source-message')).to_contain_text('字段语义已保存')
-                expect(page.locator('#source-message')).to_have_css('position','absolute')
-                page.wait_for_timeout(200)
-                assert page.locator('#source-message').evaluate("""el => {
-                    const r=el.getBoundingClientRect(), card=el.closest('[data-feedback-anchor]').getBoundingClientRect();
-                    return el.classList.contains('dl-toast') && getComputedStyle(el).position==='absolute'
-                        && r.width<=card.width/2+1
-                        && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
-                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
+                expect(page.locator('#profile-save-feedback')).to_contain_text('字段语义已保存')
+                assert page.locator('#profile-save-feedback').evaluate("""el => {
+                    const table=el.closest('#panel-semantics').querySelector('.profile-table-scroll');
+                    return el.getBoundingClientRect().top >= table.getBoundingClientRect().bottom;
                 }""")
                 expect(page.locator('#profile-save')).to_have_text('保存字段设置')
                 expect(page.locator('#profile-save')).to_have_attribute('aria-busy','false')
@@ -773,6 +784,18 @@ def run():
                 page.locator('#field-inspector .profile-unit').fill('test-unit')
                 page.locator('#field-inspector-close').click()
                 expect(page.locator('#profile-save')).to_be_enabled()
+                page.locator('#open-import-dialog').click()
+                page.locator('#source-file').set_input_files({
+                    'name':'focus-check.csv','mimeType':'text/csv','buffer':b'item,amount\nTea,4'
+                })
+                page.locator('#source-upload-button').click()
+                expect(page.locator('#source-import-draft-cancel')).to_be_focused()
+                page.keyboard.press('Enter')
+                expect(page.locator('#source-import-draft-confirm')).to_be_hidden()
+                expect(page.locator('#source-import-dialog')).to_be_visible()
+                page.keyboard.press('Escape')
+                expect(page.locator('#source-import-dialog')).to_be_hidden()
+                expect(page.locator('#profile-pending')).to_contain_text('1 项待保存')
                 open_source_menu()
                 page.locator('#source-export').click()
                 assert page.locator('#source-actions-menu').get_attribute('open') is None
@@ -796,7 +819,10 @@ def run():
                 expect(page.locator('#source-actions-menu > summary')).to_be_focused()
                 assert page.locator('#source-actions-menu').get_attribute('open') is None
                 page.locator('#profile-save').click()
-                expect(page.locator('#profile-save')).to_be_disabled()
+                expect(page.locator('#profile-save-feedback')).to_contain_text('字段语义已保存')
+                expect(page.locator('#profile-save')).to_be_enabled()
+                page.locator('#profile-save').click()
+                expect(page.locator('#profile-save-feedback')).to_have_text('没有待保存的字段设置')
 
                 # Invalid backup recovery keeps the current data and selection intact.
                 count=len(page.request.get(url+'/api/sources').json())

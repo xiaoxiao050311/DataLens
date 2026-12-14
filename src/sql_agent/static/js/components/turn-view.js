@@ -1,4 +1,4 @@
-import { renderMarkdownAnswer, stripModelGeneratedSvg } from '@core/markdown';
+import { formatEvidenceReferences, renderMarkdownAnswer, stripModelGeneratedSvg } from '@core/markdown';
 import { copyTextSafe, createIcon, createBrandMark, createInspectorTabIcon } from '@components/icons';
 
 function el(tag, className, text) {
@@ -12,6 +12,17 @@ export function formatTime(date) {
   if (!date) return '';
   const parsed = new Date(String(date).replace(' ', 'T') + 'Z');
   return Number.isNaN(parsed.getTime()) ? String(date) : parsed.toLocaleString('zh-CN', { hour12: false });
+}
+
+export function tokenUsageLabel(usage, { total = false } = {}) {
+  const n = (value) => Number.isInteger(value) && value >= 0 ? value.toLocaleString('zh-CN') : null;
+  const [input, output, all] = [n(usage?.input_tokens), n(usage?.output_tokens), n(usage?.total_tokens)];
+  const fields = [
+    input !== null ? '输入 ' + input : null,
+    output !== null ? '输出 ' + output : null,
+    (total || (input === null && output === null)) && all !== null ? '合计 ' + all : null,
+  ].filter(Boolean);
+  return fields.length ? fields.join(' · ') + ' Token' : '';
 }
 
 export function describeTurnEvidence(queries) {
@@ -64,9 +75,9 @@ export function liveStageLabel(event) {
     case 'schema_end':
       return '数据库工具已就绪';
     case 'model_start':
-      return '正在分析问题';
+      return '正在理解消息';
     case 'model_end':
-      return event.has_tools ? `正在${toolName}` : '正在整理结论';
+      return event.has_tools ? `正在${toolName}` : '正在准备回复';
     case 'tool_start':
       return `正在${toolName}`;
     case 'tool_end':
@@ -82,13 +93,79 @@ export function renderUserBubble(question) {
   return row;
 }
 
+const PLAN_STATUSES = Object.freeze({
+  pending: '未开始', running: '进行中', completed: '已完成', paused: '已暂停',
+});
+const PLAN_STEP_IDS = new Set(['scope', 'evidence', 'summary']);
+
+function analysisPlanView(plan, { partial = false } = {}) {
+  if (!plan || !['running', 'completed', 'paused'].includes(plan.status) ||
+      !Array.isArray(plan.steps) || plan.steps.length !== PLAN_STEP_IDS.size) return null;
+  const seen = new Set();
+  const steps = [];
+  for (const step of plan.steps) {
+    if (!PLAN_STEP_IDS.has(step?.id) || seen.has(step.id) || !Object.hasOwn(PLAN_STATUSES, step.status) ||
+        typeof step.title !== 'string' || !step.title.trim()) return null;
+    seen.add(step.id);
+    steps.push({
+      id: step.id,
+      title: step.title.trim().slice(0, 48),
+      status: (partial || plan.status === 'paused') && step.status === 'running' ? 'paused' : step.status,
+    });
+  }
+  return {status: partial ? 'paused' : plan.status, steps};
+}
+
+function renderAnalysisPlan(plan, { live = false } = {}) {
+  const panel = el('section', 'analysis-plan');
+  panel.setAttribute('aria-label', '分析计划');
+  panel.dataset.status = plan.status;
+  const title = el('p', 'analysis-plan-title', plan.status === 'paused' ? '分析计划 · 已暂停' : '分析计划');
+  const list = el('ol', 'analysis-plan-steps');
+  for (const { id, title, status } of plan.steps) {
+    const row = el('li', 'analysis-plan-step');
+    row.dataset.step = id;
+    row.dataset.status = status;
+    row.append(el('span', 'analysis-plan-label', title), el('span', 'analysis-plan-status', PLAN_STATUSES[status]));
+    list.append(row);
+  }
+  panel.append(title, list);
+  if (live && plan.status === 'running') {
+    panel.append(el('p', 'analysis-plan-hint', '要调整方向，可停止生成后修改问题。'));
+  }
+  return panel;
+}
+
+
+function renderAppliedBasis(basis) {
+  if (!basis) return null;
+  const filters = Array.isArray(basis.filters) ? basis.filters : [];
+  const rules = Array.isArray(basis.rules) && !basis.temporary ? basis.rules : [];
+  if (!filters.length && !rules.length && !basis.temporary) return null;
+  const block = el(rules.length ? 'details' : 'div', 'applied-basis');
+  const line = el(rules.length ? 'summary' : 'div', 'applied-basis-line');
+  line.append(el('span', 'applied-basis-label', filters.length ? '查询口径' : '分析口径'));
+  if (filters.length) line.append(el('span', 'applied-basis-filters', filters.join(' · ')));
+  if (basis.temporary) line.append(el('span', 'applied-basis-temporary', '仅本轮'));
+  block.append(line);
+  if (rules.length) {
+    block.append(el('p', 'applied-basis-caption', '已提供给模型的会话口径'));
+    const list = el('ul', 'applied-basis-rules');
+    for (const rule of rules) list.append(el('li', '', rule));
+    block.append(list);
+  }
+  return block;
+}
+
 export function renderCompletedTurn(turn, options = {}) {
   const {
     sessionId,
     evidenceRecord,
     busy = false,
     onOpenInspector,
+    onOpenHistoricalEvidence,
     onDeleteTurn,
+    onResumeSummary,
     onCopyError,
   } = options;
 
@@ -100,11 +177,60 @@ export function renderCompletedTurn(turn, options = {}) {
   const heading = el('div', 'assistant-heading');
   const brand = el('div', 'assistant-brand');
   brand.append(createBrandMark(), el('span', '', 'DataLens'));
-  heading.append(brand, el('time', 'turn-time', formatTime(turn.created_at)));
+  const metadata = el('div', 'turn-metadata');
+  const stats = turn.run_stats;
+  const usage = tokenUsageLabel(stats?.usage);
+  metadata.append(el('span', 'turn-time', usage || (
+    stats?.partial_usage ? 'Token 部分统计' : stats?.model_calls ? 'Token 未返回' : 'Token 未记录'
+  )));
+  if (onOpenInspector && evidenceRecord?.key) {
+    const contextButton = el('button', 'turn-context-btn', '上下文');
+    contextButton.type = 'button';
+    contextButton.setAttribute('aria-label', '查看本轮模型上下文');
+    contextButton.addEventListener('click', () => {
+      onOpenInspector(evidenceRecord.key, 'sql', { trigger: contextButton, focusContext: true });
+    });
+    metadata.append(contextButton);
+  }
+  metadata.append(el('time', 'turn-time', formatTime(turn.created_at)));
+  heading.append(brand, metadata);
+
+  const previous = stats?.historical_evidence;
+  const historicalQueries = Number.isSafeInteger(previous?.turn_id) &&
+    previous.turn_id > 0 && Array.isArray(previous.queries)
+      ? new Set(previous.queries.filter(n => Number.isSafeInteger(n) && n > 0))
+      : new Set();
+  const citedHistorical = new Set();
+  const makeHistoricalLink = (number) => {
+    const button = el('button', 'answer-query-citation', '原查询 ' + number);
+    button.type = 'button';
+    button.setAttribute('aria-label', `查看历史查询 ${number} 的原始结果`);
+    button.addEventListener('click', () => onOpenHistoricalEvidence(previous.turn_id, number, button));
+    return button;
+  };
 
   const answerEl = el('div', 'answer-content');
   renderMarkdownAnswer(answerEl, turn.answer || '', {
     collapseTablesAsAnchors: true,
+    queryCitation: (number, kind) => {
+      if (kind === 'history-query') {
+        if (!onOpenHistoricalEvidence || !historicalQueries.has(number)) return null;
+        citedHistorical.add(number);
+        return makeHistoricalLink(number);
+      }
+      if (previous || !onOpenInspector || !evidenceRecord?.key) return null;
+      const queryRawIndex = number - 1;
+      const entry = evidenceRecord.successfulQueries?.find(({ rawIndex }) => rawIndex === queryRawIndex);
+      if (!entry) return null;
+      const partial = entry.query.truncated;
+      const button = el('button', 'answer-query-citation', `查询 ${number}` + (partial ? '（部分）' : ''));
+      button.type = 'button';
+      button.setAttribute('aria-label', `查看查询 ${number} 的原始结果` + (partial ? '（仅部分数据）' : ''));
+      button.addEventListener('click', () => {
+        onOpenInspector(evidenceRecord.key, 'results', { queryRawIndex, trigger: button });
+      });
+      return button;
+    },
     onTableClick: (tableIndex) => {
       onOpenInspector?.(evidenceRecord?.key, 'results', { aiTableIndex: tableIndex });
     },
@@ -155,7 +281,11 @@ export function renderCompletedTurn(turn, options = {}) {
   copyBtn.append(createIcon('copy'), copyLabel);
   copyBtn.addEventListener('click', async () => {
     try {
-      await copyTextSafe(stripModelGeneratedSvg(turn.answer || ''));
+      const current = new Set(previous ? [] : (evidenceRecord?.successfulQueries ?? [])
+        .map(({ rawIndex }) => rawIndex + 1));
+      await copyTextSafe(formatEvidenceReferences(stripModelGeneratedSvg(turn.answer || ''), {
+        current, historical: historicalQueries,
+      }));
       copyLabel.textContent = '已复制';
       copyBtn.classList.add('copied');
       if (copyTimer) clearTimeout(copyTimer);
@@ -175,9 +305,28 @@ export function renderCompletedTurn(turn, options = {}) {
   deleteBtn.disabled = busy;
   deleteBtn.addEventListener('click', () => onDeleteTurn?.(turn.id, sessionId, deleteBtn));
 
+  if (turn.run_stats?.partial_analysis?.status === 'incomplete' && onResumeSummary) {
+    const resumeBtn = el('button', 'turn-action');
+    resumeBtn.type = 'button';
+    resumeBtn.disabled = busy;
+    resumeBtn.append(el('span', 'turn-action-label', '继续总结'));
+    resumeBtn.addEventListener('click', () => onResumeSummary(turn.id, sessionId, resumeBtn));
+    actions.append(resumeBtn);
+  }
   actions.append(copyBtn, deleteBtn);
 
-  assistant.append(heading, answerEl);
+  const plan = analysisPlanView(stats?.analysis_plan, { partial: stats?.partial_analysis?.status === 'incomplete' });
+  assistant.append(heading);
+  const basis = renderAppliedBasis(stats?.applied_basis);
+  if (basis) assistant.append(basis);
+  if (plan) assistant.append(renderAnalysisPlan(plan));
+  assistant.append(answerEl);
+  const uncited = [...historicalQueries].filter(number => !citedHistorical.has(number));
+  if (onOpenHistoricalEvidence && uncited.length) {
+    const links = el('div', 'evidence-pills');
+    links.append(...uncited.map(makeHistoricalLink));
+    assistant.append(links);
+  }
   if (evidenceBar) assistant.append(evidenceBar);
   assistant.append(actions);
   group.append(renderUserBubble(turn.question || ''), assistant);
@@ -200,7 +349,7 @@ export function createPendingTurn(question, onOpenLiveSql) {
   livePill.title = '查看实时 SQL 与执行详情';
   const pulse = el('span', 'live-pulse');
   pulse.setAttribute('aria-hidden','true');
-  const stageText = el('span', '', '正在连接分析服务');
+  const stageText = el('span', '', '正在连接模型');
   livePill.append(pulse, stageText, createIcon('chevron-right'));
   livePill.addEventListener('click', () => onOpenLiveSql?.());
 
@@ -208,6 +357,8 @@ export function createPendingTurn(question, onOpenLiveSql) {
   preview.hidden = true;
   preview.setAttribute('aria-live','off');
 
+  let planPanel = null;
+  let planKey = '';
   assistant.append(heading, livePill, preview);
   group.append(renderUserBubble(question), assistant);
 
@@ -222,6 +373,23 @@ export function createPendingTurn(question, onOpenLiveSql) {
     renderFrame: null,
     setStage(label) {
       if (stageText.textContent !== label) stageText.textContent = label;
+    },
+    setPlan(payload) {
+      const plan = analysisPlanView(payload);
+      if (!plan) return false;
+      const key = JSON.stringify(plan);
+      if (planKey === key) return true;
+      planKey = key;
+      const rendered = renderAnalysisPlan(plan, { live: true });
+      if (planPanel) {
+        planPanel.dataset.status = rendered.dataset.status;
+        planPanel.replaceChildren(...rendered.children);
+      } else {
+        planPanel = rendered;
+        planPanel.setAttribute('aria-live', 'polite');
+        assistant.insertBefore(planPanel, preview);
+      }
+      return true;
     },
     updatePreview() {
       renderMarkdownAnswer(preview, this.text, { collapseTablesAsAnchors: true });

@@ -699,5 +699,5 @@
 }
 
 @layer utilities {
-  #model-settings-feedback.dl-toast { margin:0; }
+  #model-settings-feedback.card-footer-notice { margin:0 auto 8px; }
 }

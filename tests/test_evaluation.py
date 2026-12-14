@@ -136,6 +136,20 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(answer_matches(expected, good.replace("124,281", "116,495"), "table"))
         self.assertFalse(answer_matches(expected, good + "\n全年共 999999 元。", "table"))
 
+    def test_structured_answer_table_can_report_zero_rows(self):
+        empty = result([], ["category", "amount"])
+        answer = "| 分类 | 金额 |\n|---|---|"
+        assert answer_matches(empty, answer, "table")
+        assert not answer_matches(empty, answer + "\n|A|0|", "table")
+        assert not answer_matches(result([["A", 0]], ["category", "amount"]), answer, "table")
+
+    def test_scalar_text_preserves_leading_zero_and_literal_null(self):
+        assert answer_matches(result([["00123"]]), "00123", "scalar")
+        assert not answer_matches(result([["00123"]]), "123", "scalar")
+        assert answer_matches(result([["NULL"]]), "NULL", "scalar")
+        assert not answer_matches(result([["NULL"]]), "null", "scalar")
+        assert answer_matches(result([[None]]), "NULL", "scalar")
+
     def test_reference_results_are_read_only_and_independent_of_model_output(self):
         before = hashlib.sha256(self.db.read_bytes()).hexdigest()
         ref = reference_result(self.db, self.sql)
@@ -165,6 +179,51 @@ class EvaluationTests(unittest.TestCase):
         outcome = asyncio.run(evaluate_case(self.case, self.db, runner))
         self.assertFalse(outcome["execution_accuracy"])
         self.assertFalse(outcome["passed"])
+
+    def test_free_text_reference_scores_sql_but_not_overall_or_answer(self):
+        async def runner(prompt):
+            return {"answer": "错误的解释：99999", "query_results": [self.expected]}
+
+        outcome = asyncio.run(evaluate_case(dict(self.case, answer_format="none"), self.db, runner))
+        summary = summarize([outcome])
+        assert outcome["status"] == "sql_only"
+        assert outcome["execution_accuracy"] is True
+        assert outcome["answer_accuracy"] is None
+        assert outcome["passed"] is None
+        assert summary["execution_accuracy"] == {"passed": 1, "total": 1, "rate": 1.0}
+        assert summary["overall"]["total"] == summary["answer_accuracy"]["total"] == 0
+
+    def test_explicit_primary_query_precedes_later_supporting_query(self):
+        async def runner(prompt):
+            assert "[[query:N]]" in prompt
+            return {"answer": "35\n[[query:2]]", "query_results": [
+                {"status": "error"}, self.expected, result([[123]])
+            ]}
+
+        outcome = asyncio.run(evaluate_case(self.case, self.db, runner))
+        assert outcome["answer"] == "35\n[[query:2]]"
+        assert outcome["scored_query_index"] == 2
+        assert outcome["execution_accuracy"] is outcome["answer_accuracy"] is True
+        assert outcome["passed"] is True
+
+    def test_wrong_or_invalid_primary_query_does_not_fall_back_to_matching_result(self):
+        for index in (1, 3, 4):
+            async def runner(prompt):
+                return {"answer": f"35\n[[query:{index}]]", "query_results": [
+                    result([[123]]), {"status": "error"}, self.expected
+                ]}
+
+            outcome = asyncio.run(evaluate_case(self.case, self.db, runner))
+            assert outcome["execution_accuracy"] is (index == 3)
+            assert outcome["passed"] is (index == 3)
+
+        async def failed_reference(prompt):
+            return {"answer": "35\n[[query:2]]", "query_results": [
+                self.expected, {"status": "error"}, self.expected
+            ]}
+
+        outcome = asyncio.run(evaluate_case(self.case, self.db, failed_reference))
+        assert outcome["execution_accuracy"] is False
 
     def test_unscored_exploration_reports_execution_without_fake_accuracy(self):
         case = {"id": "explore", "category": "free", "question": "概括可用的数据表", "answer_format": "none"}

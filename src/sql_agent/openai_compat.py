@@ -11,6 +11,22 @@ from .execution import check_stop
 from .model_settings import should_trust_env
 
 
+class IncompleteModelResponse(ValueError):
+    """A provider stopped without a usable result. Never expose raw provider details."""
+
+    def __init__(self, stop_reason=None):
+        if stop_reason in ("length", "max_tokens", "model_context_window_exceeded"):
+            self.reason = "truncated"
+            detail = "模型回复达到长度限制，未能完成。请缩小问题范围后重试。"
+        elif stop_reason in ("content_filter", "refusal"):
+            self.reason = "filtered"
+            detail = "模型服务拒绝了本次回复，未生成完整回答。"
+        else:
+            self.reason = "incomplete"
+            detail = "未收到模型的完整回复，请重试。"
+        super().__init__(detail)
+
+
 class OpenAICompatibleClient:
     def __init__(self, base_url: str, api_key: str, model: str, transport=None, timeout: float = 120):
         self.base_url = base_url.rstrip('/')
@@ -60,18 +76,40 @@ class OpenAICompatibleClient:
                                    json=self._payload(**kwargs))
             response.raise_for_status()
             payload = response.json()
-        return self._message(payload['choices'][0]['message'], payload.get('usage'))
+        return self._buffered(payload)
+
+    def _buffered(self, payload):
+        choice = payload['choices'][0]
+        result = choice.get('message') or {}
+        # A few compatible gateways omit this key on complete JSON responses.
+        # Explicit null is not the same thing, nor is a stream missing its last chunk.
+        implied = 'tool_calls' if result.get('tool_calls') else 'stop'
+        return self._message(result, choice.get('finish_reason', implied), payload.get('usage'))
 
     @staticmethod
-    def _message(result, usage=None, mode='buffered'):
+    def _message(result, finish, usage=None, mode='buffered'):
+        calls = result.get('tool_calls') or []
+        if result.get('refusal'):
+            raise IncompleteModelResponse('refusal')
+        # Check termination before parsing arguments: even syntactically valid
+        # calls from a cut-off batch must never be dispatched.
+        if finish not in ('stop', 'tool_calls', 'function_call'):
+            raise IncompleteModelResponse(finish)
+        if (finish != 'stop') != bool(calls):
+            raise IncompleteModelResponse()
         blocks = []
         if result.get('content'):
             blocks.append(SimpleNamespace(type='text', text=result['content']))
-        for call in result.get('tool_calls') or []:
-            arguments = json.loads(call['function']['arguments'])
-            blocks.append(SimpleNamespace(type='tool_use', id=call['id'],
-                name=call['function']['name'], input=arguments))
-        return SimpleNamespace(content=blocks, stop_reason='tool_use' if result.get('tool_calls') else 'end_turn',
+        for call in calls:
+            try:
+                name, call_id = call['function']['name'], call['id']
+                arguments = json.loads(call['function']['arguments'])
+            except (KeyError, TypeError, ValueError):
+                raise IncompleteModelResponse() from None
+            if not all(isinstance(value, str) and value.strip() for value in (name, call_id)):
+                raise IncompleteModelResponse()
+            blocks.append(SimpleNamespace(type='tool_use', id=call_id, name=name, input=arguments))
+        return SimpleNamespace(content=blocks, stop_reason='tool_use' if calls else 'end_turn',
                                usage=usage, output_mode=mode)
 
 
@@ -105,9 +143,9 @@ class OpenAICompatibleClient:
         if 'text/event-stream' not in response.headers.get('content-type', '').lower():
             payload = json.loads(response.read())
             check_stop(cancelled)
-            return self._message(payload['choices'][0]['message'], payload.get('usage'))
+            return self._buffered(payload)
         text, calls, usage = [], {}, None
-        finished = False
+        finish = None
         for line in response.iter_lines():
             check_stop(cancelled)
             if not line.startswith('data:'):
@@ -127,6 +165,10 @@ class OpenAICompatibleClient:
                 if choice.get('index', 0) != 0:
                     continue
                 delta = choice.get('delta') or {}
+                if delta.get('refusal'):
+                    raise IncompleteModelResponse('refusal')
+                if finish is not None and (delta.get('content') or delta.get('tool_calls')):
+                    raise IncompleteModelResponse()
                 piece = delta.get('content')
                 if isinstance(piece, str) and piece:
                     text.append(piece)
@@ -137,11 +179,11 @@ class OpenAICompatibleClient:
                     for key in ('name', 'arguments'):
                         call['function'][key] += (fragment.get('function') or {}).get(key) or ''
                 if choice.get('finish_reason') is not None:
-                    if choice['finish_reason'] not in ('stop', 'tool_calls', 'function_call'):
-                        raise ValueError('Model stream ended without a complete answer')
-                    finished = True
+                    if finish is not None and finish != choice['finish_reason']:
+                        raise IncompleteModelResponse()
+                    finish = choice['finish_reason']
+                    if finish not in ('stop', 'tool_calls', 'function_call'):
+                        raise IncompleteModelResponse(finish)
         check_stop(cancelled)
-        if not finished:
-            raise ValueError('Incomplete model stream')
         return self._message({'content': ''.join(text), 'tool_calls': [calls[i] for i in sorted(calls)]},
-                             usage, mode='stream')
+                             finish, usage, mode='stream')

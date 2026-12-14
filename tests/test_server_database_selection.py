@@ -1,6 +1,7 @@
 """Runtime database selection must never fall back to a bundled business fixture."""
 
 import importlib
+import json
 import sqlite3
 
 import pytest
@@ -39,5 +40,36 @@ def test_mcp_schema_response_has_a_strict_prompt_size_limit(monkeypatch, tmp_pat
 
     monkeypatch.setattr(server, "DB_PATH", db_path)
     schema = server.get_schema()
-    assert schema.startswith("Schema Error:")
-    assert "64 KiB" in schema
+    assert schema.startswith("Schema catalog:")
+    assert len(schema.encode("utf-8")) <= 4096
+    page = json.loads(schema.split("\n", 1)[1])
+    assert len(page["tables"]) == page["next_offset"] == 64
+    next_page = server.get_schema(offset=page["next_offset"])
+    assert len(next_page.encode("utf-8")) <= 4096
+    next_names = json.loads(next_page.split("\n", 1)[1])["tables"]
+    assert next_names[0] == "schema_table_0064"
+    assert set(next_names).isdisjoint(page["tables"])
+    selected = server.get_schema(tables=["schema_table_1599"])
+    assert selected.startswith("Selected schema:")
+    assert json.loads(selected.split("\n", 1)[1])["tables"] == [
+        {"table": "schema_table_1599", "columns": [["id", "INTEGER"]]}
+    ]
+
+@pytest.mark.asyncio
+async def test_mcp_advertises_datalens_without_changing_tool_names(tmp_path):
+    from fastmcp import Client
+
+    from sql_agent.agent import _stdio_transport
+    from sql_agent.sql_result import decode_sql_result
+
+    db_path = tmp_path / "brand-probe.db"
+    sqlite3.connect(db_path).close()
+
+    async with Client(_stdio_transport(db_path)) as client:
+        handshake = await client.initialize()
+        assert handshake.serverInfo.name == "DataLens"
+        assert {tool.name for tool in await client.list_tools()} == {"get_schema", "run_sql"}
+        reply = await client.call_tool("run_sql", {"query": "SELECT 1"})
+        result = decode_sql_result(reply.content[0].text)
+        assert result["status"] == "success"
+        assert result["rows"] == [[1]]

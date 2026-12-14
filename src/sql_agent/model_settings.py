@@ -61,6 +61,7 @@ class ModelSettings:
     base_url: str
     model: str
     api_key: str = field(default="", repr=False)
+    context_window: int | None = None
 
     @classmethod
     def from_environment(cls):
@@ -87,7 +88,9 @@ class ModelSettings:
             raise SettingsError("API Key 格式不正确。")
         if not key and (self.provider == "anthropic" or urlsplit(base_url).hostname not in LOCAL_HOSTS):
             raise SettingsError("此接口需要 API Key；仅本机 OpenAI 兼容接口允许空密钥。")
-        return ModelSettings(self.provider, base_url, model, key)
+        if self.context_window is not None and (type(self.context_window) is not int or self.context_window < 1024):
+            raise SettingsError("模型上下文容量不正确。")
+        return ModelSettings(self.provider, base_url, model, key, self.context_window)
 
     def public(self, source: str):
         try:

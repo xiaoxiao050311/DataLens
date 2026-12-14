@@ -23,7 +23,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from pydantic import BaseModel, Field, SecretStr
 import httpx
 
-from .execution import ExecutionTrace, GenerationStopped, check_stop
+from .compaction import ContextBudgetExceeded
+from .openai_compat import IncompleteModelResponse
+from .recovery import PARTIAL_ANSWER, capture_summary_context, resume_summary
+from .analysis_scope import ScopeConflict, ScopeError
+from .applied_basis import applied_basis
+from .execution import ExecutionTrace, GenerationStopped, check_stop, pause_analysis_plan, resume_analysis_plan
 from .agent import extract_final_text, run_agent, test_model_connection
 from .semantic_context import build_semantic_context
 from .model_settings import LOCAL_HOSTS, SettingsError
@@ -44,6 +49,11 @@ STATIC_DIR = Path(__file__).parent / 'static'
 HISTORY_DB = PROJECT_ROOT / 'data' / 'query_history.db'
 
 
+class SummaryRetry(BaseModel):
+    model_provider_id: str | None = Field(default=None, max_length=80)
+    model_id: str | None = Field(default=None, max_length=256)
+
+
 class Question(BaseModel):
     question: str = Field(max_length=2000)
     session_id: str | None = Field(default=None, min_length=1, max_length=36)
@@ -51,6 +61,13 @@ class Question(BaseModel):
     model_provider_id: str | None = Field(default=None, max_length=80)
     model_id: str | None = Field(default=None, max_length=256)
     group_id: str | None = Field(default=None, min_length=1, max_length=36)
+
+
+class AnalysisScopeUpdate(BaseModel):
+    expected_id: str | None = Field(default=None, max_length=36)
+    topic: str = Field(min_length=1, max_length=40)
+    rules: list[str] = Field(min_length=1, max_length=6)
+    source_turn_id: int | None = Field(default=None, gt=0)
 
 
 class ModelConfiguration(BaseModel):
@@ -229,7 +246,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     discover = model_discoverer or discover_models
 
     async def evaluation_runner(question, db_path, settings, *, cancelled=None):
-        options = {"cancelled": cancelled} if agent_runner is None else {}
+        options = {"cancelled": cancelled, "mark_sql_evidence": True} if agent_runner is None else {}
         result = await runner(question, db_path=db_path, verbose=False,
                               conversation_history=[], model_settings=settings, **options)
         return {'answer': extract_final_text(result), 'query_results': result.get('query_results', [])}
@@ -815,8 +832,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         return source_action(response, lambda: sources.resolve(source_id,True)[1])
 
     @app.get('/api/sources/{source_id}/profile', dependencies=[Depends(local_only)])
-    def source_profile(source_id: str, response: Response):
-        return source_action(response, lambda: sources.profile(source_id))
+    def source_profile(source_id: str, response: Response, cached_only: bool = False):
+        return source_action(response, lambda: sources.profile(source_id, refresh=not cached_only))
 
     @app.put('/api/sources/{source_id}/semantics', dependencies=[Depends(local_settings_only)])
     def source_semantics(source_id: str, body: SemanticUpdate, response: Response):
@@ -953,11 +970,47 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             item['source_deleted'] = bool(sources.deleted_meta(item.get('source_id')))
             return item
 
+    @app.put('/api/conversations/{session_id}/analysis-scope', dependencies=[Depends(local_settings_only)])
+    async def set_analysis_scope(session_id: str, body: AnalysisScopeUpdate, response: Response):
+        if any(len(rule) > 160 for rule in body.rules):
+            raise HTTPException(400, '单条分析口径最多 160 字。')
+        async with active_streams_lock:
+            if session_is_active(session_id):
+                raise HTTPException(409, '请等当前分析结束后再修改口径。')
+            with conversation_action(response):
+                try:
+                    bound_source, _ = await run_in_threadpool(store.source, session_id)
+                    await run_in_threadpool(sources.resolve, bound_source, True)
+                    scope = await run_in_threadpool(store.set_analysis_scope, session_id, **body.model_dump())
+                except ScopeConflict as exc:
+                    raise HTTPException(409, str(exc)) from None
+                except (ScopeError, SourceError) as exc:
+                    raise HTTPException(400, str(exc)) from None
+        return {'analysis_scope': scope}
+
+    @app.delete('/api/conversations/{session_id}/analysis-scope', dependencies=[Depends(local_settings_only)])
+    async def delete_analysis_scope(session_id: str, response: Response,
+                                    expected_id: str = Query(min_length=1, max_length=36)):
+        async with active_streams_lock:
+            if session_is_active(session_id):
+                raise HTTPException(409, '请等当前分析结束后再修改口径。')
+            with conversation_action(response):
+                try:
+                    await run_in_threadpool(store.set_analysis_scope, session_id, expected_id=expected_id)
+                except ScopeConflict as exc:
+                    raise HTTPException(409, str(exc)) from None
+        return {'analysis_scope': None}
+
     def saved_turn(session_id, turn_id):
         try:
             return store.export_turn(session_id, turn_id)
         except SessionNotFound:
             raise HTTPException(404, '该问答不存在或已删除。') from None
+
+    @app.get('/api/conversations/{session_id}/turns/{turn_id}', dependencies=[Depends(local_only)])
+    def get_saved_turn(session_id: str, turn_id: int, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return saved_turn(session_id, turn_id)
 
     def attachment(content, filename, media_type):
         return Response(content, media_type=media_type, headers={
@@ -1022,28 +1075,85 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 raise HTTPException(404, '查询记录不存在。')
         return {'deleted': True}
 
+    @app.post('/api/history/{entry_id}/resume-summary', dependencies=[Depends(local_settings_only)])
+    async def resume_query_summary(entry_id: int, body: SummaryRetry, response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        request_id = str(uuid4())
+        try:
+            async with active_streams_lock:
+                entry, revision, source_id = await run_in_threadpool(store.recovery_entry, entry_id)
+                partial = entry["run_stats"].get("partial_analysis")
+                if not partial or partial.get("status") != "incomplete":
+                    raise HTTPException(409, '这条问答没有待继续的总结。')
+                if partial.get("summary_context_removed"):
+                    raise HTTPException(409, '原分析条件的来源已删除，不能继续总结。已保存的查询仍可查看。')
+                check_analysis_available(entry["session_id"])
+                active_queries[request_id] = entry["session_id"]
+            with sources.lease(source_id, purpose='analysis'):
+                if body.model_provider_id or body.model_id:
+                    if not (body.model_provider_id and body.model_id):
+                        raise SettingsError("请选择完整的供应商和模型。")
+                    settings = settings_store.for_selection(body.model_provider_id, body.model_id)
+                else:
+                    settings, _ = settings_store.current()
+                answer, usage = await run_in_threadpool(resume_summary, entry, settings)
+                run_stats = {k: v for k, v in entry["run_stats"].items() if k != "partial_analysis"}
+                run_stats["summary_recovered"] = True
+                resume_analysis_plan(run_stats)
+                if usage:
+                    run_stats["summary_usage"] = usage
+                return await run_in_threadpool(
+                    store.update_partial, entry_id, entry["session_id"], revision, source_id, partial["run_id"],
+                    answer=answer, run_stats=run_stats, promote_working=True,
+                )
+        except HTTPException:
+            raise
+        except (SessionNotFound, SourceNotFound):
+            raise HTTPException(404, '这条问答或其数据源已不可用。') from None
+        except SourceDeleted:
+            raise HTTPException(410, '原数据源已不可用，无法继续总结。') from None
+        except SessionChanged:
+            raise HTTPException(409, '会话已更新，请刷新后再试。原查询结果未变。') from None
+        except SettingsError:
+            raise HTTPException(503, '模型配置不可用。原查询结果未变。') from None
+        except ContextBudgetExceeded:
+            raise HTTPException(422, '原始证据超过模型预算。可切换模型后再试，原查询结果未变。') from None
+        except Exception:
+            raise HTTPException(502, '总结未完成，可以重试。原查询结果未变，没有重新执行 SQL。') from None
+        finally:
+            async with active_streams_lock:
+                active_queries.pop(request_id, None)
+
     def prepare_query(body: Question):
         question = body.question.strip()
         if not question:
             raise HTTPException(400, '请输入数据分析问题。')
         try:
-            revision, context = store.context(body.session_id)
+            if agent_runner is None:
+                revision, context, scope, memory = store.chat_request_context(body.session_id, question)
+            else:
+                revision, context = store.context(body.session_id)
+                scope = None
+                memory = None
             if body.session_id:
                 if body.group_id is not None:
                     raise HTTPException(400, '请通过会话操作更改已有会话的归类。')
                 bound_source, _ = store.source(body.session_id)
                 if bound_source == LEGACY_SOURCE_ID:
                     raise HTTPException(410, '此会话绑定的数据源已不可用。历史内容仍可查看；请导入数据并新建分析。')
-                if body.source_id is not None and body.source_id != bound_source:
+                if body.source_id is not None and (body.source_id or '') != bound_source:
                     raise HTTPException(409, '已有会话不能切换数据源，请新建分析。')
                 source_id = bound_source
             else:
                 if body.group_id is not None:
                     store.require_group(body.group_id)
-                source_id = body.source_id
-                if not source_id:
+                source_id = body.source_id or ''
+                if not source_id and agent_runner is not None:
                     raise HTTPException(400, '请先导入并选择一个数据源，再开始分析。')
-            query_path, source = sources.resolve(source_id, allow_archived=bool(body.session_id))
+            query_path, source = (sources.resolve(source_id, allow_archived=bool(body.session_id))
+                                  if source_id else (None, None))
+        except ContextBudgetExceeded:
+            raise HTTPException(422, '已确认的分析条件超过上下文预算。请缩小分析范围后重试，未执行 SQL。') from None
         except SessionNotFound:
             raise HTTPException(404, '会话不存在，请新建会话或重新选择。')
         except GroupNotFound:
@@ -1067,15 +1177,21 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 settings, _ = settings_store.current()
         except SettingsError:
             raise HTTPException(400, '所选模型已不存在或未配置，请刷新模型列表后选择。') from None
-        return question, revision, context, source_id, query_path, source, settings
+        return question, revision, context, source_id, query_path, source, settings, scope, memory
 
-    async def execute_query(body, prepared, *, event_sink=None, cancelled=None, trace=None, before_save=None):
-        _, _, _, source_id, _, _, _ = prepared
+    async def execute_query(body, prepared, *, event_sink=None, cancelled=None, trace=None, before_save=None,
+                            stream_output=True, run_id=None):
+        _, _, _, source_id, _, _, _, _, _ = prepared
+        if not source_id:
+            return await execute_query_with_source(
+                body, prepared, None, None, event_sink=event_sink, cancelled=cancelled,
+                trace=trace, before_save=before_save, stream_output=stream_output, run_id=run_id,
+            )
         try:
             with sources.lease(source_id, allow_archived=bool(body.session_id), purpose='analysis') as (query_path, source):
                 return await execute_query_with_source(
                     body, prepared, query_path, source, event_sink=event_sink,
-                    cancelled=cancelled, trace=trace, before_save=before_save,
+                    cancelled=cancelled, trace=trace, before_save=before_save, stream_output=stream_output, run_id=run_id,
                 )
         except SourceDeleted as exc:
             raise HTTPException(410, str(exc)) from None
@@ -1085,49 +1201,203 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             raise HTTPException(400, str(exc)) from None
 
     async def execute_query_with_source(body, prepared, query_path, source, *,
-                                        event_sink=None, cancelled=None, trace=None, before_save=None):
-        question, revision, context, source_id, _, _, settings = prepared
+                                        event_sink=None, cancelled=None, trace=None, before_save=None,
+                                        stream_output=True, run_id=None):
+        question, revision, context, source_id, _, _, settings, scope, memory = prepared
+        partial = None
+        checkpoint_revision = revision or 0
+        remembered = memory or {}
+        explanation_only = bool(remembered.get("explanation_only"))
+        history_ref = remembered.get("historical_evidence")
+        query_field_metadata = {}
+
+        def record_query_fields(ordinal, fields):
+            query_field_metadata[ordinal] = fields
+
+        def explain_failure(detail):
+            # Lack of a checkpoint is not proof that no attempt ran.
+            if trace is not None and not any(
+                step.get("type") == "tool_start" and step.get("tool") == "run_sql" for step in trace.steps
+            ):
+                return "本轮尚未执行 SQL。" + detail
+            return detail
+
+        async def record_evidence(ordinal, query_results):
+            nonlocal partial, checkpoint_revision
+            if not query_results or ordinal != len(query_results) or query_results[-1].get("status") != "success":
+                return
+            stats = trace.summary() if trace else {}
+            if basis := applied_basis(query_results, scope, temporary=remembered.get("temporary", False)):
+                stats["applied_basis"] = basis
+            pause_analysis_plan(stats)
+            stats["working_uncommitted"] = True
+            stats["partial_analysis"] = {"status": "incomplete", "run_id": run_id}
+            retry_context = capture_summary_context(
+                remembered.get("send"), scope, next_state=remembered.get("next"),
+                query_fields=query_field_metadata,
+            )
+            if retry_context:
+                stats["partial_analysis"]["summary_context"] = retry_context
+            if partial is None:
+                partial = await run_in_threadpool(
+                    store.append, body.session_id, revision, question, PARTIAL_ANSWER,
+                    [q["sql"] for q in query_results], query_results,
+                    source_id=source_id, source_name=source["name"], group_id=body.group_id, run_stats=stats,
+                    resume_working=remembered.get("next") if not (
+                        remembered.get("temporary") or remembered.get("recall_requested")
+                    ) else None,
+                )
+                checkpoint_revision += 1
+                # New sessions become addressable after the first successful query.
+                async with active_streams_lock:
+                    if run_id in active_streams:
+                        active_streams[run_id]["session_id"] = partial["session_id"]
+                    elif run_id in active_queries:
+                        active_queries[run_id] = partial["session_id"]
+            else:
+                partial = await run_in_threadpool(
+                    store.update_partial, partial["id"], partial["session_id"], checkpoint_revision,
+                    source_id, run_id, answer=PARTIAL_ANSWER, run_stats=stats, results=query_results,
+                )
+                checkpoint_revision += 1
+            if run_id in active_streams:
+                active_streams[run_id]["partial"] = partial
+
         try:
             check_stop(cancelled)
-            try:
-                profile = await run_in_threadpool(sources.profile, source_id)
-                semantic_context = build_semantic_context(profile)
-            except Exception:
-                # The live Schema remains usable if optional profile metadata is unavailable.
-                semantic_context = ""
-                if event_sink:
-                    event_sink({'type': 'semantic_context_warning'})
+            from .context import SEMANTIC_CHARS, basic_chat
 
+            async def read_semantic_profile():
+                try:
+                    return await run_in_threadpool(sources.profile, source_id, refresh=True)
+                except Exception:
+                    # Live schema remains authoritative when optional field metadata is unavailable.
+                    if event_sink:
+                        event_sink({'type': 'semantic_context_warning'})
+                    return None
+
+            semantic_context = (build_semantic_context(await read_semantic_profile())
+                                if source and agent_runner is not None else "")
             options = {'semantic_context': semantic_context}
+            if agent_runner is None:
+                lightweight = basic_chat(question)
+                focused = memory["continued"]
+                options.update(interactive=True,
+                               database_tools=bool(source) and not (lightweight or explanation_only),
+                               explanation_only=explanation_only, focused_followup=focused,
+                               lightweight_chat=lightweight, stream_output=stream_output, analysis_scope=scope,
+                               working_context=memory["send"], recalled_context=memory["recalls"],
+                               recall_requested=memory["recall_requested"],
+                               compact_turns=memory.get("compact_turns"),
+                               compact_checkpoint=memory.get("compact_checkpoint"))
+                if source and not (lightweight or explanation_only) and run_id:
+                    options['evidence_sink'] = record_evidence
+                    options['evidence_semantics_sink'] = record_query_fields
+                if source and not (lightweight or explanation_only):
+                    # Do not load or ship the field dictionary until the schema tool is used.
+                    relevant_to = " ".join([question, *(m["content"][:320] for m in context[-4:] if m["role"] == "user")])
+                    async def load_semantic_tracker():
+                        from .semantic_context import SemanticContextTracker
+                        profile = await read_semantic_profile()
+                        return (SemanticContextTracker(profile, SEMANTIC_CHARS, relevant_to=relevant_to)
+                                if profile else None)
+                    options['schema_semantics_loader'] = load_semantic_tracker
             if event_sink:
                 options.update(event_sink=event_sink, cancelled=cancelled)
-            result = await runner(question, db_path=query_path, verbose=False, conversation_history=context,
-                                  model_settings=settings, **options)
-            check_stop(cancelled)
-            answer = extract_final_text(result)
-            if not answer:
-                raise ValueError('The model did not provide a final answer')
+            if explanation_only and not history_ref:
+                result = {}
+                answer = "没有可用的完整历史查询结果可供解释。本轮未重新查库。需要最新数据时，请明确要求重新查询。"
+            else:
+                result = await runner(question, db_path=query_path, verbose=False, conversation_history=context,
+                                      model_settings=settings, **options)
+                check_stop(cancelled)
+                answer = extract_final_text(result)
+                if not answer:
+                    raise ValueError('The model did not provide a final answer')
+                if explanation_only:
+                    prefix = "以下解释基于上一次保存的查询结果，本轮未重新查库。"
+                    historical = remembered["recalls"][0]
+                    omitted = historical.get("omitted_queries", [])
+                    if omitted:
+                        numbers = "、".join(str(i) for i in omitted)
+                        remaining = historical["omitted_count"] - len(omitted)
+                        if remaining:
+                            numbers += f" 等 {historical['omitted_count']} 条"
+                        prefix += f"原查询 {numbers} 未纳入，只解释有完整证据的部分。"
+                    answer = prefix + "\n\n" + answer
         except GenerationStopped:
             raise
+        except IncompleteModelResponse as exc:
+            if partial is not None:
+                return partial
+            raise HTTPException(502, explain_failure(str(exc))) from None
+        except ContextBudgetExceeded:
+            if partial is not None:
+                return partial
+            raise HTTPException(422, explain_failure('当前消息和必需上下文超过预算。请缩短本轮输入或另开会话。')) from None
         except SettingsError:
+            if partial is not None:
+                return partial
             raise HTTPException(503, '模型配置不可用，请打开「模型设置」检查或恢复配置。') from None
         except RuntimeError as exc:
+            if partial is not None:
+                return partial
             if str(exc).startswith(('OPENAI_API_KEY is not set', 'OPENAI_MODEL is not set',
                                     'ANTHROPIC_API_KEY is not set')):
                 raise HTTPException(503, '模型尚未配置，请打开「模型设置」填写接口和模型。') from exc
-            raise HTTPException(502, '模型调用失败，请打开「模型设置」测试连接后重试。') from exc
+            raise HTTPException(502, explain_failure('模型调用失败，请打开「模型设置」测试连接后重试。')) from exc
         except Exception as exc:
-            raise HTTPException(502, '模型调用失败，请打开「模型设置」测试连接后重试。') from exc
+            if partial is not None:
+                return partial
+            raise HTTPException(502, explain_failure('模型调用失败，请打开「模型设置」测试连接后重试。')) from exc
+        if partial is not None and result.get("analysis_incomplete"):
+            return partial
         sql = result.get('executed_sql', [])
         query_results = result.get('query_results', [])
         check_stop(cancelled)
         if before_save is not None:
             before_save()
         try:
+            run_stats = trace.summary() if trace else {}
+            if history_ref:
+                run_stats["historical_evidence"] = history_ref
+            if basis := applied_basis(query_results, scope, temporary=remembered.get("temporary", False)):
+                run_stats["applied_basis"] = basis
+            if "analysis_plan" in result and result["analysis_plan"] is not None:
+                run_stats["analysis_plan"] = result["analysis_plan"]
+            if scope:
+                run_stats['analysis_scope'] = scope
+            if memory:
+                if memory['temporary']:
+                    run_stats['working_temporary'] = True
+                # Failed database runs do not publish a new working state.
+                query_failed = (result.get('schema_failed') or result.get('sql_requested') or query_results) and not any(
+                    query.get("status") == "success" for query in query_results
+                )
+                if query_failed and memory['continued']:
+                    run_stats['working_uncommitted'] = True
+                if memory['next'] and not query_failed:
+                    state = memory['next']
+                    last_model = next((step for step in reversed(run_stats.get("steps", []))
+                                       if step["type"] == "model_end"), {})
+                    if last_model.get("needs_clarification"):
+                        state["pending"] = {"question": answer[:350], "turn_id": None}
+                    run_stats['working_context'] = state
+            checkpoint = result.get("compact_checkpoint")
+            current_task = run_stats.get("working_context") or {}
+            compaction = ({**checkpoint, "task_id": current_task["id"]}
+                          if checkpoint and current_task and memory and not memory.get("temporary") else None)
+            if partial is not None:
+                return await run_in_threadpool(
+                    store.update_partial, partial["id"], partial["session_id"], checkpoint_revision,
+                    source_id, run_id, answer=answer, run_stats=run_stats, results=query_results,
+                    compaction=compaction,
+                )
             return await run_in_threadpool(
                 store.append, body.session_id, revision, question, answer, sql, query_results,
-                source_id=source_id, source_name=source['name'], run_stats=trace.summary() if trace else None,
-                group_id=body.group_id,
+                source_id=source_id, source_name=source['name'] if source else '',
+                run_stats=run_stats, group_id=body.group_id,
+                allow_unbound=agent_runner is None, compaction=compaction,
             )
         except SessionNotFound:
             raise HTTPException(404, '会话已被删除，请新建会话。')
@@ -1149,7 +1419,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             run_id = str(uuid4())
             active_queries[run_id] = body.session_id
         try:
-            return await execute_query(body, prepared)
+            if agent_runner is not None:
+                return await execute_query(body, prepared)
+            trace = ExecutionTrace()
+            return await execute_query(body, prepared, event_sink=trace.record, trace=trace, stream_output=False, run_id=run_id)
         finally:
             async with active_streams_lock:
                 active_queries.pop(run_id, None)
@@ -1193,7 +1466,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             outcome = {'status': 'cancelled'}
             try:
                 result = await execute_query(body, prepared, event_sink=emit, cancelled=stop.is_set,
-                                             trace=trace, before_save=before_save)
+                                             trace=trace, before_save=before_save, run_id=run_id)
                 outcome = {
                     'status': 'completed',
                     'session_id': result['session_id'],
@@ -1212,6 +1485,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             finally:
                 async with active_streams_lock:
                     job['done'] = True
+                    if outcome["status"] == "cancelled" and job.get("partial"):
+                        partial_result = job["partial"]
+                        outcome = {"status": "completed", "session_id": partial_result["session_id"],
+                                   "turn_id": partial_result["id"]}
                     remember_stream_result(run_id, outcome)
                     active_streams.pop(run_id, None)
 
@@ -1230,7 +1507,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                         yield ': ping\n\n'
                         continue
                     if stop.is_set():
-                        yield frame({'type': 'cancelled'})
+                        if job.get("partial"):
+                            yield frame({'type': 'finished', 'result': job["partial"]})
+                        else:
+                            yield frame({'type': 'cancelled'})
                         break
                     yield frame(event)
                     if event['type'] in ('finished', 'cancelled', 'error'):

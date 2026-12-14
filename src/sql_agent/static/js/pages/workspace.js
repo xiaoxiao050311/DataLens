@@ -1,5 +1,5 @@
 import { showFeedback } from '../components/feedback.js?v=2.0.3';
-import { request } from '@core/api';
+import { jsonRequest, request } from '@core/api';
 import { cancelStreamRun, recoverStreamRun, streamQuery } from '@core/sse';
 import {
   computeLayout,
@@ -15,7 +15,7 @@ import {
 import { ModelCatalogStore } from '@core/model-catalog';
 import { SidebarStore } from '@core/sidebar-store';
 import { createIcon, createFolderIcon } from '@components/icons';
-import { showConfirmDialog, showPromptDialog, showSelectDialog } from '@components/confirm-dialog';
+import { showAnalysisScopeDialog, showConfirmDialog, showPromptDialog, showSelectDialog } from '@components/confirm-dialog';
 import { openSchemaModal } from '@components/schema-popover';
 import { bindComposerPicker, ModelPicker } from '@components/model-picker';
 import { SidebarView } from '@components/sidebar';
@@ -414,7 +414,39 @@ export class WorkspaceApp {
     }
   }
 
+  async openHistoricalEvidence(sessionId, turnId, queryNumber, trigger) {
+    if (!sessionId || this.active?.session_id !== sessionId) return;
+    const store = this.evidenceStore;
+    const intent = {};
+    this.pendingHistoricalEvidence = intent;
+    const stillHere = () => this.pendingHistoricalEvidence === intent &&
+      this.evidenceStore === store && this.active?.session_id === sessionId;
+    try {
+      const turn = await request('/api/conversations/' + encodeURIComponent(sessionId) + '/turns/' + turnId);
+      if (!stillHere()) return;
+      const queryRawIndex = queryNumber - 1;
+      if (turn.id !== turnId || turn.session_id !== sessionId ||
+          turn.query_results?.[queryRawIndex]?.status !== 'success') throw new Error('Missing saved query');
+      const key = EvidenceStore.turnKey(sessionId, turnId);
+      if (!store.get(key)) store.prependOlderTurns(sessionId, [turn]);
+      else store.upsertSavedTurn(sessionId, turn);
+      this.openInspector(key, 'results', { queryRawIndex, trigger });
+    } catch (error) {
+      if (stillHere()) this.setQueryMessage(error?.status === 404 ?
+        '原查询已删除，无法查看' : '暂时无法读取原查询');
+    } finally {
+      if (this.pendingHistoricalEvidence === intent) this.pendingHistoricalEvidence = null;
+    }
+  }
+
   openInspector(key, tab = 'results', options = {}) {
+    this.pendingHistoricalEvidence = null;
+    const { queryRawIndex } = options;
+    if (queryRawIndex !== undefined) {
+      const record = this.evidenceStore.get(key);
+      if (!record?.successfulQueries.some(({ rawIndex }) => rawIndex === queryRawIndex)) return;
+      this.evidenceStore.setSelectedQueryRawIndex(key, queryRawIndex);
+    }
     if (options.trigger) this.lastSheetTrigger = options.trigger;
     if (window.innerWidth <= 768 && this.drawerOpen) {
       this.drawerOpen = false;
@@ -430,12 +462,24 @@ export class WorkspaceApp {
     this.inspectorOpen = true;
     this.syncLayout();
     this.inspector.render();
+    if (queryRawIndex !== undefined) this.inspector.body.scrollTop = 0;
     if (this.shell.dataset.inspectorMode === 'sheet') {
       this.inspector.focusCloseButton();
+    } else if (queryRawIndex !== undefined) {
+      this.inspector.tabButtons.results.focus({ preventScroll: true });
+    }
+    if (options.focusContext) {
+      const details = this.inspector.body.querySelector('.model-context');
+      if (details) {
+        details.open = true;
+        details.querySelector('summary')?.focus({ preventScroll: true });
+        details.scrollIntoView({ block: 'nearest' });
+      }
     }
   }
 
   closeInspector(restoreFocus = false) {
+    this.pendingHistoricalEvidence = null;
     const wasSheet = this.shell.dataset.inspectorMode === 'sheet';
     this.inspectorOpen = false;
     this.syncLayout();
@@ -554,7 +598,7 @@ export class WorkspaceApp {
     const loadEarlierBtn = this.byId('load-earlier');
     const titleBtn = this.byId('chat-title-btn');
 
-    if (q) q.disabled = this.busy || generating || !sourceUsable;
+    if (q) q.disabled = this.busy || generating || Boolean(this.active?.source_id && !sourceUsable);
     this.byId('send').hidden = generating;
     this.byId('stop-answer').hidden = !generating;
     if (generating) {
@@ -570,6 +614,9 @@ export class WorkspaceApp {
     if (titleBtn) titleBtn.disabled = (this.busy && !generating) || !this.active;
     this.main.querySelectorAll('.turn-action, [data-prompt]').forEach((el) => {
       el.disabled = this.busy && !generating;
+    });
+    this.main.querySelectorAll('#analysis-scope-bar button').forEach((el) => {
+      el.disabled = this.busy || generating;
     });
     this.modelPicker.syncDisabled();
     this.syncSidebarState();
@@ -607,10 +654,10 @@ export class WorkspaceApp {
     if (!sourceId || sourceDeleted) return;
 
     try {
-      const profile = await request('/api/sources/' + encodeURIComponent(sourceId) + '/profile');
+      const profile = await request('/api/sources/' + encodeURIComponent(sourceId) + '/profile?cached_only=true');
       if (seq !== this.unitsSeq) return;
       const fields = new Map();
-      for (const table of profile.tables || []) {
+      for (const table of profile?.tables || []) {
         for (const column of table.columns || []) {
           if (!column || typeof column.name !== 'string' || !column.name) continue;
           const entry = fields.get(column.name) || { count: 0, confirmed: 0, units: new Set() };
@@ -663,10 +710,11 @@ export class WorkspaceApp {
     }
 
     const sourceUsable = this.active ? Boolean(current) : Boolean(current && !current.archived);
+    const bound = Boolean(this.active?.source_id);
     const sourceName = current?.name || this.active?.source_name || '原数据源';
-    const sourceStatus = this.active?.source_deleted ? '（已永久删除）' : current?.archived || (!current && this.active) ? '（已归档）' : '';
-    this.byId('chat-source-name').textContent = current || this.active ? sourceName + sourceStatus : '请先导入数据';
-    this.byId('chat-source').title = this.active ? '此会话已绑定数据源，切换请新建会话' : '选择新会话使用的数据源';
+    const sourceStatus = this.active?.source_deleted ? '（已永久删除）' : current?.archived || (!current && bound) ? '（已归档）' : '';
+    this.byId('chat-source-name').textContent = current || bound ? sourceName + sourceStatus : '未选择数据源';
+    this.byId('chat-source').title = bound ? '此会话已绑定数据源，切换请新建会话' : '查询数据时可在新会话选择数据源';
     this.byId('chat-source-chevron').hidden = Boolean(this.active) || !sourceUsable;
 
     const options = this.active ? [] : this.sources.filter((source) => !source.archived).map((source) => {
@@ -694,14 +742,14 @@ export class WorkspaceApp {
     if (sourceUsable) {
       desc.textContent = '';
       input.placeholder = '向当前数据源提问…';
-    } else if (this.active) {
+    } else if (bound) {
       desc.textContent = this.active.source_deleted
         ? '原数据源已删除。历史内容仍可查看和导出，请新建会话继续分析。'
         : '原数据源不可用。请导入数据并新建会话。';
       input.placeholder = this.active.source_deleted ? '原数据源已永久删除' : '当前会话的数据源不可用';
     } else {
-      desc.textContent = '尚无可用数据源。';
-      input.placeholder = '请先导入并选择数据源';
+      desc.textContent = '可以直接聊天；查数前需导入并选择数据源。';
+      input.placeholder = '输入消息…';
     }
   }
 
@@ -711,6 +759,101 @@ export class WorkspaceApp {
     this.byId('chat-title').textContent = this.active?.title || '新建会话';
     this.byId('earlier-wrap').hidden = this.nextBefore === null;
     this.syncInteractiveControls();
+    this.renderAnalysisScope();
+  }
+
+  renderAnalysisScope() {
+    const bar = this.byId('analysis-scope-bar');
+    if (!bar) return;
+    const session = this.active;
+    const scope = session?.analysis_scope;
+    const keepOpen = bar.dataset.scopeId === scope?.id && Boolean(bar.querySelector('details[open]'));
+    bar.hidden = !scope || Boolean(session?.source_deleted);
+    bar.replaceChildren();
+    bar.dataset.scopeId = scope?.id || '';
+    if (bar.hidden) return;
+
+    const details = document.createElement('details');
+    details.open = keepOpen;
+    const summary = document.createElement('summary');
+    summary.textContent = '当前分析口径 · ' + scope.topic;
+    details.append(summary);
+    const items = document.createElement('ul');
+    for (const rule of scope.rules) {
+      const item = document.createElement('li');
+      item.textContent = rule;
+      items.append(item);
+    }
+    details.append(items);
+    const origin = document.createElement('p');
+    const originTurn = this.turns.find((turn) => turn.id === scope.source_turn_id);
+    origin.textContent = scope.source_turn_id
+      ? '来源：' + (originTurn?.question || '已确认的历史问答')
+      : '来源：手动确认';
+    details.append(origin);
+
+    for (const [label, handler] of [
+      ['修改', (trigger) => this.editAnalysisScope(null, trigger)],
+      ['取消沿用', (trigger) => this.clearAnalysisScope(trigger)],
+    ]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'turn-context-btn';
+      button.textContent = label;
+      button.disabled = Boolean(this.activeRun || this.busy);
+      button.addEventListener('click', () => handler(button));
+      details.append(button);
+    }
+    bar.append(details);
+  }
+
+  async editAnalysisScope(origin, trigger) {
+    const session = this.active;
+    if (!session?.source_id || session.source_deleted || this.busy || this.activeRun) return;
+    const current = session.analysis_scope;
+    const value = await showAnalysisScopeDialog({
+      current, sourceText: origin ? origin.question.slice(0, 160) : '', trigger,
+    });
+    if (!value || this.active?.session_id !== session.session_id || this.activeRun) return;
+    try {
+      const result = await request('/api/conversations/' + encodeURIComponent(session.session_id) + '/analysis-scope', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...value, expected_id: current?.id || null, source_turn_id: origin?.id || null }),
+      });
+      if (this.active?.session_id !== session.session_id) return;
+      this.active.analysis_scope = result.analysis_scope;
+      this.renderAnalysisScope();
+      const details = this.byId('analysis-scope-bar').querySelector('details');
+      if (details) {
+        details.open = true;
+        details.querySelector('summary')?.focus();
+      }
+      this.showActionToast('已设置本次分析口径');
+    } catch (error) {
+      this.showActionToast(error.message);
+    }
+  }
+
+  async clearAnalysisScope(trigger) {
+    const session = this.active;
+    const scope = session?.analysis_scope;
+    if (!scope || this.busy || this.activeRun) return;
+    const ok = await showConfirmDialog({
+      title: '取消沿用分析口径', message: '已保存的问答不变；这组口径不再自动用于后续提问。',
+      confirmText: '取消沿用', trigger,
+    });
+    if (!ok || this.active?.session_id !== session.session_id || this.activeRun) return;
+    try {
+      await request('/api/conversations/' + encodeURIComponent(session.session_id) + '/analysis-scope?expected_id=' +
+        encodeURIComponent(scope.id), { method: 'DELETE' });
+      if (this.active?.session_id !== session.session_id) return;
+      this.active.analysis_scope = null;
+      this.renderAnalysisScope();
+      this.byId('question').focus();
+      this.showActionToast('已取消沿用');
+    } catch (error) {
+      this.showActionToast(error.message);
+    }
   }
 
   renderTranscript() {
@@ -722,7 +865,9 @@ export class WorkspaceApp {
         evidenceRecord: rec,
         busy: this.busy,
         onOpenInspector: (key, tab, extra) => this.openInspector(key, tab, extra),
+        onOpenHistoricalEvidence: (turnId, number, trigger) => this.openHistoricalEvidence(turn.session_id, turnId, number, trigger),
         onDeleteTurn: (turnId, sid, trigger) => this.deleteTurn(turnId, sid, trigger),
+        onResumeSummary: (turnId, sid, trigger) => this.resumeSummary(turnId, sid, trigger),
         onCopyError: (msg) => this.setQueryMessage(msg),
       });
     });
@@ -741,6 +886,7 @@ export class WorkspaceApp {
     this.serverSyncNeeded = false;
     this.total = latest.turn_count;
     this.active.title = latest.title;
+    this.active.analysis_scope = latest.analysis_scope;
 
     this.renderTranscript();
     if (this.inspectorOpen) {
@@ -783,7 +929,7 @@ export class WorkspaceApp {
     this.setQueryMessage(
       session && session.source_deleted
         ? '原数据源已永久删除。历史会话仍可查看和导出，但不能继续分析。'
-        : session && !this.sources.some((s) => s.id === session.source_id)
+        : session?.source_id && !this.sources.some((s) => s.id === session.source_id)
           ? '此会话绑定的数据源已停用或不可用。历史内容仍可查看；请导入自己的数据并新建会话。'
           : ''
     );
@@ -835,10 +981,12 @@ export class WorkspaceApp {
       return false;
     }
     const target = this.findRun(id);
+    const commandRoute = options.commandRoute;
     if ((target && target === this.activeRun) || (!target && id && id === this.active?.session_id && !this.serverSyncNeeded && !options.refreshSources)) {
       if (options.refreshSources) this.refreshWhenIdle = true;
       this.setDrawer(false, false);
       this.scrollBottom();
+      if (commandRoute) this.consumeRoute(commandRoute);
       return true;
     }
     const preserveDraft = Boolean(id && id === this.active?.session_id && this.serverSyncNeeded);
@@ -854,7 +1002,15 @@ export class WorkspaceApp {
           catch (error) { this.showNotice('数据源列表加载失败：' + error.message); }
         }
         const targetId = target?.resultSessionId || id;
-        const data = targetId ? await request('/api/conversations/' + encodeURIComponent(targetId)) : null;
+        let data = null;
+        if (targetId) {
+          try {
+            data = await request('/api/conversations/' + encodeURIComponent(targetId));
+          } catch (error) {
+            if (!commandRoute || error?.status !== 404) throw error;
+            this.showActionToast('指定会话不存在或已被删除，已为您开启新会话。');
+          }
+        }
         if (!targetId && options.sourceId) {
           if (this.sources.some(item=>item.id === options.sourceId && !item.archived)) this.sourceId = options.sourceId;
           else this.showNotice('所选数据源不可用，请在数据源管理中重新选择。');
@@ -873,13 +1029,23 @@ export class WorkspaceApp {
       if (parked?.snapshot && parked.status !== 'saved') this.restoreRun(parked);
       else if (parked?.resultSessionId) {
         try { await this.applySession(await request('/api/conversations/' + encodeURIComponent(parked.resultSessionId))); }
-        catch (_) { await this.applySession(null); }
+        catch (restoreError) {
+          if (commandRoute && restoreError?.status !== 404 && parked.snapshot) {
+            // The run finished while switching. Keep the last visible history until it can be refreshed.
+            parked.snapshot.nodes = parked.snapshot.nodes.filter(node => !node.classList?.contains('pending-turn'));
+            this.restoreRun(parked);
+            this.serverSyncNeeded = true;
+          } else {
+            await this.applySession(null);
+          }
+        }
       }
-      this.showNotice('会话加载失败：' + error.message);
+      this.showNotice('会话加载失败：' + error.message + (commandRoute ? '。可刷新页面重试。' : ''));
       return false;
     } finally {
       this.setBusy(false);
     }
+    if (commandRoute) this.consumeRoute(commandRoute);
     if (!this.activeRun && ((groupId && this.newSessionGroupId === groupId) || options.prompt)) this.byId('question')?.focus();
     return true;
   }
@@ -887,9 +1053,8 @@ export class WorkspaceApp {
   async navigateCommand(route) {
     const params = new URLSearchParams(route.search);
     await this.selectSession(params.get('session') || null, null, {
-      refreshSources:true, sourceId:params.get('source'), prompt:params.get('prompt'),
+      refreshSources:true, sourceId:params.get('source'), prompt:params.get('prompt'), commandRoute:route,
     });
-    this.consumeRoute(route);
   }
 
   async retrySidebarLoad() {
@@ -979,8 +1144,8 @@ export class WorkspaceApp {
             this.initialRestoreDone = true;
             this.consumeRoute(route);
           } else {
-            this.showNotice('加载指定会话失败：' + error.message);
-            await this.applySession(null, 'bottom', { preserveDraft: keepDraft });
+            // Leave the requested URL and last good session selection intact for a retry.
+            this.showNotice('加载指定会话失败：' + error.message + '。可刷新页面重试。');
           }
         }
         return;
@@ -1036,7 +1201,9 @@ export class WorkspaceApp {
         evidenceRecord: this.evidenceStore.get(EvidenceStore.turnKey(sessionId, turn.id)),
         busy: this.busy,
         onOpenInspector: (key, tab, extra) => this.openInspector(key, tab, extra),
+        onOpenHistoricalEvidence: (turnId, number, trigger) => this.openHistoricalEvidence(sessionId, turnId, number, trigger),
         onDeleteTurn: (turnId, sid, trigger) => this.deleteTurn(turnId, sid, trigger),
+        onResumeSummary: (turnId, sid, trigger) => this.resumeSummary(turnId, sid, trigger),
         onCopyError: (msg) => this.setQueryMessage(msg),
       }));
       this.byId('messages').prepend(...olderNodes);
@@ -1063,6 +1230,30 @@ export class WorkspaceApp {
       refreshSidebar: () => this.refreshSidebarLists(),
       onApplySession: (session) => this.applySession(session),
     });
+  }
+
+  async resumeSummary(turnId, sessionId, trigger) {
+    if (this.active?.session_id !== sessionId) return;
+    if (this.isSessionRunning(sessionId) || this.busy) {
+      return this.showActionToast('当前会话正在处理，请稍候');
+    }
+    const label = trigger?.querySelector('.turn-action-label');
+    if (label) label.textContent = '正在总结';
+    this.setBusy(true);
+    try {
+      const saved = await jsonRequest('/api/history/' + encodeURIComponent(turnId) + '/resume-summary', 'POST',
+        this.modelCatalogStore.getSelectedModelPayload());
+      if (this.active?.session_id === sessionId) {
+        this.turns = this.turns.map((item) => item.id === saved.id ? saved : item);
+        this.renderTranscript();
+        if (this.inspectorOpen) this.inspector.render();
+      }
+    } catch (error) {
+      if (this.active?.session_id === sessionId) this.showActionToast(error.message);
+    } finally {
+      this.setBusy(false);
+      if (label?.isConnected) label.textContent = '继续总结';
+    }
   }
 
   async deleteTurn(turnId, sessionId, trigger = null) {
@@ -1329,6 +1520,11 @@ export class WorkspaceApp {
     ];
     if (source && !session.source_deleted) {
       items.unshift({
+        icon: 'settings',
+        label: '管理分析口径…',
+        action: () => this.editAnalysisScope(null, anchorBtn),
+      });
+      items.unshift({
         icon: 'source',
         label: '查看表结构',
         action: () => openSchemaModal(source.id, source.name, anchorBtn),
@@ -1425,8 +1621,8 @@ export class WorkspaceApp {
 
     const selectedSource = this.sources.find((s) => s.id === this.sourceId);
     const sourceUsable = this.active ? Boolean(selectedSource) : Boolean(selectedSource && !selectedSource.archived);
-    if (!sourceUsable) {
-      this.setQueryMessage('请先导入并选择一个可用的数据源，再开始分析。');
+    if (this.active?.source_id && !sourceUsable) {
+      this.setQueryMessage('当前会话的数据源不可用，请新建会话。');
       return;
     }
 
@@ -1489,7 +1685,7 @@ export class WorkspaceApp {
       const payload = {
         question,
         session_id: sessionId,
-        source_id: run.sourceId,
+        source_id: run.sourceId || null,
         ...(!sessionId && run.groupId ? { group_id: run.groupId } : {}),
         ...this.modelCatalogStore.getSelectedModelPayload(),
       };
@@ -1526,6 +1722,13 @@ export class WorkspaceApp {
         },
         onEvent: (ev) => {
           const pinned = this.activeRun === run && (this.visible ? isNearBottom(this.byId('chat-scroll')) : this.pendingBottom);
+          if (ev.type === 'analysis_plan') {
+            if (pending.setPlan(ev.plan)) {
+              run.hasAnalysisPlan = true;
+              if (pinned) this.scrollBottom(true);
+            }
+            return;
+          }
           run.store.recordLiveEvent(liveRec.key, ev);
           const stage = liveStageLabel(ev);
           if (stage) pending.setStage(stage);
@@ -1622,7 +1825,9 @@ export class WorkspaceApp {
         evidenceRecord: saved,
         busy: false,
         onOpenInspector: (key, tab, extra) => this.openInspector(key, tab, extra),
+        onOpenHistoricalEvidence: (turnId, number, trigger) => this.openHistoricalEvidence(result.session_id, turnId, number, trigger),
         onDeleteTurn: (turnId, sid, trigger) => this.deleteTurn(turnId, sid, trigger),
+        onResumeSummary: (turnId, sid, trigger) => this.resumeSummary(turnId, sid, trigger),
         onCopyError: (msg) => this.setQueryMessage(msg),
       });
       pending.group.replaceWith(completedNode);
@@ -1693,6 +1898,9 @@ export class WorkspaceApp {
       });
     } catch (error) {
       finishPending();
+      const retryHint = error.stopped && run.hasAnalysisPlan
+        ? '。可修改原问题后再发送。'
+        : '。输入已保留，可重试。';
       if (this.activeRun !== run) {
         run.store.discardLiveRun(liveRec.key);
         pending.group.remove();
@@ -1700,7 +1908,7 @@ export class WorkspaceApp {
         run.status = 'failed';
         run.outcomeUnknown = error.outcomeUnknown === true;
         const detail = error.stopped ? '已停止生成，未保存不完整的问答' : run.outcomeUnknown ? error.message : '分析失败：' + String(error.message || '').replace(/[。.]\s*$/, '');
-        run.errorDetail = run.outcomeUnknown ? detail : detail + '。输入已保留，可重试。';
+        run.errorDetail = run.outcomeUnknown ? detail : detail + retryHint;
         if (error.prematureEof || run.outcomeUnknown) await this.refreshSidebarLists();
         return;
       }
@@ -1724,7 +1932,7 @@ export class WorkspaceApp {
         : outcomeUnknown
           ? error.message
           : '分析失败：' + String(error.message || '').replace(/[。.]\s*$/, '');
-      this.setQueryMessage(outcomeUnknown ? detail : detail + '。输入已保留，可重试。');
+      this.setQueryMessage(outcomeUnknown ? detail : detail + retryHint);
       if (error.prematureEof || outcomeUnknown) {
         if (this.active?.session_id) this.serverSyncNeeded = true;
         const signal = AbortSignal.timeout(10000);

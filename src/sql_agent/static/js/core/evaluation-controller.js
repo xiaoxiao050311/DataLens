@@ -1365,9 +1365,17 @@ export function createEvaluationController(env = {}) {
   function statusBadge(status, text) {
     return make(
       'span',
-      text || { passed: '通过', failed: '未通过', error: '异常', unscored: '仅统计执行' }[status] || 'N/A',
+      text || { passed: '通过', failed: '未通过', error: '异常', unscored: '仅统计执行', sql_only: '仅评 SQL' }[status] || 'N/A',
       'mini-status ' + status
     );
+  }
+
+  function caseStatus(item) {
+    if (item.status !== 'sql_only') return { status: item.status };
+    if (item.execution_accuracy === true) return { status: 'passed', label: '通过 · 仅评 SQL' };
+    if (item.execution_accuracy === false) return { status: 'failed', label: '未通过 · 仅评 SQL' };
+    // Older reports may not carry a boolean; do not infer correctness from execution success.
+    return { status: 'sql_only' };
   }
 
   function boolBadge(value) {
@@ -1526,9 +1534,10 @@ export function createEvaluationController(env = {}) {
     body.replaceChildren();
     let count = 0;
     for (const item of rows) {
+      const displayed = caseStatus(item);
       const matchesStatus = status === 'all' || (status === 'execution_failed'
         ? item.execution_status === 'failed'
-        : status === item.status);
+        : status === item.status || status === displayed.status);
       const number = state.run.case_ids.indexOf(item.id) + 1;
       const questionLabel = number > 0 ? '第 ' + number + ' 题' : '—';
       const searchText = [item.id, item.question, questionLabel, number > 0 ? '第'+number+'题 Q'+String(number).padStart(2,'0') : ''].join(' ').toLowerCase();
@@ -1543,7 +1552,7 @@ export function createEvaluationController(env = {}) {
       sql.append(executionBadge(item));
       sqlAccuracy.append(boolBadge(item.status === 'error' ? null : item.execution_accuracy));
       answer.append(boolBadge(item.status === 'error' ? null : item.answer_accuracy));
-      st.append(statusBadge(item.status));
+      st.append(statusBadge(displayed.status, displayed.label));
       if (item.error) st.title = item.error + ' · ' + (item.error_hint || '查看详情');
       const view = make('button', '查看详情', 'text-button');
       view.type = 'button';
@@ -1656,6 +1665,7 @@ export function createEvaluationController(env = {}) {
         failed: '未通过',
         error: '异常',
         unscored: '仅统计执行',
+        sql_only: '仅评 SQL',
         running: '进行中',
         pending: '等待中',
         skipped: '未执行',
@@ -1731,12 +1741,13 @@ export function createEvaluationController(env = {}) {
         for (const id of run.case_ids || []) {
           const result = (model.cases || []).find((item) => item.id === id);
           const isCurrent = current?.type !== 'safety' && current?.model_index === index && current?.case_id === id;
+          const displayed = result ? caseStatus(result) : null;
           const status = result
             ? result.status === 'unscored'
               ? result.execution_status === 'failed' ? 'failed' : result.execution_status === 'not_run' ? 'skipped' : 'unscored'
-              : result.status
+              : displayed.status
             : isCurrent ? 'running' : running ? 'pending' : 'skipped';
-          const statusLabel = result?.status === 'unscored' && result.execution_status === 'failed' ? '执行失败' : null;
+          const statusLabel = result?.status === 'unscored' && result.execution_status === 'failed' ? '执行失败' : displayed?.label;
           const question = result?.question || run.case_questions?.[id] || '未记录问题';
           appendTimelineRow(
             rows,
@@ -1781,6 +1792,7 @@ export function createEvaluationController(env = {}) {
     const status = run?.status || 'idle';
     $('eval-status').textContent = labels[status] || status;
     $('eval-status').className = 'status-pill ' + status;
+    $('eval-progress').dataset.status = status;
     $('eval-cancel').hidden = !active() || !run || run.id !== state.activeRun?.id || run.phase === 'saving';
     $('eval-cancel').disabled = state.busy || state.activeRun?.status === 'cancelling';
     if (workbench) {
@@ -1801,7 +1813,7 @@ export function createEvaluationController(env = {}) {
       const completed = progressSource?.completed ?? (safetyPreflight || safetyMode ? (run.safety || []).length : 0);
       const progress = Number.isInteger(total) && total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
       $('eval-progress-text').textContent = Number.isInteger(total)
-        ? completed + ' / ' + total + (safetyPreflight ? ' 项安全检查' : safetyMode ? ' 项安全测试' : ' 题次')
+        ? (safetyPreflight || safetyMode ? '' : '已处理 ') + completed + ' / ' + total + (safetyPreflight ? ' 项安全检查' : safetyMode ? ' 项安全测试' : ' 题次')
         : completed + ' 项已执行 · 计划数未记录';
       $('eval-progress').value = progress;
       $('eval-progress-percent').textContent = progress + '%';
@@ -1835,11 +1847,13 @@ export function createEvaluationController(env = {}) {
             run.source_name + (run.source_deleted ? '（已永久删除）' : ''),
             run.models.length + ' 模型 / ' + run.case_ids.length + ' 题',
           ].filter(Boolean).join(' · ');
-      const legacyMetrics = historical && (run.metrics_version ?? 1) < 2 ? ' · 旧版统计口径' : '';
+      const legacyMetrics = historical && (run.metrics_version ?? 1) < (safetyMode ? 2 : 3) ? ' · 旧版统计口径' : '';
       $('eval-result-context').textContent =
         (safetyMode ? '测试时间：' : '评估时间：') + new Date(run.created_at).toLocaleString('zh-CN') +
         ' · ' + context + legacyMetrics;
-      metricCard('eval-overall', totalMetric(run.models, 'overall'), '已确认基准题；SQL 与适用回答格式均准确');
+      metricCard('eval-overall', totalMetric(run.models, 'overall'), (run.metrics_version ?? 1) >= 3
+        ? '仅单值 / 表格基准题；SQL 与回答均正确'
+        : '已确认基准题；SQL 与适用回答格式均准确');
       metricCard('eval-sql', totalMetric(run.models, 'execution_accuracy'), '参考结果一致');
       metricCard('eval-answer', totalMetric(run.models, 'answer_accuracy'), '仅统计单值 / 表格格式题');
       metricCard('eval-execution-success', totalMetric(run.models, 'execution_success'), '最终 SQL 查询执行成功');
@@ -1924,9 +1938,9 @@ export function createEvaluationController(env = {}) {
       );
       if (!dialog.open || state.run?.id !== runId || sequence !== detailRequestSequence) return;
       const meta = make('div', null, 'detail-meta');
+      const displayed = caseStatus(item);
       meta.append(
-        statusBadge(item.status === 'error' ? 'error' : item.status,
-          item.status === 'error' ? '调用异常' : undefined),
+        statusBadge(displayed.status, item.status === 'error' ? '调用异常' : displayed.label),
         executionBadge(item),
         make('span', (item.duration_ms / 1000).toFixed(2) + ' s', 'count-chip')
       );
@@ -1943,6 +1957,12 @@ export function createEvaluationController(env = {}) {
       }
       const actual = make('section', null, 'evidence');
       actual.append(make('h3', '实际查询结果'));
+      if (Number.isInteger(item.scored_query_index)) {
+        actual.append(make('p', '评分依据：查询 ' + item.scored_query_index +
+          (item.scored_query_selection === 'last' ? '（未标注主查询，按最后一次）' : ''), 'hint'));
+      } else if (item.scored_query_selection === 'invalid') {
+        actual.append(make('p', '主查询标记无效或指向未成功的查询，SQL 结果未通过。', 'hint'));
+      }
       if (!(item.query_results || []).length) actual.append(make('p', '本题未记录 SQL 执行结果。', 'hint'));
       for (const [i, result] of (item.query_results || []).entries()) {
         actual.append(

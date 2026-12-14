@@ -305,7 +305,7 @@ class EvaluationJobs:
                 raise JobConflict("已有评估任务在运行，请等待完成或停止。")
             new_job = {
                 "run_id": uuid4().hex, "mode": mode, "status": "running", "phase": "preparing",
-                "metrics_version": 2, "result_note": None,
+                "metrics_version": 2 if mode == "safety" else 3, "result_note": None,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "dataset": dataset.get("name") if dataset else "SQL 安全回归",
                 "dataset_id": dataset.get("id") if dataset else None,

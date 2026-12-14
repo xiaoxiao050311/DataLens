@@ -125,11 +125,53 @@ def _stats(turn):
     return text
 
 
+_ANSWER_REFERENCE = re.compile(
+    r"<[^<>\r\n]*>|\x60[^\x60\n]+\x60|\\\[\[(?:query|history-query):[1-9][0-9]*\]\]"
+    r"|\[\[(query|history-query):([1-9][0-9]{0,15})\]\]"
+)
+
+
+def _report_answer(turn):
+    """Make supported prose citations readable in offline reports."""
+    text = turn["answer"]
+    history = (turn.get("run_stats") or {}).get("historical_evidence") or {}
+    origin = history.get("turn_id")
+    query_numbers = history.get("queries")
+    original = set()
+    if type(origin) is int and 0 < origin <= 2**53 - 1 and isinstance(query_numbers, list):
+        original = {str(n) for n in query_numbers if type(n) is int and 0 < n <= 2**53 - 1}
+    current = {str(index) for index, query in enumerate(turn.get("query_results") or [], 1)
+               if query.get("status") == "success"} if not history else set()
+    if not (current or original):
+        return text
+
+    def readable(match):
+        kind, index = match.groups()
+        if kind == "history-query" and index in original:
+            return f"（原查询 {index}）"
+        if kind == "query" and index in current:
+            return f"（查询 {index}）"
+        return match[0]
+    fenced = False
+    out = []
+    for line in text.splitlines(keepends=True):
+        content = line.lstrip()
+        if content.startswith("\x60\x60\x60"):
+            fenced = not fenced
+        elif not fenced and not content.startswith("|"):
+            line = _ANSWER_REFERENCE.sub(readable, line)
+        out.append(line)
+    rendered = "".join(out)
+    if original:
+        rendered = rendered.rstrip() + "\n\n原查询结果未随本报告导出，请回原会话核对。"
+    return rendered
+
+
 def export_markdown(turn):
     lines = ["# DataLens · 分析报告", "", f"- 会话：{_md(turn['title'])}", f"- 数据源：{_md(turn['source_name'])}",
              f"- 记录时间（UTC）：{_md(turn['created_at'])}", "", f"> {NOTE}", "", "## 分析问题", "",
              _md(turn["question"]), "", "## AI 分析（模型生成）", "",
-             html.escape(turn["answer"],quote=False), "", "## 执行统计", "", _stats(turn), "",
+             html.escape(_report_answer(turn),quote=False), "", "## 执行统计", "", _stats(turn), "",
              "## 数据库查询证据", ""]
     queries = queries_for(turn)
     if not queries:
@@ -211,7 +253,7 @@ def export_html(turn):
             f'<meta http-equiv="Content-Security-Policy" content="default-src &apos;none&apos;; style-src &apos;unsafe-inline&apos;; img-src data:; base-uri &apos;none&apos;; form-action &apos;none&apos;"><title>DataLens 分析报告</title><style>{css}</style></head><body><main>'
             f'<h1>DataLens · 分析报告</h1><p class="meta">会话：{esc(turn["title"])} · 数据源：{esc(turn["source_name"])}<br>'
             f'记录时间（UTC）：{esc(turn["created_at"])}</p><p class="note">{NOTE}</p>'
-            f'<h2>分析问题</h2><p>{esc(turn["question"])}</p><h2>AI 分析（模型生成）</h2>{_answer_html(turn["answer"])}'
+            f'<h2>分析问题</h2><p>{esc(turn["question"])}</p><h2>AI 分析（模型生成）</h2>{_answer_html(_report_answer(turn))}'
             f'<div id="report-charts"></div><h2>执行统计</h2><p>{esc(_stats(turn))}</p>'
             f'<h2>数据库查询证据</h2>{"".join(evidence)}</main></body></html>').encode("utf-8")
 

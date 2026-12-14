@@ -417,7 +417,7 @@ class SourceStore:
                     column['maximum'] = None
         return profile
 
-    def profile(self, source_id):
+    def profile(self, source_id, *, refresh=True):
         with self.lock:
             path, meta = self.resolve(source_id, True)
             profile_path = self._profile_path(source_id)
@@ -436,6 +436,8 @@ class SourceStore:
                     and previous.get('signature') == signature and cached_names == table_names):
                 return self._public_profile(previous, source_id)
 
+            if not refresh:
+                return None
             with closing(readonly_connection(path)) as db:
                 profile = profile_database(db, meta.get('tables', []))
                 profile = self._preserve_confirmed_semantics(profile, previous)

@@ -2,7 +2,7 @@
 server.py -- FastMCP server exposing an explicitly selected SQLite database over stdio.
 
 Two tools are published to the agent:
-  get_schema()      -> the CREATE TABLE statements for every user table
+  get_schema(...)   -> small-source DDL or a bounded catalog and selected-table columns
   run_sql(query)    -> up to 100 rows from a single read-only SELECT
 
 This process is the security boundary. The agent is an LLM and can be talked
@@ -22,8 +22,10 @@ provided explicitly through SQL_AGENT_DB or by the calling agent process.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from time import perf_counter
 
@@ -43,7 +45,7 @@ MAX_SQLITE_LENGTH = 512 * 1024
 QUERY_TIMEOUT_SECONDS = 8
 BUSY_TIMEOUT_SECONDS = 1
 
-mcp = FastMCP("SQL-Agent")
+mcp = FastMCP("DataLens")
 
 
 def _connect(*, allow_schema=False, deadline=None) -> sqlite3.Connection:
@@ -91,42 +93,126 @@ def _classify(exc):
     return "QUERY_INVALID", True, str(exc)[:300] or "Invalid SQL query."
 
 
+_SCHEMA_TABLES = "type='table' AND substr(name, 1, 7) <> 'sqlite_' AND sql IS NOT NULL"
+_SCHEMA_CATALOG_PREFIX = "Schema catalog:\n"
+_SCHEMA_REQUEST_ERROR = "Schema Request Error: "
+_MAX_CATALOG_NAMES = 64
+_MAX_SCHEMA_TABLE_NAMES = 4
+_MAX_TABLE_NAME_BYTES = 512
+_MAX_CATALOG_OFFSET = 100_000
+_MODEL_SCHEMA_BYTES = min(4096, MAX_SCHEMA_BYTES)
+_SELECTED_SCHEMA_BYTES = min(6144, MAX_SCHEMA_BYTES)
+
+
+def _schema_json(prefix: str, payload: dict) -> str:
+    return prefix + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def _schema_catalog(conn: sqlite3.Connection, offset: int) -> str:
+    names: list[str] = []
+    omitted = 0
+    for index, (name,) in enumerate(conn.execute(
+        f"SELECT name FROM sqlite_master WHERE {_SCHEMA_TABLES} ORDER BY name LIMIT ? OFFSET ?",
+        (_MAX_CATALOG_NAMES + 1, offset),
+    ), start=offset):
+        if index == offset + _MAX_CATALOG_NAMES:
+            next_offset = index
+            break
+        # Do not emit names the bounded selective interface cannot accept.
+        if len(name.encode("utf-8")) > _MAX_TABLE_NAME_BYTES:
+            omitted += 1
+            continue
+        names.append(name)
+        candidate = _schema_json(_SCHEMA_CATALOG_PREFIX, {
+            "tables": names, "next_offset": _MAX_CATALOG_OFFSET, "oversized_names": omitted,
+        })
+        if len(candidate.encode("utf-8")) + 8 > _MODEL_SCHEMA_BYTES:
+            names.pop()
+            next_offset = index
+            break
+    else:
+        next_offset = None
+    if next_offset is not None and next_offset > _MAX_CATALOG_OFFSET:
+        next_offset = None
+    return _schema_json(_SCHEMA_CATALOG_PREFIX, {
+        "tables": names, "next_offset": next_offset, "oversized_names": omitted,
+    })
+
+
+def _selected_schema(conn: sqlite3.Connection, tables: list[str]) -> str:
+    # Every identifier is matched exactly using a bound value before the fixed
+    # read-only metadata operation. No SQL from the model reaches this path.
+    catalog = make_read_only_authorizer(allow_schema=True)
+    schemas = []
+    for name in tables:
+        if not conn.execute(
+            f"SELECT 1 FROM sqlite_master WHERE {_SCHEMA_TABLES} AND name = ?", (name,),
+        ).fetchone():
+            return _SCHEMA_REQUEST_ERROR + "An exact table name from the catalogue is required."
+
+        def scoped_authorizer(action, arg1, arg2, database, origin):
+            if (action == sqlite3.SQLITE_PRAGMA and arg1 == "table_xinfo" and arg2 == name
+                    and database == "main" and origin is None):
+                return sqlite3.SQLITE_OK
+            return catalog(action, arg1, arg2, database, origin)
+
+        conn.set_authorizer(scoped_authorizer)
+        try:
+            quoted = "'" + name.replace("'", "''") + "'"
+            cursor = conn.execute(f"PRAGMA main.table_xinfo({quoted})")
+            # Do not send defaults, CHECK expressions, comments or hidden
+            # virtual-table columns. Include generated, queryable columns.
+            columns = [
+                [column, declared_type] if not pk else [column, declared_type, "PK"]
+                for _, column, declared_type, _, _, pk, hidden in cursor
+                if hidden != 1
+            ]
+        finally:
+            conn.set_authorizer(catalog)
+        schemas.append({"table": name, "columns": columns})
+        result = _schema_json("Selected schema:\n", {"tables": schemas})
+        if len(result.encode("utf-8")) > _SELECTED_SCHEMA_BYTES:
+            return _SCHEMA_REQUEST_ERROR + "Selected table structures exceed the schema budget; request fewer tables."
+    return result
+
+
 @mcp.tool
-def get_schema() -> str:
-    """Return the schema of the database: every table's CREATE TABLE statement with column names and types."""
+def get_schema(tables: list[str] | None = None, offset: int = 0) -> str:
+    """Read selected SQLite schema. No arguments: all DDL for small sources or a table-name
+    catalog for wide sources. After a catalog, pass tables (up to four exact names) to see
+    their columns before SQL. To read another catalog page, pass its next_offset as offset.
+    """
+    if (type(offset) is not int or not 0 <= offset <= _MAX_CATALOG_OFFSET
+            or (tables is not None and (
+                offset != 0 or not isinstance(tables, list) or not 1 <= len(tables) <= _MAX_SCHEMA_TABLE_NAMES
+                or any(not isinstance(name, str) or not name or "\x00" in name
+                       or len(name.encode("utf-8")) > _MAX_TABLE_NAME_BYTES for name in tables)
+                or len(set(tables)) != len(tables)
+            ))):
+        return _SCHEMA_REQUEST_ERROR + "Use up to four distinct exact names, or a catalog offset, not both."
     try:
         conn = _connect(allow_schema=True)
     except (FileNotFoundError, sqlite3.Error):
         return "Schema Error: Selected database is unavailable."
     try:
-        rows = conn.execute(
-            "SELECT name, sql FROM sqlite_master "
-            "WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        )
-        parts = []
-        schema_bytes = 0
-        for _, definition in rows:
-            if not definition:
-                continue
-            definition_bytes = len(definition.encode("utf-8"))
-            next_size = schema_bytes + (2 if parts else 0) + definition_bytes
-            if next_size > MAX_SCHEMA_BYTES:
-                return (
-                    "Schema Error: Database schema exceeds the 64 KiB prompt limit. "
-                    "Reduce the number or complexity of table definitions before analysis."
-                )
-            parts.append(definition)
-            schema_bytes = next_size
-        schema = "\n\n".join(parts)
-        # Never hand the model an empty string -- it will invent column names.
-        return schema or "No tables found in the selected database."
-    except sqlite3.Error as exc:
-        code = (getattr(exc, "sqlite_errorcode", 0) or 0) & 0xff
-        if code == sqlite3.SQLITE_TOOBIG or "too big" in str(exc).lower() or "too long" in str(exc).lower():
-            return (
-                "Schema Error: Database schema exceeds the 64 KiB prompt limit. "
-                "Reduce the number or complexity of table definitions before analysis."
-            )
+        if tables is not None:
+            return _selected_schema(conn, tables)
+        if offset:
+            return _schema_catalog(conn, offset)
+        parts: list[str] = []
+        used = 0
+        with closing(conn.execute(
+            f"SELECT sql FROM sqlite_master WHERE {_SCHEMA_TABLES} ORDER BY name"
+        )) as rows:
+            for (definition,) in rows:
+                used += (2 if parts else 0) + len(definition.encode("utf-8"))
+                if used > _MODEL_SCHEMA_BYTES:
+                    break
+                parts.append(definition)
+            else:
+                return "\n\n".join(parts) or "No tables found in the selected database."
+        return _schema_catalog(conn, 0)
+    except sqlite3.Error:
         return "Schema Error: Could not read database schema."
     finally:
         conn.close()

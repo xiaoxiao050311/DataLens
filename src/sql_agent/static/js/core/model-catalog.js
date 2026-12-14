@@ -61,7 +61,7 @@ export class ModelCatalogStore {
       if (seq !== this.seq) return false;
       this.loading = false;
       this.loadError = error.message;
-      this.catalog = { providers: [], active: null };
+      // A failed refresh does not invalidate the last successful catalog or selection.
       this.notify();
       return false;
     } finally {

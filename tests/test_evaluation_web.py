@@ -541,8 +541,8 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         assert client.get(f"/api/evaluation/datasets/{dataset_id}").status_code == 200
 
 
-def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(tmp_path):
-    from sql_agent.agent import run_agent
+def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(tmp_path, monkeypatch):
+    from sql_agent import agent
     from sql_agent.openai_compat import OpenAICompatibleClient
     from sql_agent.sql_result import decode_sql_result
 
@@ -562,27 +562,31 @@ def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(t
                 {"id": "schema", "type": "function", "function": {"name": "get_schema", "arguments": "{}"}},
                 {"id": "query", "type": "function", "function": {
                     "name": "run_sql", "arguments": json.dumps({"query": "SELECT SUM(amount) FROM metrics"})}},
+                {"id": "supporting", "type": "function", "function": {
+                    "name": "run_sql", "arguments": json.dumps({"query": "SELECT COUNT(*) FROM metrics"})}},
             ]}
         else:
-            outcome = decode_sql_result(body["messages"][-1]["content"])
-            assert outcome["status"] == "success"
-            message = {"role": "assistant", "content": str(outcome["rows"][0][0])}
+            outcomes = [row["content"] for row in body["messages"] if row["role"] == "tool"][-2:]
+            assert [decode_sql_result(raw)["rows"] for raw in outcomes] == [[[35]], [[3]]]
+            first_ref = json.loads(outcomes[0])["evidence_ref"]
+            assert [json.loads(raw)["evidence_ref"] for raw in outcomes] == ["[[query:1]]", "[[query:2]]"]
+            message = {"role": "assistant", "content": f"35\n{first_ref}"}
         return httpx.Response(200, json={"choices": [{"message": message}]})
 
-    async def agent(question, **kwargs):
-        settings = kwargs["model_settings"]
-        client = OpenAICompatibleClient(
+    def fake_client(settings):
+        return OpenAICompatibleClient(
             settings.base_url, settings.api_key, settings.model,
             transport=httpx.MockTransport(endpoint),
         )
-        return await run_agent(question, llm_client=client, **kwargs)
+
+    monkeypatch.setattr(agent, "create_llm_client", fake_client)
 
     settings_path = tmp_path / "model_settings.json"
     settings_path.write_text(json.dumps({"version": 2, "providers": [{
         "id": "p", "name": "Local Test", "protocol": "openai",
         "base_url": "http://localhost:9999/v1", "api_key": "",
         "models": ["tool-test"]}], "active": {"provider_id": "p", "model": "tool-test"}}))
-    app = create_app(tmp_path / "history.db", settings_path=settings_path, agent_runner=agent)
+    app = create_app(tmp_path / "history.db", settings_path=settings_path)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         def wait():
             deadline = time.monotonic() + 120

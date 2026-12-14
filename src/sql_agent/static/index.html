@@ -9,8 +9,8 @@
   <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.2">
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
-  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.13">
-  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.16">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.14">
+  <link rel="stylesheet" href="/static/styles/workspace.css?v=2.0.23">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -18,35 +18,35 @@
       "@core/api": "/static/js/core/api.js?v=2.0.0",
       "/static/js/core/api.js": "/static/js/core/api.js?v=2.0.0",
       "@core/sse": "/static/js/core/sse.js?v=2.0.1",
-      "@core/markdown": "/static/js/core/markdown.js?v=2.0.0",
-      "/static/js/core/markdown.js": "/static/js/core/markdown.js?v=2.0.0",
+      "@core/markdown": "/static/js/core/markdown.js?v=2.0.1",
+      "/static/js/core/markdown.js": "/static/js/core/markdown.js?v=2.0.1",
       "@core/layout-state": "/static/js/core/layout-state.js?v=2.0.1",
       "@core/evidence-store": "/static/js/core/evidence-store.js?v=2.0.0",
-      "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.0",
+      "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.1",
       "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.5",
-      "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.0",
+      "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.2",
       "@components/icons": "/static/js/components/icons.js?v=2.0.13",
-      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.3",
+      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.5",
       "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.24",
       "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
       "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.6",
-      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.6",
-      "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.3",
+      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.13",
+      "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.9",
       "/static/js/core/layout-state.js": "/static/js/core/layout-state.js?v=2.0.1",
-      "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.0",
+      "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.1",
       "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.5",
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
-      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.3",
+      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.5",
       "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.24",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.37",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.37"
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.39",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.39"
     }
   }
   </script>
-  <script defer src="/static/charts.js?v=2.0.0"></script>
+  <script defer src="/static/charts.js?v=2.0.2"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.38"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.51"></script>
 </head>
 <body class="page-workspace">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-inspector-mode="docked" data-inspector-open="false" data-drawer-open="false">
@@ -137,6 +137,7 @@
         <div id="composer-area" class="composer-area" data-feedback-anchor>
           <button id="jump-latest" class="jump-latest-btn" type="button" aria-label="返回最新消息" title="返回最新消息" hidden><svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-arrow-up"></use></svg></button>
           <div class="composer-wrap">
+            <div id="analysis-scope-bar" class="analysis-scope-bar" hidden></div>
             <form id="query-form" class="composer-box" novalidate>
               <label class="sr-only" for="question">输入数据分析问题</label>
               <p id="source-disclosure" class="sr-only">问题、结构与查询结果可能发送至当前模型服务；敏感数据请先脱敏。</p>

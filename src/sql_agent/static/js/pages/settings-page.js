@@ -72,7 +72,7 @@ function editingProvider() {
 
 function setFeedback(targetEl, text, tone = '') {
   const kind = tone || 'info';
-  showFeedback(targetEl, text, kind, kind === 'error' ? {transient:true} : {});
+  showFeedback(targetEl, text, kind, {floating:false});
 }
 
 function showEditorMessage(text, tone = '') {
@@ -80,7 +80,7 @@ function showEditorMessage(text, tone = '') {
 }
 
 function showEditorToast(text, tone = 'warning') {
-  showFeedback(feedbackEl, text, tone, {transient:true, floating:true});
+  showFeedback(feedbackEl, text, tone, {transient:true, floating:false});
 }
 
 function normalizedUrl(value) {
@@ -117,6 +117,7 @@ function setBatchEditor(open) {
   const button = byId('toggle-batch-models');
   if (open && state.working) return showEditorToast('当前模型操作正在处理中，请稍候');
   if (open && !dialog.open) {
+    showEditorMessage('');
     byId('batch-model-input').value = modelsInput.value;
     showFeedback(byId('batch-model-error'), '');
     byId('batch-model-error').dataset.overLimit = 'false';
@@ -311,8 +312,8 @@ function updateFields() {
   apiKeyInput.required = (anthropic || !loopback) && !(available && keepKeyCheckbox.checked);
 
   byId('model-count').textContent = parseModels().length + ' 个';
-  byId('settings-save-status').textContent = state.dirty ? '未保存' : '已保存';
-  byId('settings-dirty-dot').classList.toggle('unsaved', state.dirty);
+  byId('settings-save-status').textContent = state.dirty ? '未保存' : state.editing ? '已保存' : '尚未保存';
+  byId('settings-dirty-dot').classList.toggle('unsaved', state.dirty || !state.editing);
   renderModelRows();
 }
 
@@ -471,8 +472,8 @@ async function saveProvider() {
   if (!form.reportValidity()) return;
   const body = payload();
   if (!body.models.length) {
-    showEditorMessage('至少添加一个模型 ID。', 'error');
     setBatchEditor(true);
+    showFeedback(byId('batch-model-error'), '至少添加一个模型 ID', 'error');
     return;
   }
   if (body.models.length > 500) { showEditorMessage('每个供应商最多保存 500 个模型。','error'); return; }
@@ -486,7 +487,7 @@ async function saveProvider() {
     applyWriteCatalog(data);
     edit(id);
     if (wasCreating) finishProviderCreate();
-    showEditorMessage('供应商已保存。', 'success');
+    showEditorMessage('供应商已保存', 'success');
   } catch (error) {
     showEditorMessage(error.message, 'error');
   } finally {

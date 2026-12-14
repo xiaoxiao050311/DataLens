@@ -173,7 +173,7 @@ CLI 直接分析指定 SQLite 文件。复制 `.env.example` 为 `.env`，填写
 python -m sql_agent --database path/to/database.sqlite "Summarize the available data"
 ~~~
 
-为兼容现有安装与集成，Python 包名 `sql-analyst-agent`、模块名 `sql_agent` 和 CLI 命令 `sql-agent` 保持不变。安装后也可使用 `sql-agent` 命令。独立 MCP Server 通过 `SQL_AGENT_DB` 接收数据库路径，不自动寻找或创建业务数据库。
+为兼容现有安装与集成，Python 包名 `sql-analyst-agent`、模块名 `sql_agent` 和 CLI 命令 `sql-agent` 保持不变。安装后也可使用 `sql-agent` 命令。独立 MCP Server 的显示名为 DataLens，通过 `SQL_AGENT_DB` 接收数据库路径，不自动寻找或创建业务数据库。
 
 ## 测试与质量保障
 
@@ -181,7 +181,7 @@ python -m sql_agent --database path/to/database.sqlite "Summarize the available 
 
 ~~~bash
 python -m pytest -ra
-node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
+node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
 ~~~
 
 SQL 安全回归（Linux）：

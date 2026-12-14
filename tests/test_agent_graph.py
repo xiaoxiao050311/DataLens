@@ -591,3 +591,137 @@ async def test_run_agent_closes_only_owned_client(monkeypatch, injected, fail):
         result = await agent_module.run_agent("question", verbose=False, llm_client=client if injected else None)
         assert extract_final_text(result) == "done"
     assert closed == ([] if injected else [True])
+
+
+@pytest.fixture
+def chat_tools(monkeypatch):
+    """Synthetic source; nothing reaches an MCP process or a model provider."""
+    from sql_agent.sql_result import encode_sql_result
+
+    calls = []
+
+    async def tools(db_path):
+        return [{"name": name, "description": "", "input_schema": {"type": "object", "properties": {}}}
+                for name in ("get_schema", "run_sql")]
+
+    async def runner(name, arguments, db_path):
+        calls.append(name)
+        if name == "get_schema":
+            return "CREATE TABLE metrics (duration INTEGER, latency INTEGER)"
+        if arguments["query"] == "SELECT missing FROM metrics":
+            return encode_sql_result(status="error", duration_ms=1, error="no such column: missing")
+        return encode_sql_result(status="success", duration_ms=1, columns=["mean"], rows=[[7]])
+
+    monkeypatch.setattr(agent_module, "load_mcp_tools", tools)
+    monkeypatch.setattr(agent_module, "mcp_tool_runner", runner)
+    return calls
+
+
+def test_chat_clarification_stops_mixed_batch_and_resumes_same_conversation(tmp_path, monkeypatch, chat_tools):
+    import json
+    from fastapi.testclient import TestClient
+    from sql_agent.sources import SourceStore
+    from sql_agent.web import create_app
+
+    question = "平均耗时是多少？"
+    clarification = "按总时长 duration，还是响应延迟 latency 统计？"
+    followup = "按响应延迟统计。"
+    sql = "SELECT AVG(latency) AS mean FROM metrics"
+    client = StubClient([
+        StubResponse([ToolUseBlock("get_schema", {})], "tool_use"),
+        StubResponse([
+            TextBlock("A provisional answer must not be saved."),
+            ToolUseBlock("run_sql", {"query": "SELECT AVG(duration) FROM metrics"}, "premature"),
+            ToolUseBlock("ask_clarification", {"question": clarification}, "clarify"),
+        ], "tool_use"),
+        StubResponse([ToolUseBlock("get_schema", {})], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": sql})], "tool_use"),
+        StubResponse([TextBlock("平均响应延迟为 7。[[query:1]]")], "end_turn"),
+    ])
+    monkeypatch.setattr(agent_module, "create_llm_client", lambda settings: client)
+    source = SourceStore(tmp_path / "sources").import_file("metrics.csv", b"duration,latency\n20,6\n40,8\n")
+    with TestClient(create_app(tmp_path / "history.db"), base_url="http://localhost") as api:
+        response = api.post("/api/query/stream", json={"question": question, "source_id": source["id"]})
+        events = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+        assert events[-1]["type"] == "finished"
+        first = events[-1]["result"]
+        assert first["answer"] == clarification
+        assert first["query_results"] == first["sql"] == []
+        assert first["run_stats"]["model_calls"] == 2
+        assert first["run_stats"]["tool_calls"] == 1
+        assert chat_tools == ["get_schema"]
+        assert not any(event.get("tool") == "run_sql" for event in events)
+        assert "ask_clarification" in {t["name"] for t in client.messages.calls[1]["tools"]}
+
+        resumed = api.post("/api/query", json={"session_id": first["session_id"], "question": followup})
+        assert resumed.status_code == 200, resumed.text
+        result = resumed.json()
+        assert result["session_id"] == first["session_id"]
+        assert result["sql"] == [sql]
+        assert result["answer"] == "平均响应延迟为 7。[[query:1]]"
+        sent = client.messages.calls[2]["messages"]
+        assert sent[:2] == [{"role": "user", "content": question},
+                            {"role": "assistant", "content": clarification}]
+        assert sent[-1] == {"role": "user", "content": followup}
+        assert sent[2]["content"].startswith("[Current analysis task]")
+        assert clarification in sent[2]["content"]
+        assert chat_tools == ["get_schema", "get_schema", "run_sql"]
+
+
+@pytest.mark.parametrize("interactive", [True, False])
+async def test_chat_evidence_numbers_count_failures_and_exclude_skips(chat_tools, interactive):
+    import json
+
+    sql = "SELECT AVG(latency) AS mean FROM metrics"
+    client = StubClient([
+        StubResponse([ToolUseBlock("get_schema", {})], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": "SELECT missing FROM metrics"})], "tool_use"),
+        StubResponse([ToolUseBlock("unknown", {}, "skipped"), ToolUseBlock("run_sql", {"query": sql}, "ok")],
+                     "tool_use"),
+        StubResponse([TextBlock("7")], "end_turn"),
+    ])
+    state = await agent_module.run_agent("求 metrics.latency 的平均值", llm_client=client,
+                                         verbose=False, interactive=interactive)
+    calls = client.messages.calls
+    assert len(calls) == 4
+    assert chat_tools == ["get_schema", "run_sql", "run_sql"]
+    assert state["sql_retry_count"] == 1
+    assert [q["status"] for q in state["query_results"]] == ["error", "success"]
+    assert all("evidence_ref" not in q for q in state["query_results"])
+    assert "evidence_ref" not in calls[2]["messages"][-1]["content"][0]["content"]
+    last = json.loads(calls[-1]["messages"][-1]["content"][-1]["content"])
+    assert last.get("evidence_ref") == ("[[query:2]]" if interactive else None)
+    assert "[[query:N]]" not in calls[0]["system"]
+    assert ("[[query:N]]" in calls[-1]["system"]) is interactive
+    if interactive:
+        assert "next to" in calls[-1]["system"]
+        assert "underlying cause is unknown" in calls[-1]["system"]
+    assert ("ask_clarification" in {t["name"] for t in calls[0]["tools"]}) is interactive
+    assert "ask_clarification" not in {t["name"] for t in calls[-1]["tools"]}
+
+
+async def test_chat_malformed_clarification_still_blocks_sql_and_returns_nonempty_answer(chat_tools):
+    client = StubClient([StubResponse([
+        ToolUseBlock("ask_clarification", {"question": "   "}, "bad"),
+        ToolUseBlock("get_schema", {}, "schema"),
+        ToolUseBlock("run_sql", {"query": "SELECT 1"}, "sql"),
+    ], "tool_use")])
+    state = await agent_module.run_agent("比较变化", llm_client=client, verbose=False, interactive=True)
+    assert extract_final_text(state).strip()
+    assert not chat_tools and not state["query_results"]
+    assert len(client.messages.calls) == 1
+
+
+async def test_chat_rejects_late_clarification_batch_without_erasing_previous_sql(chat_tools):
+    sql = "SELECT AVG(latency) AS mean FROM metrics"
+    client = StubClient([
+        StubResponse([ToolUseBlock("get_schema", {})], "tool_use"),
+        StubResponse([ToolUseBlock("run_sql", {"query": sql})], "tool_use"),
+        StubResponse([ToolUseBlock("ask_clarification", {"question": "如何比较？"}, "late"),
+                      ToolUseBlock("run_sql", {"query": "SELECT AVG(duration) FROM metrics"}, "extra")], "tool_use"),
+    ])
+    state = await agent_module.run_agent("平均响应延迟", llm_client=client, verbose=False, interactive=True)
+    assert "ask_clarification" not in {t["name"] for t in client.messages.calls[-1]["tools"]}
+    assert chat_tools == ["get_schema", "run_sql"]
+    assert state["executed_sql"] == [sql]
+    assert extract_final_text(state).strip()

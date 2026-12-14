@@ -558,14 +558,22 @@
   }
 
   .eval-progress-bar {
+    --progress-tone: var(--accent);
+    appearance: none;
     width: 100%;
     height: 6px;
     border: 0;
     border-radius: var(--radius-full);
     background: var(--bg-subtle);
     overflow: hidden;
-    accent-color: var(--accent);
+    accent-color: var(--progress-tone);
   }
+  .eval-progress-bar::-webkit-progress-bar { background: var(--bg-subtle); }
+  .eval-progress-bar::-webkit-progress-value { background: var(--progress-tone); }
+  .eval-progress-bar::-moz-progress-bar { background: var(--progress-tone); }
+  .eval-progress-bar[data-status="failed"] { --progress-tone: var(--status-danger-fg); }
+  .eval-progress-bar[data-status="cancelled"],
+  .eval-progress-bar[data-status="cancelling"] { --progress-tone: var(--ink-muted); }
 
   /* Results */
   .eval-results {

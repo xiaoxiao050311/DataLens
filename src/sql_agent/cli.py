@@ -26,7 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print only the final answer, hiding the step-by-step trace.",
     )
-    parser.add_argument("--version", action="version", version=f"sql-analyst-agent {__version__}")
+    parser.add_argument("--version", action="version", version=f"DataLens {__version__}")
     return parser
 
 

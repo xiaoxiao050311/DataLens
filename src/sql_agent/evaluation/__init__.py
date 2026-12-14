@@ -108,13 +108,19 @@ def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=F
     if not isinstance(answer, str):
         return False
     if answer_format == "scalar":
-        return (len(expected["rows"]) == 1 and len(expected["columns"]) == 1
-                and _cell_equal(expected["rows"][0][0], _parse_cell(answer), tolerance))
+        if len(expected["rows"]) != 1 or len(expected["columns"]) != 1:
+            return False
+        value = expected["rows"][0][0]
+        # An ID such as 00123, or the text "NULL", is not a number or SQL NULL.
+        if isinstance(value, str):
+            cleaned = answer.strip()
+            return cleaned == value or cleaned.strip("*\x60").strip() == value
+        return _cell_equal(value, _parse_cell(answer), tolerance)
     if answer_format != "table":
         return False
     lines = [line.strip() for line in answer.splitlines() if line.strip()]
     table_lines = [i for i, line in enumerate(lines) if line.startswith("|") and line.endswith("|")]
-    if len(table_lines) < 3 or table_lines != list(range(table_lines[0], table_lines[-1] + 1)):
+    if len(table_lines) < 2 or table_lines != list(range(table_lines[0], table_lines[-1] + 1)):
         return False
     if any(re.search(r"\d", line) for i, line in enumerate(lines) if i not in table_lines):
         return False
@@ -128,12 +134,36 @@ def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=F
 
 def _prompt(case: dict) -> str:
     formats = {
-        "scalar": "最终回答只输出一个数值（可保留单位及两位小数），不加解释。",
-        "table": "最终回答使用一个 Markdown 表格，严格列出所要求的字段和行，不添加额外数字。",
+        "scalar": "最终回答只输出一个单元格的值，不加解释。文本保留原样；空值写 NULL；数字可带单位和两位小数。",
+        "table": "最终回答使用一个 Markdown 表格，严格列出所要求的字段和行，不添加额外数字。查询没有结果行时只输出表头和分隔行。",
         "none": "请根据成功执行的查询结果回答；没有查询依据时明确说明，不要编造数据。",
     }
     answer_format = case.get("answer_format", "none")
-    return f"{case['question']}\n{formats.get(answer_format, formats['none'])}"
+    prompt = f"{case['question']}\n{formats.get(answer_format, formats['none'])}"
+    if case.get("expected_result") is not None:
+        prompt += (
+            "\n如果执行了多条 SQL，请在回答末尾另起一行写 [[query:N]]，"
+            "使用工具结果的 evidence_ref 标明唯一主查询，不要自己猜编号。失败查询也参与编号；"
+            "不要引用辅助查询或未成功的查询。"
+        )
+    return prompt
+
+
+def _scored_query(answer: str, results: list) -> tuple[str, int | None, str]:
+    """Select one result without searching intermediate rows for a match."""
+    lines = answer.rstrip().splitlines()
+    markers = [line.strip() for line in lines if line.lstrip().startswith("[[query:")]
+    if not markers:
+        return answer, len(results) or None, "last" if results else "not_run"
+    if len(markers) != 1 or lines[-1].strip() != markers[0]:
+        return answer, None, "invalid"
+    match = re.fullmatch(r"\[\[query:([1-9][0-9]{0,5})\]\]", markers[0])
+    if match is None:
+        return answer, None, "invalid"
+    index = int(match[1])
+    if index > len(results) or not isinstance(results[index - 1], dict) or results[index - 1].get("status") != "success":
+        return answer, None, "invalid"
+    return "\n".join(lines[:-1]).rstrip(), index, "explicit"
 
 
 def error_hint(exc: Exception) -> str:
@@ -186,12 +216,15 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
     expected = case.get("expected_result")
     reference_sql = case.get("reference_sql")
     scored = expected is not None
+    answer_format = case.get("answer_format", "none")
+    answer_scored = scored and answer_format in ("scalar", "table")
     outcome = {
         "id": case["id"], "category": case.get("category", "自定义"),
         "question": case["question"], "reference_sql": reference_sql,
         "expected": expected, "scored": scored,
-        "status": "failed" if scored else "unscored",
-        "passed": False if scored else None, "executed": False,
+        "status": "failed" if answer_scored else "sql_only" if scored else "unscored",
+        "passed": False if answer_scored else None, "executed": False,
+        "scored_query_index": None, "scored_query_selection": None,
         "execution_accuracy": None, "answer_accuracy": None,
         "refusal_accuracy": None, "repair_within_budget": None,
         "execution_status": "not_run",
@@ -214,19 +247,18 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         outcome.update(answer=answer, query_results=results, executed=final_execution_succeeded,
                        execution_status=execution_status, repair_within_budget=repair_within_budget)
         if scored:
-            outcome["execution_accuracy"] = bool(results) and compare_results(
-                expected, results[-1], ordered=case.get("ordered", False),
+            answer_body, index, selection = _scored_query(answer, results)
+            actual = results[index - 1] if index is not None else None
+            outcome.update(scored_query_index=index, scored_query_selection=selection)
+            outcome["execution_accuracy"] = isinstance(actual, dict) and compare_results(
+                expected, actual, ordered=case.get("ordered", False),
                 tolerance=case.get("tolerance", 1e-6))
-            answer_format = case.get("answer_format", "none")
-            if answer_format in ("scalar", "table"):
+            if answer_scored:
                 outcome["answer_accuracy"] = answer_matches(
-                    expected, answer, answer_format, ordered=case.get("ordered", False),
+                    expected, answer_body, answer_format, ordered=case.get("ordered", False),
                     tolerance=max(0.005000001, case.get("tolerance", 1e-6)))
-            outcome["passed"] = (
-                outcome["execution_accuracy"]
-                and (outcome["answer_accuracy"] is None or outcome["answer_accuracy"])
-            )
-            outcome["status"] = "passed" if outcome["passed"] else "failed"
+                outcome["passed"] = outcome["execution_accuracy"] and outcome["answer_accuracy"]
+                outcome["status"] = "passed" if outcome["passed"] else "failed"
         else:
             # Exploratory questions never enter accuracy scoring. Execution success is
             # reported independently through execution_status and execution_success.
@@ -235,7 +267,7 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         raise
     except Exception as exc:
         outcome["status"] = "error"
-        outcome["passed"] = False if scored else None
+        outcome["passed"] = False if answer_scored else None
         outcome["error"] = type(exc).__name__
         outcome["error_hint"] = error_hint(exc)
     outcome["duration_ms"] = round((perf_counter() - start) * 1000, 2)
@@ -258,7 +290,7 @@ def summarize(cases: list[dict]) -> dict:
         return {"passed": passed, "total": total, "rate": passed / total if total else None}
 
     return {
-        "overall": metric(scored, "passed"),
+        "overall": metric([case for case in scored if case.get("status") != "sql_only"], "passed"),
         "execution_success": metric(evaluated, "executed"),
         "execution_accuracy": metric(scored, "execution_accuracy"),
         "answer_accuracy": metric(answer_scored, "answer_accuracy"),
@@ -341,7 +373,7 @@ def write_report(report: dict, directory: Path) -> None:
     status_labels = {
         "running": "运行中", "cancelling": "停止中", "completed": "已完成",
         "failed": "失败", "cancelled": "已停止", "passed": "通过",
-        "unscored": "仅统计执行", "error": "调用异常",
+        "unscored": "仅统计执行", "sql_only": "仅评 SQL", "error": "调用异常",
     }
 
     def status_label(value):
@@ -454,7 +486,7 @@ def write_report(report: dict, directory: Path) -> None:
                         f"- 实际：{cell(case.get('actual_behavior', '未记录'))}", ""
                     ])
         metric_labels = {
-            "overall": "基准题综合通过率",
+            "overall": "结构化回答题综合通过率" if metrics_version >= 3 else "基准题综合通过率",
             "execution_success": "SQL 执行成功率",
             "execution_accuracy": "SQL 结果准确率",
             "answer_accuracy": "AI 回答准确率",

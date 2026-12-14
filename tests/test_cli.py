@@ -20,4 +20,4 @@ def test_cli_version_matches_package(capsys):
     with pytest.raises(SystemExit) as error:
         build_parser().parse_args(["--version"])
     assert error.value.code == 0
-    assert capsys.readouterr().out.strip() == f"sql-analyst-agent {__version__}"
+    assert capsys.readouterr().out.strip() == f"DataLens {__version__}"

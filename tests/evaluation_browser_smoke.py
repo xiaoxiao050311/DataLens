@@ -114,13 +114,24 @@ def run():
                 time.sleep(.001)
             return outcomes
 
+        reject_model = False
+
         async def agent(question, **kwargs):
+            if reject_model:
+                raise RuntimeError("Synthetic provider failure")
             sql = "SELECT SUM(amount) FROM metrics"
             if question.startswith("模拟 SQL 执行失败"):
                 return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="查询未成功")]}],
                         "executed_sql": [sql],
                         "query_results": [{"status": "error", "sql": sql, "error": "模拟 SQL 执行失败"}]}
             result = reference_result(kwargs["db_path"], sql)
+            if question.startswith("总金额是多少？"):
+                supporting_sql = "SELECT COUNT(*) FROM metrics"
+                supporting = reference_result(kwargs["db_path"], supporting_sql)
+                return {"messages": [{"role": "assistant", "content": [
+                            SimpleNamespace(type="text", text="30\n[[query:1]]")
+                        ]}], "executed_sql": [sql, supporting_sql],
+                        "query_results": [dict(result, sql=sql), dict(supporting, sql=supporting_sql)]}
             return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="30")]}],
                     "executed_sql": [sql], "query_results": [dict(result, sql=sql)]}
 
@@ -148,6 +159,8 @@ def run():
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.goto(f"http://127.0.0.1:{port}/")
+                # An initializing workspace rejects route changes until its initial reads finish.
+                expect(page.locator("#question")).to_be_enabled()
                 page.get_by_role("link", name="模型评估", exact=True).click()
                 expect(page.get_by_role("heading", name="模型评估", exact=True)).to_be_visible()
                 expect(page.locator("#eval-history-drawer")).to_be_visible()
@@ -518,13 +531,26 @@ def run():
                 expect(page.locator("#eval-case-preview-result")).to_contain_text("30")
                 page.locator("#eval-case-confirm").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("模拟 SQL 执行失败")
+                for question, reference in (
+                    ("仅 SQL 对照通过", "SELECT SUM(amount) FROM metrics"),
+                    ("仅 SQL 结果不符", "SELECT SUM(amount) FROM metrics WHERE category = 'A'"),
+                ):
+                    page.locator("#eval-case-add").click()
+                    page.locator("#eval-case-question").fill(question)
+                    page.locator("#eval-case-sql").fill(reference)
+                    page.locator("#eval-case-preview").click()
+                    expect(page.locator("#eval-case-preview-result")).to_contain_text(
+                        "30" if question.endswith("通过") else "10"
+                    )
+                    page.locator("#eval-case-confirm").click()
+                    expect(page.locator("#eval-case-list")).to_contain_text(question)
                 page.locator("#eval-manage-close").click()
                 expect(page.locator("#eval-manage-dialog")).to_be_hidden()
-                expect(page.locator("#eval-dataset-meta")).to_contain_text("已确认 2 · 探索 1")
+                expect(page.locator("#eval-dataset-meta")).to_contain_text("已确认 4 · 探索 1")
                 page.locator("#eval-case-select-all").click()
-                expect(page.locator("#eval-case-count")).to_have_text("3 / 3 题")
+                expect(page.locator("#eval-case-count")).to_have_text("5 / 5 题")
                 page.locator("#eval-case-select-all").click()
-                expect(page.locator("#eval-case-count")).to_have_text("3 / 3 题")
+                expect(page.locator("#eval-case-count")).to_have_text("5 / 5 题")
                 expect(page.locator("#eval-case-select-all")).to_have_text("全选")
                 for search_id in ("eval-history-search", "eval-dataset-search", "eval-model-search", "eval-filter-query"):
                     field = page.locator(".search-field").filter(has=page.locator("#" + search_id))
@@ -572,13 +598,32 @@ def run():
                 expect(page.locator("#eval-progress-text")).to_contain_text("项安全检查")
                 expect(page.locator("#eval-current")).not_to_contain_text("undefined")
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
+                expect(page.locator("#eval-progress")).to_have_attribute("data-status", "completed")
+                expect(page.locator("#eval-progress-text")).to_contain_text("已处理")
                 expect(page.locator("#eval-sql")).to_have_text("50.0%")
+                expect(page.locator("#eval-overall")).to_have_text("100.0%")
                 page.locator("#eval-result-cases").click()
                 expect(page.locator("#eval-case-table")).to_be_visible()
                 expect(page.locator("#eval-case-table")).to_contain_text("仅统计执行")
+                sql_labels = {
+                    "模拟 SQL 执行失败": "未通过 · 仅评 SQL",
+                    "仅 SQL 对照通过": "通过 · 仅评 SQL",
+                    "仅 SQL 结果不符": "未通过 · 仅评 SQL",
+                }
+                for question, label in sql_labels.items():
+                    badge = page.locator("#eval-case-table tbody tr").filter(has_text=question).locator("td").nth(6).locator(".mini-status")
+                    expect(badge).to_have_text(label)
+                    expect(badge).to_have_class("mini-status " + ("passed" if label.startswith("通过") else "failed"))
+                page.locator("#eval-filter-status").select_option("sql_only")
+                expect(page.locator("#eval-case-table tbody tr")).to_have_count(3)
+                page.locator("#eval-filter-status").select_option("failed")
+                expect(page.locator("#eval-case-table tbody tr")).to_have_count(2)
+                page.locator("#eval-filter-status").select_option("passed")
+                expect(page.locator("#eval-case-table tbody tr")).to_have_count(2)
+                page.locator("#eval-filter-status").select_option("all")
                 expect(page.locator("#eval-case-table")).to_contain_text("成功")
                 expect(page.locator("#eval-case-table thead")).to_contain_text("SQL 结果准确")
-                expect(page.locator("#eval-execution-success")).to_have_text("66.7%")
+                expect(page.locator("#eval-execution-success")).to_have_text("80.0%")
                 page.locator("#eval-filter-status").select_option("execution_failed")
                 expect(page.locator("#eval-case-table tbody tr")).to_have_count(1)
                 expect(page.locator("#eval-case-table tbody tr").first).to_contain_text("模拟 SQL 执行失败")
@@ -591,11 +636,16 @@ def run():
                 detail_button.click()
                 expect(page.locator("#eval-detail")).to_be_visible()
                 expect(page.locator("#eval-detail-body")).to_have_attribute("aria-busy", "false")
+                expect(page.locator("#eval-detail-body")).to_contain_text("评分依据：查询 1")
                 page.locator("#eval-detail [data-close]").click()
                 expect(page.locator("#eval-detail")).to_be_hidden()
                 expect(detail_button).to_be_focused()
                 page.locator("#eval-result-timeline").click()
                 expect(page.locator("#eval-timeline-panel")).to_be_visible()
+                for question, label in sql_labels.items():
+                    badge = page.locator("#eval-timeline .timeline-row").filter(has_text=question).locator(".timeline-status")
+                    expect(badge).to_have_text(label)
+                    expect(badge).to_have_class("timeline-status " + ("passed" if label.startswith("通过") else "failed"))
                 page.locator("#eval-result-overview").click()
                 assert page.locator("#eval-comparison tbody tr").first.locator("td").count() == page.locator("#eval-comparison thead th").count()
                 page.locator("#eval-comparison-panel").scroll_into_view_if_needed()
@@ -614,6 +664,9 @@ def run():
                 page.locator("#eval-history-search").fill("Browser UI set")
                 page.locator("#eval-history-list .eval-history-item").first.click()
                 expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
+                page.locator("#eval-result-timeline").click()
+                archived_mismatch = page.locator("#eval-timeline .timeline-row").filter(has_text="仅 SQL 结果不符")
+                expect(archived_mismatch.locator(".timeline-status")).to_have_text("未通过 · 仅评 SQL")
                 page.locator("#eval-history-toggle").click()
                 page.locator("#eval-history-list .eval-history-remove").first.click()
                 expect(page.locator("dialog.datalens-dialog[open]")).to_be_visible()
@@ -633,8 +686,19 @@ def run():
                 expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
                 page.locator("#eval-new").click()
                 expect(page.locator("#eval-case-list")).to_contain_text("总金额是多少？")
-                page.locator("#eval-create-close").click()
-                expect(page.locator("#eval-create-dialog")).to_be_hidden()
+                reject_model = True
+                page.locator("#eval-case-select-all").click()
+                page.locator("#eval-start").click()
+                page.locator("#eval-confirm-run").click()
+                expect(page.locator("#eval-status")).to_have_text("失败", timeout=15000)
+                expect(page.locator("#eval-progress-percent")).to_have_text("100%")
+                expect(page.locator("#eval-progress-text")).to_contain_text("已处理")
+                expect(page.locator("#eval-progress")).to_have_attribute("data-status", "failed")
+                assert page.locator("#eval-progress").evaluate("""el => {
+                    const s=getComputedStyle(el);
+                    return s.getPropertyValue('--progress-tone').trim() === s.getPropertyValue('--status-danger-fg').trim();
+                }""")
+                reject_model = False
                 page.locator("#eval-tab-safety").click()
                 expect(page.locator("#eval-safety-config")).to_be_visible()
                 expect(page.locator("#eval-history-toolbar")).to_be_visible()

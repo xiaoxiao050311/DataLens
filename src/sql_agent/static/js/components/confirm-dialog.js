@@ -1,10 +1,13 @@
 import { showFeedback } from './feedback.js?v=2.0.3';
 
+let nextDialogId = 0;
+
 function runDialog({ title, message = '', bodyBuilder = null, confirmText = '确认', cancelText = '取消', danger = false, trigger = null, onConfirm = null }) {
   return new Promise((resolve) => {
     const returnFocusTo = trigger || document.activeElement;
     const dialog = document.createElement('dialog');
     dialog.className = 'datalens-dialog';
+    const id = `dl-confirm-${++nextDialogId}`;
 
     const form = document.createElement('form');
     form.className = 'datalens-dialog-form';
@@ -13,12 +16,16 @@ function runDialog({ title, message = '', bodyBuilder = null, confirmText = '确
     const heading = document.createElement('h2');
     heading.className = 'datalens-dialog-title';
     heading.textContent = title;
+    heading.id = id + '-title';
+    dialog.setAttribute('aria-labelledby', heading.id);
     form.append(heading);
 
     if (message) {
       const msg = document.createElement('p');
       msg.className = 'datalens-dialog-message';
       msg.textContent = message;
+      msg.id = id + '-message';
+      dialog.setAttribute('aria-describedby', msg.id);
       form.append(msg);
     }
 
@@ -86,7 +93,7 @@ function runDialog({ title, message = '', bodyBuilder = null, confirmText = '确
     if (extra?.focusTarget) {
       extra.focusTarget.focus();
     } else {
-      confirmBtn.focus();
+      (danger ? cancelBtn : confirmBtn).focus();
     }
   });
 }
@@ -188,5 +195,48 @@ export function showSelectDialog({
       return { select, focusTarget: select };
     },
     onConfirm: (extra) => ({ ok: true, value: extra.select.value }),
+  });
+}
+
+export function showAnalysisScopeDialog({ current, sourceText = '', trigger = null }) {
+  return runDialog({
+    title: current ? '修改分析口径' : '设置分析口径',
+    message: '仅对本会话中明确相关的分析生效。单次条件可以在提问时覆盖。',
+    confirmText: '本次分析沿用',
+    trigger,
+    bodyBuilder: (form) => {
+      const field = (title, input) => {
+        const label = document.createElement('label');
+        label.className = 'datalens-dialog-field';
+        const span = document.createElement('span');
+        span.textContent = title;
+        input.className = 'datalens-dialog-input';
+        label.append(span, input);
+        form.append(label);
+      };
+      const topic = document.createElement('input');
+      topic.maxLength = 40;
+      topic.value = current?.topic || '';
+      topic.placeholder = '例如：销售额';
+      field('分析主题', topic);
+
+      const rules = document.createElement('textarea');
+      rules.rows = 4;
+      rules.maxLength = 970;
+      rules.placeholder = '每行一条，例如：只算实收，排除退款';
+      rules.value = sourceText || (current?.rules || []).join('\n');
+      field('确认沿用的口径', rules);
+      rules.classList.add('analysis-scope-editor');
+      return { topic, rules, focusTarget: topic };
+    },
+    onConfirm: ({ topic, rules }, showError) => {
+      const title = topic.value.trim();
+      const lines = [...new Set(rules.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))];
+      if (!title || !lines.length || lines.length > 6 || lines.some((line) => line.length > 160)) {
+        showError('请填写主题及 1 至 6 条口径，每条最多 160 字。');
+        return { ok: false };
+      }
+      return { ok: true, value: { topic: title, rules: lines } };
+    },
   });
 }

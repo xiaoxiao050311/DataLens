@@ -830,16 +830,18 @@ async function refresh(id = state.selected) {
 }
 
 async function saveProfileSemantics() {
+  const feedback = (text, tone, transient = false) =>
+    showFeedback(byId('profile-save-feedback'), text, tone, {transient, floating:false});
   if (state.busy) {
     showBusyNotice();
     return;
   }
   if (!state.selected || state.profileSourceId !== state.selected || state.profileTable !== byId('source-table').value) {
-    showFeedback(byId('source-message'), '请先选择数据表', 'warning', {transient:true, floating:true});
+    feedback('请先选择数据表', 'warning', true);
     return;
   }
   if (profileDrafts.size === 0) {
-    showFeedback(byId('source-message'), '没有待保存的字段设置', 'warning', {transient:true, floating:true});
+    feedback('没有待保存的字段设置', 'warning', true);
     return;
   }
   const sourceId = state.selected;
@@ -847,7 +849,7 @@ async function saveProfileSemantics() {
   const updates = snapshot.map(([, v]) => v);
   state.savingSemantics = true;
   setBusy(true);
-  message('正在保存字段语义…', 'pending');
+  feedback('正在保存字段语义…', 'pending');
   try {
     const profile = await jsonRequest(`/api/sources/${encodeURIComponent(sourceId)}/semantics`, 'PUT', { updates });
     if (state.selected === sourceId) {
@@ -855,10 +857,10 @@ async function saveProfileSemantics() {
         if (profileDrafts.get(k) === v) profileDrafts.delete(k);
       }
       renderProfile(profile, byId('source-table').value);
-      message('字段语义已保存。', 'success');
+      feedback('字段语义已保存', 'success', true);
     }
   } catch (error) {
-    message('字段语义保存失败：' + error.message, 'error');
+    feedback('字段语义保存失败：' + error.message, 'error');
   } finally {
     state.savingSemantics = false;
     setBusy(false);
@@ -993,7 +995,7 @@ async function runImportSubmit(confirmDiscardDrafts = false) {
   if (profileDrafts.size > 0 && !confirmDiscardDrafts) {
     setImportDialogError('');
     byId('source-import-draft-confirm').hidden = false;
-    byId('source-import-draft-proceed')?.focus();
+    byId('source-import-draft-cancel')?.focus();
     return;
   }
 

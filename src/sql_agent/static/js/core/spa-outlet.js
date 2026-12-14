@@ -30,7 +30,7 @@ export function extractRouteView(doc, page, parsed) {
 export async function loadRouteView(doc, page, { signal, fetcher = fetch } = {}) {
   if (!Object.hasOwn(FILES, page)) throw new Error('Unknown page template');
   const url = new URL('/static/' + FILES[page] + '.html', doc.location.href);
-  const response = await fetcher(url.href, { signal, credentials: 'same-origin' });
+  const response = await fetcher(url.href, { signal, credentials: 'same-origin', cache: 'no-cache' });
   if (!response.ok || new URL(response.url || url.href).href !== url.href) throw new Error('Unable to load page template');
   const markup = await response.text();
   abortCheck(signal);

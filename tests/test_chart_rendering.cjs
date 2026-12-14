@@ -34,6 +34,7 @@ class Element {
   }
   append(...children) { this.children.push(...children); }
   prepend(...children) { this.children.unshift(...children); }
+  insertBefore(child, anchor) { this.children.splice(this.children.indexOf(anchor), 0, child); }
   focus() {}
   showModal() { this.open = true; }
   close() { this.open = false; }
@@ -1558,4 +1559,99 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   assert.equal(suggest.getAttribute('aria-busy'), null);
   assert.equal(ensure('eval-case-preview').disabled, false);
   ctrl.destroy();
+});
+
+test('model context displays only numeric estimates and notable budget changes per call', async () => {
+  const {resolve} = require('node:path');
+  const {pathToFileURL} = require('node:url');
+  const {registerHooks} = require('node:module');
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const alias = specifier.match(/^@(components|core)\/(.+)$/);
+      return nextResolve(alias
+        ? pathToFileURL(resolve(__dirname, '../src/sql_agent/static/js', alias[1], alias[2] + '.js')).href
+        : specifier, context);
+    },
+  });
+  try {
+    const {InspectorPanel} = await import('../src/sql_agent/static/js/components/inspector-panel.js');
+    withDOM(() => {
+      const context = {question_chars: 6, system_chars: 20, history_turns: 2, history_sample_turns: 0,
+        tools: [], schema_results: 0, sql_results: 0, sql_rows: 0};
+      const budget = {estimated: true, input_tokens_before: 990, input_tokens_after: 550, input_budget: 800,
+        mode: 'compacted', compacted_turns: 2, dropped_turns: 0, summary: 'never expose this'};
+      const target = new Element('div');
+      InspectorPanel.prototype._renderModelContext({runStats: {steps: [
+        {type: 'model_start', context: {...context, budget}},
+        {type: 'model_end'},
+        {type: 'model_start', context: {...context, budget: {...budget, mode: 'degraded',
+          input_tokens_after: 850, compacted_turns: 0, dropped_turns: 1}}},
+        {type: 'model_end'},
+        {type: 'model_start', context: {...context, budget: {...budget, mode: 'unchanged',
+          input_tokens_before: 550, compacted_turns: 0}}},
+        {type: 'model_end'},
+        {type: 'model_start', context},
+        {type: 'model_end'},
+      ]}}, target);
+      const [compacted, degraded, unchanged, legacy] = byClass(target, 'model-context-call').map(card => card.textContent);
+      assert.match(compacted, /估算输入：990 → 550 Token/);
+      assert.match(compacted, /输入上限：800 Token，余量 250 Token/);
+      assert.match(compacted, /压缩历史：2 轮/);
+      assert.doesNotMatch(compacted, /降级|省略历史|never expose this/);
+      assert.match(degraded, /超出 50 Token/);
+      assert.match(degraded, /省略历史：1 轮/);
+      assert.match(degraded, /已降级/);
+      assert.doesNotMatch(degraded, /压缩历史/);
+      assert.match(unchanged, /估算输入：550 Token/);
+      assert.doesNotMatch(unchanged, /→|压缩历史|省略历史|降级/);
+      assert.match(legacy, /供应商未返回 Token/);
+      assert.doesNotMatch(legacy, /估算输入|输入上限|压缩历史|省略历史|降级/);
+    });
+  } finally {
+    hook.deregister();
+  }
+});
+
+test('turn plan renders validated lifecycle stages without assuming success', async () => {
+  const {resolve} = require('node:path');
+  const {pathToFileURL} = require('node:url');
+  const {registerHooks} = require('node:module');
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const alias = specifier.match(/^@(components|core)\/(.+)$/);
+      return nextResolve(alias
+        ? pathToFileURL(resolve(__dirname, '../src/sql_agent/static/js', alias[1], alias[2] + '.js')).href
+        : specifier, context);
+    },
+  });
+  try {
+    const {createPendingTurn, renderCompletedTurn} = await import('../src/sql_agent/static/js/components/turn-view.js');
+    withDOM(() => {
+      const steps = [
+        {id: 'scope', title: '明确销售额口径', status: 'completed'},
+        {id: 'evidence', title: '<img onerror=alert(1)>查证据', status: 'running', query_indices: [1]},
+        {id: 'summary', title: '总结结果', status: 'pending'},
+      ];
+      const turn = {id: 1, question: 'Why did sales drop?', answer: 'Not yet.'};
+      const pending = createPendingTurn(turn.question);
+      assert.equal(byClass(pending.group, 'analysis-plan').length, 0);
+      assert.equal(pending.setPlan({status: 'running', steps}), true);
+      const plan = byClass(pending.group, 'analysis-plan')[0];
+      assert.deepEqual(byClass(plan, 'analysis-plan-step').map(step => step.dataset.status),
+        ['completed', 'running', 'pending']);
+      assert.equal(plan.textContent.includes('<img onerror=alert(1)>查证据'), true);
+      assert.equal(descendants(plan).some(node => node.tag === 'img'), false);
+      assert.equal(pending.setPlan({status: 'running', steps: [{id: 'fake'}]}), false);
+      assert.equal(byClass(pending.group, 'analysis-plan')[0], plan);
+
+      const resumed = renderCompletedTurn({...turn, run_stats: {
+        analysis_plan: {status: 'running', steps}, partial_analysis: {status: 'incomplete'},
+      }});
+      assert.deepEqual(byClass(resumed, 'analysis-plan-step').map(step => step.dataset.status),
+        ['completed', 'paused', 'pending']);
+      assert.equal(byClass(renderCompletedTurn(turn), 'analysis-plan').length, 0);
+    });
+  } finally {
+    hook.deregister();
+  }
 });

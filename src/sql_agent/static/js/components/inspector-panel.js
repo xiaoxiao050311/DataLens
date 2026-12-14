@@ -1,3 +1,4 @@
+import { tokenUsageLabel } from '@components/turn-view';
 import { copyTextSafe, createIcon, createInspectorTabIcon } from '@components/icons';
 import {
   exportAiTableXlsxFile,
@@ -577,6 +578,91 @@ export class InspectorPanel {
     }
   }
 
+  _renderModelContext(rec, container) {
+    const calls = [];
+    for (const step of rec.runStats?.steps || []) {
+      if (step.type === 'model_start') calls.push({ context: step.context, ended: false });
+      if (step.type === 'model_end') {
+        const current = calls.at(-1);
+        if (current && !current.ended) Object.assign(current, { usage: step.usage, ended: true });
+      }
+    }
+    const detail = el('details', 'model-context');
+    detail.append(el('summary', '', '模型上下文'));
+    const working = rec.runStats?.working_context;
+    if (working?.goal?.text) {
+      detail.append(el('p', 'inspector-note', '本轮后的分析任务：' + working.goal.text));
+      const records = el('ul', 'model-context-list');
+      for (const record of [...(working.decisions || []), ...(working.directives || []),
+                            ...Object.values(working.facets || {})]) {
+        if (record?.text) {
+          records.append(el('li', '', record.text + (record.turn_id ? '（来自问答 ' + record.turn_id + '）' : '')));
+        }
+      }
+      if (records.children.length) detail.append(records);
+    }
+    if (rec.runStats?.working_temporary) {
+      detail.append(el('p', 'inspector-note', '本轮临时条件未写入任务记忆。'));
+    }
+    const scope = rec.runStats?.analysis_scope;
+    if (scope?.rules?.length) {
+      detail.append(el('p', 'inspector-note', '本轮携带的口径：' + scope.topic));
+      const rules = el('ul', 'model-context-list');
+      for (const rule of scope.rules) rules.append(el('li', '', rule));
+      detail.append(rules);
+    }
+    if (!calls.length) {
+      detail.append(el('p', 'inspector-note', rec.isLive ? '等待首次模型请求。' : '该轮未记录模型上下文。'));
+    }
+    const toolNames = { get_schema: '读表结构', run_sql: '查询 SQL', ask_clarification: '澄清口径' };
+    calls.forEach(({ context, usage, ended }, index) => {
+      const card = el('div', 'model-context-call');
+      card.append(el('strong', '', '第 ' + (index + 1) + ' 次模型调用'));
+      card.append(el('p', 'inspector-note tabular-nums', tokenUsageLabel(usage, { total: true }) ||
+        (!ended && rec.isLive ? '进行中' : ended ? '供应商未返回 Token' : 'Token 未记录')));
+      if (context) {
+        const labels = [
+          '当前消息：' + context.question_chars + ' 字符',
+          '系统提示：' + context.system_chars + ' 字符',
+          '历史问答：' + context.history_turns + ' 轮',
+          '历史查询样本：' + context.history_sample_turns + ' 轮',
+          '旧问答召回：' + (context.recalled_turns ?? 0) + ' 条',
+          '当前任务状态：' + (context.working_context?.carried ? '已携带' : '未携带'),
+          '工具定义：' + (context.tools.map((name) => toolNames[name]).filter(Boolean).join('、') || '无'),
+          '表结构：' + context.schema_results + ' 份',
+          '字段语义：' + (context.field_context ? '已附带' : '未附带'),
+          '本轮查询结果：' + context.sql_results + ' 份，' + context.sql_rows + ' 行' +
+            (context.sql_preview_limited ? '（含截断预览）' : ''),
+        ];
+        const budget = context.budget;
+        if (budget?.estimated === true) {
+          const { input_tokens_before: before, input_tokens_after: after, input_budget: limit,
+            compacted_turns: compacted, dropped_turns: dropped, mode } = budget;
+          const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+          if (isCount(after)) {
+            const estimate = isCount(before) && before !== after ? before + ' → ' + after : after;
+            labels.push('估算输入：' + estimate + ' Token');
+            if (isCount(limit)) {
+              const remaining = limit - after;
+              labels.push('输入上限：' + limit + ' Token，' +
+                (remaining >= 0 ? '余量 ' + remaining : '超出 ' + -remaining) + ' Token');
+            }
+          }
+          if (isCount(compacted) && compacted > 0) labels.push('压缩历史：' + compacted + ' 轮');
+          if (isCount(dropped) && dropped > 0) labels.push('省略历史：' + dropped + ' 轮');
+          if (mode === 'degraded') labels.push('上下文已降级');
+        }
+        const list = el('ul', 'model-context-list');
+        for (const label of labels) list.append(el('li', '', label));
+        card.append(list);
+      } else {
+        card.append(el('p', 'inspector-note', '该次调用未记录上下文。'));
+      }
+      detail.append(card);
+    });
+    container.append(detail);
+  }
+
   _renderSqlTab(rec) {
     const stats = rec.runStats;
     if (stats) {
@@ -597,12 +683,17 @@ export class InspectorPanel {
       summarySection.append(grid);
 
       if (!rec.isLive) {
-        const usage = stats.usage;
-        const usageText = usage
-          ? `Token 用量（供应商返回）：输入 ${usage.input_tokens} · 输出 ${usage.output_tokens} · 合计 ${usage.total_tokens}`
-          : 'Token 用量：供应商未完整返回统计，不估算。';
-        summarySection.append(el('p', 'inspector-note tabular-nums', usageText));
+        const usageText = tokenUsageLabel(stats.usage, { total: true });
+        const incomplete = Boolean(stats.partial_usage && Object.keys(stats.partial_usage).length);
+        const text = usageText
+          ? '供应商返回：' + usageText
+          : incomplete ? 'Token 用量：仅部分调用返回统计。'
+            : stats.model_calls ? 'Token 用量：供应商未返回，不估算。' : 'Token 用量：未记录。';
+        summarySection.append(el('p', 'inspector-note tabular-nums',
+          text + (usageText && incomplete ? ' · 其余见分次统计' : '')));
       }
+
+      this._renderModelContext(rec, summarySection);
 
       if (Array.isArray(stats.steps) && stats.steps.length) {
         const list = el('ol', 'trace-timeline');
@@ -615,6 +706,8 @@ export class InspectorPanel {
         summarySection.append(list);
       }
       this.body.append(summarySection);
+    } else {
+      this._renderModelContext(rec, this.body);
     }
 
     // SQL Cards
