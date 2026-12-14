@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.4">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.24">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.14">
-  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.15">
+  <link rel="stylesheet" href="/static/styles/sources.css?v=2.0.15-profile.1">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -46,7 +46,7 @@
   <script defer src="/static/charts.js?v=2.0.2"></script>
   <script defer src="/static/exports.js?v=2.0.1"></script>
   <script type="module" src="/static/js/components/select-menu.js?v=2.0.4"></script>
-  <script type="module" src="/static/js/core/spa-app.js?v=2.0.51"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.51-profile.1"></script>
 </head>
 <body class="page-sources">
   <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
@@ -201,7 +201,7 @@
                 </div>
 
                 <section id="panel-profile" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-profile" hidden>
-                  <div id="profile-metrics" class="kpi-strip"></div><p id="profile-quality-status" class="form-hint" role="status"></p>
+                  <dl id="profile-metrics" class="profile-metrics" aria-label="数据画像指标"></dl><p id="profile-quality-status" class="form-hint" role="status"></p>
                   <div class="table-scroll profile-table-scroll"><table id="quality-fields" class="data-table"><thead><tr><th>字段</th><th>类型 / 范围</th><th>非空</th><th>空值 / 缺失率</th><th>唯一值 / 唯一率</th></tr></thead><tbody></tbody></table></div>
                 </section>
                 <section id="panel-semantics" class="source-tab-panel" role="tabpanel" aria-labelledby="sources-tab-semantics" hidden>

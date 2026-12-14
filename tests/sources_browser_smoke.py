@@ -432,6 +432,21 @@ def run():
                 expect(amount_row.locator('.profile-null-count .profile-subvalue')).to_have_text('33.3% 缺失率')
                 page.locator('#sources-tab-profile').click()
                 expect(page.locator('#quality-fields tbody tr').filter(has_text='amount')).to_contain_text('33.3% 缺失率')
+                metrics = page.locator('#profile-metrics')
+                expect(metrics.locator('dt')).to_have_text(['记录数','字段数','空值单元格','完整率'])
+                expect(metrics.locator('.profile-metric-amount')).to_have_text(['3','3','1','88.9%'])
+                expect(metrics.locator('.profile-metric').nth(2)).to_have_attribute('title','缺失比例 11.1%')
+                expect(metrics.locator('.profile-metric').nth(3)).to_have_attribute('title','按字段单元格计算')
+                for width, height, columns in [(1440,900,4),(390,650,2),(320,360,4)]:
+                    page.set_viewport_size({'width':width,'height':height})
+                    page.wait_for_function('([w,h]) => innerWidth === w && innerHeight === h',arg=[width,height])
+                    assert metrics.evaluate('''(strip, columns) => {
+                        const tracks = new Set([...strip.children].map(el=>Math.round(el.getBoundingClientRect().left)));
+                        return tracks.size===columns && strip.scrollWidth<=strip.clientWidth+1 &&
+                            (innerHeight>480 || strip.offsetHeight<45);
+                    }''',arg=columns), (width,height)
+                    expect(page.locator('#quality-fields tbody tr')).to_have_count(3)
+                page.set_viewport_size({'width':1440,'height':900})
                 assert page.locator('#quality-fields').evaluate("""table => {
                     const head = [...table.tHead.rows[0].cells], row = [...table.tBodies[0].rows[0].cells];
                     return head.every((th,i) => Math.abs(th.getBoundingClientRect().left - row[i].getBoundingClientRect().left) < 1)

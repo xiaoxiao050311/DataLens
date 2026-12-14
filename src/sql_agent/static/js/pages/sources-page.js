@@ -327,12 +327,14 @@ function openFieldInspector(row, field) {
 }
 
 function profileMetric(label, value, detail) {
-  const item = el('div', 'kpi-item');
-  item.append(
-    el('span', 'kpi-label', label),
-    el('strong', 'kpi-value', value),
-    el('small', 'kpi-note', detail || '')
-  );
+  const item = el('div', 'profile-metric');
+  const description = el('dd', 'profile-metric-value');
+  description.append(el('strong', 'profile-metric-amount', value));
+  if (detail) {
+    item.title = detail;
+    description.append(el('span', 'sr-only', ' · ' + detail));
+  }
+  item.append(el('dt', 'profile-metric-label', label), description);
   return item;
 }
 
@@ -386,8 +388,8 @@ function renderProfile(profile, tableName) {
     : `${((1 - table.null_ratio) * 100).toFixed(1)}%`;
 
   byId('profile-metrics').replaceChildren(
-    profileMetric('记录数', fmt(table.row_count), '当前数据表'),
-    profileMetric('字段数', fmt(table.column_count), 'Schema 字段'),
+    profileMetric('记录数', fmt(table.row_count)),
+    profileMetric('字段数', fmt(table.column_count)),
     profileMetric('空值单元格', fmt(table.null_cells), `缺失比例 ${nullPercent}`),
     profileMetric('完整率', completePercent, '按字段单元格计算')
   );

@@ -894,8 +894,39 @@
   #panel-preview .schema-block { grid-column:2; grid-row:1; min-width:0; border-left:1px solid var(--border-hairline); padding-left:18px; }
   #source-schema { display:flex; flex-direction:column; }
   .preview-column-type { display:block; font-weight:400; color:var(--ink-muted); font-size:11px; }
-  #profile-metrics { border:0; border-radius:0; border-bottom:1px solid var(--border-hairline); }
-  #profile-metrics .kpi-item { background:transparent; }
+  #panel-profile { container-type:inline-size; }
+  .profile-metrics {
+    display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1px;
+    flex:none; margin:0; border:1px solid var(--border-hairline);
+    border-radius:var(--radius-lg); overflow:hidden; background:var(--border-hairline);
+  }
+  .profile-metrics:empty { display:none; }
+  .profile-metric {
+    display:flex; flex-direction:column; justify-content:center; gap:4px;
+    min-width:0; padding:10px 16px; background:var(--bg-canvas);
+  }
+  .profile-metric-label { color:var(--ink-secondary); font-size:12px; }
+  .profile-metric-value { margin:0; min-width:0; }
+  .profile-metric-amount {
+    display:block; font-size:23px; font-weight:650; line-height:1.15;
+    font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+  }
+  @container (max-width:620px) {
+    .profile-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .profile-metric {
+      display:grid; grid-template-columns:auto minmax(0,1fr);
+      align-items:baseline; gap:8px; padding:8px 11px;
+    }
+    .profile-metric-value { text-align:right; }
+    .profile-metric-amount { font-size:18px; }
+  }
+  @media (max-height:480px) {
+    .profile-metrics { grid-template-columns:repeat(4,minmax(0,1fr)); }
+    .profile-metric { display:flex; gap:1px; padding:2px 5px; }
+    .profile-metric-label { font-size:10.5px; line-height:1.15; }
+    .profile-metric-value { text-align:left; }
+    .profile-metric-amount { font-size:14px; }
+  }
   .field-workspace { display:flex; gap:16px; align-items:flex-start; min-width:0; }
   .field-workspace > .profile-table-scroll { flex:1; min-width:0; }
   #profile-fields :is(th,td):is(:nth-child(3),:nth-child(4),:nth-child(5),:nth-child(8),:nth-child(9)) { display:none; }
