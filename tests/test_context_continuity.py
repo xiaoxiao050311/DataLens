@@ -4,12 +4,12 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from sql_agent import agent
-from sql_agent.compaction import ContextBudgetExceeded
-from sql_agent.history import HistoryStore
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
-from sql_agent.work_context import bind_state_to_turn, select_working, working_message
+from datalens import agent
+from datalens.compaction import ContextBudgetExceeded
+from datalens.history import HistoryStore
+from datalens.sources import SourceStore
+from datalens.web import create_app
+from datalens.work_context import bind_state_to_turn, select_working, working_message
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock
 
 

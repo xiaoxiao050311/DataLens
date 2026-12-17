@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
-from sql_agent.evaluation import load_attacks, reference_result
-from sql_agent.web import create_app
+from datalens.evaluation import load_attacks, reference_result
+from datalens.web import create_app
 
 
 def test_source_delete_retains_history_and_blocks_active_tasks(tmp_path):

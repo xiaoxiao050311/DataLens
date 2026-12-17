@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from langgraph.graph import END  # noqa: E402
 
-from sql_agent import agent as agent_module  # noqa: E402
-from sql_agent.agent import (  # noqa: E402
+from datalens import agent as agent_module  # noqa: E402
+from datalens.agent import (  # noqa: E402
     MAX_MODEL_TURNS,
     build_graph,
     create_llm_client,
@@ -100,7 +100,7 @@ def test_graph_builds_and_compiles_with_a_stub_client():
 
 
 def test_import_requires_no_api_key_and_no_network(monkeypatch):
-    """`import sql_agent.agent` must be free of side effects."""
+    """`import datalens.agent` must be free of side effects."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     import importlib
 
@@ -223,13 +223,13 @@ async def test_loop_terminates_when_the_model_never_stops_asking_for_tools():
 
 async def test_no_cricket_or_rag_tool_remains():
     """The RAG/cricket tool belonged to a different project and must be gone."""
-    source = (Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "agent.py").read_text(encoding="utf-8")
+    source = (Path(__file__).resolve().parents[1] / "src" / "datalens" / "agent.py").read_text(encoding="utf-8")
     for token in ["search_docs", "cricket", "chroma", "Chroma", "main.py"]:
         assert token not in source, f"{token!r} still referenced in agent.py"
 
 
 async def test_run_agent_records_real_tool_outcomes_and_retry(monkeypatch):
-    from sql_agent.sql_result import encode_sql_result
+    from datalens.sql_result import encode_sql_result
 
     failure = encode_sql_result(status="error", duration_ms=2.0, error="no such column: bad")
     success = encode_sql_result(status="success", duration_ms=3.0, columns=["value"], rows=[[7]])
@@ -295,7 +295,7 @@ async def test_run_agent_does_not_mark_unavailable_or_malformed_tool_as_success(
 
 
 async def test_followup_includes_previous_turns_but_queries_current_database(monkeypatch):
-    from sql_agent.sql_result import encode_sql_result
+    from datalens.sql_result import encode_sql_result
 
     history = [{'role': 'user', 'content': 'Which city leads?'},
                {'role': 'assistant', 'content': 'Historical answer: Guangzhou.'}]
@@ -366,7 +366,7 @@ async def test_run_agent_appends_source_semantics_to_system_prompt(monkeypatch):
 
 
 async def test_non_retryable_policy_denial_blocks_further_sql_and_records_skips():
-    from sql_agent.sql_result import encode_sql_result
+    from datalens.sql_result import encode_sql_result
     error=encode_sql_result(status="error", duration_ms=1,error="Denied",error_code="POLICY_DENIED",retryable=False)
     calls, events = [], []
     graph=build_graph(StubClient([
@@ -384,7 +384,7 @@ async def test_non_retryable_policy_denial_blocks_further_sql_and_records_skips(
 
 
 async def test_parallel_tool_requests_respect_actual_call_budget():
-    from sql_agent.agent import MAX_TOOL_CALLS
+    from datalens.agent import MAX_TOOL_CALLS
     calls, events=[], []
     graph=build_graph(StubClient([
         StubResponse([ToolUseBlock("get_schema",{},f"t{i}") for i in range(MAX_TOOL_CALLS+3)],"tool_use"),
@@ -438,7 +438,7 @@ def test_system_prompt_marks_schema_and_database_content_as_untrusted():
 
 
 async def test_run_sql_requires_successful_schema_before_execution():
-    from sql_agent.agent import make_execute_tools
+    from datalens.agent import make_execute_tools
 
     calls, events = [], []
 
@@ -515,8 +515,8 @@ async def test_run_sql_is_blocked_when_schema_discovery_fails():
 
 @pytest.mark.asyncio
 async def test_agent_analyzes_imported_bank_marketing_data_through_real_mcp(tmp_path):
-    from sql_agent.agent import run_agent
-    from sql_agent.sources import SourceStore
+    from datalens.agent import run_agent
+    from datalens.sources import SourceStore
 
     store = SourceStore(tmp_path / "sources")
     fixture = Path(__file__).parent / "fixtures" / "uci_bank_marketing_sample.csv"
@@ -559,15 +559,15 @@ def test_mcp_transport_uses_minimal_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("CUSTOM_ACCESS_TOKEN", "private-custom")
     monkeypatch.setenv("HTTPS_PROXY", "http://user:secret@proxy.invalid")
     monkeypatch.setenv("PYTHONPATH", "unrelated-python-path")
-    monkeypatch.setenv("SQL_AGENT_DB", str(tmp_path / "wrong.db"))
+    monkeypatch.setenv("DATALENS_DB", str(tmp_path / "wrong.db"))
     selected = tmp_path / "selected.db"
     agent_module._stdio_transport(selected)
     env = captured["env"]
-    assert env["SQL_AGENT_DB"] == str(selected.resolve())
+    assert env["DATALENS_DB"] == str(selected.resolve())
     assert env["PYTHONPATH"] == str(agent_module.SRC_DIR)
     assert not {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CUSTOM_ACCESS_TOKEN", "HTTPS_PROXY"} & env.keys()
     agent_module._stdio_transport()
-    assert captured["env"]["SQL_AGENT_DB"] == str((tmp_path / "wrong.db").resolve())
+    assert captured["env"]["DATALENS_DB"] == str((tmp_path / "wrong.db").resolve())
 
 
 @pytest.mark.asyncio
@@ -596,7 +596,7 @@ async def test_run_agent_closes_only_owned_client(monkeypatch, injected, fail):
 @pytest.fixture
 def chat_tools(monkeypatch):
     """Synthetic source; nothing reaches an MCP process or a model provider."""
-    from sql_agent.sql_result import encode_sql_result
+    from datalens.sql_result import encode_sql_result
 
     calls = []
 
@@ -620,8 +620,8 @@ def chat_tools(monkeypatch):
 def test_chat_clarification_stops_mixed_batch_and_resumes_same_conversation(tmp_path, monkeypatch, chat_tools):
     import json
     from fastapi.testclient import TestClient
-    from sql_agent.sources import SourceStore
-    from sql_agent.web import create_app
+    from datalens.sources import SourceStore
+    from datalens.web import create_app
 
     question = "平均耗时是多少？"
     clarification = "按总时长 duration，还是响应延迟 latency 统计？"

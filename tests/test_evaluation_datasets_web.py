@@ -3,9 +3,9 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from sql_agent.evaluation import datasets
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens.evaluation import datasets
+from datalens.sources import SourceStore
+from datalens.web import create_app
 
 
 def test_custom_evaluation_dataset_api_contract(tmp_path):
@@ -48,11 +48,11 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
         free_case = client.post(f"/api/evaluation/datasets/{dataset_id}/cases", json={
             "question": "概括数据结构"
         })
-        assert free_case.status_code == 201
-        assert free_case.json()["case"]["expected_result"] is None
+        assert free_case.status_code == 400
+        assert "单值或表格" in free_case.json()["detail"]
 
         detail = client.get(f"/api/evaluation/datasets/{dataset_id}").json()["dataset"]
-        assert len(detail["cases"]) == 2
+        assert len(detail["cases"]) == 1
         assert detail["source_id"] == source["id"]
 
         updated = client.put(f"/api/evaluation/datasets/{dataset_id}/cases/{case_id}", json={
@@ -76,9 +76,14 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
         assert unsafe.status_code == 400
 
         assert client.delete(f"/api/evaluation/datasets/{dataset_id}/cases/{case_id}").json() == {"deleted": True}
-        assert client.put(f"/api/evaluation/datasets/{dataset_id}", json={
+        renamed = client.put(f"/api/evaluation/datasets/{dataset_id}", json={
             "name": "更新后的测试集"
-        }).status_code == 200
+        })
+        assert renamed.status_code == 200
+        assert renamed.json()["dataset"]["description"] == "用户自定义"
+        copied = client.post(f"/api/evaluation/datasets/{dataset_id}/duplicate", json={})
+        assert copied.status_code == 201
+        assert copied.json()["dataset"]["description"] == "用户自定义"
         assert client.delete(f"/api/evaluation/datasets/{dataset_id}").json() == {"deleted": True}
         assert client.get(f"/api/evaluation/datasets/{dataset_id}").status_code == 404
 

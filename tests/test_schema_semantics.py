@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from sql_agent.semantic_context import SemanticContextTracker
+from datalens.semantic_context import SemanticContextTracker
 
 
 def _metadata(text):
@@ -90,8 +90,8 @@ async def test_real_mcp_tool_reads_attach_scoped_metadata_to_model_without_repea
     import sqlite3
     from types import SimpleNamespace
 
-    from sql_agent.agent import run_agent
-    from sql_agent.model_settings import ModelSettings
+    from datalens.agent import run_agent
+    from datalens.model_settings import ModelSettings
 
     monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
     path = tmp_path / "wide.db"

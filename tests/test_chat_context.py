@@ -1,9 +1,9 @@
 import json
 
-from sql_agent.agent import _provider_messages
-from sql_agent.context import HISTORY_BUDGET, MODEL_RESULTS_TOTAL_BYTES, basic_chat, chat_history
-from sql_agent.semantic_context import build_semantic_context
-from sql_agent.sql_result import decode_sql_result, encode_sql_result
+from datalens.agent import _provider_messages
+from datalens.context import HISTORY_BUDGET, MODEL_RESULTS_TOTAL_BYTES, basic_chat, chat_history
+from datalens.semantic_context import build_semantic_context
+from datalens.sql_result import decode_sql_result, encode_sql_result
 
 
 def _result(columns, rows):

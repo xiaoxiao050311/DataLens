@@ -8,11 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 from uvicorn.importer import import_from_string
 
-from sql_agent import history as history_module
-from sql_agent import web
-from sql_agent.history import HistoryStore, LEGACY_SOURCE_ID, LEGACY_SOURCE_NAME, SessionChanged
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens import history as history_module
+from datalens import web
+from datalens.history import HistoryStore, LEGACY_SOURCE_ID, LEGACY_SOURCE_NAME, SessionChanged
+from datalens.sources import SourceStore
+from datalens.web import create_app
 
 
 def create_source(tmp_path, filename='metrics.csv', data=b'city,value\nA,10\nB,20\n'):
@@ -47,8 +47,8 @@ def test_default_web_app_is_initialized_only_on_first_access(monkeypatch):
     monkeypatch.setattr(module, 'create_app', create)
     assert module.app is sentinel
     assert getattr(module, 'app') is sentinel
-    assert import_from_string('sql_agent.web:app') is sentinel
-    from sql_agent.web import app
+    assert import_from_string('datalens.web:app') is sentinel
+    from datalens.web import app
     assert app is sentinel
     assert len(calls) == 1
 

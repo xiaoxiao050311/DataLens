@@ -6,11 +6,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from sql_agent import agent
-from sql_agent.model_settings import ModelSettings, ModelSettingsStore, SettingsError
-from sql_agent.openai_compat import OpenAICompatibleClient
-from sql_agent.web import create_app
-from sql_agent.sources import SourceStore
+from datalens import agent
+from datalens.model_settings import ModelSettings, ModelSettingsStore, SettingsError
+from datalens.openai_compat import OpenAICompatibleClient
+from datalens.web import create_app
+from datalens.sources import SourceStore
 
 
 @pytest.fixture

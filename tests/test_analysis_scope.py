@@ -2,10 +2,10 @@ import json
 
 from fastapi.testclient import TestClient
 
-from sql_agent import agent
-from sql_agent.history import HistoryStore
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens import agent
+from datalens.history import HistoryStore
+from datalens.sources import SourceStore
+from datalens.web import create_app
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock, ToolUseBlock
 
 

@@ -1,6 +1,6 @@
 # AGENTS.md — DataLens 维护规范
 
-DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `sql-analyst-agent`）是本地 AI 数据分析工作台。以实际源码、测试、[架构说明](docs/架构说明.md) 与 [设计规范](DESIGN.md) 为事实基线。
+DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `datalens-agent`）是本地 AI 数据分析工作台。以实际源码、测试、[架构说明](docs/架构说明.md) 与 [设计规范](DESIGN.md) 为事实基线。
 
 ## 范围与执行
 
@@ -29,8 +29,9 @@ DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `sql-analyst-agent`）�
 
 - Python：`python -m pytest -ra`
 - Node：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs`
-- SQL 安全回归：`python -m sql_agent.evaluation --guardrails-only --output <隔离临时目录>`；禁止使用业务数据目录。
-- 浏览器：`python tests/spa_navigation_smoke.py`、`python tests/browser_smoke.py`、`python tests/evaluation_browser_smoke.py`、`python tests/sources_browser_smoke.py`。
+- SQL 安全回归：`python -m datalens.evaluation --guardrails-only --output <隔离临时目录>`；禁止使用业务数据目录。
+- 浏览器（七个正式 CI 场景）：`python tests/spa_navigation_smoke.py`、`python tests/scrollbar_browser_smoke.py`、`python tests/browser_smoke.py`、`python tests/evaluation_browser_smoke.py`、`python tests/reference_one_click_browser_smoke.py`、`python tests/ai_sql_confirmation_browser_smoke.py`、`python tests/sources_browser_smoke.py`。
+- 实验契约边界：`tests/reference_intent_v9_delivery_contract.py` 为未实现的 V9 实验契约，不属于正式发布门禁；未跟踪实验或诊断脚本不得混入正式回归结论。
 - 打包：`python -m pip wheel . --no-deps --wheel-dir dist`；检查 Wheel 资源、版本与冷启动。
 - 完整 GitHub Actions 通过是合并前的自动化门禁；真实本机操作验收单独记录。
 

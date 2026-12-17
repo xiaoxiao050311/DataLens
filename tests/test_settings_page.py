@@ -4,7 +4,7 @@ from urllib.parse import urlsplit
 
 from fastapi.testclient import TestClient
 
-from sql_agent.web import create_app
+from datalens.web import create_app
 
 
 class ScriptReferences(HTMLParser):

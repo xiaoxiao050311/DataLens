@@ -1,11 +1,11 @@
 import json
 from fastapi.testclient import TestClient
 
-from sql_agent import agent
-from sql_agent.history import HistoryStore
-from sql_agent.sources import SourceStore
-from sql_agent.sql_result import encode_sql_result
-from sql_agent.web import create_app
+from datalens import agent
+from datalens.history import HistoryStore
+from datalens.sources import SourceStore
+from datalens.sql_result import encode_sql_result
+from datalens.web import create_app
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock
 
 
@@ -63,7 +63,7 @@ def test_fresh_question_does_not_enter_explanation_mode(tmp_path, monkeypatch):
 
 
 def test_saved_evidence_rejects_truncated_result_and_does_not_pick_another_query():
-    from sql_agent.saved_evidence import explanation_payload, explanation_request
+    from datalens.saved_evidence import explanation_payload, explanation_request
     failed = {"status": "error"}
     complete = {"status": "success", "truncated": False, "columns": ["count"], "rows": [[2]], "sql": "SELECT 2"}
     target = {"created_at": "2026-01-01", "id": 8, "run_stats": {},
@@ -80,7 +80,7 @@ def test_saved_evidence_rejects_truncated_result_and_does_not_pick_another_query
 
 
 def test_named_historical_explanation_accepts_scoped_aggregate_without_projecting_region():
-    from sql_agent.saved_evidence import explanation_payload, explanation_request
+    from datalens.saved_evidence import explanation_payload, explanation_request
     sql = "SELECT COUNT(*) FROM sales WHERE region='华东'"
     target = {"created_at": "2026-01-01", "id": 5, "run_stats": {},
               "query_results": [{"status": "success", "truncated": False, "columns": ["count"],
@@ -90,7 +90,7 @@ def test_named_historical_explanation_accepts_scoped_aggregate_without_projectin
     assert explanation_payload(target, explanation_request("解释刚才华西的结果")) is None
 
 def test_natural_historical_phrasings_do_not_swallow_fresh_requests():
-    from sql_agent.saved_evidence import explanation_request
+    from datalens.saved_evidence import explanation_request
 
     for wording in (
         "刚才那个结果是什么意思？", "刚才的结果解释一下",
@@ -115,7 +115,7 @@ def historical(*queries, answer=""):
 
 
 def test_named_evidence_requires_a_real_dimension_or_an_affirmative_filter():
-    from sql_agent.saved_evidence import explanation_payload, explanation_request
+    from datalens.saved_evidence import explanation_payload, explanation_request
 
     request = explanation_request("解释刚才华东的结果")
     wrong = (
@@ -147,7 +147,7 @@ def test_named_evidence_requires_a_real_dimension_or_an_affirmative_filter():
 
 
 def test_budget_keeps_complete_cited_aggregate_and_preserves_original_query_numbers():
-    from sql_agent.saved_evidence import explanation_payload, explanation_request
+    from datalens.saved_evidence import explanation_payload, explanation_request
 
     too_large = result("SELECT description FROM sales", ["description"], [["x" * 900]] * 5)
     aggregate = result("SELECT sum(amount) FROM sales", ["sum"], [[900]])

@@ -2,14 +2,14 @@ import sqlite3
 
 import pytest
 
-from sql_agent.evaluation import datasets
-from sql_agent.evaluation.datasets import (
+from datalens.evaluation import datasets
+from datalens.evaluation.datasets import (
     DatasetStale,
     EvaluationDatasetError,
     EvaluationDatasetStore,
     execute_reference_sql,
 )
-from sql_agent.sources import SourceStore
+from datalens.sources import SourceStore
 
 
 def make_store(tmp_path):
@@ -20,6 +20,18 @@ def make_store(tmp_path):
         name="Metrics",
     )
     return sources, source, EvaluationDatasetStore(tmp_path / "evaluation_sets", sources)
+
+
+def _seed_legacy_case(store, dataset_id, question):
+    # Simulate a pre-upgrade file; no public method may create a new exploration case.
+    from uuid import uuid4
+    dataset = store._read(dataset_id)
+    case = {"id": uuid4().hex, "question": question, "category": "自由探索",
+            "reference_sql": None, "expected_result": None, "answer_format": "none",
+            "confirmed_at": None, "needs_confirmation": False}
+    dataset["cases"].append(case)
+    store._write(dataset)
+    return case
 
 
 def test_reference_sql_preview_requires_explicit_confirmation_and_persists_result(tmp_path):
@@ -55,7 +67,7 @@ def test_reference_sql_preview_requires_explicit_confirmation_and_persists_resul
 def test_unscored_cases_are_allowed_without_fabricated_accuracy(tmp_path):
     _, source, store = make_store(tmp_path)
     dataset = store.create(source["id"], "自由探索")
-    case = store.add_unscored_case(dataset["id"], "描述数据表之间的关系")
+    case = _seed_legacy_case(store, dataset["id"], "描述数据表之间的关系")
     assert case["reference_sql"] is None
     assert case["expected_result"] is None
     assert case["answer_format"] == "none"
@@ -69,7 +81,7 @@ def test_unscored_cases_are_allowed_without_fabricated_accuracy(tmp_path):
 def test_dataset_catalog_reports_confirmed_and_exploration_counts(tmp_path):
     _, source, store = make_store(tmp_path)
     dataset = store.create(source["id"], "混合基准")
-    store.add_unscored_case(dataset["id"], "概括数据结构")
+    _seed_legacy_case(store, dataset["id"], "概括数据结构")
     preview = store.preview(dataset["id"], "总金额", "SELECT SUM(amount) FROM metrics")
     store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True, answer_format="scalar")
 
@@ -107,7 +119,7 @@ def test_source_change_invalidates_confirmed_reference_results(tmp_path):
     dataset = store.create(source["id"], "数据版本检查")
     question, sql = "统计行数", "SELECT COUNT(*) FROM metrics"
     preview = store.preview(dataset["id"], question, sql)
-    case = store.add_unscored_case(dataset["id"], question)
+    case = _seed_legacy_case(store, dataset["id"], question)
     db_path, _ = sources.resolve(source["id"])
     with sqlite3.connect(db_path) as db:
         db.execute("UPDATE metrics SET amount=amount+1 WHERE category='A'")
@@ -118,8 +130,6 @@ def test_source_change_invalidates_confirmed_reference_results(tmp_path):
         store.preview(dataset["id"], question, sql)
     with pytest.raises(DatasetStale, match=stale):
         store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
-    with pytest.raises(DatasetStale, match=stale):
-        store.add_unscored_case(dataset["id"], question)
     with pytest.raises(DatasetStale, match=stale):
         store.prepare_run(dataset["id"], [case["id"]])
 

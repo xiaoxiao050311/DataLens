@@ -16,10 +16,10 @@ async def demo_runner(question, *, event_sink=None, **_):
 
 
 def create_demo(root):
-    from sql_agent.history import HistoryStore
-    from sql_agent.model_catalog import ModelCatalogStore
-    from sql_agent.sources import SourceStore
-    from sql_agent.web import create_app
+    from datalens.history import HistoryStore
+    from datalens.model_catalog import ModelCatalogStore
+    from datalens.sources import SourceStore
+    from datalens.web import create_app
 
     source = SourceStore(root / 'sources').import_file(
         'demo.csv', b'category,amount\nA,10\nB,20\nC,30\n', name='侧栏演示数据',

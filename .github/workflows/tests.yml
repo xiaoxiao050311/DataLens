@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [main, feature/datalens-spa-navigation]
+    branches: [main, feature/datalens-1.0.0-baseline]
   pull_request:
-    branches: [main, feature/datalens-spa-navigation, feature/sidebar-interaction]
+    branches: [main, feature/sidebar-interaction]
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
 
       - name: Custom dataset evaluation and live MCP safety regression
         run: |
-          python -m sql_agent.evaluation --guardrails-only --output "$RUNNER_TEMP/sql-agent-safety"
+          python -m datalens.evaluation --guardrails-only --output "$RUNNER_TEMP/datalens-safety"
 
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
         run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
@@ -53,47 +53,52 @@ jobs:
           fi
           if ! command -v google-chrome >/dev/null; then python -m playwright install --with-deps chromium; fi
           python tests/spa_navigation_smoke.py
+          python tests/scrollbar_browser_smoke.py
           python tests/browser_smoke.py
           python tests/evaluation_browser_smoke.py
+          python tests/reference_one_click_browser_smoke.py
+          python tests/ai_sql_confirmation_browser_smoke.py
           python tests/sources_browser_smoke.py
 
       - name: Build and verify wheel package
         run: |
           python -m pip wheel . --no-deps --wheel-dir dist
           python - <<'PY'
+          import tomllib
           from pathlib import Path
           from zipfile import ZipFile
 
-          wheels = list(Path("dist").glob("sql_analyst_agent-2.0.0-*.whl"))
-          assert len(wheels) == 1, f"Expected one 2.0.0 wheel, found: {wheels}"
+          version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          wheels = list(Path("dist").glob(f"datalens_agent-{version}-*.whl"))
+          assert len(wheels) == 1, f"Expected one {version} wheel, found: {wheels}"
           with ZipFile(wheels[0]) as wheel:
               names = set(wheel.namelist())
               expected = {
-                  "sql_agent/static/index.html",
-                  "sql_agent/static/sources.html",
-                  "sql_agent/static/evaluation.html",
-                  "sql_agent/static/settings.html",
-                  "sql_agent/static/styles/base.css",
-                  "sql_agent/static/icons/sprite.svg",
-                  "sql_agent/static/icons/datalens-logo.svg",
-                  "sql_agent/static/js/core/spa-app.js",
-                  "sql_agent/static/js/core/spa-request-guard.js",
-                  "sql_agent/static/js/core/spa-route.js",
-                  "sql_agent/static/js/core/spa-router.js",
-                  "sql_agent/static/js/core/spa-outlet.js",
-                  "sql_agent/static/js/core/spa-page-scope.js",
-                  "sql_agent/static/js/core/spa-secondary.js",
-                  "sql_agent/static/js/pages/workspace.js",
-                  "sql_agent/static/js/pages/sources-page.js",
-                  "sql_agent/static/js/pages/evaluation-page.js",
-                  "sql_agent/static/js/pages/settings-page.js",
-                  "sql_agent/static/js/components/sidebar.js",
+                  "datalens/static/index.html",
+                  "datalens/static/sources.html",
+                  "datalens/static/evaluation.html",
+                  "datalens/static/settings.html",
+                  "datalens/static/styles/base.css",
+                  "datalens/static/icons/sprite.svg",
+                  "datalens/static/icons/datalens-logo.svg",
+                  "datalens/static/js/core/spa-app.js",
+                  "datalens/static/js/core/spa-request-guard.js",
+                  "datalens/static/js/core/spa-route.js",
+                  "datalens/static/js/core/spa-router.js",
+                  "datalens/static/js/core/spa-outlet.js",
+                  "datalens/static/js/core/spa-page-scope.js",
+                  "datalens/static/js/core/spa-secondary.js",
+                  "datalens/static/js/pages/workspace.js",
+                  "datalens/static/js/pages/sources-page.js",
+                  "datalens/static/js/pages/evaluation-page.js",
+                  "datalens/static/js/pages/settings-page.js",
+                  "datalens/static/js/components/sidebar.js",
               }
               missing = sorted(expected - names)
               assert not missing, f"Wheel is missing runtime assets: {missing}"
               metadata_path = next(name for name in names if name.endswith(".dist-info/METADATA"))
               metadata = wheel.read(metadata_path).decode("utf-8")
-              assert "Version: 2.0.0" in metadata.splitlines(), "Wheel metadata version is not 2.0.0"
+              assert f"Version: {version}" in metadata.splitlines(), f"Wheel metadata version is not {version}"
           print(f"Wheel package verification passed: {wheels[0].name}")
           PY
 
@@ -116,7 +121,7 @@ jobs:
         run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         run: |
-          python -m sql_agent.evaluation --guardrails-only --output "$env:RUNNER_TEMP/sql-agent-safety"
+          python -m datalens.evaluation --guardrails-only --output "$env:RUNNER_TEMP/datalens-safety"
 
   windows-python313:
     name: Windows cold start (Python 3.13.7)
@@ -142,7 +147,7 @@ jobs:
         run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         shell: pwsh
-        run: '& ".\.venv\Scripts\python.exe" -m sql_agent.evaluation --guardrails-only --output "$env:RUNNER_TEMP/sql-agent-safety"'
+        run: '& ".\.venv\Scripts\python.exe" -m datalens.evaluation --guardrails-only --output "$env:RUNNER_TEMP/datalens-safety"'
       - name: Cold-start the actual Windows launcher
         shell: pwsh
         run: pwsh -NoProfile -File tests/windows_startup_smoke.ps1

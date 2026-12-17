@@ -6,17 +6,17 @@ import sqlite3
 
 import pytest
 
-from sql_agent import server
+from datalens import server
 
 
 def test_mcp_server_has_no_implicit_database_when_environment_is_unset(monkeypatch):
     original_path = server.DB_PATH
-    monkeypatch.delenv("SQL_AGENT_DB", raising=False)
+    monkeypatch.delenv("DATALENS_DB", raising=False)
     try:
         importlib.reload(server)
 
         assert server.DB_PATH is None
-        with pytest.raises(FileNotFoundError, match="Set SQL_AGENT_DB"):
+        with pytest.raises(FileNotFoundError, match="Set DATALENS_DB"):
             server._connect()
         assert server.get_schema() == "Schema Error: Selected database is unavailable."
     finally:
@@ -25,7 +25,7 @@ def test_mcp_server_has_no_implicit_database_when_environment_is_unset(monkeypat
 
 
 def test_mcp_schema_response_has_a_strict_prompt_size_limit(monkeypatch, tmp_path):
-    from sql_agent import server
+    from datalens import server
 
     db_path = tmp_path / "oversized-schema.db"
     connection = sqlite3.connect(db_path)
@@ -59,8 +59,8 @@ def test_mcp_schema_response_has_a_strict_prompt_size_limit(monkeypatch, tmp_pat
 async def test_mcp_advertises_datalens_without_changing_tool_names(tmp_path):
     from fastmcp import Client
 
-    from sql_agent.agent import _stdio_transport
-    from sql_agent.sql_result import decode_sql_result
+    from datalens.agent import _stdio_transport
+    from datalens.sql_result import decode_sql_result
 
     db_path = tmp_path / "brand-probe.db"
     sqlite3.connect(db_path).close()

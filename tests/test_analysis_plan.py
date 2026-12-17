@@ -4,11 +4,11 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from sql_agent import agent
-from sql_agent.execution import ExecutionTrace
-from sql_agent.sources import SourceStore
-from sql_agent.sql_result import encode_sql_result
-from sql_agent.web import create_app
+from datalens import agent
+from datalens.execution import ExecutionTrace
+from datalens.sources import SourceStore
+from datalens.sql_result import encode_sql_result
+from datalens.web import create_app
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock, ToolUseBlock
 
 

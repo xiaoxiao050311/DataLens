@@ -2,10 +2,10 @@
 
 import json
 
-from sql_agent.agent import _provider_messages
-from sql_agent.compaction import pack_chat_request
-from sql_agent.context import model_result
-from sql_agent.sql_result import encode_sql_result
+from datalens.agent import _provider_messages
+from datalens.compaction import pack_chat_request
+from datalens.context import model_result
+from datalens.sql_result import encode_sql_result
 
 
 def test_older_tool_result_compaction_preserves_query_identity_row_count_and_sql_truncation():

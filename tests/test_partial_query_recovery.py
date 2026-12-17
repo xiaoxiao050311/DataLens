@@ -2,10 +2,10 @@ import pytest
 
 from fastapi.testclient import TestClient
 
-from sql_agent import agent
-from sql_agent.sources import SourceStore
-from sql_agent.sql_result import encode_sql_result
-from sql_agent.web import create_app
+from datalens import agent
+from datalens.sources import SourceStore
+from datalens.sql_result import encode_sql_result
+from datalens.web import create_app
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock, ToolUseBlock
 
 
@@ -57,7 +57,7 @@ def test_successful_query_survives_model_failure_and_summary_resumes_without_sql
 
 
 def test_context_budget_after_sql_still_saves_evidence(tmp_path, monkeypatch):
-    from sql_agent.model_settings import ModelSettings, ModelSettingsStore
+    from datalens.model_settings import ModelSettings, ModelSettingsStore
     source = SourceStore(tmp_path / "sources").import_file("items.csv", b"note\nexample\n", "Fixture")
     settings = ModelSettings("openai", "http://localhost/v1", "fixture", "", context_window=4096)
     monkeypatch.setattr(ModelSettingsStore, "current", lambda _: (settings, "local"))
@@ -84,7 +84,7 @@ def test_stop_after_sql_returns_the_already_saved_turn(tmp_path, monkeypatch):
     import json
     import threading
     from concurrent.futures import ThreadPoolExecutor
-    from sql_agent.history import HistoryStore
+    from datalens.history import HistoryStore
 
     source = SourceStore(tmp_path / "sources").import_file("items.csv", b"note\nexample\n", "Fixture")
     db = tmp_path / "history.db"
@@ -183,7 +183,7 @@ def test_known_failure_before_sql_explicitly_says_no_queries(tmp_path, monkeypat
 
 @pytest.mark.parametrize("delete_origin", [False, True])
 def test_resume_keeps_original_effective_rules_after_user_edits_default_scope(tmp_path, monkeypatch, delete_origin):
-    from sql_agent.history import HistoryStore
+    from datalens.history import HistoryStore
 
     source = SourceStore(tmp_path / "sources").import_file("sales.csv", b"paid\n30\n", "Fixture")
     db = tmp_path / "history.db"
@@ -249,7 +249,7 @@ def test_resume_keeps_original_effective_rules_after_user_edits_default_scope(tm
 def test_buffered_provider_truncation_keeps_checkpoint_incomplete(tmp_path, monkeypatch):
     import httpx
     import json
-    from sql_agent.openai_compat import OpenAICompatibleClient
+    from datalens.openai_compat import OpenAICompatibleClient
 
     source = SourceStore(tmp_path / "sources").import_file("sales.csv", b"paid\n30\n", "Fixture")
     db = tmp_path / "history.db"
@@ -339,7 +339,7 @@ def test_recovered_short_choice_keeps_pending_pair_and_real_source_unit(tmp_path
     assert asked in body and "第一个" in body
     assert "CNY分" in body and "无关字段单位" not in body
     assert db_calls == ["get_schema","run_sql"]
-    from sql_agent.history import HistoryStore
+    from datalens.history import HistoryStore
     _, _, _, next_plan = HistoryStore(db).chat_request_context(sid, "那去年呢？")
     assert next_plan["send"]
     assert next_plan["send"]["pending"] is None

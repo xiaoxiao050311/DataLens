@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from sql_agent.exports import ExportError, export_csv, export_html, export_markdown, export_ai_table
-from sql_agent.history import HistoryStore
-from sql_agent.web import create_app
+from datalens.exports import ExportError, export_csv, export_html, export_markdown, export_ai_table
+from datalens.history import HistoryStore
+from datalens.web import create_app
 
 
 def evidence():

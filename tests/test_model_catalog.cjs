@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Resolve the browser import map locally so the tests exercise the actual API error handling.
-const readCore = name => fs.readFileSync(path.join(__dirname, '../src/sql_agent/static/js/core', name), 'utf8');
+const readCore = name => fs.readFileSync(path.join(__dirname, '../src/datalens/static/js/core', name), 'utf8');
 const moduleUrl = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
 const modulePromise = import(moduleUrl(readCore('model-catalog.js').replace('@core/api', moduleUrl(readCore('api.js')))));
 

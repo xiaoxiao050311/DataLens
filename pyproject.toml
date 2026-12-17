@@ -3,8 +3,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sql-analyst-agent"
-version = "2.0.0"
+name = "datalens-agent"
+version = "1.0.0"
 description = "DataLens: a local AI data analysis workbench powered by LangGraph, FastAPI and MCP, with read-only SQLite queries and verifiable analysis evidence."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,6 +12,7 @@ license = "MIT"
 keywords = ["langgraph", "mcp", "sql", "agent", "data-analysis", "text-to-sql"]
 classifiers = [
     "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
@@ -30,13 +31,14 @@ dependencies = [
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24"]
 
 [project.scripts]
-sql-agent = "sql_agent.cli:main"
+datalens = "datalens.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["datalens", "datalens.*"]
 
 [tool.setuptools.package-data]
-sql_agent = [
+datalens = [
     "static/*",
     "static/icons/*",
     "static/styles/*.css",
@@ -44,7 +46,7 @@ sql_agent = [
     "static/js/components/*.js",
     "static/js/pages/*.js",
 ]
-"sql_agent.evaluation" = ["*.json"]
+"datalens.evaluation" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -6,10 +6,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from sql_agent.model_catalog import ModelCatalogStore, discover_models
-from sql_agent.model_settings import ModelSettings
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens.model_catalog import ModelCatalogStore, discover_models
+from datalens.model_settings import ModelSettings
+from datalens.sources import SourceStore
+from datalens.web import create_app
 
 
 @pytest.fixture
@@ -142,3 +142,74 @@ def test_edit_removes_active_model_and_selects_valid_replacement(tmp_path,env):
                   models=['replacement','another'],api_key=None,keep_api_key=True)
     assert updated['active']['model']=='replacement'
     assert store.current()[0].api_key=='env-key-private'
+
+
+def test_empty_provider_can_save_reload_discover_and_add_first_model(tmp_path, monkeypatch):
+    monkeypatch.setenv('LLM_PROVIDER', 'openai')
+    monkeypatch.setenv('OPENAI_MODEL', '')
+    cfg = tmp_path/'model_settings.json'
+    seen = []
+
+    def discover(settings):
+        seen.append(settings.base_url)
+        return []
+
+    def make_app():
+        return create_app(tmp_path/'history.db', settings_path=cfg, model_discoverer=discover)
+
+    with TestClient(make_app(), base_url='http://localhost') as client:
+        empty = client.put('/api/model-catalog/provider', json=draft(models=[]))
+        assert empty.status_code == 200, empty.text
+        empty_payload = empty.json()
+        provider = empty_payload['providers'][0]
+        pid = provider['id']
+        assert provider['models'] == [] and empty_payload['active'] is None
+        assert provider['has_api_key'] and 'remote-private-key' not in empty.text
+
+    with TestClient(make_app(), base_url='http://localhost') as client:
+        assert client.get('/api/model-catalog').json() == empty_payload
+        valid = draft(provider_id=pid, name='Renamed', models=[], api_key=None, keep_api_key=True)
+        renamed = client.put('/api/model-catalog/provider', json=valid).json()
+        assert renamed['providers'][0]['name'] == 'Renamed'
+        assert renamed['active'] is None
+        assert client.post('/api/model-catalog/discover', json=valid).json() == {'models': []}
+        assert seen == ['https://example.test/v1']
+        assert client.post('/api/model-catalog/test', json=valid).status_code == 400
+        for model in ('', 'catalog-probe', 'nonexistent'):
+            assert client.put('/api/model-catalog/active', json={'provider_id':pid,'model':model}).status_code == 400
+        assert client.post('/api/query', json={'question':'no active model'}).status_code == 400
+        for invalid in ({'name':'   '}, {'protocol':'not-supported'}, {'base_url':'file:///fixture'},
+                        {'base_url':'https://other.test/v1'}, {'api_key':None,'keep_api_key':False}):
+            res = client.put('/api/model-catalog/provider',json={**valid,**invalid})
+            assert res.status_code == 400, res.text
+        active = client.put('/api/model-catalog/provider', json={**valid,'models':['added-later']})
+        assert active.json()['active'] == {'provider_id':pid,'model':'added-later'}
+        assert 'remote-private-key' not in active.text
+
+    with TestClient(make_app(), base_url='http://localhost') as client:
+        assert client.get('/api/model-catalog').json()['providers'][0]['models'] == ['added-later']
+
+
+def test_clearing_last_model_falls_back_only_to_an_existing_model(tmp_path, monkeypatch):
+    monkeypatch.setenv('LLM_PROVIDER', 'openai')
+    monkeypatch.setenv('OPENAI_MODEL', '')
+    store = ModelCatalogStore(tmp_path/'model_settings.json')
+    params = dict(pid=None, protocol='openai', base_url='http://127.0.0.1/v1',
+                  api_key=None, keep_api_key=False)
+    first_empty = store.upsert(**params, name='Empty first', models=[])['providers'][0]['id']
+    configured = store.upsert(**params, name='Configured', models=['existing'])
+    active_id = configured['active']['provider_id']
+    assert active_id != first_empty
+    ready = store.upsert(**params, name='Second', models=['second'])
+    spare_id = ready['providers'][-1]['id']
+    assert ready['active'] == {'provider_id':active_id,'model':'existing'}
+    already_running = store.current()[0]
+
+    cleared = store.upsert(**{**params,'pid':active_id}, name='Configured', models=[])
+    assert cleared['active'] == {'provider_id':spare_id,'model':'second'}
+    assert already_running.model == 'existing'
+    assert cleared['providers'][1]['models'] == []
+    removed = store.delete_provider(spare_id)
+    assert removed['active'] is None and len(removed['providers']) == 2
+    assert all(provider['models'] == [] for provider in removed['providers'])
+    assert ModelCatalogStore(store.path).public_catalog() == removed

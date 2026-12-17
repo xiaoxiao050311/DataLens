@@ -22,11 +22,11 @@ from uuid import uuid4
 import uvicorn
 from openpyxl import load_workbook
 from playwright.sync_api import sync_playwright, expect
-from sql_agent.history import HistoryStore
+from datalens.history import HistoryStore
 from ecommerce import build_demo_database
-from sql_agent.profiling import profile_database
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens.profiling import profile_database
+from datalens.sources import SourceStore
+from datalens.web import create_app
 
 
 def register_sqlite_fixture(source_root, database_path):
@@ -518,7 +518,7 @@ def run():
                     page.mouse.move(500, 40)
                     expect(icon).to_have_css('transform', 'none')
 
-                # 1. DataLens 2.0 unified sidebar & CSS @layer tokens on homepage
+                # 1. DataLens unified sidebar & CSS @layer tokens on homepage
                 assert_sidebar_nav()
                 expect(page.locator('#open-model-settings')).to_have_attribute('aria-label', '设置')
                 expect(page.locator('#open-model-settings .model-dot')).to_have_count(0)
@@ -750,7 +750,7 @@ def run():
                 expect(page.locator('#app-shell')).to_have_attribute('data-sidebar-effective', 'expanded')
                 page.wait_for_timeout(220)
 
-                # 2. Verify migrated secondary pages share DataLens 2.0 unified shell & single-scroll layout
+                # 2. Secondary routes use a fixed shell; data regions own the scrolling.
                 page.set_viewport_size({'width': 1536, 'height': 600})
                 for route in ('/settings', '/sources', '/evaluation'):
                     page.goto(base_url + route)
@@ -767,12 +767,24 @@ def run():
                     page.wait_for_timeout(40)
                     assert abs(sidebar_locator.bounding_box()['y']) < 1
                     assert abs(sidebar_locator.bounding_box()['width'] - 294) < 1.5
-                    # Empty library states need not overflow; long states must scroll without moving the sidebar.
-                    assert scroll_locator.evaluate('(el) => el.scrollHeight <= el.clientHeight + 1 || el.scrollTop > 0'), route
+                    assert scroll_locator.evaluate(
+                        "(el) => el.scrollTop === 0 && ['clip', 'hidden'].includes(getComputedStyle(el).overflowY)"
+                    ), route
                     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                     assert page.locator('.page-inner').evaluate("el=>getComputedStyle(el).maxWidth") == '1180px'
                     assert page.locator('.page-header h1').evaluate("el=>getComputedStyle(el).fontSize") == '22px'
-                    assert scroll_locator.evaluate("el=>getComputedStyle(el).scrollbarWidth") == 'thin'
+                    list_region = page.locator({
+                        '/settings': '#provider-list',
+                        '/sources': '#active-source-group',
+                        '/evaluation': '.eval-history-table-wrap',
+                    }[route])
+                    assert list_region.evaluate("""el => {
+                        if (!matchMedia('(forced-colors: none) and (hover: hover) and (pointer: fine)').matches) {
+                            return getComputedStyle(el).scrollbarWidth === 'auto';
+                        }
+                        const width = Number.parseFloat(getComputedStyle(el, '::-webkit-scrollbar').width);
+                        return getComputedStyle(el).scrollbarWidth === 'thin' || (width >= 8 && width <= 12);
+                    }""")
                     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--control-height').trim()") == '36px'
                     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--menu-row-height').trim()") == '32px'
 
@@ -938,10 +950,10 @@ def run():
                 assert notice.evaluate("""el => {
                     const style=getComputedStyle(el), r=el.getBoundingClientRect();
                     const card=el.closest('dialog').getBoundingClientRect();
-                    return style.position==='absolute' && style.pointerEvents==='none'
+                    return el.matches(':popover-open') && style.pointerEvents==='none'
                         && r.width<=card.width/2+1
                         && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
-                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
+                        && r.top-card.bottom>=7 && r.top-card.bottom<=9;
                 }""")
                 geometry_after = page.locator('#discovery-panel').evaluate("""dialog => [dialog, dialog.querySelector('.settings-modal-body'), dialog.querySelector('.settings-modal-foot')].map(el => { const r=el.getBoundingClientRect(); return [r.x,r.y,r.width,r.height]; })""")
                 assert geometry_before == geometry_after, (geometry_before, geometry_after)
@@ -990,10 +1002,10 @@ def run():
                 assert batch_error.evaluate("""el => {
                     const r=el.getBoundingClientRect(), card=el.closest('dialog').getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && getComputedStyle(el).position==='absolute'
+                        && el.matches(':popover-open')
                         && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
                         && r.width<=card.width/2+1
-                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
+                        && r.top-card.bottom>=7 && r.top-card.bottom<=9;
                 }""")
                 expect(batch_error).to_be_hidden(timeout=3500)
                 grouped_ids = ['auto/gpt-5', 'webai2api/GLM-5.3', 'anthropic/claude-sonnet-4', 'auto/gpt-5-mini', 'custom-model', 'auto/deepseek-v4.1-flash', 'gemini-3-flash', 'raccoon/sn-deepseek-v4-1-flash-1017', 'raccoon/sn-sensenova-6-8-flash', 'sensenova-token-plan/sensenova-6.8-flash', 'kilo/baidu/ernie-5.5-flash-preview:free', 'nvidia/stepfun-ai/step-5-preview', 'raccoon/notdeepseek-v4', 'raccoon/sn-deepseek-gpt-5', 'raccoon/sn-GLM-5.3', 'vercel/meta/muse-ember-1.1', 'raccoon/sn-muse-ember', 'meta/llama-3.3-70b']
@@ -1137,7 +1149,7 @@ def run():
                 saved_notice = page.locator('#model-settings-feedback')
                 # Shared toast formatting preserves inner punctuation, strips only the ending.
                 assert page.evaluate("""async () => {
-                    const {showFeedback}=await import('/static/js/components/feedback.js?v=2.0.3');
+                    const {showFeedback}=await import('/static/js/components/feedback.js?v=2.0.4');
                     const node=document.createElement('div');
                     showFeedback(node,'新增 1 个，移除 0 个模型，尚未保存。','info');
                     const info=node.querySelector('.dl-feedback-text').textContent;
@@ -1148,11 +1160,11 @@ def run():
                     showFeedback(node,'');
                     return info==='新增 1 个，移除 0 个模型，尚未保存' && error==='操作失败' && inline==='需要重试。';
                 }""")
-                expect(saved_notice).not_to_have_class(re.compile(r'\bdl-toast\b'))
+                expect(saved_notice).to_have_class(re.compile(r'\bdl-card-toast\b'))
                 expect(saved_notice.locator('.dl-feedback-close')).to_have_count(0)
                 assert saved_notice.evaluate("""el => {
-                    const r=el.getBoundingClientRect(), privacy=el.parentElement.querySelector('.settings-privacy-note');
-                    return r.height>0 && r.bottom <= privacy.getBoundingClientRect().top;
+                    const r=el.getBoundingClientRect(), card=el.parentElement.getBoundingClientRect();
+                    return el.matches(':popover-open') && r.height>0 && Math.abs(r.top-card.bottom-8)<=1;
                 }""")
                 page.locator('#toggle-batch-models').click()
                 expect(saved_notice).to_be_hidden()
@@ -1623,15 +1635,15 @@ def run():
                 expect(page.locator('#send')).to_be_enabled()
                 page.locator('#send').click()
                 expect(page.locator('#notice')).to_have_text('请先输入问题')
-                expect(page.locator('#notice')).to_have_css('position', 'absolute')
+                expect(page.locator('#notice')).to_have_css('position', 'fixed')
                 page.wait_for_timeout(200)
                 assert page.locator('#notice').evaluate("""el => {
-                    const anchor=el.closest('[data-feedback-anchor]');
+                    const anchor=el.parentElement;
                     const r=el.getBoundingClientRect(), card=anchor.getBoundingClientRect();
-                    return el.parentElement===anchor && el.offsetParent===anchor
-                        && anchor.id==='composer-area' && r.width<=card.width/2+1
+                    return el.matches(':popover-open')
+                        && anchor.id==='query-form' && r.width<=card.width/2+1
                         && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
-                        && card.top-r.bottom>=7 && card.top-r.bottom<=9;
+                        && r.top-card.bottom>=7 && r.top-card.bottom<=9;
                 }""")
                 assert page.locator('#send').evaluate("el=>getComputedStyle(el).cursor") == 'pointer'
                 assert page.locator('.composer-right').evaluate("el=>parseFloat(getComputedStyle(el).gap)") == 14
@@ -2022,7 +2034,7 @@ def run():
                 assert not unload_is_prevented()
                 assert not errors, errors
                 browser.close()
-            print('DataLens 2.0 browser smoke passed across all breakpoints, Route P1 SQLite persistence, and 6 exports')
+            print('DataLens browser smoke passed across all breakpoints, Route P1 SQLite persistence, and 6 exports')
         finally:
             release_spa_run.set()
             for event in parallel_release.values(): event.set()

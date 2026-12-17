@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const charts = require('../src/sql_agent/static/charts.js');
+const charts = require('../src/datalens/static/charts.js');
 
 // Lightweight DOM mock for verifying real browser ES Modules & chart geometry in Node.
 class Element {
@@ -210,7 +210,7 @@ test('explicit chart preferences flow from the user question into the multi-char
   assert.match(byClass(target, 'donut-total')[0].textContent, /10/);
 }));
 
-test('DataLens 2.0 theme palette uses #0066cc and #0d9488 in SVG export', () => {
+test('DataLens theme palette uses #0066cc and #0d9488 in SVG export', () => {
   const spec = charts.buildChartSpecs([query(['month', 'revenue_cny'], [['2025-01', 10], ['2025-02', 20]])]).charts[0];
   const lineSvg = charts.exportSVG(spec);
   assert.match(lineSvg, /stroke="#0066cc"/);
@@ -221,7 +221,7 @@ test('DataLens 2.0 theme palette uses #0066cc and #0d9488 in SVG export', () => 
 });
 
 test('markdown ES module constructs safe DOM, strips SVG, and extracts 1-based AI tables', async () => {
-  const {renderMarkdownAnswer} = await import('../src/sql_agent/static/js/core/markdown.js');
+  const {renderMarkdownAnswer} = await import('../src/datalens/static/js/core/markdown.js');
   await withDOMAsync(async () => {
     const target = new Element('div');
     const clicked = [];
@@ -251,7 +251,7 @@ test('markdown ES module constructs safe DOM, strips SVG, and extracts 1-based A
 });
 
 test('layout-state ES module enforces sidebar-dependent / 1016 / 768 breakpoints without clobbering manual preference', async () => {
-  const {computeLayout} = await import('../src/sql_agent/static/js/core/layout-state.js');
+  const {computeLayout} = await import('../src/datalens/static/js/core/layout-state.js');
   // With the default 294px sidebar, three columns fit at 1258px and above.
   const wide = computeLayout({viewportWidth: 1440, inspectorOpen: true, manualCollapsed: false});
   assert.equal(wide.sidebarEffective, 'expanded');
@@ -298,7 +298,7 @@ test('layout-state ES module enforces sidebar-dependent / 1016 / 768 breakpoints
 });
 
 test('charts-adapter ES module passes rawIndex and 1-based AI table index accurately', async () => {
-  const mod = await import('../src/sql_agent/static/js/core/charts-adapter.js');
+  const mod = await import('../src/datalens/static/js/core/charts-adapter.js');
   const calls = [];
   const prevExports = globalThis.SalesExports;
   globalThis.SalesExports = {
@@ -327,7 +327,7 @@ test('evidence-store ES module handles multi-page deletion, equal-count delete+a
     fetchAuthoritativeConversationPages,
     runPostDeleteSync,
     runPostSubmitSync,
-  } = await import('../src/sql_agent/static/js/core/evidence-store.js');
+  } = await import('../src/datalens/static/js/core/evidence-store.js');
 
   await withDOMAsync(async () => {
     const store = new EvidenceStore();
@@ -779,7 +779,7 @@ test('evidence-store ES module handles multi-page deletion, equal-count delete+a
 });
 
 test('sidebar-store ES module prevents stale concurrent refresh from resurrecting deleted sessions', async () => {
-  const {SidebarStore} = await import('../src/sql_agent/static/js/core/sidebar-store.js');
+  const {SidebarStore} = await import('../src/datalens/static/js/core/sidebar-store.js');
   await withDOMAsync(async () => {
     const store = new SidebarStore();
 
@@ -855,7 +855,7 @@ test('sidebar-store ES module prevents stale concurrent refresh from resurrectin
     assert.equal(store.groups.length, 1);
 
     // 5. runPostDeleteSync clears workspace on HTTP 404 even if concurrent sidebar refresh returns stale=true with s1 still present
-    const {runPostDeleteSync} = await import('../src/sql_agent/static/js/core/evidence-store.js');
+    const {runPostDeleteSync} = await import('../src/datalens/static/js/core/evidence-store.js');
     store.sessions = [{session_id: 's1', title: 'Last Turn Deleted'}];
     let resolveNewerPostDelete;
     const newerPostDeletePending = new Promise((resolve) => {
@@ -926,7 +926,7 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
   const {pathToFileURL} = require('node:url');
   const {registerHooks} = require('node:module');
 
-  const jsRoot = path.resolve(__dirname, '../src/sql_agent/static/js');
+  const jsRoot = path.resolve(__dirname, '../src/datalens/static/js');
   const hook = registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier.startsWith('@core/')) {
@@ -963,7 +963,7 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
 
   try {
     // The unified SPA entry owns boot; importing WorkspaceApp is inert.
-    const {WorkspaceApp} = await import('../src/sql_agent/static/js/pages/workspace.js');
+    const {WorkspaceApp} = await import('../src/datalens/static/js/pages/workspace.js');
 
     globalThis.window = {
       innerWidth: 1440,
@@ -1318,7 +1318,7 @@ test('SidebarView supports read-only secondary mode and idempotent destroy()', a
   const fs = require('node:fs');
   const path = require('node:path');
   const {pathToFileURL} = require('node:url');
-  const staticRoot = path.resolve(__dirname, '../src/sql_agent/static/js');
+  const staticRoot = path.resolve(__dirname, '../src/datalens/static/js');
   const aliasMap = {
     '@core/api': path.join(staticRoot, 'core/api.js'),
     '@core/sidebar-store': path.join(staticRoot, 'core/sidebar-store.js'),
@@ -1407,7 +1407,7 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   const path = require('node:path');
   const {pathToFileURL} = require('node:url');
   const {createEvaluationController} = await import(
-    pathToFileURL(path.resolve(__dirname, '../src/sql_agent/static/js/core/evaluation-controller.js')).href
+    pathToFileURL(path.resolve(__dirname, '../src/datalens/static/js/core/evaluation-controller.js')).href
   );
   const byId = new Map();
   const makeFakeEl = (tag, id) => {
@@ -1421,7 +1421,6 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
     if (!byId.has(id)) {
       const tag = id.includes('table') || id === 'eval-comparison' ? 'table' : 'div';
       const node = makeFakeEl(tag, id);
-      if (id === 'eval-suggest-confirm-toast') node.hidden = true;
       byId.set(id, node);
     }
     return byId.get(id);
@@ -1467,17 +1466,24 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
     if (url === '/api/sources') return ok([{id: 's1', name: 'S1', archived: false}]);
     if (url === '/api/evaluation/datasets') return ok({items: [{id: 'ds1', source_id: 's1', name: 'D1'}]});
     if (url === '/api/evaluation/datasets/ds1') {
-      return ok({dataset: {id: 'ds1', source_id: 's1', name: 'D1', cases: [], source_available: true}});
+      return ok({dataset: {id: 'ds1', source_id: 's1', name: 'D1', cases: [], source_available: true, reference_protocol: 2, reference_uncapped_checks: true}});
     }
     if (url.startsWith('/api/evaluation/history')) return ok({items: []});
-    if (url === '/api/evaluation/cases') return ok({safety_cases: [], safety_count: 22, max_models: 4});
+    if (url === '/api/evaluation/cases') return ok({safety_cases: [], safety_count: 22});
     if (url === '/api/evaluation/run') return ok({run: null});
     return ok({});
   };
+  let decision;
+  let confirmationCalls = 0;
   const ctrl = createEvaluationController({
     document: doc,
     window: {},
     fetch: fetchFn,
+    showConfirmDialog: (opts) => new Promise((resolve) => {
+      confirmationCalls += 1;
+      decision = {opts, resolve};
+      opts.signal.addEventListener('abort', () => resolve(false), {once: true});
+    }),
     setInterval: () => 1,
     clearInterval: () => {},
   });
@@ -1485,18 +1491,20 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
 
   const suggest = ensure('eval-case-suggest');
   ensure('eval-case-dialog').open = true;
+  ensure('eval-case-format').value = 'table';
   ensure('eval-case-question').value = 'original question';
+  const cancelled = suggest.handlers.click();
+  assert.equal(decision.opts.focusCancel, true);
+  assert.equal(decision.opts.trigger, suggest);
   await suggest.handlers.click();
-  const actionToast = ensure('eval-suggest-confirm-toast');
-  assert.equal(actionToast.hidden, false);
-  ensure('eval-case-suggest-cancel').handlers.click();
-  assert.equal(actionToast.hidden, true, 'cancel closes the bottom action toast without starting a request');
-  await suggest.handlers.click();
-  assert.equal(actionToast.hidden, false);
-  const firstFlight = ensure('eval-case-suggest-confirm').handlers.click();
+  assert.equal(confirmationCalls, 1, 'multiple clicks share a single confirmation');
+  decision.resolve(false);
+  await cancelled;
+  assert.equal(suggestCalls, 0, 'cancelling does not start a request');
+  const firstFlight = suggest.handlers.click();
+  decision.resolve(true);
   await flush();
   assert.equal(suggestCalls, 1);
-  assert.equal(actionToast.hidden, true);
   assert.equal(suggest.disabled, false);
   assert.equal(suggest.getAttribute('aria-busy'), 'true');
   await ensure('eval-case-preview').handlers.click();
@@ -1521,9 +1529,8 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   assert.equal(suggest.disabled, false);
   assert.equal(suggest.getAttribute('aria-busy'), null);
 
-  await suggest.handlers.click();
-  assert.equal(actionToast.hidden, false);
-  const secondFlight = ensure('eval-case-suggest-confirm').handlers.click();
+  const secondFlight = suggest.handlers.click();
+  decision.resolve(true);
   await flush();
   assert.equal(suggestCalls, 2);
   assert.equal(suggest.disabled, false);
@@ -1539,11 +1546,14 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   const previewFlight = ensure('eval-case-preview').handlers.click();
   await flush();
   assert.equal(previewCalls, 1);
+  const confirmsBeforePreview = confirmationCalls;
+  await suggest.handlers.click();
+  assert.equal(confirmationCalls, confirmsBeforePreview, 'pending preview cannot open a competing confirmation');
+  assert.equal(suggestCalls, 2);
   ensure('eval-case-question').value = 'third question';
   await ensure('eval-case-question').handlers.input();
-  await suggest.handlers.click();
-  assert.equal(actionToast.hidden, false);
-  const thirdFlight = ensure('eval-case-suggest-confirm').handlers.click();
+  const thirdFlight = suggest.handlers.click();
+  decision.resolve(true);
   await flush();
   assert.equal(suggestCalls, 3);
   rejectPreview(new Error('stale preview timeout'));
@@ -1558,7 +1568,12 @@ test('evaluation-controller keeps AI suggest clickable while generation runs and
   assert.equal(suggest.disabled, false);
   assert.equal(suggest.getAttribute('aria-busy'), null);
   assert.equal(ensure('eval-case-preview').disabled, false);
+  const abandoned = suggest.handlers.click();
+  assert.equal(decision.opts.signal.aborted, false);
   ctrl.destroy();
+  assert.equal(decision.opts.signal.aborted, true);
+  await abandoned;
+  assert.equal(suggestCalls, 3, 'leaving the route while confirming does not start a request');
 });
 
 test('model context displays only numeric estimates and notable budget changes per call', async () => {
@@ -1569,12 +1584,12 @@ test('model context displays only numeric estimates and notable budget changes p
     resolve(specifier, context, nextResolve) {
       const alias = specifier.match(/^@(components|core)\/(.+)$/);
       return nextResolve(alias
-        ? pathToFileURL(resolve(__dirname, '../src/sql_agent/static/js', alias[1], alias[2] + '.js')).href
+        ? pathToFileURL(resolve(__dirname, '../src/datalens/static/js', alias[1], alias[2] + '.js')).href
         : specifier, context);
     },
   });
   try {
-    const {InspectorPanel} = await import('../src/sql_agent/static/js/components/inspector-panel.js');
+    const {InspectorPanel} = await import('../src/datalens/static/js/components/inspector-panel.js');
     withDOM(() => {
       const context = {question_chars: 6, system_chars: 20, history_turns: 2, history_sample_turns: 0,
         tools: [], schema_results: 0, sql_results: 0, sql_rows: 0};
@@ -1620,12 +1635,12 @@ test('turn plan renders validated lifecycle stages without assuming success', as
     resolve(specifier, context, nextResolve) {
       const alias = specifier.match(/^@(components|core)\/(.+)$/);
       return nextResolve(alias
-        ? pathToFileURL(resolve(__dirname, '../src/sql_agent/static/js', alias[1], alias[2] + '.js')).href
+        ? pathToFileURL(resolve(__dirname, '../src/datalens/static/js', alias[1], alias[2] + '.js')).href
         : specifier, context);
     },
   });
   try {
-    const {createPendingTurn, renderCompletedTurn} = await import('../src/sql_agent/static/js/components/turn-view.js');
+    const {createPendingTurn, renderCompletedTurn} = await import('../src/datalens/static/js/components/turn-view.js');
     withDOM(() => {
       const steps = [
         {id: 'scope', title: '明确销售额口径', status: 'completed'},

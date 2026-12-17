@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from sql_agent import agent
-from sql_agent.execution import ExecutionTrace, model_context, token_usage
-from sql_agent.web import create_app
+from datalens import agent
+from datalens.execution import ExecutionTrace, model_context, token_usage
+from datalens.web import create_app
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock
 
 

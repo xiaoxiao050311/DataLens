@@ -9,7 +9,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-CORE = Path(__file__).resolve().parents[1] / 'src/sql_agent/static/js/core'
+CORE = Path(__file__).resolve().parents[1] / 'src/datalens/static/js/core'
 PAGES = {'workspace': 'index', 'sources': 'sources', 'evaluation': 'evaluation', 'settings': 'settings'}
 
 

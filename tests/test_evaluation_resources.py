@@ -42,7 +42,7 @@ class DiagnosticTests(unittest.TestCase):
     def test_provider_http_error_contains_safe_status_not_credentials(self):
         import asyncio
         import httpx
-        from sql_agent.evaluation import evaluate_case, reference_result
+        from datalens.evaluation import evaluate_case, reference_result
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "fixture.db"
             with closing(sqlite3.connect(db)) as conn:
@@ -63,7 +63,7 @@ class DiagnosticTests(unittest.TestCase):
 
     def test_failed_safety_includes_stage_and_permission_hint(self):
         import time
-        from sql_agent.evaluation.jobs import EvaluationJobs
+        from datalens.evaluation.jobs import EvaluationJobs
         with tempfile.TemporaryDirectory() as tmp:
             async def broken(db):
                 raise PermissionError("private-path")

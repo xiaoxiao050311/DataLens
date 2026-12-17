@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
-from sql_agent.evaluation import reference_result, load_attacks
-from sql_agent.evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, JobStartError
+from datalens.evaluation import reference_result, load_attacks
+from datalens.evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, JobStartError
 
 
 def make_db(path):
@@ -661,7 +661,7 @@ def test_restore_prefers_newer_complete_report_over_valid_stale_pointer(tmp_path
 
 
 def test_shutdown_reaches_cooperative_runner_and_does_not_score_incomplete_case(tmp_path):
-    from sql_agent.execution import check_stop
+    from datalens.execution import check_stop
 
     entered, released = Event(), Event()
 

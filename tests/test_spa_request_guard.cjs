@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const source = fs.readFileSync(path.join(__dirname, '../src/sql_agent/static/js/core/spa-request-guard.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../src/datalens/static/js/core/spa-request-guard.js'), 'utf8');
 const modulePromise = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
 test('only the newest overlapping refresh remains current', async () => {

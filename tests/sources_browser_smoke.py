@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from openpyxl import Workbook
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
-from sql_agent.web import create_app
+from datalens.web import create_app
 
 
 def run():
@@ -78,6 +78,31 @@ def run():
                     expect(page.get_by_role('heading', name='今天想分析什么？', exact=True)).to_be_visible()
                     # The three suggested-prompt cards were intentionally removed from the UI.
                     expect(page.locator('#analysis-suggestions')).to_have_count(0)
+                def assert_import_toast(text):
+                    toast=page.locator('#source-import-error')
+                    expect(toast).to_contain_text(text)
+                    expect(toast).to_be_in_viewport()
+                    page.wait_for_function("() => document.querySelector('#source-import-error').getAnimations().every(a => a.playState!=='running')")
+                    layout=toast.evaluate('''el => {
+                        const r=el.getBoundingClientRect();
+                        const form=el.parentElement.querySelector('#source-upload');
+                        const card=form?.getBoundingClientRect();
+                        const buttons=form?.querySelectorAll('.dialog-foot button');
+                        return {
+                            modal:el.parentElement.matches('#source-import-dialog:modal'),
+                            styled:el.classList.contains('dl-toast') && el.classList.contains('is-error'),
+                            centerDelta:Math.abs(r.left+r.width/2-card.left-card.width/2),
+                            gap:r.top-card.bottom, remaining:innerHeight-r.bottom,
+                            width:r.width, halfWidth:card.width/2,
+                            noOverlap:[...buttons].every(b=>b.getBoundingClientRect().bottom<=card.bottom)
+                        };
+                    }''')
+                    assert layout['modal'] and layout['styled'] and layout['noOverlap'], layout
+                    assert layout['centerDelta']<=2 and 7<=layout['gap']<=9, layout
+                    assert layout['remaining']>=5 and layout['width']<=layout['halfWidth']+1, layout
+                    expect(page.locator('#source-upload-button')).to_be_in_viewport()
+                    expect(page.locator('#source-import-cancel')).to_be_in_viewport()
+                    return toast
                 page.goto(url+'/#analysis')
                 expect(page.locator('#chat-title-btn')).to_be_hidden()
                 expect(page.locator('#topbar-source-pill')).to_have_count(0)
@@ -111,6 +136,18 @@ def run():
                 expect(page.locator('#archived-source-group #source-empty')).to_be_visible()
                 assert page.locator('#source-empty').evaluate('el => getComputedStyle(el).textAlign') == 'center'
                 page.locator('#library-active').click()
+                # Invalid submission must leave the action row uncovered, including on short screens.
+                for width,height in ((1440,900),(390,650),(320,360),(700,300)):
+                    page.set_viewport_size({'width':width,'height':height})
+                    page.locator('#open-import-dialog').click()
+                    page.locator('#source-upload-button').click()
+                    toast=assert_import_toast('请选择要导入的数据文件')
+                    if width==1440:
+                        expect(toast).to_be_hidden(timeout=3500)
+                    page.keyboard.press('Escape')
+                    expect(page.locator('#source-import-dialog')).to_be_hidden()
+                    expect(page.locator('#open-import-dialog')).to_be_focused()
+                page.set_viewport_size({'width':1440,'height':900})
                 page.locator('#open-import-dialog').click()
                 page.locator('#source-file').set_input_files({'name':'inventory.csv','mimeType':'text/csv','buffer':b'item,amount\nTea,4\nCoffee,7'})
                 expect(page.locator('#source-file-name')).to_have_text('inventory.csv')
@@ -122,12 +159,82 @@ def run():
                 expect(page.locator('#source-meta')).not_to_contain_text('工作表')
                 expect(page.locator('#source-meta')).not_to_contain_text('记录数')
                 expect(page.locator('#source-preview tbody tr')).to_have_count(2)
+                preview_geometry = page.locator('#source-preview').evaluate("""table => {
+                    const head=table.tHead.rows[0], body=table.tBodies[0], wrap=table.parentElement;
+                    const original=[...body.rows], header=[...head.cells];
+                    const widths=()=>JSON.stringify([...head.cells].map(cell=>cell.getBoundingClientRect().width));
+                    const initial=widths();
+                    const centered=[...header,...original[0].cells].every(cell=>getComputedStyle(cell).textAlign==='center');
+                    try {
+                        const wideRow=original[0].cloneNode(true);
+                        wideRow.cells[0].textContent='不分词的超长字段值'.repeat(40);
+                        body.replaceChildren(wideRow);
+                        const longStable=initial===widths();
+                        body.replaceChildren();
+                        const emptyStable=initial===widths();
+                        for (let i=0;i<14;i++) head.append(header[0].cloneNode(true));
+                        wrap.scrollLeft=9999;
+                        return {centered,longStable,emptyStable,wide:wrap.scrollLeft>0};
+                    } finally {
+                        head.replaceChildren(...header); body.replaceChildren(...original); wrap.scrollLeft=0;
+                    }
+                }""")
+                assert all(preview_geometry.values()), preview_geometry
                 expect(page.locator('#source-schema')).to_contain_text('INTEGER')
                 expect(page.locator('#source-table option')).to_have_count(1)
                 expect(page.locator('#source-analyze')).to_have_text('使用此数据源分析 ↗')
                 expect(page.locator('#profile-fields tbody tr')).to_have_count(2)
                 page.locator('#sources-tab-semantics').click()
                 assert page.locator('#panel-semantics .profile-table-scroll').evaluate('(el)=>el.scrollWidth<=el.clientWidth+1')
+                for width in (1440, 390):
+                    page.set_viewport_size({'width':width,'height':900})
+                    semantic_layout = page.locator('#profile-fields').evaluate("""table => {
+                        const wrap=table.parentElement, headerCell=table.tHead.rows[0].cells[6];
+                        const box=el=>el.getBoundingClientRect(), center=el=>(box(el).left+box(el).right)/2;
+                        const rows=[...table.tBodies[0].rows], centerLine=center(headerCell);
+                        const auto=rows.find(row=>row.querySelector('.profile-status.auto'));
+                        const pending=rows.find(row=>row.querySelector('.profile-confirm'));
+                        const status=auto.querySelector('.profile-status'), pct=auto.querySelector('.profile-confidence small');
+                        const before=center(status), original=pct.textContent;
+                        pct.textContent='9%'; const small=center(status), pctLeft=box(pct).left;
+                        pct.textContent='100%'; const large=center(status), pctRight=box(pct).right;
+                        pct.textContent=original;
+                        wrap.scrollTop=0;
+                        const headTop=box(headerCell).top, headBottom=box(headerCell).bottom;
+                        const firstTop=box(rows[0]).top;
+                        const heights=rows.map(row=>({height:box(row).height, action:!!row.querySelector('.profile-confirm')}));
+                        const statusDeltas=rows.map(row=>Math.abs(center(row.querySelector('.profile-status'))-centerLine));
+                        const buttonDelta=Math.abs(center(pending.querySelector('.profile-confirm'))-centerLine);
+                        const firstBefore=box(rows[0]).bottom;
+                        const autoscroll=()=>wrap.scrollLeft=9999;
+                        if (innerWidth < 400) autoscroll();
+                        const horizontal=wrap.scrollLeft;
+                        wrap.scrollLeft=0;
+                        const copies=Array.from({length:20},()=>rows[0].cloneNode(true));
+                        table.tBodies[0].append(...copies);
+                        let sticky;
+                        try {
+                            wrap.scrollTop=195;
+                            sticky={scroll:wrap.scrollTop, headDelta:Math.abs(box(headerCell).top-headTop),
+                                    rowMoved:firstBefore-box(rows[0]).bottom};
+                        } finally {
+                            copies.forEach(row=>row.remove()); wrap.scrollTop=0;
+                        }
+                        return {
+                            heights, statusDeltas, buttonDelta, pctDelta:Math.max(Math.abs(before-small),Math.abs(large-small)),
+                            pctNonoverlap:pctLeft>=box(status).right && pctRight<=box(auto.cells[6]).right, firstTop, headBottom,
+                            horizontal, sticky
+                        };
+                    }""")
+                    assert abs(semantic_layout["firstTop"]-semantic_layout["headBottom"]) <= 2, semantic_layout
+                    heights = [row["height"] for row in semantic_layout["heights"]]
+                    assert max(heights)-min(heights) <= 1, semantic_layout
+                    assert max(semantic_layout["statusDeltas"]+[semantic_layout["buttonDelta"],semantic_layout["pctDelta"]]) <= 1.5, semantic_layout
+                    assert semantic_layout["pctNonoverlap"], semantic_layout
+                    assert semantic_layout["sticky"]["scroll"]>0 and semantic_layout["sticky"]["headDelta"]<=2 and semantic_layout["sticky"]["rowMoved"]>100, semantic_layout
+                    if width == 390:
+                        assert semantic_layout["horizontal"] > 0, semantic_layout
+                page.set_viewport_size({'width':1440,'height':900})
                 expect(page.locator('#profile-save')).to_be_enabled()
                 page.locator('#profile-save').click()
                 expect(page.locator('#profile-save-feedback')).to_have_text('没有待保存的字段设置')
@@ -180,7 +287,9 @@ def run():
                 assert page.locator('#source-list .source-item').first.evaluate("""row => {
                     const header = document.querySelector('#active-source-group .source-list-header');
                     if (!header.getClientRects().length) return true;
-                    return [...row.children].every((cell,i) => Math.abs(cell.getBoundingClientRect().left - header.children[i].getBoundingClientRect().left) < 2);
+                    const center = el => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
+                    return [...row.children].every((cell,i) => Math.abs(center(cell) - center(header.children[i])) < 2)
+                        && [...row.children].every(cell => getComputedStyle(cell).textAlign === 'center');
                 }""")
                 page.locator('#source-list').evaluate("""list => {
                     const row = list.firstElementChild;
@@ -432,11 +541,28 @@ def run():
                 expect(amount_row.locator('.profile-null-count .profile-subvalue')).to_have_text('33.3% 缺失率')
                 page.locator('#sources-tab-profile').click()
                 expect(page.locator('#quality-fields tbody tr').filter(has_text='amount')).to_contain_text('33.3% 缺失率')
+                metrics = page.locator('#profile-metrics')
+                expect(metrics.locator('dt')).to_have_text(['记录数','字段数','空值单元格','完整率'])
+                expect(metrics.locator('.profile-metric-amount')).to_have_text(['3','3','1','88.9%'])
+                expect(metrics.locator('.profile-metric').nth(2)).to_have_attribute('title','缺失比例 11.1%')
+                expect(metrics.locator('.profile-metric').nth(3)).to_have_attribute('title','按字段单元格计算')
+                for width, height, columns in [(1440,900,4),(390,650,2),(320,360,4)]:
+                    page.set_viewport_size({'width':width,'height':height})
+                    page.wait_for_function('([w,h]) => innerWidth === w && innerHeight === h',arg=[width,height])
+                    assert metrics.evaluate('''(strip, columns) => {
+                        const tracks = new Set([...strip.children].map(el=>Math.round(el.getBoundingClientRect().left)));
+                        return tracks.size===columns && strip.scrollWidth<=strip.clientWidth+1 &&
+                            (innerHeight>480 || strip.offsetHeight<45);
+                    }''',arg=columns), (width,height)
+                    expect(page.locator('#quality-fields tbody tr')).to_have_count(3)
+                page.set_viewport_size({'width':1440,'height':900})
                 assert page.locator('#quality-fields').evaluate("""table => {
                     const head = [...table.tHead.rows[0].cells], row = [...table.tBodies[0].rows[0].cells];
-                    return head.every((th,i) => Math.abs(th.getBoundingClientRect().left - row[i].getBoundingClientRect().left) < 1)
-                        && head.slice(2).every(th => getComputedStyle(th).textAlign === 'right')
-                        && [...table.querySelectorAll('.profile-number > .profile-subvalue')].every(el => getComputedStyle(el).textAlign === 'right' && Math.abs(el.getBoundingClientRect().right - el.parentElement.getBoundingClientRect().right + parseFloat(getComputedStyle(el.parentElement).paddingRight)) < 2);
+                    const center = el => { const r=el.getBoundingClientRect(); return (r.left+r.right)/2; };
+                    return [...table.querySelectorAll('.profile-field-name strong,.profile-original-name')].every(el=>Math.abs(center(el)-center(head[0]))<1)
+                        && head.every((th,i) => Math.abs(th.getBoundingClientRect().left - row[i].getBoundingClientRect().left) < 1)
+                        && [...head,...row].every(cell => getComputedStyle(cell).textAlign === 'center')
+                        && [...table.querySelectorAll('.profile-number > .profile-subvalue')].every(el => getComputedStyle(el).textAlign === 'center');
                 }""")
                 page.locator('#sources-tab-semantics').click()
                 record_row=page.locator('#profile-fields tbody tr').filter(has_text='record_id')
@@ -720,7 +846,8 @@ def run():
                 page.locator('#eval-source-menu button').filter(has_text='恢复质量数据').click()
                 expect(page.locator('#eval-source-switch')).to_have_text('恢复质量数据')
                 expect(page.locator('#eval-dataset-select')).to_have_value(created_dataset_id)
-                expect(page.locator('#eval-dataset-meta')).to_contain_text('暂无测试题')
+                expect(page.locator('#eval-dataset-meta')).to_be_hidden()
+                expect(page.locator('#eval-dataset-empty')).to_have_text('暂无测试题目。')
                 expect(page.locator('#eval-case-add')).to_be_enabled()
                 # E9.3: real Chromium keyboard, viewport and destructive-action checks.
                 page.goto(url+'/sources')
@@ -808,10 +935,10 @@ def run():
                 assert export_error.evaluate("""el => {
                     const r=el.getBoundingClientRect(), card=el.closest('dialog').getBoundingClientRect();
                     return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && getComputedStyle(el).position==='absolute'
+                        && el.matches(':popover-open')
                         && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
                         && r.width<=card.width/2+1
-                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
+                        && r.top-card.bottom>=7 && r.top-card.bottom<=9;
                 }""")
                 expect(page.locator('#source-export-dialog')).to_be_visible()
                 page.keyboard.press('Escape')
@@ -831,18 +958,7 @@ def run():
                 expect(page.locator('#source-upload-button')).to_have_text('恢复备份')
                 expect(page.locator('#source-name')).to_have_attribute('placeholder','默认使用备份中的名称')
                 page.locator('#source-upload-button').click()
-                import_error = page.locator('#source-import-error')
-                expect(import_error).to_contain_text('恢复失败')
-                expect(import_error).to_be_visible()
-                page.wait_for_timeout(200)
-                assert import_error.evaluate("""el => {
-                    const r=el.getBoundingClientRect(), card=el.closest('dialog').getBoundingClientRect();
-                    return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && getComputedStyle(el).position==='absolute'
-                        && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
-                        && r.width<=card.width/2+1
-                        && card.bottom-r.bottom>=14 && card.bottom-r.bottom<=16;
-                }""")
+                assert_import_toast('恢复失败')
                 page.locator('#source-import-cancel').click()
                 expect(page.locator('#detail-title')).to_have_text('恢复质量数据')
                 assert len(page.request.get(url+'/api/sources').json())==count

@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from sql_agent.history import HistoryStore
-from sql_agent.work_context import bind_state_to_turn, select_working, working_message
+from datalens.history import HistoryStore
+from datalens.work_context import bind_state_to_turn, select_working, working_message
 
 
 def _state(q, turn_id, previous=None):
@@ -121,7 +121,7 @@ def test_replacement_does_not_reactivate_an_obsolete_rule_from_the_goal(goal):
 
 
 def test_first_topic_prefers_correct_subject_and_rejects_another_tasks_decision():
-    from sql_agent.work_context import rank_recall
+    from datalens.work_context import rank_recall
 
     rows = [
         {"id": 1, "question": "今年华北销售额？", "answer": "20元"},
@@ -143,9 +143,9 @@ def test_switch_out_of_pending_does_not_invent_a_decision():
 
 def test_api_omitted_subject_revises_only_the_named_filter_and_keeps_evidence(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from sql_agent import agent
-    from sql_agent.sources import SourceStore
-    from sql_agent.web import create_app
+    from datalens import agent
+    from datalens.sources import SourceStore
+    from datalens.web import create_app
     from tests.test_agent_graph import StubClient, StubResponse, TextBlock
 
     source = SourceStore(tmp_path / "sources").import_file("example.csv", b"x\n1\n", "Example")

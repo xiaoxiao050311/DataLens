@@ -16,12 +16,12 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from sql_agent import web
-from sql_agent.execution import ExecutionTrace, GenerationStopped
-from sql_agent.history import HistoryStore
-from sql_agent.openai_compat import OpenAICompatibleClient
-from sql_agent.web import create_app
-from sql_agent.sources import SourceStore
+from datalens import web
+from datalens.execution import ExecutionTrace, GenerationStopped
+from datalens.history import HistoryStore
+from datalens.openai_compat import OpenAICompatibleClient
+from datalens.web import create_app
+from datalens.sources import SourceStore
 
 
 def packet(delta, finish=None):
@@ -78,8 +78,8 @@ class StreamingTests(unittest.TestCase):
             client.stream_create(on_text=lambda _:stop.set(),cancelled=stop.is_set,**ARGS)
 
     def test_trace_contains_public_tool_request_and_real_sql_evidence(self):
-        from sql_agent.agent import make_call_model, make_execute_tools
-        from sql_agent.sql_result import encode_sql_result
+        from datalens.agent import make_call_model, make_execute_tools
+        from datalens.sql_result import encode_sql_result
         def endpoint(request):
             return sse(packet({'reasoning_content':'PRIVATE', 'content':'先统计真实数据。'}),
                        packet({'tool_calls':[{'index':0,'id':'call_1','function':{'name':'run_sql','arguments':'{"query":"SELECT 1"}'}}]}),

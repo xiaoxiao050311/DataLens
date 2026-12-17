@@ -13,11 +13,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from sql_agent.evaluation import (
+from datalens.evaluation import (
     compare_results, answer_matches, reference_result, evaluate_case,
     evaluate_model, summarize, write_report, evaluate_attacks,
 )
-from sql_agent.evaluation.datasets import EvaluationDatasetError
+from datalens.evaluation.datasets import EvaluationDatasetError
 
 
 def test_write_report_replaces_markdown_before_json(tmp_path, monkeypatch):
@@ -369,14 +369,14 @@ class EvaluationTests(unittest.TestCase):
 
 class EvaluationCommandTests(unittest.TestCase):
     def test_cli_refuses_to_load_an_implicit_benchmark(self):
-        from sql_agent.evaluation.__main__ import main
+        from datalens.evaluation.__main__ import main
         with self.assertRaises(SystemExit) as exc:
             main([])
         self.assertEqual(exc.exception.code, 2)
 
     def test_model_selection_does_not_mutate_active_catalog(self):
-        from sql_agent.evaluation.__main__ import select_models
-        from sql_agent.model_catalog import ModelCatalogStore
+        from datalens.evaluation.__main__ import select_models
+        from datalens.model_catalog import ModelCatalogStore
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "model_settings.json"
             path.write_text(json.dumps({"version": 2, "providers": [{

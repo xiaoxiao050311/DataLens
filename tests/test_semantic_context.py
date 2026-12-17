@@ -1,6 +1,6 @@
 import json
 
-from sql_agent.semantic_context import build_semantic_context
+from datalens.semantic_context import build_semantic_context
 
 
 def payload(context):

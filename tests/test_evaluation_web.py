@@ -9,12 +9,12 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from sql_agent import web
-from sql_agent.evaluation import load_attacks, reference_result
-from sql_agent.evaluation.datasets import EvaluationDatasetStore
-from sql_agent.evaluation.jobs import EvaluationJobs
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens import web
+from datalens.evaluation import load_attacks, reference_result
+from datalens.evaluation.datasets import EvaluationDatasetStore
+from datalens.evaluation.jobs import EvaluationJobs
+from datalens.sources import SourceStore
+from datalens.web import create_app
 
 
 def add_dataset(client, source_id):
@@ -374,7 +374,7 @@ def test_evaluation_thread_start_failure_is_private_and_releases_live_source(tmp
 
     def start_once(thread):
         nonlocal fail_next
-        if thread.name == "sql-analyst-evaluation" and fail_next:
+        if thread.name == "datalens-evaluation" and fail_next:
             fail_next = False
             raise RuntimeError("private-thread-details")
         return start(thread)
@@ -542,9 +542,9 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
 
 
 def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(tmp_path, monkeypatch):
-    from sql_agent import agent
-    from sql_agent.openai_compat import OpenAICompatibleClient
-    from sql_agent.sql_result import decode_sql_result
+    from datalens import agent
+    from datalens.openai_compat import OpenAICompatibleClient
+    from datalens.sql_result import decode_sql_result
 
     sources = SourceStore(tmp_path / "sources")
     source = sources.import_file("metrics.csv", b"category,amount\nA,10\nB,20\nA,5\n", name="Metrics")

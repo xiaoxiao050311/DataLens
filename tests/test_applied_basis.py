@@ -1,4 +1,4 @@
-from sql_agent.applied_basis import applied_basis
+from datalens.applied_basis import applied_basis
 
 
 def success(sql):
@@ -48,8 +48,8 @@ def test_basis_is_frozen_in_saved_turns_and_not_added_to_plain_chat(tmp_path, mo
     from types import SimpleNamespace
     from fastapi.testclient import TestClient
 
-    from sql_agent import web
-    from sql_agent.sources import SourceStore
+    from datalens import web
+    from datalens.sources import SourceStore
 
     source = SourceStore(tmp_path / "sources").import_file("sales.csv", b"amount\n3\n", "Fixture")
     sqls = iter((

@@ -1,9 +1,9 @@
 import json
 from fastapi.testclient import TestClient
-from sql_agent import agent
-from sql_agent.history import HistoryStore
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens import agent
+from datalens.history import HistoryStore
+from datalens.sources import SourceStore
+from datalens.web import create_app
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock, ToolUseBlock
 
 
@@ -84,7 +84,7 @@ def test_explicit_recall_finds_older_original_turn_without_querying(tmp_path, mo
         assert r.json()["query_results"] == []
 
 def test_date_is_not_persistent_and_explicit_recall_does_not_borrow_wrong_evidence():
-    from sql_agent.work_context import recall_evidence, select_working
+    from datalens.work_context import recall_evidence, select_working
 
     dated = select_working("看2024年以后销售额如何", [], None)
     assert not dated["next"]["directives"]
@@ -104,7 +104,7 @@ def test_date_is_not_persistent_and_explicit_recall_does_not_borrow_wrong_eviden
 
 
 def test_recent_reference_keeps_temporary_turn_identity(tmp_path):
-    from sql_agent.sql_result import decode_sql_result, encode_sql_result
+    from datalens.sql_result import decode_sql_result, encode_sql_result
 
     history = HistoryStore(tmp_path / "history.db")
     history.initialize()

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const code = fs.readFileSync(path.join(__dirname, '../src/sql_agent/static/js/core/spa-route.js'), 'utf8');
+const code = fs.readFileSync(path.join(__dirname, '../src/datalens/static/js/core/spa-route.js'), 'utf8');
 const modulePromise = import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 const home = 'http://127.0.0.1:8010/';
 const plainClick = { button: 0 };

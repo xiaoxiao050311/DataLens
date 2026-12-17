@@ -3,9 +3,9 @@ import json
 
 from fastapi.testclient import TestClient
 
-from sql_agent import agent
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens import agent
+from datalens.sources import SourceStore
+from datalens.web import create_app
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock, ToolUseBlock
 
 
@@ -98,7 +98,7 @@ def test_clarify_then_analyze_and_export_saved_evidence(tmp_path, monkeypatch):
 
 
 def test_chat_only_with_missing_profile_never_connects(tmp_path, monkeypatch):
-    from sql_agent import sources
+    from datalens import sources
 
     source = SourceStore(tmp_path / "sources").import_file(
         "metrics.csv", b"paid\n30\n", "Fixture"
@@ -156,8 +156,8 @@ def test_chat_without_source_can_reply_and_save_without_offering_database_tools(
 
 
 def test_context_payload_is_selected_by_task(tmp_path, monkeypatch):
-    from sql_agent.history import HistoryStore
-    from sql_agent.sql_result import decode_sql_result, encode_sql_result
+    from datalens.history import HistoryStore
+    from datalens.sql_result import decode_sql_result, encode_sql_result
 
     source = SourceStore(tmp_path / "sources").import_file(
         "metrics.csv", b"paid,region\n30,West\n", "Fixture"

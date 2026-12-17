@@ -5,12 +5,12 @@ import json
 
 import pytest
 
-from sql_agent import agent, recovery
-from sql_agent.compaction import ContextBudgetExceeded, estimate_input, input_budget
-from sql_agent.context import MODEL_RESULTS_TOTAL_BYTES
-from sql_agent.model_settings import ModelSettings
-from sql_agent.sql_result import encode_sql_result
-from sql_agent.work_context import bind_state_to_turn, select_working
+from datalens import agent, recovery
+from datalens.compaction import ContextBudgetExceeded, estimate_input, input_budget
+from datalens.context import MODEL_RESULTS_TOTAL_BYTES
+from datalens.model_settings import ModelSettings
+from datalens.sql_result import encode_sql_result
+from datalens.work_context import bind_state_to_turn, select_working
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock
 
 

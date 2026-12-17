@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from sql_agent.agent import mcp_tool_runner, run_agent
-from sql_agent.model_settings import ModelSettings
-from sql_agent.sql_result import decode_sql_result
+from datalens.agent import mcp_tool_runner, run_agent
+from datalens.model_settings import ModelSettings
+from datalens.sql_result import decode_sql_result
 
 
 def _fixture(path):

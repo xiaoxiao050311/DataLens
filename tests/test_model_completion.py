@@ -6,10 +6,10 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from sql_agent import agent
-from sql_agent.execution import ExecutionTrace
-from sql_agent.openai_compat import IncompleteModelResponse, OpenAICompatibleClient
-from sql_agent.sql_result import encode_sql_result
+from datalens import agent
+from datalens.execution import ExecutionTrace
+from datalens.openai_compat import IncompleteModelResponse, OpenAICompatibleClient
+from datalens.sql_result import encode_sql_result
 from tests.test_agent_graph import StubClient, StubResponse, TextBlock, ToolUseBlock
 
 

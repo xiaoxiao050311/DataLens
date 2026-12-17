@@ -1,7 +1,7 @@
 import pytest
 
-from sql_agent.history import HistoryStore, SessionChanged
-from sql_agent.work_context import select_working
+from datalens.history import HistoryStore, SessionChanged
+from datalens.work_context import select_working
 
 SQL = "SELECT 1 AS total"
 RESULT = {"status": "success", "sql": SQL, "columns": ["total"], "rows": [[1]]}

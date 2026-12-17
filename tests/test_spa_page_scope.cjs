@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../src/sql_agent/static/js/core/spa-page-scope.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../src/datalens/static/js/core/spa-page-scope.js'), 'utf8');
 const mod = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 function setup() {
   const doc = new EventTarget(), main = {id:'main'}, dialog = {id:'dialog'}, item = {id:'same'}, other = {id:'same'};

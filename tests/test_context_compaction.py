@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from sql_agent import agent
+from datalens import agent
 
 
 def request():
@@ -60,9 +60,9 @@ def test_checkpoint_reuse_does_not_duplicate_historical_rows():
 
 def test_long_chat_checkpoints_survive_restart_and_remove_deleted_sources(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from sql_agent.history import HistoryStore
-    from sql_agent.sources import SourceStore
-    from sql_agent.web import create_app
+    from datalens.history import HistoryStore
+    from datalens.sources import SourceStore
+    from datalens.web import create_app
     from tests.test_agent_graph import StubClient, StubResponse, TextBlock
 
     source = SourceStore(tmp_path / "sources").import_file("sales.csv", b"paid\n30\n", "Fixture")
@@ -133,7 +133,7 @@ def test_when_tool_history_large_older_sql_preview_trims_without_altering_eviden
 
 
 def test_deleting_latest_correction_does_not_reactivate_retired_rule(tmp_path):
-    from sql_agent.history import HistoryStore
+    from datalens.history import HistoryStore
 
     store = HistoryStore(tmp_path / "history.db")
     store.initialize()

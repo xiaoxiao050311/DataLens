@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 from xml.etree import ElementTree
 
-STATIC = Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "static"
+STATIC = Path(__file__).resolve().parents[1] / "src" / "datalens" / "static"
 
 
 def test_shared_sprite_contract():
