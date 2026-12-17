@@ -51,7 +51,7 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fi
-          if ! command -v google-chrome >/dev/null; then python -m playwright install --with-deps chromium; fi
+          python -m playwright install --with-deps chromium
           python tests/spa_navigation_smoke.py
           python tests/scrollbar_browser_smoke.py
           python tests/browser_smoke.py
