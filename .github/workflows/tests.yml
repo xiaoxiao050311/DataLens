@@ -42,7 +42,7 @@ jobs:
           python -m datalens.evaluation --guardrails-only --output "$RUNNER_TEMP/datalens-safety"
 
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_evaluation_history_summary.cjs tests/test_json_fidelity.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
 
       - name: Browser smoke test
         run: |
@@ -118,7 +118,7 @@ jobs:
       - name: Full Python test suite
         run: python -m pytest -ra
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_evaluation_history_summary.cjs tests/test_json_fidelity.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         run: |
           python -m datalens.evaluation --guardrails-only --output "$env:RUNNER_TEMP/datalens-safety"
@@ -144,7 +144,7 @@ jobs:
         shell: pwsh
         run: '& ".\.venv\Scripts\python.exe" -m pytest -ra'
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_evaluation_history_summary.cjs tests/test_json_fidelity.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
       - name: Windows CLI safety regression
         shell: pwsh
         run: '& ".\.venv\Scripts\python.exe" -m datalens.evaluation --guardrails-only --output "$env:RUNNER_TEMP/datalens-safety"'
