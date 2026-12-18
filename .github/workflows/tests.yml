@@ -59,6 +59,7 @@ jobs:
           python tests/reference_one_click_browser_smoke.py
           python tests/ai_sql_confirmation_browser_smoke.py
           python tests/sources_browser_smoke.py
+          python -m pytest -q tests/test_sse_api_fidelity.py::test_browser_end_to_end_sse_history_charts_sources_and_eval_fidelity
 
       - name: Build and verify wheel package
         run: |

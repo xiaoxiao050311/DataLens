@@ -16,9 +16,9 @@ from types import SimpleNamespace
 from urllib.parse import urlparse
 from uuid import uuid4
 
+import pytest
 import uvicorn
 from fastapi.testclient import TestClient
-from playwright.sync_api import expect, sync_playwright
 
 from datalens.evaluation.datasets import EvaluationDatasetStore
 from datalens.history import HistoryStore
@@ -235,6 +235,13 @@ def test_backend_sse_history_preview_profile_and_exports_preserve_exact_integers
 
 def test_browser_end_to_end_sse_history_charts_sources_and_eval_fidelity(tmp_path: Path):
     """Layer 4: Real isolated Chromium browser E2E across SSE, History, Charts, Sources, Eval & SPA versions."""
+    playwright_api = pytest.importorskip(
+        "playwright.sync_api",
+        reason="Playwright is required for browser E2E coverage",
+    )
+    expect = playwright_api.expect
+    sync_playwright = playwright_api.sync_playwright
+
     app, source, ds = _build_isolated_app(tmp_path)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
