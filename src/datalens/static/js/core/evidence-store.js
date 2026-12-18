@@ -1,3 +1,4 @@
+import { snapshotStringify } from './api.js';
 import { renderMarkdownAnswer } from './markdown.js';
 
 function makeClientRunId() {
@@ -314,9 +315,9 @@ export function isSameTurnSnapshot(a, b) {
     (a.answer ?? '') === (b.answer ?? '') &&
     (Array.isArray(a.query_results) ? a.query_results.length : 0) ===
       (Array.isArray(b.query_results) ? b.query_results.length : 0) &&
-    JSON.stringify(a.sql ?? null) === JSON.stringify(b.sql ?? null) &&
-    JSON.stringify(a.query_results ?? null) === JSON.stringify(b.query_results ?? null) &&
-    JSON.stringify(a.run_stats ?? null) === JSON.stringify(b.run_stats ?? null)
+    snapshotStringify(a.sql ?? null) === snapshotStringify(b.sql ?? null) &&
+    snapshotStringify(a.query_results ?? null) === snapshotStringify(b.query_results ?? null) &&
+    snapshotStringify(a.run_stats ?? null) === snapshotStringify(b.run_stats ?? null)
   );
 }
 

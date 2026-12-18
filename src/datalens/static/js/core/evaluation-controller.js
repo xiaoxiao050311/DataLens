@@ -1,3 +1,5 @@
+import { parseJsonPreserveIntegers, snapshotStringify } from './api.js';
+
 export function createEvaluationController(env = {}) {
   const doc = env.document ?? globalThis.document;
   const win = env.window ?? globalThis.window;
@@ -135,11 +137,8 @@ export function createEvaluationController(env = {}) {
       const response = await fetchFn(path, requestOptions);
       let data;
       try {
-        // Keep SQLite integers outside JavaScript's exact range intact for display.
         data = typeof response.text === 'function'
-          ? JSON.parse(await response.text(), (_, value, context) =>
-              Number.isInteger(value) && !Number.isSafeInteger(value) && context?.source
-                ? context.source : value)
+          ? parseJsonPreserveIntegers(await response.text())
           : await response.json();
       } catch (error) {
         if (error?.name === 'AbortError') throw error;
@@ -3428,7 +3427,7 @@ export function createEvaluationController(env = {}) {
       const watchedRun = $('eval-report-dialog')?.open ? historyReportOrigin?.liveRunId : null;
       // Another task or an empty poll must not overwrite the task still open in its card.
       if (state.followRun && (!watchedRun || data.run?.id === watchedRun) && (!data.run || data.run.mode === state.mode || !state.run)) {
-        if (JSON.stringify(data.run) !== JSON.stringify(state.run)) {
+        if (snapshotStringify(data.run) !== snapshotStringify(state.run)) {
           if (data.run) applyMode(data.run.mode);
           render(data.run);
         }

@@ -1,5 +1,5 @@
 import { createPageScope } from './spa-page-scope.js?v=2.0.2';
-import { mountSourcesPage } from '../pages/sources-page.js?v=2.0.24';
+import { mountSourcesPage } from '../pages/sources-page.js?v=2.0.25';
 import { mountSettingsPage } from '../pages/settings-page.js?v=2.0.31';
 import { mountEvaluationPage } from '../pages/evaluation-page.js?v=2.0.10';
 

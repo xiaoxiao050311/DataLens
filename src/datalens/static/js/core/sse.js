@@ -1,4 +1,4 @@
-import { jsonRequest, request } from '@core/api';
+import { jsonRequest, parseJsonPreserveIntegers, request } from '@core/api';
 
 export async function cancelStreamRun(runId) {
   return jsonRequest('/api/query/stream/' + encodeURIComponent(runId) + '/cancel', 'POST', {});
@@ -82,7 +82,7 @@ export async function streamQuery(payload, handlers = {}) {
 
         const dataText = lines.map((line) => line.slice(5).trimStart()).join('\n');
         let event;
-        try { event = JSON.parse(dataText); }
+        try { event = parseJsonPreserveIntegers(dataText); }
         catch (_) { throw interrupted(runId); }
         if (!event || typeof event.type !== 'string') throw interrupted(runId);
         if (event.type === 'started') {

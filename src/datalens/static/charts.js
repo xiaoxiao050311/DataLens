@@ -316,6 +316,7 @@
   const numberFormat = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 8});
   function formatValue(value) {
     if (value === null) return '无数据';
+    if (value && typeof value === 'object' && value[Symbol.for('datalens.ExactInteger')] === true) return String(value);
     const raw = String(value);
     if (Math.abs(value) > 1e15 || raw.includes('e') || (raw.split('.')[1] || '').length > 8) return raw;
     return numberFormat.format(value);

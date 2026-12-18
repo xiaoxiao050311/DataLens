@@ -1,5 +1,5 @@
 import { showFeedback } from '../components/feedback.js?v=2.0.5';
-import { request as baseRequest } from '@core/api';
+import { isExactInteger, request as baseRequest } from '@core/api';
 import { showConfirmDialog } from '@components/confirm-dialog';
 
 import { createLeaveGuard } from '../core/spa-page-scope.js?v=2.0.2';
@@ -29,6 +29,7 @@ function el(tag, className, text) {
 }
 
 const fmt = (n) => Number(n).toLocaleString('zh-CN');
+const fmtRange = (n) => isExactInteger(n) ? n.toString() : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 4 });
 
 const TYPE_LABELS = {
   csv: 'CSV',
@@ -481,8 +482,8 @@ function renderProfile(profile, tableName) {
       typeCell.append(el('small', 'profile-date-rate', `日期解析 ${(field.date_parse_ratio * 100).toFixed(0)}%`));
     }
     if (field.minimum !== null && field.minimum !== undefined && field.maximum !== null && field.maximum !== undefined) {
-      const min = Number(field.minimum).toLocaleString('zh-CN', { maximumFractionDigits: 4 });
-      const max = Number(field.maximum).toLocaleString('zh-CN', { maximumFractionDigits: 4 });
+      const min = fmtRange(field.minimum);
+      const max = fmtRange(field.maximum);
       typeCell.append(el('small', 'profile-range', `${min} – ${max}`));
     }
 
