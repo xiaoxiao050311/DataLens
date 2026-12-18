@@ -17,7 +17,7 @@ from datalens.sources import SourceStore
 from datalens.web import create_app
 
 
-def add_dataset(client, source_id):
+def add_dataset_case(client, source_id):
     created = client.post("/api/evaluation/datasets", json={
         "source_id": source_id, "name": "Metrics test", "description": "User-owned"
     })
@@ -32,7 +32,25 @@ def add_dataset(client, source_id):
         "preview_id": preview_id, "confirmed": True, "category": "聚合", "answer_format": "scalar"
     })
     assert confirmed.status_code == 200, confirmed.text
-    return dataset_id, confirmed.json()["case"]["id"]
+    return dataset_id, confirmed.json()["case"]
+
+
+def add_dataset(client, source_id):
+    dataset_id, case = add_dataset_case(client, source_id)
+    return dataset_id, case["id"]
+
+
+def add_case_to_dataset(client, dataset_id, question="记录数是多少？", sql="SELECT COUNT(*) FROM metrics"):
+    preview = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/preview", json={
+        "question": question, "reference_sql": sql
+    })
+    assert preview.status_code == 200, preview.text
+    preview_id = preview.json()["preview"]["preview_id"]
+    confirmed = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/confirm", json={
+        "preview_id": preview_id, "confirmed": True, "category": "聚合", "answer_format": "scalar"
+    })
+    assert confirmed.status_code == 200, confirmed.text
+    return confirmed.json()["case"]
 
 
 @pytest.fixture
@@ -88,10 +106,12 @@ def evaluation_concurrency(tmp_path, monkeypatch):
                          settings_path=settings_path, evaluation_safety=safety)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         source_id = source["id"]
-        dataset_id, case_id = add_dataset(client, source_id)
+        dataset_id, case = add_dataset_case(client, source_id)
+        case_id, case_revision = case["id"], case["revision"]
         try:
             yield SimpleNamespace(
-                client=client, source_id=source_id, dataset_id=dataset_id, case_id=case_id,
+                client=client, source_id=source_id, dataset_id=dataset_id,
+                case_id=case_id, case_revision=case_revision,
                 dataset_url=f"/api/evaluation/datasets/{dataset_id}",
                 live_body={"mode": "live", "dataset_id": dataset_id, "case_ids": [case_id],
                            "confirmed": True, "models": [{"provider_id": "p", "model": "a"}]},
@@ -108,7 +128,11 @@ def evaluation_concurrency(tmp_path, monkeypatch):
 def evaluation_delete_target(request, evaluation_concurrency):
     run = evaluation_concurrency
     method = request.param
-    url = run.dataset_url if method == "delete" else f"{run.dataset_url}/cases/{run.case_id}"
+    url = (
+        run.dataset_url
+        if method == "delete"
+        else f"{run.dataset_url}/cases/{run.case_id}?expected_revision={run.case_revision}"
+    )
     return method, url
 
 
@@ -119,11 +143,11 @@ def paused_evaluation_delete(evaluation_delete_target, monkeypatch):
     committed = []
     delete_target = getattr(EvaluationDatasetStore, method)
 
-    def pause_before_delete(store, *args):
+    def pause_before_delete(store, *args, **kwargs):
         deleting.set()
         assert resume.wait(10), "evaluation delete was not released"
-        result = delete_target(store, *args)
-        committed.append(args)
+        result = delete_target(store, *args, **kwargs)
+        committed.append((args, kwargs))
         return result
 
     monkeypatch.setattr(EvaluationDatasetStore, method, pause_before_delete)
@@ -141,9 +165,12 @@ def assert_evaluation_delete_conflict(response, target):
 def test_evaluation_blocks_deletion_until_terminal(evaluation_concurrency, mode, terminal):
     run = evaluation_concurrency
     client = run.client
-    dataset_id, case_id = add_dataset(client, run.source_id)
+    dataset_id, other_case = add_dataset_case(client, run.source_id)
     other_url = f"/api/evaluation/datasets/{dataset_id}"
-    targets = [(run.dataset_url, run.case_id), (other_url, case_id)]
+    targets = [
+        (run.dataset_url, run.case_id, run.case_revision),
+        (other_url, other_case["id"], other_case["revision"]),
+    ]
     if mode == "safety":
         run.block_safety.set()
     started = client.post("/api/evaluation/run", json=run.live_body if mode == "live" else {"mode": "safety"})
@@ -153,9 +180,12 @@ def test_evaluation_blocks_deletion_until_terminal(evaluation_concurrency, mode,
 
     def check_targets(status):
         assert client.get("/api/evaluation/run").json()["run"]["status"] == status
-        for dataset_url, target_case in targets:
+        for dataset_url, target_case, target_revision in targets:
             assert_evaluation_delete_conflict(client.delete(dataset_url), "测试集")
-            assert_evaluation_delete_conflict(client.delete(f"{dataset_url}/cases/{target_case}"), "测试题")
+            assert_evaluation_delete_conflict(
+                client.delete(f"{dataset_url}/cases/{target_case}?expected_revision={target_revision}"),
+                "测试题",
+            )
             detail = client.get(dataset_url)
             assert detail.status_code == 200, detail.text
             assert [case["id"] for case in detail.json()["dataset"]["cases"]] == [target_case]
@@ -169,8 +199,8 @@ def test_evaluation_blocks_deletion_until_terminal(evaluation_concurrency, mode,
     assert run.worker_done.wait(5)
     assert client.get("/api/evaluation/run").json()["run"]["status"] == terminal
 
-    for dataset_url, target_case in targets:
-        deleted_case = client.delete(f"{dataset_url}/cases/{target_case}")
+    for dataset_url, target_case, target_revision in targets:
+        deleted_case = client.delete(f"{dataset_url}/cases/{target_case}?expected_revision={target_revision}")
         assert deleted_case.status_code == 200 and deleted_case.json() == {"deleted": True}
         assert deleted_case.headers["Cache-Control"] == "no-store"
         assert client.get(dataset_url).json()["dataset"]["cases"] == []
@@ -277,17 +307,17 @@ def test_evaluation_delete_first_allows_subsequent_safety_start(
 ):
     run = evaluation_concurrency
     method, url = evaluation_delete_target
-    dataset_id, case_id = add_dataset(run.client, run.source_id)
+    dataset_id, other_case = add_dataset_case(run.client, run.source_id)
     other_dataset_url = f"/api/evaluation/datasets/{dataset_id}"
-    other_case_url = f"{other_dataset_url}/cases/{case_id}"
+    other_case_url = f"{other_dataset_url}/cases/{other_case['id']}?expected_revision={other_case['revision']}"
     run.block_safety.set()
     deleting, resume = Event(), Event()
     delete_target = getattr(EvaluationDatasetStore, method)
 
-    def pause_before_delete(store, *args):
+    def pause_before_delete(store, *args, **kwargs):
         deleting.set()
         assert resume.wait(10), "evaluation delete was not released"
-        return delete_target(store, *args)
+        return delete_target(store, *args, **kwargs)
 
     monkeypatch.setattr(EvaluationDatasetStore, method, pause_before_delete)
     with ThreadPoolExecutor(max_workers=2) as requests:
@@ -326,24 +356,47 @@ def test_concurrent_duplicate_evaluation_delete_commits_once(
     run = evaluation_concurrency
     method, url = evaluation_delete_target
     deleting, resume, committed = paused_evaluation_delete
+    if method == "delete":
+        sibling_dataset_id, sibling_case = add_dataset_case(run.client, run.source_id)
+    else:
+        sibling_case = add_case_to_dataset(run.client, run.dataset_id)
+
     with ThreadPoolExecutor(max_workers=2) as requests:
         first = requests.submit(run.client.delete, url)
         try:
+            # Synchronize so `first` holds the mutation lock inside pause_before_delete
+            # before `second` is submitted, identifying the true first deleter deterministically.
             assert deleting.wait(5)
             second = requests.submit(run.client.delete, url)
             assert run.contended.wait(5), "duplicate delete did not wait for the first delete"
         finally:
             resume.set()
-        responses = [first.result(timeout=5), second.result(timeout=5)]
-    assert {response.status_code for response in responses} == {200, 404}
-    assert responses[0].json() == {"deleted": True}
-    assert committed == [(run.dataset_id,) if method == "delete" else (run.dataset_id, run.case_id)]
+        first_response = first.result(timeout=5)
+        second_response = second.result(timeout=5)
+
+    assert first_response.status_code == 200, first_response.text
+    assert first_response.json() == {"deleted": True}
+
+    if method == "delete":
+        assert second_response.status_code == 404, second_response.text
+        assert committed == [((run.dataset_id,), {})]
+    else:
+        assert second_response.status_code == 409, second_response.text
+        conflict_detail = second_response.json().get("detail", "")
+        assert "修改或删除" in conflict_detail, conflict_detail
+        assert committed == [((run.dataset_id, run.case_id), {"expected_revision": run.case_revision})]
+
     detail = run.client.get(run.dataset_url)
     if method == "delete":
         assert detail.status_code == 404
+        sibling_detail = run.client.get(f"/api/evaluation/datasets/{sibling_dataset_id}")
+        assert sibling_detail.status_code == 200
+        assert [c["id"] for c in sibling_detail.json()["dataset"]["cases"]] == [sibling_case["id"]]
     else:
         assert detail.status_code == 200
-        assert detail.json()["dataset"]["cases"] == []
+        remaining_ids = [c["id"] for c in detail.json()["dataset"]["cases"]]
+        assert run.case_id not in remaining_ids
+        assert remaining_ids == [sibling_case["id"]]
 
 
 def test_suggest_sql_snapshot_mismatch_points_to_dataset_recovery(tmp_path, monkeypatch):

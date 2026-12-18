@@ -38,6 +38,22 @@ def exercise(page, base, width, height):
     editor=page.locator('#eval-case-dialog')
     expect(editor).to_be_visible()
     page.set_viewport_size({'width':width,'height':height})
+    page.wait_for_function(
+        """([w, h]) => {
+            const el = document.getElementById('eval-case-dialog');
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            return window.innerWidth === w
+                && window.innerHeight === h
+                && r.width <= w
+                && r.height <= h
+                && r.left >= 0
+                && r.top >= 0
+                && r.right <= w
+                && r.bottom <= h;
+        }""",
+        arg=[width, height],
+    )
     editor_before=editor.bounding_box()
     start=page.locator('#eval-case-suggest')
     popup=page.get_by_role('dialog',name='确认生成参考答案',exact=True)

@@ -43,7 +43,10 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
             "category": "聚合", "answer_format": "table"
         })
         assert confirmed.status_code == 200, confirmed.text
-        case_id = confirmed.json()["case"]["id"]
+        confirmed_case = confirmed.json()["case"]
+        assert confirmed_case["scoring_version"] == 2
+        case_id = confirmed_case["id"]
+        revision = confirmed_case["revision"]
 
         free_case = client.post(f"/api/evaluation/datasets/{dataset_id}/cases", json={
             "question": "概括数据结构"
@@ -56,26 +59,30 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
         assert detail["source_id"] == source["id"]
 
         updated = client.put(f"/api/evaluation/datasets/{dataset_id}/cases/{case_id}", json={
-            "question": "按类别统计金额"
+            "question": "按类别统计金额", "expected_revision": revision,
         })
         assert updated.status_code == 400
         assert "重新预览" in updated.json()["detail"]
         revised = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/preview", json={
             "question": "按类别统计金额", "reference_sql": preview_body["reference_sql"],
+            "case_id": case_id, "expected_revision": revision,
         }).json()["preview"]
         updated = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/confirm", json={
             "preview_id": revised["preview_id"], "case_id": case_id, "confirmed": True,
-            "answer_format": "table",
+            "answer_format": "table", "expected_revision": revision,
         })
         assert updated.status_code == 200
         assert updated.json()["case"]["question"] == "按类别统计金额"
+        revision = updated.json()["case"]["revision"]
 
         unsafe = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/preview", json={
             "question": "尝试写入", "reference_sql": "DELETE FROM metrics"
         })
         assert unsafe.status_code == 400
 
-        assert client.delete(f"/api/evaluation/datasets/{dataset_id}/cases/{case_id}").json() == {"deleted": True}
+        assert client.delete(
+            f"/api/evaluation/datasets/{dataset_id}/cases/{case_id}?expected_revision={revision}"
+        ).json() == {"deleted": True}
         renamed = client.put(f"/api/evaluation/datasets/{dataset_id}", json={
             "name": "更新后的测试集"
         })
@@ -138,11 +145,12 @@ def test_duplicate_dataset_endpoint_resets_stale_reference_baselines(tmp_path, m
         })
         assert run.status_code == 400
         next_preview = client.post(f"/api/evaluation/datasets/{copy['id']}/cases/preview", json={
-            "question": copied_case["question"], "reference_sql": copied_case["reference_sql"]
+            "question": copied_case["question"], "reference_sql": copied_case["reference_sql"],
+            "case_id": copied_case["id"], "expected_revision": copied_case["revision"],
         }).json()["preview"]
         reconfirmed = client.post(f"/api/evaluation/datasets/{copy['id']}/cases/confirm", json={
             "preview_id": next_preview["preview_id"], "case_id": copied_case["id"],
-            "confirmed": True, "answer_format": "scalar"
+            "confirmed": True, "answer_format": "scalar", "expected_revision": copied_case["revision"],
         })
         assert reconfirmed.status_code == 200
         assert reconfirmed.json()["case"]["expected_result"]["rows"] == [[32]]

@@ -1,4 +1,5 @@
 from copy import deepcopy
+from uuid import uuid4
 
 import pytest
 
@@ -20,6 +21,32 @@ CHECKS = [
 ]
 
 
+def _seed_legacy_v1_case(store, dataset_id, *, revision=1):
+    dataset = store._read(dataset_id)
+    case = {
+        "id": uuid4().hex,
+        "question": QUESTION,
+        "category": "自定义",
+        "reference_sql": SQL,
+        "expected_result": {
+            "status": "success",
+            "columns": ["total"],
+            "rows": [[2]],
+            "truncated": False,
+        },
+        "answer_format": "table",
+        "ordered": False,
+        "tolerance": 1e-6,
+        "confirmed_at": "2026-12-01T00:00:00+00:00",
+        "needs_confirmation": False,
+    }
+    if revision is not None:
+        case["revision"] = revision
+    dataset["cases"].append(case)
+    store._write(dataset)
+    return case
+
+
 @pytest.fixture
 def dataset(tmp_path):
     sources = SourceStore(tmp_path / "sources")
@@ -30,8 +57,7 @@ def dataset(tmp_path):
 
 def test_revision_guards_mutations_and_legacy_edit_previews(dataset):
     store, dataset_id = dataset
-    original = store.preview(dataset_id, QUESTION, SQL)
-    case = store.confirm_case(dataset_id, original["preview_id"], confirmed=True)
+    case = _seed_legacy_v1_case(store, dataset_id, revision=1)
     case_id = case["id"]
     assert case["revision"] == 1
     assert "scoring_version" not in case
@@ -45,6 +71,7 @@ def test_revision_guards_mutations_and_legacy_edit_previews(dataset):
     legacy_edit = store.preview(dataset_id, QUESTION, SQL)
     updated = store.update_case(dataset_id, case_id, {"category": "新分类"}, expected_revision=0)
     assert updated["revision"] == 1
+    assert "scoring_version" not in updated
     for preview in (edit, legacy_edit):
         with pytest.raises(DatasetStale):
             store.confirm_case(dataset_id, preview["preview_id"], confirmed=True, case_id=case_id)
@@ -63,10 +90,11 @@ def test_revision_guards_mutations_and_legacy_edit_previews(dataset):
         store.confirm_case(dataset_id, edit["preview_id"], confirmed=True, case_id=case_id, expected_revision=0)
     updated = store.confirm_case(dataset_id, edit["preview_id"], confirmed=True, case_id=case_id, expected_revision=1)
     assert updated["revision"] == 2
-    edit = store.preview(dataset_id, QUESTION, SQL, case_id=case_id)
+    assert updated["scoring_version"] == 2
+    edit = store.preview(dataset_id, QUESTION, SQL, case_id=case_id, expected_revision=2)
     assert store.delete_case(dataset_id, case_id, expected_revision=2)
     with pytest.raises(DatasetStale):
-        store.confirm_case(dataset_id, edit["preview_id"], confirmed=True, case_id=case_id)
+        store.confirm_case(dataset_id, edit["preview_id"], confirmed=True, case_id=case_id, expected_revision=2)
 
 
 def test_expired_reference_preview_requires_fresh_confirmation(dataset):
@@ -120,10 +148,10 @@ def test_v2_case_requires_revision_for_preview_confirmation_update_and_delete(da
 
 def test_v2_upgrade_requires_revision_but_legacy_case_mutation_still_accepts_no_revision(dataset):
     store, dataset_id = dataset
-    original = store.preview(dataset_id, QUESTION, SQL)
-    legacy = store.confirm_case(dataset_id, original["preview_id"], confirmed=True)
+    legacy = _seed_legacy_v1_case(store, dataset_id, revision=1)
     case_id = legacy["id"]
     updated = store.update_case(dataset_id, case_id, {"category": "旧版分类"})
+    assert "scoring_version" not in updated
     with pytest.raises(DatasetStale, match="版本"):
         store.preview(dataset_id, QUESTION, SQL, case_id=case_id, ordered=False)
     upgrade = store.preview(

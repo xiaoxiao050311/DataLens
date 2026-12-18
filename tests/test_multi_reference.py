@@ -168,7 +168,7 @@ def test_suggest_route_preserves_candidates_and_preview_remains_separate(store, 
         old=client.post(url+"/cases/preview",json={"question":QUESTION,"reference_sql":"SELECT 3"}).json()["preview"]
         assert client.post(url+"/cases/confirm",json={
             "confirmed":True,"answer_format":"scalar","preview_id":old["preview_id"],"case_id":confirmed.json()["case"]["id"],
-        }).status_code == 400
+        }).status_code == 409
         assert len(ds.get(did)["cases"][0]["reference_checks"]) == 3
 
 
