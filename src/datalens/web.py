@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import functools
 import json
+import logging
+import math
 import shutil
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -18,9 +22,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+import anyio
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator
 import httpx
 
 from . import __version__
@@ -42,16 +47,20 @@ from .source_backup import BACKUP_MAX_BYTES, export_backup, export_database, res
 from .evaluation import load_attacks
 from .evaluation.datasets import (DatasetNotFound, DatasetStale,
                                   EvaluationDatasetError, EvaluationDatasetStore, check_reference_draft_budget, database_fingerprint,
-                                  ReferencePreviewExpired, reference_suggestions, schema_fingerprint)
+                                  has_scoring_version, ReferencePreviewExpired, reference_suggestions, schema_fingerprint)
 from .evaluation.__main__ import run_safety, select_models
 from .evaluation.reference_generation import prepare_reference_answer, reference_model as default_reference_model, reference_schema
 from .evaluation.reference_facts import explicit_order, reference_facts
 from .evaluation.reference_intent import prepare_compiled_reference, reference_intent_schema
 from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, JobStartError
 
+logger = logging.getLogger(__name__)
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).parent / 'static'
 HISTORY_DB = PROJECT_ROOT / 'data' / 'query_history.db'
+REFERENCE_SUGGEST_TIMEOUT_SECONDS = 90
+SHUTDOWN_STREAM_TIMEOUT_SECONDS = 30.0
 
 
 class SummaryRetry(BaseModel):
@@ -138,6 +147,30 @@ class EvaluationReferenceCheck(EvaluationCheckLabel):
     purpose: str = Field(default='', max_length=240)
 
 
+def _strict_optional_bool(value):
+    if value is None:
+        return None
+    if type(value) is not bool:
+        raise ValueError("必须为布尔值。")
+    return value
+
+
+def _strict_optional_tolerance(value):
+    if value is None:
+        return None
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError("数值容差必须为有限数字。")
+    return float(value)
+
+
+def _strict_optional_nonneg_int(value):
+    if value is None:
+        return None
+    if type(value) is not int or value < 0:
+        raise ValueError("版本号必须为非负整数。")
+    return value
+
+
 class EvaluationDraft(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     draft_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
@@ -147,10 +180,25 @@ class EvaluationDraft(BaseModel):
     ordered: bool | None = None
     tolerance: float | None = Field(default=None, ge=0, le=1)
 
+    @field_validator('ordered', mode='before')
+    @classmethod
+    def _validate_ordered(cls, value):
+        return _strict_optional_bool(value)
+
+    @field_validator('tolerance', mode='before')
+    @classmethod
+    def _validate_tolerance(cls, value):
+        return _strict_optional_tolerance(value)
+
+    @field_validator('expected_revision', mode='before')
+    @classmethod
+    def _validate_expected_revision(cls, value):
+        return _strict_optional_nonneg_int(value)
+
     def preview_options(self):
         options = self.model_dump(include={'draft_id', 'case_id', 'answer_format', 'expected_revision',
                                            'ordered', 'tolerance'}, exclude_none=True)
-        if self.answer_format == 'auto' or self.tolerance is not None:
+        if self.case_id is None and (self.answer_format == 'auto' or self.tolerance is not None):
             options.setdefault('ordered', explicit_order(self.question))
         if options.get('ordered') is False and explicit_order(self.question):
             raise HTTPException(400, "问题指定了排序，请保留行顺序或修改问题。")
@@ -173,6 +221,21 @@ class EvaluationReferenceConfirm(BaseModel):
     ordered: bool | None = None
     tolerance: float | None = Field(default=None, ge=0, le=1)
 
+    @field_validator('ordered', mode='before')
+    @classmethod
+    def _validate_ordered(cls, value):
+        return _strict_optional_bool(value)
+
+    @field_validator('tolerance', mode='before')
+    @classmethod
+    def _validate_tolerance(cls, value):
+        return _strict_optional_tolerance(value)
+
+    @field_validator('expected_revision', mode='before')
+    @classmethod
+    def _validate_expected_revision(cls, value):
+        return _strict_optional_nonneg_int(value)
+
 
 class EvaluationUnscoredCase(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
@@ -187,6 +250,21 @@ class EvaluationCaseUpdate(BaseModel):
     answer_format: Literal['scalar', 'table'] | None = None
     ordered: bool | None = None
     tolerance: float | None = Field(default=None, ge=0, le=1)
+
+    @field_validator('ordered', mode='before')
+    @classmethod
+    def _validate_ordered(cls, value):
+        return _strict_optional_bool(value)
+
+    @field_validator('tolerance', mode='before')
+    @classmethod
+    def _validate_tolerance(cls, value):
+        return _strict_optional_tolerance(value)
+
+    @field_validator('expected_revision', mode='before')
+    @classmethod
+    def _validate_expected_revision(cls, value):
+        return _strict_optional_nonneg_int(value)
 
 
 class EvaluationSqlSuggestion(EvaluationDraft):
@@ -271,6 +349,54 @@ def conversation_action(response: Response):
         raise HTTPException(500, '无法处理会话数据，请检查本地数据库后重试。') from None
 
 
+_CURRENT_STREAM_JOB: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    'datalens_current_stream_job', default=None
+)
+
+
+@contextmanager
+def _shield_current_job(job: dict | None = None):
+    """Explicitly track shielded critical-section nesting depth for the active SSE job."""
+    target = job if job is not None else _CURRENT_STREAM_JOB.get()
+    if target is None:
+        yield
+        return
+    target['shield_depth'] = target.get('shield_depth', 0) + 1
+    try:
+        yield target
+    finally:
+        depth = target.get('shield_depth', 0)
+        target['shield_depth'] = depth - 1 if depth > 0 else 0
+
+
+async def _run_in_threadpool_uninterruptible(func, *args, propagate_cancel: bool = True, **kwargs):
+    """Run blocking work in the event loop's bounded thread pool without abandoning it on cancellation.
+
+    Submitting via loop.run_in_executor returns a plain asyncio.Future (not an asyncio.Task), so
+    asyncio.Runner.close() -> _cancel_all_tasks(loop) cannot cancel the inner worker directly.
+    Combining contextvars.copy_context(), explicit job shield_depth tracking, CancelScope(shield=True),
+    and repeated asyncio.shield() awaits guarantees the caller waits until the OS worker thread finishes
+    and retrieves its actual result or exception.
+    """
+    loop = asyncio.get_running_loop()
+    ctx = contextvars.copy_context()
+    call = functools.partial(func, *args, **kwargs)
+    pending_cancel: asyncio.CancelledError | None = None
+    with _shield_current_job(), anyio.CancelScope(shield=True):
+        worker_future = loop.run_in_executor(None, ctx.run, call)
+        while not worker_future.done():
+            try:
+                await asyncio.shield(worker_future)
+            except asyncio.CancelledError as exc:
+                pending_cancel = exc
+    result = worker_future.result()
+    if propagate_cancel:
+        if pending_cancel is not None:
+            raise pending_cancel
+        return result
+    return result, pending_cancel
+
+
 def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                settings_path: Path | None = None, model_tester=None, model_discoverer=None,
                evaluation_safety=None, reference_model=None, *, enable_reference_intent: bool = False) -> FastAPI:
@@ -298,8 +424,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     evaluation_mutation_lock = threading.Lock()
     active_streams = {}
     active_queries = {}
+    preparing_requests = {}
     active_streams_lock = asyncio.Lock()
     completed_stream_results = {}
+    shutting_down = False
 
     # Both query transports share the same concurrency/deletion guard.
     # Call these helpers only while holding active_streams_lock.
@@ -315,6 +443,39 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         if len(active_streams) + len(active_queries) >= 4:
             raise HTTPException(429, '同时运行的分析过多，请等待已有分析结束。')
 
+    async def reserve_query_preparation(run_id, session_id, transport):
+        async with active_streams_lock:
+            if shutting_down:
+                raise HTTPException(503, '服务正在关闭，请稍后重试。')
+            check_analysis_available(session_id)
+            prep_state = {
+                'state': 'preparing',
+                'session_id': session_id,
+                'task': asyncio.current_task(),
+                'transport': transport,
+            }
+            active_queries[run_id] = session_id
+            preparing_requests[run_id] = prep_state
+            return prep_state
+
+    async def release_query_reservation(run_id, prep_state=None):
+        def clear_entries():
+            if prep_state is not None:
+                prep_state['state'] = 'released'
+                if preparing_requests.get(run_id) is prep_state:
+                    preparing_requests.pop(run_id, None)
+            else:
+                preparing_requests.pop(run_id, None)
+            active_queries.pop(run_id, None)
+
+        with anyio.CancelScope(shield=True):
+            try:
+                async with active_streams_lock:
+                    clear_entries()
+            except asyncio.CancelledError:
+                clear_entries()
+                raise
+
     def remember_stream_result(run_id, outcome):
         now = asyncio.get_running_loop().time()
         for cached_id, cached in list(completed_stream_results.items()):
@@ -329,23 +490,73 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
 
     @asynccontextmanager
     async def lifespan(app):
+        nonlocal shutting_down
         store.initialize()
+        async with active_streams_lock:
+            shutting_down = False
         try:
             yield
         finally:
             async with active_streams_lock:
-                pending = []
+                shutting_down = True
+                preparing_pending = []
+                for prep in list(preparing_requests.values()):
+                    if prep['state'] == 'preparing':
+                        prep['state'] = 'cancelling'
+                    task = prep.get('task')
+                    if task is not None and not task.done() and task not in preparing_pending:
+                        preparing_pending.append(task)
+                for task in preparing_pending:
+                    task.cancel()
+                saving_pending = []
+                other_pending = list(preparing_pending)
                 for item in list(active_streams.values()):
                     task = item.get('task')
+                    is_saving = bool(item.get('saving') or item.get('checkpoint_saving'))
                     if not item.get('saving'):
-                        item['stop'].set()
+                        request_stop = item.get('request_stop')
+                        if request_stop is not None:
+                            request_stop()
+                        else:
+                            item['stop'].set()
                     if task is not None and not task.done():
-                        pending.append(task)
-            await run_in_threadpool(jobs.shutdown)
+                        if is_saving:
+                            saving_pending.append(task)
+                        else:
+                            other_pending.append(task)
+            jobs_stopped = await _run_in_threadpool_uninterruptible(jobs.shutdown)
+            if jobs_stopped is None:
+                jobs_stopped = True
+            pending = saving_pending + other_pending
+            still_saving = []
+            still_other = []
             if pending:
-                await asyncio.gather(*pending, return_exceptions=True)
+                _, still_pending_set = await asyncio.wait(pending, timeout=SHUTDOWN_STREAM_TIMEOUT_SECONDS)
+                still_saving = [task for task in saving_pending if task in still_pending_set and not task.done()]
+                still_other = [task for task in other_pending if task in still_pending_set and not task.done()]
+                for task in pending:
+                    if task.done() and not task.cancelled():
+                        with suppress(Exception):
+                            task.exception()
+            still_pending_count = len(still_saving) + len(still_other)
+            clean = bool(jobs_stopped) and still_pending_count == 0
+            app.state.shutdown_status = {
+                'clean': clean,
+                'jobs_stopped': bool(jobs_stopped),
+                'pending_streams': still_pending_count,
+            }
+            if not clean:
+                logger.warning(
+                    "Application shutdown timed out with incomplete background work: "
+                    "jobs_stopped=%s pending_streams=%d (saving=%d other=%d)",
+                    bool(jobs_stopped),
+                    still_pending_count,
+                    len(still_saving),
+                    len(still_other),
+                )
 
     app = FastAPI(title='DataLens', version=__version__, lifespan=lifespan)
+    app.state.completed_stream_results = completed_stream_results
 
     @app.exception_handler(StarletteHTTPException)
     async def private_http_error(request: Request, exc: StarletteHTTPException):
@@ -596,9 +807,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 raise DatasetStale("数据源已变化，请先复制测试集，再在副本中重新预览并确认参考 SQL。")
             if not dataset.get('source_available') or dataset.get('source_archived'):
                 raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。")
+            current = None
             if body.case_id:
                 current = next((c for c in dataset['cases'] if c['id'] == body.case_id), None)
-                if not current or ((body.expected_revision is not None or current.get('scoring_version') == 2
+                if not current or ((body.expected_revision is not None or has_scoring_version(current)
                                     or 'ordered' in options) and current.get('revision', 0) != body.expected_revision):
                     raise DatasetStale("题目已在其他窗口更新，请重新打开后再生成。")
             if body.model_provider_id is not None or body.model_id is not None:
@@ -613,21 +825,23 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 source_id = dataset["source_id"]
                 with sources.lease(source_id, purpose="reference_sql") as (db_path, _):
                     schema_loader = reference_intent_schema if enable_reference_intent else reference_schema
-                    schema = await run_in_threadpool(schema_loader, db_path)
-                    facts = await run_in_threadpool(reference_facts, db_path, include_columns=not enable_reference_intent)
+                    schema = await _run_in_threadpool_uninterruptible(schema_loader, db_path)
+                    facts = await _run_in_threadpool_uninterruptible(
+                        reference_facts, db_path, include_columns=not enable_reference_intent
+                    )
                     semantics = ''
                     if not enable_reference_intent:
-                        profile = await run_in_threadpool(sources.profile, source_id, refresh=False)
+                        profile = await _run_in_threadpool_uninterruptible(sources.profile, source_id, refresh=False)
                         semantics = build_semantic_context(profile, relevant_to=body.question)
 
                 async def verify(checks, issue_confirmation):
-                    return await run_in_threadpool(
+                    return await _run_in_threadpool_uninterruptible(
                         evaluation_datasets.preview, dataset_id, body.question, checks=checks,
                         **options, issue_confirmation=issue_confirmation,
                     )
 
                 try:
-                    async with asyncio.timeout(90):
+                    async with asyncio.timeout(REFERENCE_SUGGEST_TIMEOUT_SECONDS):
                         if enable_reference_intent:
                             generated = await prepare_compiled_reference(
                                 make_reference, settings, body.question, body.answer_format, schema, facts, verify,
@@ -661,23 +875,27 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             )
             # Protect the source for the entire candidate-generation task.
             source_id = dataset['source_id']
-            with sources.lease(source_id, purpose='reference_sql') as (db_path, source):
-                with TemporaryDirectory(prefix='datalens-reference-') as tmp:
-                    snapshot = Path(tmp) / 'reference.db'
-                    try:
-                        profile = await run_in_threadpool(sources.profile, source_id)
-                        semantic_context = build_semantic_context(profile)
-                    except Exception:
-                        semantic_context = ""
-                    await run_in_threadpool(shutil.copyfile, db_path, snapshot)
-                    if (await run_in_threadpool(database_fingerprint, snapshot) != dataset['source_fingerprint']
-                            or await run_in_threadpool(schema_fingerprint, snapshot) != dataset['schema_fingerprint']):
-                        raise DatasetStale("准备候选 SQL 时数据源发生变化，请刷新测试集；若已过期，请先复制测试集，再在副本中重新预览并确认参考 SQL。")
-                    options = {"mark_sql_evidence": True, "reference_mode": True} if agent_runner is None else {}
-                    result = await runner(
-                        prompt, db_path=snapshot, verbose=False, conversation_history=[],
-                        model_settings=settings, semantic_context=semantic_context, **options,
-                    )
+            try:
+                with sources.lease(source_id, purpose='reference_sql') as (db_path, source):
+                    with TemporaryDirectory(prefix='datalens-reference-') as tmp:
+                        snapshot = Path(tmp) / 'reference.db'
+                        async with asyncio.timeout(REFERENCE_SUGGEST_TIMEOUT_SECONDS):
+                            try:
+                                profile = await _run_in_threadpool_uninterruptible(sources.profile, source_id)
+                                semantic_context = build_semantic_context(profile)
+                            except Exception:
+                                semantic_context = ""
+                            await _run_in_threadpool_uninterruptible(shutil.copyfile, db_path, snapshot)
+                            if (await _run_in_threadpool_uninterruptible(database_fingerprint, snapshot) != dataset['source_fingerprint']
+                                    or await _run_in_threadpool_uninterruptible(schema_fingerprint, snapshot) != dataset['schema_fingerprint']):
+                                raise DatasetStale("准备候选 SQL 时数据源发生变化，请刷新测试集；若已过期，请先复制测试集，再在副本中重新预览并确认参考 SQL。")
+                            options = {"mark_sql_evidence": True, "reference_mode": True} if agent_runner is None else {}
+                            result = await runner(
+                                prompt, db_path=snapshot, verbose=False, conversation_history=[],
+                                model_settings=settings, semantic_context=semantic_context, **options,
+                            )
+            except TimeoutError:
+                raise HTTPException(504, "参考答案本次未能在时限内生成并核实，未改变已保存的题目。") from None
             final_text = extract_final_text(result) if result.get("messages") else result.get("answer", "")
             candidates = reference_suggestions(
                 {**result, "answer": final_text}, drafted_checks,
@@ -921,10 +1139,9 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 raise HTTPException(413, f'文件大小不能超过 {limit // (1024*1024)} MiB。')
             data.extend(chunk)
         # Parsing and SQLite import are blocking work, not model calls.
-        from starlette.concurrency import run_in_threadpool
         action = (lambda: restore_backup(sources, bytes(data), name)) if is_backup else (
             lambda: sources.import_file(filename, bytes(data), name))
-        return await run_in_threadpool(source_action, response, action)
+        return await _run_in_threadpool_uninterruptible(source_action, response, action)
 
     @app.get('/api/sources/{source_id}/export/{fmt}', dependencies=[Depends(local_only)])
     def source_export(source_id: str, fmt: Literal['db', 'zip'], response: Response):
@@ -1088,7 +1305,9 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 try:
                     bound_source, _ = await run_in_threadpool(store.source, session_id)
                     await run_in_threadpool(sources.resolve, bound_source, True)
-                    scope = await run_in_threadpool(store.set_analysis_scope, session_id, **body.model_dump())
+                    scope = await _run_in_threadpool_uninterruptible(
+                        store.set_analysis_scope, session_id, **body.model_dump()
+                    )
                 except ScopeConflict as exc:
                     raise HTTPException(409, str(exc)) from None
                 except (ScopeError, SourceError) as exc:
@@ -1103,7 +1322,9 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 raise HTTPException(409, '请等当前分析结束后再修改口径。')
             with conversation_action(response):
                 try:
-                    await run_in_threadpool(store.set_analysis_scope, session_id, expected_id=expected_id)
+                    await _run_in_threadpool_uninterruptible(
+                        store.set_analysis_scope, session_id, expected_id=expected_id
+                    )
                 except ScopeConflict as exc:
                     raise HTTPException(409, str(exc)) from None
         return {'analysis_scope': None}
@@ -1168,7 +1389,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         async with active_streams_lock:
             if session_is_active(session_id):
                 raise HTTPException(409, '此会话正在分析，请等待分析结束后再删除。')
-            if not await run_in_threadpool(store.delete_session, session_id):
+            if not await _run_in_threadpool_uninterruptible(store.delete_session, session_id):
                 raise HTTPException(404, '会话不存在。')
         return {'deleted': True}
 
@@ -1178,7 +1399,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             session_id = await run_in_threadpool(store.session_id_for_entry, entry_id)
             if session_is_active(session_id):
                 raise HTTPException(409, '此问答所属会话正在分析，请等待分析结束后再删除。')
-            if not await run_in_threadpool(store.delete, entry_id):
+            if not await _run_in_threadpool_uninterruptible(store.delete, entry_id):
                 raise HTTPException(404, '查询记录不存在。')
         return {'deleted': True}
 
@@ -1203,13 +1424,13 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                     settings = settings_store.for_selection(body.model_provider_id, body.model_id)
                 else:
                     settings, _ = settings_store.current()
-                answer, usage = await run_in_threadpool(resume_summary, entry, settings)
+                answer, usage = await _run_in_threadpool_uninterruptible(resume_summary, entry, settings)
                 run_stats = {k: v for k, v in entry["run_stats"].items() if k != "partial_analysis"}
                 run_stats["summary_recovered"] = True
                 resume_analysis_plan(run_stats)
                 if usage:
                     run_stats["summary_usage"] = usage
-                return await run_in_threadpool(
+                return await _run_in_threadpool_uninterruptible(
                     store.update_partial, entry_id, entry["session_id"], revision, source_id, partial["run_id"],
                     answer=answer, run_stats=run_stats, promote_working=True,
                 )
@@ -1228,8 +1449,13 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         except Exception:
             raise HTTPException(502, '总结未完成，可以重试。原查询结果未变，没有重新执行 SQL。') from None
         finally:
-            async with active_streams_lock:
-                active_queries.pop(request_id, None)
+            with anyio.CancelScope(shield=True):
+                try:
+                    async with active_streams_lock:
+                        active_queries.pop(request_id, None)
+                except asyncio.CancelledError:
+                    active_queries.pop(request_id, None)
+                    raise
 
     def prepare_query(body: Question):
         question = body.question.strip()
@@ -1333,6 +1559,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             nonlocal partial, checkpoint_revision
             if not query_results or ordinal != len(query_results) or query_results[-1].get("status") != "success":
                 return
+            check_stop(cancelled)
             stats = trace.summary() if trace else {}
             if basis := applied_basis(query_results, scope, temporary=remembered.get("temporary", False)):
                 stats["applied_basis"] = basis
@@ -1345,46 +1572,76 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             )
             if retry_context:
                 stats["partial_analysis"]["summary_context"] = retry_context
-            if partial is None:
-                partial = await run_in_threadpool(
-                    store.append, body.session_id, revision, question, PARTIAL_ANSWER,
-                    [q["sql"] for q in query_results], query_results,
-                    source_id=source_id, source_name=source["name"], group_id=body.group_id, run_stats=stats,
-                    resume_working=remembered.get("next") if not (
-                        remembered.get("temporary") or remembered.get("recall_requested")
-                    ) else None,
-                )
-                checkpoint_revision += 1
-                # New sessions become addressable after the first successful query.
-                async with active_streams_lock:
+            job_state = active_streams.get(run_id) if run_id else None
+            if job_state is not None:
+                job_state["checkpoint_saving"] = True
+            pending_cancel = None
+            try:
+                if partial is None:
+                    saved, pending_cancel = await _run_in_threadpool_uninterruptible(
+                        store.append, body.session_id, revision, question, PARTIAL_ANSWER,
+                        [q["sql"] for q in query_results], query_results,
+                        source_id=source_id, source_name=source["name"], group_id=body.group_id, run_stats=stats,
+                        resume_working=remembered.get("next") if not (
+                            remembered.get("temporary") or remembered.get("recall_requested")
+                        ) else None,
+                        propagate_cancel=False,
+                    )
+                    partial = saved
+                    checkpoint_revision += 1
+                    # New sessions become addressable after the first successful query.
+                    with _shield_current_job(), anyio.CancelScope(shield=True):
+                        try:
+                            async with active_streams_lock:
+                                if run_id in active_streams:
+                                    active_streams[run_id]["session_id"] = partial["session_id"]
+                                    active_streams[run_id]["partial"] = partial
+                                elif run_id in active_queries:
+                                    active_queries[run_id] = partial["session_id"]
+                        except asyncio.CancelledError as exc:
+                            pending_cancel = exc
+                            if run_id in active_streams:
+                                active_streams[run_id]["session_id"] = partial["session_id"]
+                                active_streams[run_id]["partial"] = partial
+                            elif run_id in active_queries:
+                                active_queries[run_id] = partial["session_id"]
+                else:
+                    saved, pending_cancel = await _run_in_threadpool_uninterruptible(
+                        store.update_partial, partial["id"], partial["session_id"], checkpoint_revision,
+                        source_id, run_id, answer=PARTIAL_ANSWER, run_stats=stats, results=query_results,
+                        propagate_cancel=False,
+                    )
+                    partial = saved
+                    checkpoint_revision += 1
                     if run_id in active_streams:
-                        active_streams[run_id]["session_id"] = partial["session_id"]
-                    elif run_id in active_queries:
-                        active_queries[run_id] = partial["session_id"]
-            else:
-                partial = await run_in_threadpool(
-                    store.update_partial, partial["id"], partial["session_id"], checkpoint_revision,
-                    source_id, run_id, answer=PARTIAL_ANSWER, run_stats=stats, results=query_results,
-                )
-                checkpoint_revision += 1
-            if run_id in active_streams:
-                active_streams[run_id]["partial"] = partial
+                        active_streams[run_id]["partial"] = partial
+            finally:
+                if job_state is not None:
+                    job_state["checkpoint_saving"] = False
+            if pending_cancel is not None:
+                raise pending_cancel
+            check_stop(cancelled)
 
         try:
             check_stop(cancelled)
             from .context import SEMANTIC_CHARS, basic_chat
 
             async def read_semantic_profile():
+                check_stop(cancelled)
                 try:
-                    return await run_in_threadpool(sources.profile, source_id, refresh=True)
+                    profile = await _run_in_threadpool_uninterruptible(sources.profile, source_id, refresh=True)
                 except Exception:
+                    check_stop(cancelled)
                     # Live schema remains authoritative when optional field metadata is unavailable.
                     if event_sink:
                         event_sink({'type': 'semantic_context_warning'})
                     return None
+                check_stop(cancelled)
+                return profile
 
             semantic_context = (build_semantic_context(await read_semantic_profile())
                                 if source and agent_runner is not None else "")
+            check_stop(cancelled)
             options = {'semantic_context': semantic_context}
             if agent_runner is None:
                 lightweight = basic_chat(question)
@@ -1404,8 +1661,10 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                     # Do not load or ship the field dictionary until the schema tool is used.
                     relevant_to = " ".join([question, *(m["content"][:320] for m in context[-4:] if m["role"] == "user")])
                     async def load_semantic_tracker():
+                        check_stop(cancelled)
                         from .semantic_context import SemanticContextTracker
                         profile = await read_semantic_profile()
+                        check_stop(cancelled)
                         return (SemanticContextTracker(profile, SEMANTIC_CHARS, relevant_to=relevant_to)
                                 if profile else None)
                     options['schema_semantics_loader'] = load_semantic_tracker
@@ -1494,18 +1753,28 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             current_task = run_stats.get("working_context") or {}
             compaction = ({**checkpoint, "task_id": current_task["id"]}
                           if checkpoint and current_task and memory and not memory.get("temporary") else None)
+            job_state = active_streams.get(run_id) if run_id else None
             if partial is not None:
-                return await run_in_threadpool(
+                saved, pending_cancel = await _run_in_threadpool_uninterruptible(
                     store.update_partial, partial["id"], partial["session_id"], checkpoint_revision,
                     source_id, run_id, answer=answer, run_stats=run_stats, results=query_results,
-                    compaction=compaction,
+                    compaction=compaction, propagate_cancel=False,
                 )
-            return await run_in_threadpool(
-                store.append, body.session_id, revision, question, answer, sql, query_results,
-                source_id=source_id, source_name=source['name'] if source else '',
-                run_stats=run_stats, group_id=body.group_id,
-                allow_unbound=agent_runner is None, compaction=compaction,
-            )
+            else:
+                saved, pending_cancel = await _run_in_threadpool_uninterruptible(
+                    store.append, body.session_id, revision, question, answer, sql, query_results,
+                    source_id=source_id, source_name=source['name'] if source else '',
+                    run_stats=run_stats, group_id=body.group_id,
+                    allow_unbound=agent_runner is None, compaction=compaction,
+                    propagate_cancel=False,
+                )
+            if job_state is not None:
+                job_state["session_id"] = saved["session_id"]
+                job_state["saved_result"] = saved
+                return saved
+            if pending_cancel is not None:
+                raise pending_cancel
+            return saved
         except SessionNotFound:
             raise HTTPException(404, '会话已被删除，请新建会话。')
         except SessionChanged:
@@ -1520,33 +1789,76 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     @app.post('/api/query', dependencies=[Depends(local_settings_only)])
     async def query(body: Question, response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        async with active_streams_lock:
-            check_analysis_available(body.session_id)
-            prepared = await run_in_threadpool(prepare_query, body)
-            run_id = str(uuid4())
-            active_queries[run_id] = body.session_id
+        run_id = str(uuid4())
+        prep_state = await reserve_query_preparation(run_id, body.session_id, 'query')
         try:
+            prepared = await _run_in_threadpool_uninterruptible(prepare_query, body)
+            async with active_streams_lock:
+                current = preparing_requests.get(run_id)
+                if (
+                    shutting_down
+                    or current is not prep_state
+                    or prep_state['state'] != 'preparing'
+                    or active_queries.get(run_id) != body.session_id
+                ):
+                    raise HTTPException(503, '服务正在关闭，请稍后重试。')
+                prep_state['state'] = 'promoted'
+                preparing_requests.pop(run_id, None)
             if agent_runner is not None:
                 return await execute_query(body, prepared)
             trace = ExecutionTrace()
             return await execute_query(body, prepared, event_sink=trace.record, trace=trace, stream_output=False, run_id=run_id)
         finally:
-            async with active_streams_lock:
-                active_queries.pop(run_id, None)
+            await release_query_reservation(run_id, prep_state)
 
     @app.post('/api/query/stream', dependencies=[Depends(local_settings_only)])
     async def stream_query(body: Question):
-        async with active_streams_lock:
-            check_analysis_available(body.session_id)
-            prepared = await run_in_threadpool(prepare_query, body)
-            run_id = str(uuid4())
+        run_id = str(uuid4())
+        prep_state = await reserve_query_preparation(run_id, body.session_id, 'stream')
+        registered = False
+        try:
+            prepared = await _run_in_threadpool_uninterruptible(prepare_query, body)
             stop = threading.Event()
             queue = asyncio.Queue()
             loop = asyncio.get_running_loop()
             trace = ExecutionTrace()
             job = {'stop': stop, 'queue': queue, 'session_id': body.session_id, 'done': False,
-                   'saving': False, 'task': None}
-            active_streams[run_id] = job
+                   'saving': False, 'checkpoint_saving': False, 'shield_depth': 0, 'cancel_sent': False,
+                   'task': None, 'request_stop': None}
+
+            def request_work_stop():
+                stop.set()
+                task = job.get('task')
+                if (
+                    task is None
+                    or task.done()
+                    or job['saving']
+                    or job['checkpoint_saving']
+                    or job['shield_depth'] > 0
+                    or job['cancel_sent']
+                ):
+                    return
+                job['cancel_sent'] = True
+                task.cancel()
+
+            job['request_stop'] = request_work_stop
+            async with active_streams_lock:
+                current = preparing_requests.get(run_id)
+                if (
+                    shutting_down
+                    or current is not prep_state
+                    or prep_state['state'] != 'preparing'
+                    or active_queries.get(run_id) != body.session_id
+                ):
+                    raise HTTPException(503, '服务正在关闭，请稍后重试。')
+                prep_state['state'] = 'promoted'
+                preparing_requests.pop(run_id, None)
+                active_queries.pop(run_id, None)
+                active_streams[run_id] = job
+                registered = True
+        finally:
+            if not registered:
+                await release_query_reservation(run_id, prep_state)
 
         def emit(event):
             if stop.is_set():
@@ -1570,7 +1882,9 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             job['saving'] = True
 
         async def work():
+            job_token = _CURRENT_STREAM_JOB.set(job)
             outcome = {'status': 'cancelled'}
+            terminal_event = {'type': 'cancelled'}
             try:
                 result = await execute_query(body, prepared, event_sink=emit, cancelled=stop.is_set,
                                              trace=trace, before_save=before_save, run_id=run_id)
@@ -1579,32 +1893,56 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                     'session_id': result['session_id'],
                     'turn_id': result['id'],
                 }
-                queue.put_nowait({'type': 'finished', 'result': result})
-            except GenerationStopped:
+                terminal_event = {'type': 'finished', 'result': result}
+            except (GenerationStopped, asyncio.CancelledError):
                 outcome = {'status': 'cancelled'}
-                queue.put_nowait({'type': 'cancelled'})
+                terminal_event = {'type': 'cancelled'}
             except HTTPException as exc:
                 outcome = {'status': 'failed', 'detail': str(exc.detail)}
-                queue.put_nowait({'type': 'error', 'detail': exc.detail})
+                terminal_event = {'type': 'error', 'detail': exc.detail}
             except Exception:
                 outcome = {'status': 'failed', 'detail': '分析未完成，请检查本地服务后重试。'}
-                queue.put_nowait({'type': 'error', 'detail': outcome['detail']})
+                terminal_event = {'type': 'error', 'detail': outcome['detail']}
             finally:
-                async with active_streams_lock:
-                    job['done'] = True
-                    if outcome["status"] == "cancelled" and job.get("partial"):
-                        partial_result = job["partial"]
-                        outcome = {"status": "completed", "session_id": partial_result["session_id"],
-                                   "turn_id": partial_result["id"]}
-                    remember_stream_result(run_id, outcome)
-                    active_streams.pop(run_id, None)
+                try:
+                    with _shield_current_job(job), anyio.CancelScope(shield=True):
+                        def finalize_registration():
+                            nonlocal outcome, terminal_event
+                            job['done'] = True
+                            committed_result = job.get('saved_result') or job.get('partial')
+                            if outcome['status'] == 'cancelled' and committed_result:
+                                outcome = {
+                                    'status': 'completed',
+                                    'session_id': committed_result['session_id'],
+                                    'turn_id': committed_result['id'],
+                                }
+                                terminal_event = {'type': 'finished', 'result': committed_result}
+                            remember_stream_result(run_id, outcome)
+                            active_streams.pop(run_id, None)
+
+                        try:
+                            async with active_streams_lock:
+                                finalize_registration()
+                        except asyncio.CancelledError:
+                            finalize_registration()
+                        queue.put_nowait(terminal_event)
+                finally:
+                    _CURRENT_STREAM_JOB.reset(job_token)
 
         def frame(event):
             return 'data: ' + json.dumps(event, ensure_ascii=False, allow_nan=False) + '\n\n'
 
+        def cleanup_if_never_finalized(_done_task):
+            if job['done']:
+                return
+            job['done'] = True
+            stop.set()
+            active_streams.pop(run_id, None)
+
         async def events():
             task = asyncio.create_task(work())
             job['task'] = task
+            task.add_done_callback(cleanup_if_never_finalized)
             try:
                 yield frame({'type': 'started', 'run_id': run_id})
                 while True:
@@ -1613,28 +1951,43 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                     except asyncio.TimeoutError:
                         yield ': ping\n\n'
                         continue
-                    if stop.is_set():
-                        if job.get("partial"):
-                            yield frame({'type': 'finished', 'result': job["partial"]})
-                        else:
-                            yield frame({'type': 'cancelled'})
-                        break
-                    yield frame(event)
                     if event['type'] in ('finished', 'cancelled', 'error'):
+                        yield frame(event)
                         break
+                    if stop.is_set():
+                        continue
+                    yield frame(event)
             finally:
-                # While a save is pending, work() owns the source lease and stream registration.
-                if not job['saving'] or task.done():
-                    stop.set()
-                    if not task.done():
-                        task.cancel()
-                        with suppress(asyncio.CancelledError):
-                            await task
-                    async with active_streams_lock:
-                        active_streams.pop(run_id, None)
+                # Once work() is started, work() owns its source lease and stream registration.
+                # Notify cooperative stop (and at most one non-shielded cancel) without awaiting
+                # inside Starlette's cancelled CancelScope or prematurely popping active_streams.
+                if not job['saving'] and not task.done():
+                    request_work_stop()
 
-        return StreamingResponse(events(), media_type='text/event-stream',
-                                 headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
+        async def release_unstarted():
+            if job['task'] is not None:
+                return
+            stop.set()
+            job['done'] = True
+            try:
+                async with active_streams_lock:
+                    if job['task'] is None:
+                        active_streams.pop(run_id, None)
+            except asyncio.CancelledError:
+                if job['task'] is None:
+                    active_streams.pop(run_id, None)
+                raise
+
+        class _StreamResponse(StreamingResponse):
+            async def __call__(self, scope, receive, send):
+                try:
+                    await super().__call__(scope, receive, send)
+                finally:
+                    if job['task'] is None:
+                        await release_unstarted()
+
+        return _StreamResponse(events(), media_type='text/event-stream',
+                               headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
     @app.post('/api/query/stream/{run_id}/cancel', dependencies=[Depends(local_settings_only)])
     async def cancel_query(run_id: str):
@@ -1642,8 +1995,11 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             job = active_streams.get(run_id)
             if job is None or job['done'] or job['saving']:
                 return {'stopped': False}
-            job['stop'].set()
-            job['queue'].put_nowait({'type': 'cancelled'})
+            request_stop = job.get('request_stop')
+            if request_stop is not None:
+                request_stop()
+            else:
+                job['stop'].set()
             return {'stopped': True}
 
     @app.get('/api/query/stream/{run_id}/result', dependencies=[Depends(local_only)])

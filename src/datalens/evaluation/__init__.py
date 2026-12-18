@@ -6,7 +6,16 @@ captured MCP result with the result explicitly confirmed when the test was saved
 from __future__ import annotations
 
 import hashlib
-from .datasets import EvaluationDatasetError, MAX_PREVIEW_COLUMNS, execute_reference_sql, reference_column_error
+from .datasets import (
+    DEFAULT_TOLERANCE,
+    EvaluationDatasetError,
+    MAX_PREVIEW_COLUMNS,
+    execute_reference_sql,
+    reference_column_error,
+    resolve_scoring_version,
+    validate_case_scoring_config,
+    validate_scoring_version,
+)
 from ..execution import GenerationStopped
 import itertools
 import json
@@ -148,6 +157,7 @@ def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=F
     natural-language truth detector. Wrong associations, extra data rows and
     additional numeric claims outside the requested table fail.
     """
+    scoring_version = validate_scoring_version(scoring_version)
     if not isinstance(answer, str):
         return False
     v2 = scoring_version == 2
@@ -201,7 +211,7 @@ def _uses_check_markers(checks: list[dict], scoring_version: int) -> bool:
 
 
 def _scoring_version(case: dict) -> int:
-    return 2 if case.get("scoring_version") == 2 else 1
+    return resolve_scoring_version(case)
 
 
 def _prompt(case: dict) -> str:
@@ -211,7 +221,7 @@ def _prompt(case: dict) -> str:
         "none": "请根据成功执行的查询结果回答；没有查询依据时明确说明，不要编造数据。",
     }
     answer_format = case.get("answer_format", "none")
-    scoring_version = _scoring_version(case)
+    scoring_version = validate_case_scoring_config(case, require_ordered=False)
     expected = case.get("expected_result")
     prompt = case["question"]
     if scoring_version == 2 and expected is not None:
@@ -219,7 +229,7 @@ def _prompt(case: dict) -> str:
         prompt += (
             "\n文本保留原样。数据库空值写 NULL，字面文本 NULL 使用行内代码（如 `NULL`）。"
             "数字使用数据库中的原始数值，不加百分号。整数给出精确值；小数精度同时适用于查询结果与最终回答，"
-            f"绝对容差为 {case.get('tolerance', 0)}。"
+            f"绝对容差为 {case['tolerance']}。"
         )
         if answer_format == "table":
             prompt += "\n表头或单元格中的竖线写成 \\|。"
@@ -412,22 +422,22 @@ def error_hint(exc: Exception) -> str:
 
 async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
     """Score a user-authored case; never disclose its reference SQL to the model."""
+    scoring_version = validate_case_scoring_config(case, require_ordered=False)
     expected = case.get("expected_result")
     reference_sql = case.get("reference_sql")
     checks = case.get("reference_checks") or []
-    scoring_version = _scoring_version(case)
     v2 = scoring_version == 2
     ordered = case.get("ordered", False)
-    tolerance = case.get("tolerance", 0 if v2 else 1e-6)
+    scored = expected is not None
+    tolerance = float(case["tolerance"]) if (v2 and scored) else case.get("tolerance", DEFAULT_TOLERANCE)
     answer_tolerance = tolerance if v2 else max(_ANSWER_ROUNDING, tolerance)
     cell_equal = _cell_equal if v2 else _legacy_cell_equal
-    scored = expected is not None
     answer_format = case.get("answer_format", "none")
     answer_scored = scored and answer_format in ("scalar", "table")
     outcome = {
         "id": case["id"], "category": case.get("category", "自定义"),
         "question": case["question"], "reference_sql": reference_sql,
-        "expected": expected, "scored": scored, "scoring_version": scoring_version,
+        "expected": expected, "scored": scored, "scoring_version": scoring_version if scored else None,
         "status": "failed" if answer_scored else "sql_only" if scored else "unscored",
         "passed": False if answer_scored else None, "executed": False,
         "scored_query_index": None, "scored_query_selection": None,
@@ -682,6 +692,24 @@ def write_report(report: dict, directory: Path) -> None:
             f"模式：{('Text-to-SQL' if mode == 'live' else 'SQL 安全回归' if mode == 'safety' else cell(mode))}；数据集：{cell(report.get('dataset', 'N/A'))}",
             "", "仅对已确认参考基准题统计准确率；探索题只统计 SQL 执行与耗时，模型调用异常单独计数。", ""
         ])
+        scoring_ver = report.get("scoring_version")
+        scoring_vers = report.get("scoring_versions")
+        if scoring_ver is not None or isinstance(scoring_vers, dict):
+            if scoring_ver == "mixed" and isinstance(scoring_vers, dict):
+                parts = [f"V1：{scoring_vers.get('v1', 0)} 题", f"V2：{scoring_vers.get('v2', 0)} 题"]
+                if scoring_vers.get("unscored"):
+                    parts.append(f"探索题：{scoring_vers['unscored']} 题")
+                lines.extend([f"评分规则版本：混合（{'，'.join(parts)}）", ""])
+            elif type(scoring_ver) is int and scoring_ver in (1, 2):
+                suffix = ""
+                if isinstance(scoring_vers, dict):
+                    parts = [f"V{scoring_ver}：{scoring_vers.get(f'v{scoring_ver}', 0)} 题"]
+                    if scoring_vers.get("unscored"):
+                        parts.append(f"探索题：{scoring_vers['unscored']} 题")
+                    suffix = f"（{'，'.join(parts)}）"
+                lines.extend([f"评分规则版本：v{scoring_ver}{suffix}", ""])
+            elif isinstance(scoring_vers, dict) and scoring_vers.get("unscored"):
+                lines.extend([f"评分规则版本：N/A（探索题：{scoring_vers['unscored']} 题）", ""])
         if report.get("dataset_id"):
             lines.extend([
                 f"数据源：{cell(report.get('source_name'))}",
@@ -754,20 +782,22 @@ def write_report(report: dict, directory: Path) -> None:
                 else:
                     lines.append(f"| {label} | {value} |")
             lines.extend([
-                "", "| 问题 ID | 分类 | 状态 | SQL 执行状态 | SQL 结果准确 | AI 回答准确 | 预算内执行成功 | 耗时（ms） |",
-                "|---|---|---|---|---|---|---|---|"
+                "", "| 问题 ID | 分类 | 状态 | SQL 执行状态 | SQL 结果准确 | AI 回答准确 | 预算内执行成功 | 耗时（ms） | 评分版本 |",
+                "|---|---|---|---|---|---|---|---|---|"
             ])
             for case in model.get("cases", []):
                 execution = {"success": "成功", "failed": "失败", "not_run": "未执行"}.get(
                     case.get("execution_status"), "N/A"
                 )
+                cv = case.get("scoring_version")
+                version_cell = f"v{cv}" if type(cv) is int and cv in (1, 2) else "N/A"
                 accuracy = yes_no(case.get("execution_accuracy"), "正确", "错误")
                 answer = yes_no(case.get("answer_accuracy"), "正确", "错误")
                 budget = yes_no(case.get("repair_within_budget"))
                 lines.append(
                     f"| {cell(case.get('id', ''))} | {cell(case.get('category', ''))} | "
                     f"{status_label(case.get('status'))} | {execution} | {accuracy} | {answer} | "
-                    f"{budget} | {case.get('duration_ms', 'N/A')} |"
+                    f"{budget} | {case.get('duration_ms', 'N/A')} | {version_cell} |"
                 )
             lines.append("")
 

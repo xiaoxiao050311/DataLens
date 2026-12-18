@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import hashlib
 import inspect
 import json
+import logging
 import re
 import shutil
 import sqlite3
@@ -23,10 +24,39 @@ from threading import Event, RLock, Thread, current_thread
 from uuid import uuid4
 
 from . import summarize, write_report, error_hint, load_attacks, evaluate_case
+from .datasets import resolve_scoring_version, validate_case_scoring_config
 from ..execution import GenerationStopped
+
+logger = logging.getLogger(__name__)
 
 TERMINAL = frozenset(("completed", "failed", "cancelled"))
 LEGACY_DEMO_DATASETS = frozenset({"ecommerce-v1.4"})
+SHUTDOWN_TIMEOUT_SECONDS = 30.0
+_UNSET_TIMEOUT = object()
+
+
+def _summarize_scoring_versions(cases: list[dict]) -> tuple[int | str | None, dict]:
+    counts = {"v1": 0, "v2": 0, "unscored": 0}
+    for case in cases:
+        if case.get("expected_result") is None:
+            counts["unscored"] += 1
+        else:
+            version = resolve_scoring_version(case)
+            counts[f"v{version}"] += 1
+    if counts["v1"] and counts["v2"]:
+        return "mixed", counts
+    if counts["v2"]:
+        return 2, counts
+    if counts["v1"]:
+        return 1, counts
+    return None, counts
+
+
+def _extract_saved_summary(model: dict) -> tuple[dict, bool]:
+    raw = model.get("summary")
+    if isinstance(raw, dict) and len(raw) > 0:
+        return raw, False
+    return {}, True
 
 
 class JobConflict(RuntimeError):
@@ -116,15 +146,26 @@ class EvaluationJobs:
     def _snapshot_from_job(job, saved):
         models = []
         brief_fields = ("id", "category", "question", "status", "passed", "scored",
-                        "executed", "execution_status", "execution_accuracy", "answer_accuracy",
-                        "refusal_accuracy", "repair_within_budget", "duration_ms", "error", "error_hint")
+                        "scoring_version", "executed", "execution_status", "execution_accuracy",
+                        "answer_accuracy", "refusal_accuracy", "repair_within_budget",
+                        "duration_ms", "error", "error_hint")
+        is_live_running = (not saved) and (job.get("status") not in TERMINAL)
         for model in job.get("models", []):
             results = model.get("cases", [])
-            models.append({
+            if is_live_running:
+                raw = model.get("summary")
+                summary = raw if (isinstance(raw, dict) and len(raw) > 0) else summarize(results)
+                summary_missing = False
+            else:
+                summary, summary_missing = _extract_saved_summary(model)
+            entry = {
                 "model": model.get("model", "未知模型"),
-                "summary": model.get("summary") or summarize(results),
+                "summary": summary,
                 "cases": [{key: row.get(key) for key in brief_fields} for row in results],
-            })
+            }
+            if summary_missing:
+                entry["summary_missing"] = True
+            models.append(entry)
         completed = (len(job.get("safety", [])) if job.get("mode") == "safety"
                      else sum(len(model["cases"]) for model in models))
         return deepcopy({
@@ -142,6 +183,8 @@ class EvaluationJobs:
             },
             "current": job.get("current"), "models": models, "safety": job.get("safety", []),
             "metrics_version": job.get("metrics_version", 1),
+            "scoring_version": job.get("scoring_version"),
+            "scoring_versions": job.get("scoring_versions"),
             "result_note": job.get("result_note"), "safety_total": job.get("safety_total"),
             "reference_cases": job.get("reference_cases", 0),
             "reference_refusals": 0,
@@ -187,14 +230,22 @@ class EvaluationJobs:
                 with self.lock:
                     report = self._read_saved_report(folder.name)
                 models = report.get("models", [])
+                history_models = []
+                for model in models:
+                    summary, summary_missing = _extract_saved_summary(model)
+                    entry = {
+                        "model": model.get("model", "未知模型"),
+                        "summary": deepcopy(summary),
+                    }
+                    if summary_missing:
+                        entry["summary_missing"] = True
+                    history_models.append(entry)
                 items.append({
                     "id": report["run_id"], "mode": report["mode"], "status": report["status"],
                     "created_at": report["created_at"], "dataset": report.get("dataset"),
                     "dataset_id": report.get("dataset_id"), "source_id": report.get("source_id"),
                     "source_name": report.get("source_name"),
-                    "models": [{"model": model.get("model", "未知模型"),
-                                "summary": model.get("summary") or summarize(model.get("cases", []))}
-                               for model in models],
+                    "models": history_models,
                     "case_count": len(report.get("case_ids", [])),
                     "total": report.get("total", len(models) * len(report.get("case_ids", []))),
                     "completed": sum(len(model.get("cases", [])) for model in models),
@@ -202,6 +253,8 @@ class EvaluationJobs:
                     "safety_passed": sum(case.get("passed") is True for case in report.get("safety", [])),
                     "safety_total": report.get("safety_total"),
                     "metrics_version": report.get("metrics_version", 1),
+                    "scoring_version": report.get("scoring_version"),
+                    "scoring_versions": deepcopy(report.get("scoring_versions")),
                     "database_unchanged": report.get("database_unchanged"),
                     "report_available": True,
                 })
@@ -297,6 +350,12 @@ class EvaluationJobs:
             raise ValueError("安全回归不需要模型、测试题或用户数据源。")
         cases = deepcopy(cases)
         dataset = deepcopy(dataset) if dataset else None
+        scoring_version = None
+        scoring_versions = None
+        if mode == "live":
+            for case in cases:
+                validate_case_scoring_config(case, require_ordered=True)
+            scoring_version, scoring_versions = _summarize_scoring_versions(cases)
         with self.lock:
             if self._closing.is_set():
                 raise JobConflict("工作台正在关闭，无法开始新的评估。")
@@ -304,7 +363,10 @@ class EvaluationJobs:
                 raise JobConflict("已有评估任务在运行，请等待完成或停止。")
             new_job = {
                 "run_id": uuid4().hex, "mode": mode, "status": "running", "phase": "preparing",
-                "metrics_version": 2 if mode == "safety" else 3, "result_note": None,
+                "metrics_version": 2 if mode == "safety" else 3,
+                "scoring_version": scoring_version,
+                "scoring_versions": scoring_versions,
+                "result_note": None,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "dataset": dataset.get("name") if dataset else "SQL 安全回归",
                 "dataset_id": dataset.get("id") if dataset else None,
@@ -346,14 +408,21 @@ class EvaluationJobs:
                 job["status"] = "cancelling"
             return self.snapshot()
 
-    def shutdown(self):
+    def shutdown(self, timeout=_UNSET_TIMEOUT):
         with self.lock:
             self._closing.set()
             self._stop.set()
             worker = self._worker
+        join_timeout = SHUTDOWN_TIMEOUT_SECONDS if timeout is _UNSET_TIMEOUT else timeout
         if worker is not None and worker is not current_thread():
-            worker.join()
-        return worker is None or not worker.is_alive()
+            worker.join(timeout=join_timeout)
+        stopped = worker is None or not worker.is_alive()
+        if not stopped:
+            logger.warning(
+                "Evaluation worker did not exit within %ss; keeping active source lease until worker finishes.",
+                join_timeout,
+            )
+        return stopped
 
     def detail(self, run_id, model_index, case_id):
         with self.lock:
