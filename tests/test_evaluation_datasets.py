@@ -111,7 +111,7 @@ def test_reference_sql_uses_read_only_policy_and_bounded_results(tmp_path):
     preview = store.preview(dataset["id"], "查看六列结果", six_column_sql)
     assert len(preview["expected_result"]["columns"]) == 6
     saved_six = store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
-    assert saved_six["scoring_version"] == 2
+    assert saved_six["scoring_version"] == 3
     assert len(saved_six["expected_result"]["columns"]) == 6
 
     twenty_one_columns = ", ".join(f"{index} AS c{index}" for index in range(1, 22))

@@ -93,6 +93,98 @@ def _seed_exploratory_case(store: EvaluationDatasetStore, dataset_id: str) -> di
     )
 
 
+@pytest.mark.parametrize("existing", [1, 2])
+def test_repreview_preserves_existing_version_until_explicit_v3_upgrade(tmp_path, existing):
+    _, _, store, did = _make_env(tmp_path)
+    old = _seed_v1_case(store, did, with_revision=True)
+    if existing == 2:
+        raw = store._read(did)
+        raw["cases"][0].update(scoring_version=2, ordered=False, tolerance=0)
+        store._write(raw)
+    draft = uuid4().hex
+    options = {"case_id": old["id"], "draft_id": draft, "expected_revision": old["revision"], "answer_format": "scalar"}
+    preview = store.preview(did, old["question"], old["reference_sql"], **options)
+    assert preview["scoring_version"] == existing
+    with pytest.raises(EvaluationDatasetError):
+        store.confirm_case(did, preview["preview_id"], confirmed=True, scoring_version=3, **options)
+    unchanged = store.confirm_case(did, preview["preview_id"], confirmed=True, **options)
+    assert unchanged.get("scoring_version", 1) == existing
+    options["expected_revision"] = unchanged["revision"]
+    upgraded_preview = store.preview(did, old["question"], old["reference_sql"], scoring_version=3, **options)
+    with pytest.raises(EvaluationDatasetError):
+        store.confirm_case(did, upgraded_preview["preview_id"], confirmed=True, tolerance=0.1, **options)
+    upgraded = store.confirm_case(did, upgraded_preview["preview_id"], confirmed=True, scoring_version=3, **options)
+    assert upgraded["scoring_version"] == 3
+    options["expected_revision"] = upgraded["revision"]
+    with pytest.raises(EvaluationDatasetError):
+        store.preview(did, old["question"], old["reference_sql"], scoring_version=2, **options)
+
+
+def test_v3_duplicate_acknowledgement_is_bound_to_current_preview(tmp_path):
+    _, _, store, did = _make_env(tmp_path)
+    draft = uuid4().hex
+    a, b = uuid4().hex, uuid4().hex
+    checks = [
+        {"id": a, "label": "第一项", "sql": "SELECT amount FROM metrics"},
+        {"id": b, "label": "第二项", "sql": "select   amount from metrics"},
+    ]
+    preview = store.preview(did, "分别核对两项", checks=checks, draft_id=draft, answer_format="table")
+    assert preview["scoring_version"] == 3
+    assert preview["duplicate_check_groups"] == [[a, b]]
+    with pytest.raises(EvaluationDatasetError, match="重复"):
+        store.confirm_case(did, preview["preview_id"], confirmed=True, draft_id=draft)
+    fresh = store.preview(did, "分别核对两项（改）", checks=checks, draft_id=draft, answer_format="table")
+    with pytest.raises(EvaluationDatasetError, match="过期"):
+        store.confirm_case(did, preview["preview_id"], confirmed=True, draft_id=draft, keep_duplicate_checks=True)
+    saved = store.confirm_case(did, fresh["preview_id"], confirmed=True, draft_id=draft, keep_duplicate_checks=True)
+    assert [part["id"] for part in saved["reference_checks"]] == [a, b]
+
+
+@pytest.mark.parametrize("damage", ["missing_result", "expression_name"])
+def test_prepare_run_rejects_damaged_baseline_before_source_lease(tmp_path, monkeypatch, damage):
+    sources, _, store, did = _make_env(tmp_path)
+    old = _seed_v1_case(store, did)
+    raw = store._read(did)
+    case = raw["cases"][0]
+    if damage == "missing_result":
+        case["reference_checks"] = [{"id": uuid4().hex, "label": "缺失结果", "sql": old["reference_sql"]}]
+    else:
+        case.update(scoring_version=2, answer_format="table", ordered=False, tolerance=0,
+                    reference_sql="SELECT SUM(amount) FROM metrics")
+        case["expected_result"]["columns"] = ["SUM(amount)"]
+    store._write(raw)
+    def unexpected_lease(*args, **kwargs):
+        pytest.fail("damaged baseline reached source preparation")
+    monkeypatch.setattr(sources, "lease", unexpected_lease)
+    with pytest.raises(EvaluationDatasetError, match="参考结果|列名"):
+        store.prepare_run(did, [old["id"]])
+
+
+def test_manual_repreview_preserves_trusted_scope_then_clears_it_when_sql_changes(tmp_path):
+    _, _, store, did = _make_env(tmp_path)
+    draft = uuid4().hex
+    part = {"id": uuid4().hex, "label": "金额", "sql": "SELECT amount FROM metrics"}
+    trusted = {**part, "purpose": "核对金额", "field_scope": {"metrics": ["amount"]}}
+    initial = store.preview(did, "统计金额", checks=[trusted], draft_id=draft, answer_format="table")
+    old = store.confirm_case(did, initial["preview_id"], confirmed=True, draft_id=draft)
+    options = {"case_id": old["id"], "draft_id": draft, "expected_revision": old["revision"]}
+    rechecked = store.preview(did, old["question"], checks=[part], answer_format="table", tolerance=0, **options)
+    kept = store.confirm_case(did, rechecked["preview_id"], confirmed=True, **options)
+    assert kept["reference_checks"][0]["purpose"] == trusted["purpose"]
+    assert kept["reference_checks"][0]["field_scope"] == trusted["field_scope"]
+    legacy_preview = store.preview(did, old["question"], checks=[part], answer_format="table")
+    kept = store.confirm_case(did, legacy_preview["preview_id"], confirmed=True, case_id=old["id"],
+                              expected_revision=kept["revision"])
+    assert kept["reference_checks"][0]["purpose"] == trusted["purpose"]
+    assert kept["reference_checks"][0]["field_scope"] == trusted["field_scope"]
+    options["expected_revision"] = kept["revision"]
+    changed = {**part, "sql": "SELECT amount FROM metrics WHERE amount > 5", "purpose": "不同范围"}
+    preview = store.preview(did, old["question"], checks=[changed], answer_format="table", **options)
+    saved = store.confirm_case(did, preview["preview_id"], confirmed=True, **options)
+    assert saved["reference_checks"][0]["purpose"] == "不同范围"
+    assert "field_scope" not in saved["reference_checks"][0]
+
+
 def _safe_attack_runner():
     async def run_safety(db_path, progress=None):
         return [
@@ -116,17 +208,17 @@ def _safe_attack_runner():
     return run_safety
 
 # ============================================================================
-# 1. New confirmed benchmark cases default to V2 with persisted config
+# 1. New confirmed benchmark cases default to V3 with persisted config
 # ============================================================================
 
 
-def test_new_confirmed_case_always_writes_scoring_version_2_and_defaults(tmp_path: Path):
+def test_new_confirmed_case_always_writes_scoring_version_3_and_defaults(tmp_path: Path):
     _, _, store, did = _make_env(tmp_path)
 
     # Without ordered / tolerance / answer_format at preview time -> scalar confirm
     p_scalar = store.preview(did, "统计总金额", "SELECT SUM(amount) FROM metrics")
     c_scalar = store.confirm_case(did, p_scalar["preview_id"], confirmed=True, answer_format="scalar")
-    assert c_scalar["scoring_version"] == 2
+    assert c_scalar["scoring_version"] == 3
     assert c_scalar["ordered"] is False
     assert c_scalar["tolerance"] == DEFAULT_TOLERANCE
     assert c_scalar["answer_format"] == "scalar"
@@ -139,7 +231,7 @@ def test_new_confirmed_case_always_writes_scoring_version_2_and_defaults(tmp_pat
         answer_format="table",
     )
     c_ordered = store.confirm_case(did, p_ordered["preview_id"], confirmed=True)
-    assert c_ordered["scoring_version"] == 2
+    assert c_ordered["scoring_version"] == 3
     assert c_ordered["ordered"] is True
     assert c_ordered["tolerance"] == DEFAULT_TOLERANCE
     assert c_ordered["answer_format"] == "table"
@@ -152,15 +244,13 @@ def test_new_confirmed_case_always_writes_scoring_version_2_and_defaults(tmp_pat
 
 def test_existing_v2_case_preserves_zero_tolerance_and_inherits_config_on_repreview(tmp_path: Path):
     _, _, store, did = _make_env(tmp_path)
-    p1 = store.preview(
-        did,
-        "统计分类金额",
-        "SELECT category, SUM(amount) AS total FROM metrics GROUP BY category",
-        answer_format="table",
-        ordered=True,
-        tolerance=0,
-    )
-    saved = store.confirm_case(did, p1["preview_id"], confirmed=True)
+    saved = _write_disk_case(store, did, {
+        "question": "统计分类金额",
+        "reference_sql": "SELECT category, SUM(amount) AS total FROM metrics GROUP BY category",
+        "expected_result": {"status": "success", "truncated": False, "columns": ["category", "total"],
+                            "rows": [["A", 15], ["B", 20]]},
+        "answer_format": "table", "scoring_version": 2, "ordered": True, "tolerance": 0, "revision": 1,
+    })
     assert saved["scoring_version"] == 2
     assert saved["ordered"] is True
     assert saved["tolerance"] == 0.0
@@ -196,7 +286,7 @@ def test_existing_v2_case_preserves_zero_tolerance_and_inherits_config_on_reprev
 # ============================================================================
 
 
-@pytest.mark.parametrize("bad_version", [True, False, 0, -1, 3, 1.0, 2.0, "1", "2", None, [], {}])
+@pytest.mark.parametrize("bad_version", [True, False, 0, -1, 4, 1.0, 2.0, 3.0, "1", "3", None, [], {}])
 def test_invalid_scoring_version_rejected_everywhere_before_lease_thread_or_model(
     tmp_path: Path, monkeypatch, bad_version
 ):
@@ -291,7 +381,7 @@ def test_saved_v2_missing_or_invalid_scoring_config_is_rejected(tmp_path: Path, 
     _, _, store, did = _make_env(tmp_path)
     p = store.preview(did, "统计金额", "SELECT SUM(amount) AS total FROM metrics", answer_format="scalar")
     saved = store.confirm_case(did, p["preview_id"], confirmed=True)
-    corrupted = deepcopy(saved)
+    corrupted = {**deepcopy(saved), "scoring_version": 2}
     mutation(corrupted)
     dataset = store._read(did)
     dataset["cases"][0] = corrupted
@@ -473,7 +563,7 @@ def test_corrupted_scoring_version_cannot_bypass_revision_protection(tmp_path: P
             "reference_sql": "SELECT 1 AS v",
             "expected_result": {"status": "success", "columns": ["v"], "rows": [[1]], "truncated": False},
             "answer_format": "scalar",
-            "scoring_version": 3,
+            "scoring_version": 4,
             "revision": 2,
             "needs_confirmation": False,
         },
@@ -487,7 +577,7 @@ def test_corrupted_scoring_version_cannot_bypass_revision_protection(tmp_path: P
         store.preview(did, "损坏版本题", "SELECT 1 AS v", case_id=corrupted["id"])
 
 
-def test_legacy_client_delayed_case_id_binding_v1_upgrade_v2_revision_and_conflict(tmp_path: Path):
+def test_legacy_client_delayed_case_id_binding_preserves_version_and_revision_guards(tmp_path: Path):
     _, _, store, did = _make_env(tmp_path)
     v1_case = _seed_v1_case(store, did, with_revision=True)
 
@@ -495,23 +585,27 @@ def test_legacy_client_delayed_case_id_binding_v1_upgrade_v2_revision_and_confli
     legacy_preview = store.preview(did, "统计总金额", "SELECT SUM(amount) AS total FROM metrics")
     assert legacy_preview["ready"] is True
 
-    # Confirm with delayed case_id -> upgrades historical V1 to V2 cleanly
-    upgraded = store.confirm_case(
+    # The older client binds the edit at confirmation and retains the missing V1 field.
+    confirmed = store.confirm_case(
         did,
         legacy_preview["preview_id"],
         confirmed=True,
         case_id=v1_case["id"],
         answer_format="scalar",
     )
-    assert upgraded["scoring_version"] == 2
-    assert upgraded["ordered"] is False
-    assert upgraded["tolerance"] == DEFAULT_TOLERANCE
-    assert upgraded["revision"] == 2
+    assert "scoring_version" not in confirmed
+    assert confirmed["ordered"] is False
+    assert confirmed["tolerance"] == DEFAULT_TOLERANCE
+    assert confirmed["revision"] == 2
 
     # 2) Existing V2 case with legacy delayed preview STILL requires explicit expected_revision
+    v2_case = _write_disk_case(store, did, {**confirmed, "id": uuid4().hex, "scoring_version": 2})
     p_v2 = store.preview(did, "统计总金额", "SELECT SUM(amount) AS total FROM metrics")
     with pytest.raises(DatasetStale, match="版本"):
-        store.confirm_case(did, p_v2["preview_id"], confirmed=True, case_id=upgraded["id"], answer_format="scalar")
+        store.confirm_case(did, p_v2["preview_id"], confirmed=True, case_id=v2_case["id"], answer_format="scalar")
+    v2_confirmed = store.confirm_case(did, p_v2["preview_id"], confirmed=True, case_id=v2_case["id"],
+                                     expected_revision=v2_case["revision"], answer_format="scalar")
+    assert v2_confirmed["scoring_version"] == 2
 
     # 3) Concurrent modification after legacy preview must conflict (cannot overwrite)
     v1_concurrent = _seed_v1_case(store, did, with_revision=True)
@@ -695,14 +789,17 @@ def test_terminal_unsaved_job_never_recomputes_summary(tmp_path: Path, monkeypat
 # ============================================================================
 
 
-def test_mixed_v1_v2_and_exploratory_scoring_version_propagates_end_to_end(tmp_path: Path):
+def test_mixed_versions_and_exploratory_scoring_propagate_end_to_end(tmp_path: Path):
     _, source, store, did = _make_env(tmp_path)
     v1_case = _seed_v1_case(store, did)
     exp_case = _seed_exploratory_case(store, did)
-    p_v2 = store.preview(did, "统计分类", "SELECT category, SUM(amount) AS total FROM metrics GROUP BY category", answer_format="table")
-    v2_case = store.confirm_case(did, p_v2["preview_id"], confirmed=True)
+    check = {"id": uuid4().hex, "label": "原分类", "sql": "SELECT category, SUM(amount) AS total FROM metrics GROUP BY category"}
+    p_v3 = store.preview(did, "统计分类", checks=[check], answer_format="table", ordered=False, tolerance=0)
+    v3_case = store.confirm_case(did, p_v3["preview_id"], confirmed=True)
+    v2_case = _write_disk_case(store, did, {**v3_case, "id": uuid4().hex, "scoring_version": 2})
 
-    dataset, source_path, cases = store.prepare_run(did, [v1_case["id"], v2_case["id"], exp_case["id"]])
+    dataset, source_path, cases = store.prepare_run(did, [v1_case["id"], v2_case["id"], v3_case["id"], exp_case["id"]])
+    version_counts = {"v1": 1, "v2": 1, "v3": 1, "unscored": 1}
 
     async def model_runner(prompt, db_path, settings, **kwargs):
         if "总金额" in prompt:
@@ -730,7 +827,7 @@ def test_mixed_v1_v2_and_exploratory_scoring_version_propagates_end_to_end(tmp_p
         source_path=source_path,
     )
     assert initial["scoring_version"] == "mixed"
-    assert initial["scoring_versions"] == {"v1": 1, "v2": 1, "unscored": 1}
+    assert initial["scoring_versions"] == version_counts
 
     jobs._worker.join(timeout=15)
     assert not jobs._worker.is_alive()
@@ -739,20 +836,21 @@ def test_mixed_v1_v2_and_exploratory_scoring_version_propagates_end_to_end(tmp_p
     run_id = snap["id"]
     assert snap["status"] == "completed"
     assert snap["scoring_version"] == "mixed"
-    assert snap["scoring_versions"] == {"v1": 1, "v2": 1, "unscored": 1}
+    assert snap["scoring_versions"] == version_counts
     assert snap["metrics_version"] == 3
+    assert snap["models"][0]["summary"]["overall"] == {"passed": 3, "total": 3, "rate": 1}
 
     # Per-case brief list carries exact scoring_version (1, 2, None for exploratory)
     brief_versions = {c["id"]: c["scoring_version"] for c in snap["models"][0]["cases"]}
-    assert brief_versions == {v1_case["id"]: 1, v2_case["id"]: 2, exp_case["id"]: None}
+    assert brief_versions == {v1_case["id"]: 1, v2_case["id"]: 2, v3_case["id"]: 3, exp_case["id"]: None}
 
     # History list & detail
     hist = jobs.history()
     assert hist[0]["scoring_version"] == "mixed"
-    assert hist[0]["scoring_versions"] == {"v1": 1, "v2": 1, "unscored": 1}
+    assert hist[0]["scoring_versions"] == version_counts
     loaded = jobs.load_report(run_id)
     assert loaded["scoring_version"] == "mixed"
-    assert loaded["scoring_versions"] == {"v1": 1, "v2": 1, "unscored": 1}
+    assert loaded["scoring_versions"] == version_counts
     assert {c["id"]: c["scoring_version"] for c in loaded["models"][1]["cases"]} == brief_versions
 
     # Per-case detail endpoint
@@ -763,11 +861,11 @@ def test_mixed_v1_v2_and_exploratory_scoring_version_propagates_end_to_end(tmp_p
     # Persisted JSON & Markdown reports
     raw_json = json.loads((reports_dir / run_id / "latest.json").read_text(encoding="utf-8"))
     assert raw_json["scoring_version"] == "mixed"
-    assert raw_json["scoring_versions"] == {"v1": 1, "v2": 1, "unscored": 1}
+    assert raw_json["scoring_versions"] == version_counts
 
     md_text = (reports_dir / run_id / "latest.md").read_text(encoding="utf-8")
     assert "统计口径版本：v3" in md_text
-    assert "评分规则版本：混合（V1：1 题，V2：1 题，探索题：1 题）" in md_text
+    assert "评分规则版本：混合（V1：1 题，V2：1 题，V3：1 题，探索题：1 题）" in md_text
     assert "| 评分版本 |" in md_text
     # Check each case row displays v1, v2, and N/A for exploratory
     for line in md_text.splitlines():
@@ -775,5 +873,18 @@ def test_mixed_v1_v2_and_exploratory_scoring_version_propagates_end_to_end(tmp_p
             assert "| v1 |" in line
         if v2_case["id"] in line:
             assert "| v2 |" in line
+        if v3_case["id"] in line:
+            assert "| v3 | 表格 | 否 | 0.0 |" in line
         if exp_case["id"] in line:
             assert "| N/A |" in line
+
+    paths = [reports_dir / run_id / name for name in ("latest.json", "latest.md")]
+    original_bytes = [path.read_bytes() for path in paths]
+    store.update_case(did, v3_case["id"], {"labels": {check["id"]: "新分类"}}, expected_revision=v3_case["revision"])
+    assert store.delete(did)
+    reopened = EvaluationJobs(reports_dir, runner=None, safety_runner=None)
+    detail = reopened.detail(run_id, 0, v3_case["id"])
+    assert (detail["scoring_version"], detail["answer_format"], detail["ordered"], detail["tolerance"]) == (3, "table", False, 0)
+    assert detail["reference_checks"][0]["label"] == "原分类"
+    assert detail["passed"] is True
+    assert [path.read_bytes() for path in paths] == original_bytes

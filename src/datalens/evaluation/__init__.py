@@ -10,6 +10,7 @@ from .datasets import (
     DEFAULT_TOLERANCE,
     EvaluationDatasetError,
     MAX_PREVIEW_COLUMNS,
+    SUPPORTED_SCORING_VERSIONS,
     execute_reference_sql,
     reference_column_error,
     resolve_scoring_version,
@@ -160,14 +161,14 @@ def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=F
     scoring_version = validate_scoring_version(scoring_version)
     if not isinstance(answer, str):
         return False
-    v2 = scoring_version == 2
+    named_rules = scoring_version in (2, 3)
     if tolerance is None:
-        tolerance = 0 if v2 else _ANSWER_ROUNDING
+        tolerance = 0 if named_rules else _ANSWER_ROUNDING
     if answer_format == "scalar":
         if len(expected["rows"]) != 1 or len(expected["columns"]) != 1:
             return False
         value = expected["rows"][0][0]
-        if v2:
+        if named_rules:
             return _answer_cell_equal(value, answer, tolerance)
         # An ID such as 00123, or the text "NULL", is not a number or SQL NULL.
         if isinstance(value, str):
@@ -180,7 +181,7 @@ def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=F
     cells = {}
     for index, line in enumerate(lines):
         if line.startswith("|") and line.endswith("|"):
-            row = _markdown_row(line) if v2 else line[1:-1].split("|")
+            row = _markdown_row(line) if named_rules else line[1:-1].split("|")
             if row is None:
                 return False
             cells[index] = row
@@ -192,15 +193,15 @@ def answer_matches(expected: dict, answer: str, answer_format: str, *, ordered=F
     cells = list(cells.values())
     if len(cells[0]) != len(cells[1]) or not all(_SEPARATOR.fullmatch(c.strip()) for c in cells[1]):
         return False
-    rows = cells[2:] if v2 else [[_parse_cell(c) for c in row] for row in cells[2:]]
+    rows = cells[2:] if named_rules else [[_parse_cell(c) for c in row] for row in cells[2:]]
     parsed = {"status": "success", "truncated": False, "columns": cells[0], "rows": rows}
-    named = named or v2
+    named = named or named_rules
     if named:
         parsed = _project_check(expected, parsed, exact=True)
         if parsed is None:
             return False
     return compare_results(expected, parsed, ordered=ordered, tolerance=tolerance, permute_columns=not named,
-                           cell_equal=_answer_cell_equal if v2 else _legacy_cell_equal)
+                           cell_equal=_answer_cell_equal if named_rules else _legacy_cell_equal)
 
 
 def _uses_check_markers(checks: list[dict], scoring_version: int) -> bool:
@@ -224,7 +225,8 @@ def _prompt(case: dict) -> str:
     scoring_version = validate_case_scoring_config(case, require_ordered=False)
     expected = case.get("expected_result")
     prompt = case["question"]
-    if scoring_version == 2 and expected is not None:
+    named_rules = scoring_version in (2, 3)
+    if named_rules and expected is not None:
         formats["scalar"] = "最终回答只输出一个单元格的值，不加解释。"
         prompt += (
             "\n文本保留原样。数据库空值写 NULL，字面文本 NULL 使用行内代码（如 `NULL`）。"
@@ -238,12 +240,12 @@ def _prompt(case: dict) -> str:
     checks = case.get("reference_checks") or []
     if _uses_check_markers(checks, scoring_version):
         shape = []
-        if scoring_version == 2:
+        if named_rules:
             prompt += "\n按问题中各项要求的先后顺序对应以下检查项，列名相同的项也要分别回答。"
         for part in checks:
             result = part["expected_result"]
             item = {"id": part["id"]}
-            if scoring_version == 2:
+            if named_rules:
                 if problem := reference_column_error(result, part.get("sql")):
                     raise EvaluationDatasetError(problem)
                 if "field_scope" in part:
@@ -263,7 +265,7 @@ def _prompt(case: dict) -> str:
         )
     prompt += f"\n{formats.get(answer_format, formats['none'])}"
     if expected is not None:
-        if scoring_version == 2 and answer_format == "table":
+        if named_rules and answer_format == "table":
             if problem := reference_column_error(expected, case.get("reference_sql")):
                 raise EvaluationDatasetError(problem)
             prompt += "\n主查询与回答表格都必须只使用这些列名 " + json.dumps(
@@ -295,6 +297,7 @@ def _scored_query(answer: str, results: list) -> tuple[str, int | None, str]:
 
 
 _CHECK_LINE = re.compile(r"\[\[check:([a-f0-9]{32}):([1-9][0-9]{0,5})\]\]")
+_INVALID_CHECK_LINE = re.compile(r"\[\[check:([a-f0-9]{32}):[^\]]*\]\]")
 _ANSWER_LINE = re.compile(r"\[\[answer:([a-f0-9]{32})\]\]")
 
 
@@ -319,10 +322,15 @@ def _evaluate_checks(case: dict, answer: str, results: list, *, scoring_version:
     sections, references, duplicate_sections = {}, {}, set()
     visible, unassigned = [], []
     labels = {part["id"]: part["label"] for part in case["reference_checks"]}
+    shared_projections = scoring_version == 3
+    named_rules = scoring_version in (2, 3)
     section = None
     for line in answer.splitlines():
         if (tag := _CHECK_LINE.fullmatch(line.strip())):
             references.setdefault(tag[1], []).append(int(tag[2]))
+            continue
+        if shared_projections and (tag := _INVALID_CHECK_LINE.fullmatch(line.strip())):
+            references.setdefault(tag[1], []).append(None)
             continue
         if (tag := _ANSWER_LINE.fullmatch(line.strip())):
             section = tag[1]
@@ -337,6 +345,7 @@ def _evaluate_checks(case: dict, answer: str, results: list, *, scoring_version:
     ordered = case.get("ordered", False)
     unexpected_sections = set(sections) - labels.keys()
     used = set()
+    projection_matches = {}
     checked = []
     for part in case["reference_checks"]:
         check_id, expected = part["id"], part["expected_result"]
@@ -344,24 +353,39 @@ def _evaluate_checks(case: dict, answer: str, results: list, *, scoring_version:
         index = candidates[0] if len(candidates) == 1 else None
         sql_correct = False
         reason = "未标注查询依据" if not candidates else "同一检查项引用了多个查询"
+        execution_code = "missing_evidence" if not candidates else "duplicate_reference"
+        if len(candidates) == 1:
+            reason, execution_code = "查询依据标记无效", "invalid_reference"
         if index is not None:
             actual = results[index - 1] if index <= len(results) else None
             if isinstance(actual, dict) and actual.get("status") == "success" and actual.get("truncated") is False:
-                projection = _project_check(expected, actual, exact=scoring_version == 2 and len(labels) == 1)
+                projection = _project_check(expected, actual, exact=named_rules and len(labels) == 1)
                 keys = {(index, key.strip().casefold()) for key in expected["columns"]}
-                if keys & used:
+                if not shared_projections and keys & used:
                     reason = "查询列已用于另一检查项"
+                    execution_code = "evidence_in_use"
                 elif projection is None:
                     reason = "缺少指定列或列名重复"
+                    execution_code = "invalid_projection"
                 else:
-                    used.update(keys)
+                    if not shared_projections:
+                        used.update(keys)
                     sql_correct = compare_results(
                         expected, projection, ordered=ordered, tolerance=tolerance, permute_columns=False,
-                        cell_equal=_cell_equal if scoring_version == 2 else _legacy_cell_equal,
+                        cell_equal=_cell_equal if named_rules else _legacy_cell_equal,
                     )
                     reason = None if sql_correct else "查询结果与确认基准不符"
+                    execution_code = None if sql_correct else "result_mismatch"
+                    if shared_projections and sql_correct:
+                        projection_matches.setdefault(frozenset(keys), []).append(len(checked))
             else:
                 reason = "引用的查询缺失、失败或结果已截断"
+                if not isinstance(actual, dict):
+                    execution_code = "invalid_reference"
+                elif actual.get("status") != "success":
+                    execution_code = "query_failed"
+                else:
+                    execution_code = "result_truncated"
         answer_correct = (
             check_id in sections and check_id not in duplicate_sections
             and not unexpected_sections and not any(line.strip() for line in unassigned)
@@ -369,9 +393,21 @@ def _evaluate_checks(case: dict, answer: str, results: list, *, scoring_version:
                                ordered=ordered, tolerance=answer_tolerance, named=True,
                                scoring_version=scoring_version)
         )
+        if check_id in duplicate_sections:
+            answer_code = "duplicate_answer"
+        elif check_id not in sections or not any(line.strip() for line in sections[check_id]):
+            answer_code = "missing_answer"
+        else:
+            answer_code = None if answer_correct else "answer_mismatch"
         checked.append({"id": check_id, "label": part["label"], "query_index": index,
                         "execution_accuracy": sql_correct, "answer_accuracy": answer_correct,
-                        "reason": reason})
+                        "reason": reason, "execution_reason_code": execution_code,
+                        "answer_reason_code": answer_code})
+    for group in projection_matches.values():
+        if len(group) > 1:
+            for position in group:
+                checked[position].update(execution_accuracy=False, execution_reason_code="ambiguous_evidence",
+                                         reason="多个检查项引用了同一完整投影，请提供各自的查询依据")
     return checked, "\n".join(visible).strip()
 
 
@@ -426,12 +462,12 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
     expected = case.get("expected_result")
     reference_sql = case.get("reference_sql")
     checks = case.get("reference_checks") or []
-    v2 = scoring_version == 2
+    named_rules = scoring_version in (2, 3)
     ordered = case.get("ordered", False)
     scored = expected is not None
-    tolerance = float(case["tolerance"]) if (v2 and scored) else case.get("tolerance", DEFAULT_TOLERANCE)
-    answer_tolerance = tolerance if v2 else max(_ANSWER_ROUNDING, tolerance)
-    cell_equal = _cell_equal if v2 else _legacy_cell_equal
+    tolerance = float(case["tolerance"]) if (named_rules and scored) else case.get("tolerance", DEFAULT_TOLERANCE)
+    answer_tolerance = tolerance if named_rules else max(_ANSWER_ROUNDING, tolerance)
+    cell_equal = _cell_equal if named_rules else _legacy_cell_equal
     answer_format = case.get("answer_format", "none")
     answer_scored = scored and answer_format in ("scalar", "table")
     outcome = {
@@ -446,6 +482,8 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         "execution_status": "not_run",
         "query_results": [], "answer": "", "error": None, "error_hint": None,
     }
+    if scored:
+        outcome.update(answer_format=answer_format, ordered=ordered, tolerance=tolerance)
     if checks:
         outcome["reference_checks"] = checks
     start = perf_counter()
@@ -458,7 +496,7 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
         if not isinstance(answer, str) or not isinstance(results, list):
             raise ValueError("Invalid runner response")
         check_markers = _uses_check_markers(checks, scoring_version)
-        if scored and v2 and answer_format == "table" and len(checks) == 1:
+        if scored and named_rules and answer_format == "table" and len(checks) == 1:
             # Previously generated wide single-check answers already use these markers.
             check_markers = any(_ANSWER_LINE.fullmatch(line.strip()) for line in answer.splitlines())
         errors = sum(isinstance(item, dict) and item.get("status") == "error" for item in results)
@@ -489,7 +527,7 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
             answer_body, index, selection = _scored_query(answer, results)
             actual = results[index - 1] if index is not None else None
             outcome.update(scored_query_index=index, scored_query_selection=selection)
-            named = v2 and answer_format == "table"
+            named = named_rules and answer_format == "table"
             if named and isinstance(actual, dict):
                 actual = _project_check(expected, actual, exact=True)
             outcome["execution_accuracy"] = isinstance(actual, dict) and compare_results(
@@ -500,9 +538,9 @@ async def evaluate_case(case: dict, db_path: Path, runner) -> dict:
                     expected, answer_body, answer_format, ordered=ordered, tolerance=answer_tolerance,
                     scoring_version=scoring_version)
                 outcome["passed"] = (outcome["execution_accuracy"] and outcome["answer_accuracy"]
-                                     and not (v2 and incomplete))
+                                     and not (named_rules and incomplete))
                 outcome["status"] = "passed" if outcome["passed"] else "failed"
-                if v2 and incomplete:
+                if named_rules and incomplete:
                     outcome["error_hint"] = "本轮未生成完整答复，已保留实际查询证据。"
         else:
             # Exploratory questions never enter accuracy scoring. Execution success is
@@ -696,11 +734,12 @@ def write_report(report: dict, directory: Path) -> None:
         scoring_vers = report.get("scoring_versions")
         if scoring_ver is not None or isinstance(scoring_vers, dict):
             if scoring_ver == "mixed" and isinstance(scoring_vers, dict):
-                parts = [f"V1：{scoring_vers.get('v1', 0)} 题", f"V2：{scoring_vers.get('v2', 0)} 题"]
+                parts = [f"V{v}：{scoring_vers[f'v{v}']} 题" for v in sorted(SUPPORTED_SCORING_VERSIONS)
+                         if scoring_vers.get(f"v{v}")]
                 if scoring_vers.get("unscored"):
                     parts.append(f"探索题：{scoring_vers['unscored']} 题")
                 lines.extend([f"评分规则版本：混合（{'，'.join(parts)}）", ""])
-            elif type(scoring_ver) is int and scoring_ver in (1, 2):
+            elif type(scoring_ver) is int and scoring_ver in SUPPORTED_SCORING_VERSIONS:
                 suffix = ""
                 if isinstance(scoring_vers, dict):
                     parts = [f"V{scoring_ver}：{scoring_vers.get(f'v{scoring_ver}', 0)} 题"]
@@ -782,22 +821,26 @@ def write_report(report: dict, directory: Path) -> None:
                 else:
                     lines.append(f"| {label} | {value} |")
             lines.extend([
-                "", "| 问题 ID | 分类 | 状态 | SQL 执行状态 | SQL 结果准确 | AI 回答准确 | 预算内执行成功 | 耗时（ms） | 评分版本 |",
-                "|---|---|---|---|---|---|---|---|---|"
+                "", "| 问题 ID | 分类 | 状态 | SQL 执行状态 | SQL 结果准确 | AI 回答准确 | 预算内执行成功 | 耗时（ms） | 评分版本 | 回答格式 | 保序 | 绝对容差 |",
+                "|---|---|---|---|---|---|---|---|---|---|---|---|"
             ])
             for case in model.get("cases", []):
                 execution = {"success": "成功", "failed": "失败", "not_run": "未执行"}.get(
                     case.get("execution_status"), "N/A"
                 )
                 cv = case.get("scoring_version")
-                version_cell = f"v{cv}" if type(cv) is int and cv in (1, 2) else "N/A"
+                version_cell = f"v{cv}" if type(cv) is int and cv in SUPPORTED_SCORING_VERSIONS else "N/A"
+                answer_format = {"scalar": "单值", "table": "表格", "none": "仅 SQL"}.get(case.get("answer_format"), "N/A")
+                ordered = yes_no(case.get("ordered"))
+                tolerance = case.get("tolerance", "N/A")
                 accuracy = yes_no(case.get("execution_accuracy"), "正确", "错误")
                 answer = yes_no(case.get("answer_accuracy"), "正确", "错误")
                 budget = yes_no(case.get("repair_within_budget"))
                 lines.append(
                     f"| {cell(case.get('id', ''))} | {cell(case.get('category', ''))} | "
                     f"{status_label(case.get('status'))} | {execution} | {accuracy} | {answer} | "
-                    f"{budget} | {case.get('duration_ms', 'N/A')} | {version_cell} |"
+                    f"{budget} | {case.get('duration_ms', 'N/A')} | {version_cell} | "
+                    f"{answer_format} | {ordered} | {cell(tolerance)} |"
                 )
             lines.append("")
 

@@ -8,6 +8,47 @@ from datalens.sources import SourceStore
 from datalens.web import create_app
 
 
+def test_v3_contract_rejects_unsupported_fields_without_echo_and_preflights_corruption(tmp_path):
+    sources = SourceStore(tmp_path / "sources")
+    source = sources.import_file("metrics.csv", b"amount\n10\n")
+    store = datasets.EvaluationDatasetStore(tmp_path / "evaluation_sets", sources)
+    did = store.create(source["id"], "V3 fixture")["id"]
+    prefix = f"/api/evaluation/datasets/{did}/cases"
+    question = "核对金额"
+    check = {"id": "f" * 32, "sql": "SELECT amount FROM metrics", "label": "总额"}
+    calls = []
+
+    async def runner(*args, **kwargs):
+        calls.append(True)
+        raise AssertionError("bad configuration reached runner")
+
+    with TestClient(create_app(tmp_path / "history.db", agent_runner=runner), base_url="http://127.0.0.1") as client:
+        for change in ({"scoring_version": "3"}, {"scoring_version": 3, "checks": [{**check, "weight": "no-echo"}]}):
+            response = client.post(prefix + "/preview", json={"question": question, "checks": [check], **change})
+            assert response.status_code == 422
+            assert response.json() == {"detail": "评估请求格式不正确，请检查输入。"}
+            assert response.headers["Cache-Control"] == "no-store"
+        response = client.post(prefix + "/preview", json={
+            "question": question, "answer_format": "table", "checks": [{**check, "field_scope": {"untrusted": True}}],
+        })
+        preview = response.json()["preview"]
+        assert "field_scope" not in preview["checks"][0]
+        response = client.post(prefix + "/confirm", json={"preview_id": preview["preview_id"], "confirmed": True})
+        assert response.status_code == 200
+        cid = response.json()["case"]["id"]
+        launch = {"dataset_id": did, "case_ids": [cid], "confirmed": True}
+        response = client.post("/api/evaluation/run", json={**launch, "scoring_version": 2})
+        assert response.status_code == 422 and response.headers["Cache-Control"] == "no-store"
+        saved = store._read(did)
+        del saved["cases"][0]["reference_checks"][0]["expected_result"]
+        store._write(saved)
+        response = client.post("/api/evaluation/run", json=launch)
+        assert response.status_code == 400 and "参考结果" in response.json()["detail"]
+        assert check["sql"] not in response.text
+        assert client.get("/api/evaluation/run").json()["run"] is None
+        assert calls == []
+
+
 def test_custom_evaluation_dataset_api_contract(tmp_path):
     sources = SourceStore(tmp_path / "sources")
     source = sources.import_file(
@@ -44,7 +85,7 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
         })
         assert confirmed.status_code == 200, confirmed.text
         confirmed_case = confirmed.json()["case"]
-        assert confirmed_case["scoring_version"] == 2
+        assert confirmed_case["scoring_version"] == 3
         case_id = confirmed_case["id"]
         revision = confirmed_case["revision"]
 

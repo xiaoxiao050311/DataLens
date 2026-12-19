@@ -29,13 +29,16 @@ def fixture_app(tmp_path, replies):
     return create_app(db, reference_model=model), store.create(source["id"], "fixture")["id"], prompts
 
 
-def test_one_request_verifies_and_can_save_without_another_preview(tmp_path):
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_one_request_verifies_and_can_save_without_another_preview(tmp_path, duplicate):
     def model(stage, payload):
         if stage == "compose":
             return {"checks": [{"label": "已完成时间范围", "purpose": "已完成最早最晚时间", "sql":
                                "SELECT MIN(ordered_at) AS first, MAX(ordered_at) AS last FROM orders WHERE status='placed'"},
                                {"label": "已取消时间范围", "purpose": "已取消最早最晚时间", "sql":
-                               "SELECT MIN(ordered_at) AS first, MAX(ordered_at) AS last FROM orders WHERE status='cancelled'"}]}
+                               ("select  MIN(ordered_at) AS first, MAX(ordered_at) AS last from orders where status='placed'"
+                                if duplicate else
+                                "SELECT MIN(ordered_at) AS first, MAX(ordered_at) AS last FROM orders WHERE status='cancelled'")}]}
         assert payload["checks"][0]["status"] == "success"
         assert payload["checks"][1]["status"] == "success"
         return {"coverage": True, "changes": [], "add": [{"label": "时间缺失", "purpose": "缺失时间行数",
@@ -49,10 +52,16 @@ def test_one_request_verifies_and_can_save_without_another_preview(tmp_path):
         assert verdict["preview"]["ready"]
         assert not verdict["coverage_unverified"]
         assert [part["expected_result"]["rows"] for part in verdict["preview"]["checks"]] == [
-            [["2026-02-01", "2026-03-01"]], [["2026-01-01", "2026-04-01"]], [[1]]]
+            [["2026-02-01", "2026-03-01"]],
+            [["2026-02-01", "2026-03-01"]] if duplicate else [["2026-01-01", "2026-04-01"]], [[1]]]
         assert client.get(prefix).json()["dataset"]["cases"] == []
-        saved = client.post(prefix + "/cases/confirm", json={"preview_id": verdict["preview"]["preview_id"],
-                            "confirmed": True, "draft_id": DRAFT, "answer_format": "table"})
+        confirm = {"preview_id": verdict["preview"]["preview_id"], "confirmed": True,
+                   "draft_id": DRAFT, "answer_format": "table"}
+        if duplicate:
+            assert verdict["preview"]["duplicate_check_groups"] == [[check["id"] for check in verdict["checks"][:2]]]
+            assert client.post(prefix + "/cases/confirm", json=confirm).status_code == 400
+            confirm["keep_duplicate_checks"] = True
+        saved = client.post(prefix + "/cases/confirm", json=confirm)
         assert saved.status_code == 200, saved.text
         case = saved.json()["case"]
         assert client.get(prefix).json()["dataset"]["cases"][0] == case

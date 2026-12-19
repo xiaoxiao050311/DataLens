@@ -1302,7 +1302,7 @@ export function createEvaluationController(env = {}) {
   const sqlText = () => JSON.stringify(readReferenceChecks().map(c => c.sql.replace(/\s+/g, ' ')));
   const draftSignature = () => JSON.stringify([
     caseQuestion(), $('eval-case-format').value, $('eval-case-category').value.trim(), $('eval-case-ordered').checked,
-    $('eval-case-tolerance').value, readReferenceChecks(),
+    $('eval-case-tolerance').value, $('eval-case-upgrade-v3')?.checked, readReferenceChecks(),
   ]);
 
   function caseDirty() {
@@ -1327,6 +1327,11 @@ export function createEvaluationController(env = {}) {
 
   function scoringOptions() {
     return {ordered: $('eval-case-ordered').checked, tolerance: Number($('eval-case-tolerance').value)};
+  }
+
+  function draftScoringVersion() {
+    return state.dataset?.default_scoring_version === 3 &&
+      (!originalCase || $('eval-case-upgrade-v3')?.checked) ? {scoring_version: 3} : {};
   }
 
   function validScoringOptions() {
@@ -1408,7 +1413,7 @@ export function createEvaluationController(env = {}) {
       missing: '未覆盖：请补参考 SQL', failed: '这项候选查询未成功，请检查 SQL 后预览',
     }[status] || '');
     note.hidden = !note.textContent;
-    note.classList.toggle('is-reference-warning', ['missing', 'failed'].includes(status));
+    note.classList.toggle('is-reference-warning', ['missing', 'failed', 'duplicate'].includes(status));
   }
 
   function refreshReferenceRows() {
@@ -1508,12 +1513,24 @@ export function createEvaluationController(env = {}) {
     state.preview = null;
     state.referenceView = null;
     state.activePreviewSeq = 0;
+    showDuplicateReview(null);
     describeReference(null);
     $('eval-case-preview-result').hidden = true;
     $('eval-case-preview-result').replaceChildren();
     $('eval-case-preview-state').title = '';
     $('eval-case-preview-state').textContent = state.dataset?.reference_one_click ? '尚未生成' : '尚未预览';
     for (const row of referenceRows()) markReferenceRow(row, '');
+  }
+
+  function showDuplicateReview(preview) {
+    const review = $('eval-case-duplicate-review');
+    if (!review) return;
+    const duplicateIds = new Set((preview?.duplicate_check_groups || []).flat());
+    review.hidden = !duplicateIds.size;
+    $('eval-case-keep-duplicates').checked = false;
+    for (const row of referenceRows()) {
+      if (duplicateIds.has(row.dataset.checkId)) markReferenceRow(row, 'duplicate', '参考查询重复。');
+    }
   }
 
   function setCoverageReview(required) {
@@ -1563,6 +1580,12 @@ export function createEvaluationController(env = {}) {
     $('eval-case-legacy-format').hidden = !legacyFormat || modern;
     $('eval-case-tolerance').value = String(item?.tolerance ?? 0.000001);
     $('eval-case-ordered').checked = Boolean(item?.ordered);
+    const upgrade = $('eval-case-upgrade-v3');
+    if (upgrade) {
+      upgrade.checked = false;
+      $('eval-case-upgrade-review').hidden = state.dataset.default_scoring_version !== 3 ||
+        !item || (item.scoring_version ?? 1) === 3 || !(item.reference_sql || item.expected_result);
+    }
     caseDraftId = newCheckId();
     setCoverageReview(false);
     clearCasePreview();
@@ -1686,7 +1709,7 @@ export function createEvaluationController(env = {}) {
       const body = { question, checks };
       if (oneClick) Object.assign(body, {
         answer_format: format, draft_id: caseDraftId, case_id: state.editingCaseId,
-        ...(modernEditor() ? {...revision(), ...scoringOptions()} : {}),
+        ...(modernEditor() ? {...revision(), ...scoringOptions(), ...draftScoringVersion()} : {}),
       });
       const data = await api(
         '/api/evaluation/datasets/' + encodeURIComponent(datasetId) + '/cases/suggest-sql',
@@ -1718,6 +1741,7 @@ export function createEvaluationController(env = {}) {
         (data.preview.checks || []).forEach((part, i) => {
           if (rows[i]) markReferenceRow(rows[i], part.status, part.error);
         });
+        showDuplicateReview(state.preview);
         $('eval-case-preview-state').textContent = ready ? (modernEditor()
           ? (data.local_only ? '已在本机复算，未调用模型，可以确认保存。' : '两次查询结果一致，可以确认保存。')
           : '参考答案已核验，可以确认保存。')
@@ -1954,7 +1978,7 @@ export function createEvaluationController(env = {}) {
     const payloadChecks = state.dataset.reference_auto_labels ? checks : withNumberedLabels(checks);
     const query = {
       question, answer_format: format, draft_id: caseDraftId, case_id: state.editingCaseId,
-      ...(modernEditor() ? {...revision(), ...scoringOptions()} : {}),
+      ...(modernEditor() ? {...revision(), ...scoringOptions(), ...draftScoringVersion()} : {}),
       ...(useChecks ? { checks: payloadChecks } : { reference_sql: checks[0].sql }),
     };
     try {
@@ -2001,6 +2025,7 @@ export function createEvaluationController(env = {}) {
       const columnLimit = results.length || modernEditor() ? 20 : 5;
       const ready = preview.ready !== false && Boolean(preview.preview_id) && columns <= columnLimit;
       state.preview = ready ? preview : null;
+      showDuplicateReview(state.preview);
       $('eval-case-preview-state').textContent = ready
         ? (modernEditor() ? '查询已执行，请核对结果后确认。' : state.dataset.reference_one_click ? '参考答案已核验，可以确认保存。' : '预览成功 · 等待确认')
         : (preview.reason || (columns > columnLimit ? '参考结果超过评分基准列数上限' : '核验未完成 · 暂不能确认'));
@@ -2041,6 +2066,7 @@ export function createEvaluationController(env = {}) {
     if (state.generatedUnverified) return dialogError('case', '参考答案还没核验完整，不能保存。');
     if (!validScoringOptions()) return;
     if (modernEditor() && originalCase?.expected_result && !originalCase.needs_confirmation && !state.preview &&
+        !$('eval-case-upgrade-v3')?.checked &&
         caseQuestion() === originalCase.question && $('eval-case-format').value === originalCase.answer_format &&
         $('eval-case-ordered').checked === Boolean(originalCase.ordered) &&
         scoringOptions().tolerance === (originalCase.tolerance ?? 1e-6) && !state.generatedUnverified) {
@@ -2068,6 +2094,11 @@ export function createEvaluationController(env = {}) {
       $('eval-case-coverage-checked').focus();
       return dialogError('case', '请先核对检查项是否覆盖整道题。');
     }
+    const hasDuplicates = Boolean(state.preview.duplicate_check_groups?.length);
+    if (hasDuplicates && !$('eval-case-keep-duplicates')?.checked) {
+      $('eval-case-keep-duplicates')?.focus();
+      return dialogError('case', '请移除重复检查项，或确认将其保留为独立检查项。');
+    }
     const body = {
       preview_id: state.preview.preview_id,
       draft_id: caseDraftId,
@@ -2075,6 +2106,8 @@ export function createEvaluationController(env = {}) {
       category: $('eval-case-category').value.trim() || '自定义',
       answer_format: state.preview.answer_format || $('eval-case-format').value,
       ...scoringOptions(), ...revision(),
+      ...(state.preview.scoring_version != null ? {scoring_version: state.preview.scoring_version} : {}),
+      ...(hasDuplicates ? {keep_duplicate_checks: true} : {}),
     };
     if (state.editingCaseId) body.case_id = state.editingCaseId;
     return saveCase(target.id, body);
@@ -2889,6 +2922,13 @@ export function createEvaluationController(env = {}) {
         make('span', (item.duration_ms / 1000).toFixed(2) + ' s', 'count-chip')
       );
       if (item.error) meta.append(make('span', item.error, 'detail-error-code'));
+      const rules = [];
+      if (Number.isInteger(item.scoring_version)) rules.push('评分 V' + item.scoring_version);
+      if (item.answer_format === 'scalar') rules.push('单值回答');
+      if (item.answer_format === 'table') rules.push('表格回答');
+      if (typeof item.ordered === 'boolean') rules.push(item.ordered ? '保持行顺序' : '忽略行顺序');
+      if (Number.isFinite(item.tolerance)) rules.push('绝对容差 ' + item.tolerance);
+      if (rules.length) meta.append(make('span', rules.join(' · '), 'hint'));
       const grid = make('div', null, 'detail-evidence-grid');
       const hasReference = Boolean(item.scored && item.reference_sql && item.expected);
       if (hasReference) {
@@ -2900,8 +2940,10 @@ export function createEvaluationController(env = {}) {
             const outcome = outcomes.get(check.id);
             ref.append(make('h4', check.label), make('pre', check.sql), evidenceTable(check.expected_result));
             if (outcome) {
+              const answerReason = {missing_answer:'缺少该项回答', duplicate_answer:'重复标注回答',
+                answer_mismatch:'最终答复不符'}[outcome.answer_reason_code];
               const label = outcome.execution_accuracy && outcome.answer_accuracy ? '通过'
-                : outcome.reason || '最终答复不符';
+                : [outcome.reason, answerReason].filter(Boolean).join(' · ') || '最终答复不符';
               ref.append(make('p', (outcome.query_index ? '查询 ' + outcome.query_index + ' · ' : '') + label, 'hint'));
             }
           }
@@ -3654,6 +3696,10 @@ export function createEvaluationController(env = {}) {
   $('eval-case-suggest')?.addEventListener('click', requestSuggestSql);
   $('eval-case-preview')?.addEventListener('click', () => previewCase());
   $('eval-case-confirm')?.addEventListener('click', confirmCase);
+  $('eval-case-upgrade-v3')?.addEventListener('change', () => {
+    invalidateCaseDraft();
+    updateDraftValidity();
+  });
   function changeCaseMeaning(event) {
     if (modernEditor()) {
       const question = caseQuestion();

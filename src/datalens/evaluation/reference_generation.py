@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from . import compare_results
 from ..agent import create_llm_client
 from ..guardrails import MAX_SQL_CHARS
-from .datasets import EvaluationDatasetError, MAX_CATEGORY, check_reference_draft_budget
+from .datasets import EvaluationDatasetError, MAX_CATEGORY, check_reference_draft_budget, duplicate_reference_groups
 from .reference_facts import reference_contradictions
 from .reference_intent import INTENT_PROMPT
 from .reference_nulls import null_count_plan
@@ -260,18 +260,6 @@ def _apply_draft_names(parts, drafts, *, deterministic=False):
     return None
 
 
-def _duplicate_sql(parts):
-    # Running the exact same result twice does not fulfil two different scopes.
-    # The model should combine those measures in one check or use distinct queries.
-    seen = set()
-    for part in parts:
-        sql = part["sql"]
-        if sql and sql in seen:
-            return True
-        seen.add(sql)
-    return False
-
-
 def _result_shape(result):
     data = result.get("expected_result") or {}
     rows = data.get("rows") or []
@@ -356,7 +344,7 @@ def _stage_caller(model, settings):
 
 async def prepare_reference_answer(model, settings, question, answer_format, schema, facts, verify,
                                    *, require_contract=True, ordered=False, tolerance=1e-6,
-                                   drafted_checks=None, semantic_context=""):
+                                   drafted_checks=None, semantic_context="", allow_duplicate_checks=False):
     drafts = [item for item in drafted_checks or [] if item.get("label", "").strip()]
     facts = dict(facts)
     local = null_count_plan(question, facts.pop("table_columns", None), answer_format)
@@ -368,7 +356,8 @@ async def prepare_reference_answer(model, settings, question, answer_format, sch
         parts = _parts(local, local=True)
         proofs = {part["ref"]: item["proof"] for part, item in zip(parts, local)}
         check_reference_draft_budget([{**part, "sql": proofs[part["ref"]]} for part in parts])
-        generated = await _crosschecked_reference(stage, context, parts, verify, drafts, proofs)
+        generated = await _crosschecked_reference(stage, context, parts, verify, drafts, proofs,
+                                                  allow_duplicate_checks=allow_duplicate_checks)
         return {**generated, "local_only": True}
 
     def read_plan(composed):
@@ -383,7 +372,8 @@ async def prepare_reference_answer(model, settings, question, answer_format, sch
 
     parts = await stage("compose", context, read_plan)
     if require_contract or any(part.get("contract") for part in parts):
-        return await _crosschecked_reference(stage, context, parts, verify, drafts)
+        return await _crosschecked_reference(stage, context, parts, verify, drafts,
+                                             allow_duplicate_checks=allow_duplicate_checks)
 
     first = await verify(_specs(parts), False) if parts else None
     def observation(preview):
@@ -419,7 +409,7 @@ async def prepare_reference_answer(model, settings, question, answer_format, sch
         if not can_finish:
             return ("尚未核实：" + "、".join(_reason(item) for item in uncovered) if uncovered
                     else "参考答案未覆盖整道题。"), can_finish
-        if _duplicate_sql(parts):
+        if not allow_duplicate_checks and duplicate_reference_groups(parts):
             return "不同检查项引用了同一结果，尚未核实各自范围。", can_finish
         if mismatch := _apply_draft_names(parts, drafts):
             return mismatch, False
@@ -529,7 +519,8 @@ def _fixed_columns(record, contract):
     return {**result, "columns": contract["columns"], "rows": [[row[i] for i in indexes] for row in result["rows"]]}
 
 
-async def _crosschecked_reference(stage, context, parts, verify, drafts, local_proofs=None):
+async def _crosschecked_reference(stage, context, parts, verify, drafts, local_proofs=None, *,
+                                  allow_duplicate_checks=False):
     mismatch = _apply_draft_names(parts, drafts, deterministic=local_proofs is not None)
     primary = await verify(_specs(parts), False)
     issues = {}
@@ -621,7 +612,7 @@ async def _crosschecked_reference(stage, context, parts, verify, drafts, local_p
         ref = part["ref"]
         if observed := (agreed.get(ref) or second.get(ref) or first.get(ref)):
             part["sql"] = observed[0]["sql"]
-    if _duplicate_sql(chosen):
+    if not allow_duplicate_checks and duplicate_reference_groups(chosen):
         reason = "不同检查项引用了同一份结果，尚不能确认各自范围。"
     if mismatch:
         reason = mismatch

@@ -90,7 +90,7 @@ def test_revision_guards_mutations_and_legacy_edit_previews(dataset):
         store.confirm_case(dataset_id, edit["preview_id"], confirmed=True, case_id=case_id, expected_revision=0)
     updated = store.confirm_case(dataset_id, edit["preview_id"], confirmed=True, case_id=case_id, expected_revision=1)
     assert updated["revision"] == 2
-    assert updated["scoring_version"] == 2
+    assert "scoring_version" not in updated
     edit = store.preview(dataset_id, QUESTION, SQL, case_id=case_id, expected_revision=2)
     assert store.delete_case(dataset_id, case_id, expected_revision=2)
     with pytest.raises(DatasetStale):
@@ -176,7 +176,7 @@ def test_new_scoring_preview_binds_format_order_and_tolerance(dataset):
 
     preview["expected_result"]["rows"][0][0] = "changed"
     case = store.confirm_case(dataset_id, preview["preview_id"], confirmed=True)
-    assert case["scoring_version"] == 2
+    assert case["scoring_version"] == 3
     assert case["ordered"] is True
     assert case["tolerance"] == 0
     assert len(case["expected_result"]["columns"]) == 20
@@ -238,6 +238,6 @@ def test_check_display_labels_preserve_purpose_and_confirmed_result(dataset):
         dataset_id, preview["preview_id"], confirmed=True, case_id=confirmed["id"], expected_revision=labeled["revision"],
     )
     assert reconfirmed["revision"] == labeled["revision"] + 1
-    assert reconfirmed["scoring_version"] == 2
+    assert reconfirmed["scoring_version"] == 3
     assert reconfirmed["ordered"] is True and reconfirmed["tolerance"] == 0
     assert "reference_checks" not in reconfirmed

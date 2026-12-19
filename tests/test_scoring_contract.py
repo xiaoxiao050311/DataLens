@@ -29,6 +29,50 @@ def score(reference, actual, answer, *, incomplete=False):
     return run(evaluate_case(reference, None, runner)), prompts[0]
 
 
+@pytest.mark.parametrize(
+    ("shape", "expected_flags", "reasons"),
+    [
+        ("overlap", [True, True], [None, None]),
+        ("subset", [True, True], [None, None]),
+        ("identical", [False, False], ["ambiguous_evidence", "ambiguous_evidence"]),
+        ("mismatch", [False, True], ["result_mismatch", None]),
+    ],
+)
+def test_v3_shared_projection_grades_fixed_response_independently(shape, expected_flags, reasons):
+    one, two = "a" * 32, "b" * 32
+    first = result(["region", "sales"], [["North", 11 if shape == "mismatch" else 10]])
+    second = {
+        "overlap": result(["region", "units"], [["North", 20]]),
+        "subset": result(["region", "sales", "units"], [["North", 10, 20]]),
+        "identical": result(["sales", "region"], [[10, "North"]]),
+        "mismatch": result(["region", "sales"], [["North", 10]]),
+    }[shape]
+    actual = result(["region", "sales", "units"], [["North", 10, 20]])
+    parts = [
+        {"id": one, "label": "第一项", "sql": "SELECT region, sales FROM metrics", "expected_result": first},
+        {"id": two, "label": "第二项", "sql": "SELECT * FROM metrics", "expected_result": second},
+    ]
+    answer = "\n".join(
+        [f'[[answer:{part["id"]}]]\n|' + "|".join(part["expected_result"]["columns"]) + "|\n|"
+         + "---|" * len(part["expected_result"]["columns"]) + "\n|"
+         + "|".join(map(str, part["expected_result"]["rows"][0])) + "|" for part in parts]
+        + [f"[[check:{one}:1]]", f"[[check:{two}:1]]"]
+    )
+    for reverse in (False, True):
+        ordered_parts = parts[::-1] if reverse else parts
+        legacy, _ = score(case(first, ordered=False, reference_checks=ordered_parts), actual, answer)
+        legacy_flags = {item["id"]: item["execution_accuracy"] for item in legacy["check_results"]}
+        assert legacy_flags == {one: not reverse and shape != "mismatch", two: reverse}
+        assert legacy["passed"] is False
+        outcome, _ = score(case(first, scoring_version=3, ordered=False, reference_checks=ordered_parts), actual, answer)
+        found = {item["id"]: item for item in outcome["check_results"]}
+        assert [found[i]["execution_accuracy"] for i in (one, two)] == expected_flags
+        assert [found[i]["execution_reason_code"] for i in (one, two)] == reasons
+        assert all(item["answer_accuracy"] and item["answer_reason_code"] is None for item in found.values())
+        assert outcome["passed"] is all(expected_flags)
+        assert summarize([outcome])["overall"]["total"] == 1
+
+
 @pytest.mark.parametrize("with_check", [False, True])
 def test_single_table_binds_column_identity_without_extra_markers(with_check):
     expected = result(["missing", "duplicates"], [[678123, 821231]])
@@ -198,7 +242,7 @@ def test_scoring_version_and_criteria_survive_confirmation_and_run_preparation(t
     )
     saved = store.confirm_case(dataset_id, preview["preview_id"], confirmed=True)
     _, _, [prepared] = store.prepare_run(dataset_id, [saved["id"]])
-    assert prepared["scoring_version"] == 2 and prepared["tolerance"] == 0
+    assert prepared["scoring_version"] == 3 and prepared["tolerance"] == 0
     swapped = result(["first", "second"], [[2, 1]])
     outcome, _ = score(prepared, swapped, "|first|second|\n|---|---|\n|2|1|")
     assert outcome["execution_accuracy"] is False and outcome["answer_accuracy"] is False

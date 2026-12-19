@@ -691,6 +691,10 @@
         <input id="eval-case-coverage-checked" type="checkbox">
         <span>我已核对检查项覆盖题意</span>
       </label>
+      <label id="eval-case-duplicate-review" class="inline-check" hidden>
+        <input id="eval-case-keep-duplicates" type="checkbox">
+        <span>将重复查询保留为独立检查项</span>
+      </label>
 
       <div id="eval-case-options" class="case-form-row case-form-options">
         <div class="form-field">
@@ -702,6 +706,10 @@
           <span>保持行顺序</span>
         </label>
       </div>
+      <label id="eval-case-upgrade-review" class="inline-check" hidden>
+        <input id="eval-case-upgrade-v3" type="checkbox">
+        <span>重新确认并升级到 V3 评分</span>
+      </label>
     </div>
     <div class="dialog-foot">
       <button id="eval-case-confirm" class="btn-primary" type="button">确认参考结果</button>

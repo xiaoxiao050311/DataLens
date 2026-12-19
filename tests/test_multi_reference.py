@@ -56,6 +56,26 @@ def test_multi_reference_persists_only_confirmed_version_and_all_rows(store):
     assert db.get(did)["confirmed_count"] == 1
 
 
+def test_v3_preserves_different_business_checks_with_identical_results(store):
+    db, did = store
+    checks = [
+        {"id": "a" * 32, "label": "A 类条数", "sql": "SELECT COUNT(*) AS total FROM metrics WHERE label = 'A'"},
+        {"id": "b" * 32, "label": "金额为 20 的条数", "sql": "SELECT COUNT(*) AS total FROM metrics WHERE amount = 20"},
+    ]
+    preview = db.preview(did, "分别核对两种条件", checks=checks, draft_id=DRAFT, answer_format="table")
+    assert preview["duplicate_check_groups"] == []
+    case = db.confirm_case(did, preview["preview_id"], confirmed=True, draft_id=DRAFT)
+    expected = [part["expected_result"] for part in case["reference_checks"]]
+    assert expected[0] == expected[1]
+    answer = "\n".join(f'[[answer:{part["id"]}]]\n|total|\n|---|\n|1|' for part in checks)
+    answer += "\n" + "\n".join(f'[[check:{part["id"]}:{i}]]' for i, part in enumerate(checks, 1))
+    async def runner(_):
+        return {"answer": answer, "query_results": expected}
+    outcome = run(evaluate_case(case, None, runner))
+    assert outcome["passed"] is True
+    assert [part["id"] for part in outcome["check_results"]] == [check["id"] for check in checks]
+
+
 def test_new_case_requires_scored_format_and_legacy_remains_readable(store, tmp_path):
     db, did = store
     preview = db.preview(did, "求值", "SELECT 2 AS missing")
