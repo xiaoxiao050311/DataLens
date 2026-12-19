@@ -78,7 +78,7 @@ function showScopedToast(node,card,centered){
   const className=centered?'dl-workspace-toast':'dl-card-toast';
   let observer=null, frame=0;
   const stop=()=>{
-    if(frame)win.cancelAnimationFrame(frame);
+    if(frame){win.cancelAnimationFrame(frame);frame=0;}
     observer?.disconnect();
     events.abort();
     if(activeFooters.get(level)===node)activeFooters.delete(level);
@@ -89,8 +89,14 @@ function showScopedToast(node,card,centered){
   };
   footerTracking.set(node,stop);
   node.classList.add(className);
+  const hasRunningCardAnimation=()=>typeof card.getAnimations==='function'&&card.getAnimations().some(animation=>{
+    if(animation.playState!=='running')return false;
+    const endTime=animation.effect?.getComputedTiming?.().endTime;
+    return typeof endTime!=='number'||Number.isFinite(endTime);
+  });
   const place=()=>{
     frame=0;
+    if(events.signal.aborted)return;
     if(!card.isConnected || !node.isConnected || !card.getClientRects().length){
       node.hidden=true;
       stopFooterTracking(node);
@@ -120,6 +126,7 @@ function showScopedToast(node,card,centered){
     if(win.innerWidth<=380&&node.scrollHeight>node.clientHeight+1){
       node.style.setProperty('--feedback-width', Math.min(224,r.width-24)+'px');
     }
+    if(hasRunningCardAnimation())refresh();
   };
   const refresh=()=>{
     if(!events.signal.aborted&&!frame)frame=win.requestAnimationFrame(place);
