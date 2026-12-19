@@ -7,7 +7,6 @@ import contextvars
 import functools
 import json
 import logging
-import math
 import shutil
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -25,7 +24,7 @@ from fastapi.staticfiles import StaticFiles
 import anyio
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, StrictBool, field_validator, model_validator
 import httpx
 
 from . import __version__
@@ -47,7 +46,8 @@ from .source_backup import BACKUP_MAX_BYTES, export_backup, export_database, res
 from .evaluation import load_attacks
 from .evaluation.datasets import (DatasetNotFound, DatasetStale,
                                   EvaluationDatasetError, EvaluationDatasetStore, check_reference_draft_budget, database_fingerprint,
-                                  has_scoring_version, ReferencePreviewExpired, reference_suggestions, schema_fingerprint)
+                                  has_scoring_version, ReferencePreviewExpired, reference_scoring_version,
+                                  reference_suggestions, schema_fingerprint, validate_scoring_version)
 from .evaluation.__main__ import run_safety, select_models
 from .evaluation.reference_generation import prepare_reference_answer, reference_model as default_reference_model, reference_schema
 from .evaluation.reference_facts import explicit_order, reference_facts
@@ -121,6 +121,13 @@ class EvaluationRequest(BaseModel):
     case_ids: list[str] = Field(default_factory=list, max_length=100)
     confirmed: bool = False
 
+    @model_validator(mode='before')
+    @classmethod
+    def _reject_scoring_override(cls, value):
+        if isinstance(value, dict) and 'scoring_version' in value:
+            raise ValueError("运行时不能指定评分版本。")
+        return value
+
 
 class EvaluationDatasetCreate(BaseModel):
     source_id: str = Field(pattern=r'^[a-f0-9]{32}$')
@@ -158,7 +165,7 @@ def _strict_optional_bool(value):
 def _strict_optional_tolerance(value):
     if value is None:
         return None
-    if type(value) not in (int, float) or not math.isfinite(value):
+    if type(value) not in (int, float) or not 0 <= value <= 1:
         raise ValueError("数值容差必须为有限数字。")
     return float(value)
 
@@ -179,6 +186,21 @@ class EvaluationDraft(BaseModel):
     expected_revision: int | None = Field(default=None, ge=0)
     ordered: bool | None = None
     tolerance: float | None = Field(default=None, ge=0, le=1)
+    scoring_version: int | None = None
+
+    @field_validator('scoring_version', mode='before')
+    @classmethod
+    def _validate_scoring_version(cls, value):
+        return validate_scoring_version(value)
+
+    @model_validator(mode='before')
+    @classmethod
+    def _strict_v3_check_fields(cls, value):
+        if isinstance(value, dict) and value.get('scoring_version') == 3 and isinstance(value.get('checks'), list):
+            if any(isinstance(check, dict) and check.keys() - EvaluationReferenceCheck.model_fields.keys()
+                   for check in value['checks']):
+                raise ValueError("存在不支持的检查项字段。")
+        return value
 
     @field_validator('ordered', mode='before')
     @classmethod
@@ -197,7 +219,7 @@ class EvaluationDraft(BaseModel):
 
     def preview_options(self):
         options = self.model_dump(include={'draft_id', 'case_id', 'answer_format', 'expected_revision',
-                                           'ordered', 'tolerance'}, exclude_none=True)
+                                           'ordered', 'tolerance', 'scoring_version'}, exclude_none=True)
         if self.case_id is None and (self.answer_format == 'auto' or self.tolerance is not None):
             options.setdefault('ordered', explicit_order(self.question))
         if options.get('ordered') is False and explicit_order(self.question):
@@ -220,6 +242,13 @@ class EvaluationReferenceConfirm(BaseModel):
     draft_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     ordered: bool | None = None
     tolerance: float | None = Field(default=None, ge=0, le=1)
+    scoring_version: int | None = None
+    keep_duplicate_checks: StrictBool = False
+
+    @field_validator('scoring_version', mode='before')
+    @classmethod
+    def _validate_scoring_version(cls, value):
+        return validate_scoring_version(value)
 
     @field_validator('ordered', mode='before')
     @classmethod
@@ -787,7 +816,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         return evaluation_dataset_action(lambda: {
             'preview': evaluation_datasets.preview(
                 dataset_id, body.question, body.reference_sql,
-                checks=[item.model_dump() for item in body.checks] if body.checks is not None else None,
+                checks=[item.model_dump(exclude_unset=True) for item in body.checks] if body.checks is not None else None,
                 **body.preview_options(),
             )
         })
@@ -798,7 +827,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
         response.headers['Cache-Control'] = 'no-store'
         options = body.preview_options()
         try:
-            drafted_checks = [item.model_dump(exclude_defaults=True) for item in body.checks]
+            drafted_checks = [item.model_dump(exclude_unset=True) for item in body.checks]
             check_reference_draft_budget(drafted_checks)
             dataset = evaluation_datasets.get(dataset_id)
             if dataset.get('source_deleted'):
@@ -811,7 +840,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             if body.case_id:
                 current = next((c for c in dataset['cases'] if c['id'] == body.case_id), None)
                 if not current or ((body.expected_revision is not None or has_scoring_version(current)
-                                    or 'ordered' in options) and current.get('revision', 0) != body.expected_revision):
+                                    or 'ordered' in options or body.scoring_version is not None)
+                                   and current.get('revision', 0) != body.expected_revision):
                     raise DatasetStale("题目已在其他窗口更新，请重新打开后再生成。")
             if body.model_provider_id is not None or body.model_id is not None:
                 if not body.model_provider_id or not body.model_id:
@@ -822,6 +852,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             if body.draft_id is not None:
                 if body.answer_format is None:
                     raise EvaluationDatasetError("请选择单值回答或表格回答。")
+                target_version = reference_scoring_version(current, body.scoring_version)
                 source_id = dataset["source_id"]
                 with sources.lease(source_id, purpose="reference_sql") as (db_path, _):
                     schema_loader = reference_intent_schema if enable_reference_intent else reference_schema
@@ -853,6 +884,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                                 require_contract=reference_model is None,
                                 ordered=options.get('ordered', False), tolerance=options.get('tolerance', 1e-6),
                                 drafted_checks=drafted_checks, semantic_context=semantics,
+                                allow_duplicate_checks=target_version == 3,
                             )
                 except TimeoutError:
                     raise HTTPException(504, "参考答案本次未能在时限内生成并核实，未改变已保存的题目。") from None
@@ -935,7 +967,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 dataset_id, body.preview_id, confirmed=body.confirmed,
                 category=body.category, answer_format=body.answer_format,
                 ordered=body.ordered, tolerance=body.tolerance, case_id=body.case_id, draft_id=body.draft_id,
-                expected_revision=body.expected_revision,
+                expected_revision=body.expected_revision, scoring_version=body.scoring_version,
+                keep_duplicate_checks=body.keep_duplicate_checks,
             )
         })
 

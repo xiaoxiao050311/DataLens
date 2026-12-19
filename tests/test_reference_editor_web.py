@@ -25,7 +25,7 @@ def test_editor_revision_and_scoring_options(tmp_path):
         confirm = {**options, "confirmed": True, "preview_id": preview["preview_id"]}
         assert c.post(url + "/confirm", json={**confirm, "ordered": False}).status_code == 400
         case = c.post(url + "/confirm", json=confirm).json()["case"]
-        assert case["scoring_version"] == 2
+        assert case["scoring_version"] == 3
         assert case["reference_checks"][0]["purpose"] == draft["checks"][0]["purpose"]
         item = url + "/" + case["id"]
         version = {"expected_revision": case["revision"]}

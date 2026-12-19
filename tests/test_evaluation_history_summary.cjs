@@ -140,12 +140,16 @@ test('evaluation-controller renders missing and partial historical summaries as 
     ...missingRun,
     id: runIdPartial,
     dataset: '部分统计集',
+    case_ids: ['q1', 'q2'],
     models: [
       {
         model: 'legacy-m2',
         summary: { overall: { passed: 1, total: 2, rate: 0.5 } },
         summary_missing: false,
-        cases: [{ id: 'q1', category: '旧', question: '旧题', status: 'passed', passed: true, scored: true }],
+        cases: [
+          { id: 'q1', category: '旧', question: '旧题', status: 'passed', passed: true, scored: true },
+          { id: 'q2', category: '新', question: '新题', status: 'failed', passed: false, scored: true },
+        ],
       },
     ],
   };
@@ -199,6 +203,13 @@ test('evaluation-controller renders missing and partial historical summaries as 
     if (url.startsWith('/api/evaluation/history?')) return ok({ items: historyItems });
     if (url === `/api/evaluation/history/${runIdMissing}`) return ok({ run: missingRun });
     if (url === `/api/evaluation/history/${runIdPartial}`) return ok({ run: partialRun });
+    if (url === `/api/evaluation/run/${runIdPartial}/cases/0/q1`) {
+      return ok({question: '旧题', status: 'passed', duration_ms: 20, answer: '旧答复'});
+    }
+    if (url === `/api/evaluation/run/${runIdPartial}/cases/0/q2`) {
+      return ok({question: '新题', status: 'failed', duration_ms: 20, scoring_version: 3,
+        answer_format: 'table', ordered: false, tolerance: 0});
+    }
     if (url === '/api/evaluation/cases') return ok({ safety_cases: [], safety_count: 0 });
     if (url === '/api/evaluation/run') return ok({ run: missingRun });
     throw new Error('Unexpected fetch: ' + url);
@@ -248,6 +259,17 @@ test('evaluation-controller renders missing and partial historical summaries as 
   assert.equal(ensureEl('eval-sql').textContent, 'N/A');
   assert.equal(ensureEl('eval-answer').textContent, 'N/A');
   assert.equal(ensureEl('eval-execution-success').textContent, 'N/A');
+
+  const detailButtons = ensureEl('eval-case-table').tBodies[0].children.map((row) =>
+    row.children.flatMap((cell) => cell.children).find((element) => element.dataset?.detailCase));
+  assert.equal(detailButtons.filter(Boolean).length, 2);
+  for (const fn of detailButtons[0].listeners.click) await fn();
+  const legacyDetail = collectText(ensureEl('eval-detail-body')).join(' ');
+  assert.match(legacyDetail, /旧答复/);
+  assert.doesNotMatch(legacyDetail, /绝对容差|评分 V/);
+  ensureEl('eval-detail').close();
+  for (const fn of detailButtons[1].listeners.click) await fn();
+  assert.match(collectText(ensureEl('eval-detail-body')).join(' '), /评分 V3 · 表格回答 · 忽略行顺序 · 绝对容差 0/);
 
   controller.destroy();
 });

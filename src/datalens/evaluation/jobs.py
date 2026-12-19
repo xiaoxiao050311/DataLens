@@ -36,20 +36,15 @@ _UNSET_TIMEOUT = object()
 
 
 def _summarize_scoring_versions(cases: list[dict]) -> tuple[int | str | None, dict]:
-    counts = {"v1": 0, "v2": 0, "unscored": 0}
+    counts = {"v1": 0, "v2": 0, "v3": 0, "unscored": 0}
     for case in cases:
         if case.get("expected_result") is None:
             counts["unscored"] += 1
         else:
             version = resolve_scoring_version(case)
             counts[f"v{version}"] += 1
-    if counts["v1"] and counts["v2"]:
-        return "mixed", counts
-    if counts["v2"]:
-        return 2, counts
-    if counts["v1"]:
-        return 1, counts
-    return None, counts
+    versions = [version for version in (1, 2, 3) if counts[f"v{version}"]]
+    return ("mixed" if len(versions) > 1 else next(iter(versions), None)), counts
 
 
 def _extract_saved_summary(model: dict) -> tuple[dict, bool]:
@@ -354,7 +349,7 @@ class EvaluationJobs:
         scoring_versions = None
         if mode == "live":
             for case in cases:
-                validate_case_scoring_config(case, require_ordered=True)
+                validate_case_scoring_config(case, validate_baseline=True)
             scoring_version, scoring_versions = _summarize_scoring_versions(cases)
         with self.lock:
             if self._closing.is_set():
