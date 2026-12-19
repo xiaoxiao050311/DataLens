@@ -38,7 +38,7 @@ def test_preview_requires_complete_checks_and_invalidates_previous_preview(store
     assert [item["status"] for item in pending["checks"]] == ["success", "missing", "failed"]
     assert db.get(did)["cases"] == []
     with pytest.raises(EvaluationDatasetError):
-        db.confirm_case(did, first["preview_id"], confirmed=True, answer_format="table", draft_id=DRAFT)
+        db.confirm_case(did, first["preview_id"], business_reviewed=True, confirmed=True, answer_format="table", draft_id=DRAFT)
 
 
 def test_multi_reference_persists_only_confirmed_version_and_all_rows(store):
@@ -47,9 +47,9 @@ def test_multi_reference_persists_only_confirmed_version_and_all_rows(store):
     checks[0]["sql"] = "SELECT 1 AS missing UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6"
     preview = db.preview(did, QUESTION, checks=checks, draft_id=DRAFT, answer_format="table")
     with pytest.raises(EvaluationDatasetError):
-        db.confirm_case(did, preview["preview_id"], confirmed=True, answer_format="scalar", draft_id=DRAFT)
+        db.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, answer_format="scalar", draft_id=DRAFT)
     assert db.get(did)["cases"] == []
-    case = db.confirm_case(did, preview["preview_id"], confirmed=True, answer_format="table", draft_id=DRAFT)
+    case = db.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, answer_format="table", draft_id=DRAFT)
     assert db.get(did)["cases"][0] == case
     assert [part["id"] for part in case["reference_checks"]] == [part["id"] for part in CHECKS]
     assert case["reference_checks"][0]["expected_result"]["rows"] == [[1],[2],[3],[4],[5],[6]]
@@ -64,7 +64,7 @@ def test_v3_preserves_different_business_checks_with_identical_results(store):
     ]
     preview = db.preview(did, "分别核对两种条件", checks=checks, draft_id=DRAFT, answer_format="table")
     assert preview["duplicate_check_groups"] == []
-    case = db.confirm_case(did, preview["preview_id"], confirmed=True, draft_id=DRAFT)
+    case = db.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, draft_id=DRAFT)
     expected = [part["expected_result"] for part in case["reference_checks"]]
     assert expected[0] == expected[1]
     answer = "\n".join(f'[[answer:{part["id"]}]]\n|total|\n|---|\n|1|' for part in checks)
@@ -80,7 +80,7 @@ def test_new_case_requires_scored_format_and_legacy_remains_readable(store, tmp_
     db, did = store
     preview = db.preview(did, "求值", "SELECT 2 AS missing")
     with pytest.raises(EvaluationDatasetError):
-        db.confirm_case(did, preview["preview_id"], confirmed=True, answer_format="none")
+        db.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, answer_format="none")
     app = create_app(tmp_path / "history.db")
     with TestClient(app, base_url="http://127.0.0.1") as client:
         result = client.post(f"/api/evaluation/datasets/{did}/cases", json={"question":"新的探索题"})
@@ -111,7 +111,7 @@ TABLES = [
 def test_multi_checks_use_identity_columns_and_allow_shared_query(store, results, ref_indexes, answers, expected):
     db, did = store
     preview = db.preview(did, QUESTION, checks=CHECKS, draft_id=DRAFT, answer_format="table")
-    case = db.confirm_case(did, preview["preview_id"], confirmed=True, answer_format="table", draft_id=DRAFT)
+    case = db.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, answer_format="table", draft_id=DRAFT)
     tags = [f'[[check:{part["id"]}:{index}]]' for part,index in zip(CHECKS,ref_indexes) if index is not None]
     async def runner(prompt):
         assert all(part["id"] in prompt for part in CHECKS)
@@ -182,12 +182,12 @@ def test_suggest_route_preserves_candidates_and_preview_remains_separate(store, 
         candidate["checks"][-1]["sql"] = CHECKS[-1]["sql"]
         preview=client.post(url+"/cases/preview",json=body).json()["preview"]
         confirmed=client.post(url+"/cases/confirm",json={
-            "confirmed":True,"answer_format":"table","preview_id":preview["preview_id"],"draft_id":DRAFT,
+            "business_reviewed": True, "confirmed":True,"answer_format":"table","preview_id":preview["preview_id"],"draft_id":DRAFT,
         })
         assert confirmed.status_code == 200
         old=client.post(url+"/cases/preview",json={"question":QUESTION,"reference_sql":"SELECT 3"}).json()["preview"]
         assert client.post(url+"/cases/confirm",json={
-            "confirmed":True,"answer_format":"scalar","preview_id":old["preview_id"],"case_id":confirmed.json()["case"]["id"],
+            "business_reviewed": True, "confirmed":True,"answer_format":"scalar","preview_id":old["preview_id"],"case_id":confirmed.json()["case"]["id"],
         }).status_code == 409
         assert len(ds.get(did)["cases"][0]["reference_checks"]) == 3
 
@@ -202,7 +202,7 @@ def test_unnamed_checks_get_human_titles_without_a_model_call(store):
     preview=db.preview(did,QUESTION,checks=checks,draft_id=DRAFT,answer_format="table")
     assert preview["ready"]
     assert [item["label"] for item in preview["checks"]] == ["缺失值统计","检查项 2","我的自定义名称"]
-    saved=db.confirm_case(did,preview["preview_id"],confirmed=True,answer_format="table",draft_id=DRAFT)
+    saved=db.confirm_case(did,preview["preview_id"],business_reviewed=True, confirmed=True,answer_format="table",draft_id=DRAFT)
     assert [(item["id"],item["label"]) for item in saved["reference_checks"]] == [
         ("a"*32,"缺失值统计"),("b"*32,"检查项 2"),("c"*32,"我的自定义名称"),
     ]
@@ -236,7 +236,7 @@ def test_wide_named_reference_preview_is_scorable_without_dropping_columns(store
     preview = db.preview(did, QUESTION, checks=[check], draft_id=DRAFT, answer_format="table")
     assert preview["ready"]
     assert preview["checks"][0]["expected_result"]["columns"] == names
-    case = db.confirm_case(did, preview["preview_id"], confirmed=True, answer_format="table", draft_id=DRAFT)
+    case = db.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, answer_format="table", draft_id=DRAFT)
     assert case["reference_checks"][0]["expected_result"]["rows"] == [[1,2,3,4,5,6]]
     answer = "\n".join([
         f'[[answer:{check["id"]}]]',
@@ -276,7 +276,7 @@ def test_twelve_independent_checks_preview_persist_and_grade_all(store):
             for i in range(1,13)]
     preview=db.preview(did,question,checks=checks,draft_id=DRAFT,answer_format="table")
     assert preview["ready"] and len(preview["checks"])==12
-    case=db.confirm_case(did,preview["preview_id"],confirmed=True,answer_format="table",draft_id=DRAFT)
+    case=db.confirm_case(did,preview["preview_id"],business_reviewed=True, confirmed=True,answer_format="table",draft_id=DRAFT)
     _,_,[restored]=db.prepare_run(did,[case["id"]])
     assert [part["id"] for part in restored["reference_checks"]]==[part["id"] for part in checks]
     sections=[]

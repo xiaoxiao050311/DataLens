@@ -13,7 +13,7 @@ import math
 import re
 import sqlite3
 import time
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,7 +25,7 @@ from sqlparse.lexer import tokenize
 
 from ..guardrails import MAX_SQL_CHARS, SQLGuardError, check_read_only, make_read_only_authorizer
 from ..sources import SourceDeleted, SourceError, SourceNotFound
-from .reference_facts import explicit_order
+from .reference_facts import explicit_order, reference_business_check, reference_contradictions, reference_facts
 
 MAX_DATASETS = 100
 MAX_CASES = 100
@@ -95,6 +95,27 @@ def reference_scoring_version(case: dict | None, requested: int | None) -> int:
     if validate_scoring_version(requested) not in (current, DEFAULT_SCORING_VERSION):
         raise EvaluationDatasetError("只能保留原评分版本或升级至 V3。")
     return requested
+
+
+def effective_reference_config(case, question, *, scoring_version=None, answer_format=None, ordered=None, tolerance=None):
+    """Resolve omitted comparison options identically for generation and preview."""
+    version = reference_scoring_version(case, scoring_version)
+    if case is not None:
+        if answer_format is None and case.get("answer_format") in ("scalar", "table"):
+            answer_format = case["answer_format"]
+        requires_config = resolve_scoring_version(case) in (2, 3)
+        if ordered is None and (requires_config or "ordered" in case):
+            ordered = case.get("ordered")
+            if type(ordered) is not bool:
+                raise EvaluationDatasetError("已有基准题缺少有效的结果顺序配置，请显式指定后重新预览。")
+        if tolerance is None and (requires_config or "tolerance" in case):
+            tolerance = case.get("tolerance")
+            if type(tolerance) not in (int, float) or not 0 <= tolerance <= 1:
+                raise EvaluationDatasetError("已有基准题缺少有效的数值容差配置，请显式指定后重新预览。")
+    return {"scoring_version": version, "answer_format": answer_format,
+            "ordered": explicit_order(question) if ordered is None else ordered,
+            "tolerance": DEFAULT_TOLERANCE if tolerance is None else float(tolerance),
+            "case_revision": None if case is None else case["revision"]}
 
 
 def validate_case_scoring_config(case: dict, *, require_ordered: bool = True,
@@ -451,6 +472,12 @@ def check_reference_draft_budget(checks: list[dict]) -> None:
         raise EvaluationDatasetError("参考草稿总大小超过 256 KiB；请简化个别 SQL，当前草稿未保存。")
 
 
+def validate_reference_check_ids(checks: list[dict]) -> None:
+    ids = [item.get("id") for item in checks]
+    if any(not isinstance(value, str) or not _ID.fullmatch(value) for value in ids) or len(set(ids)) != len(ids):
+        raise EvaluationDatasetError("参考检查项标识无效或重复。")
+
+
 class EvaluationDatasetStore:
     """Atomic JSON persistence for user-authored test sets and confirmed baselines."""
 
@@ -728,6 +755,7 @@ class EvaluationDatasetStore:
                         case["revision"] = 1
                         if stale and case.get("reference_sql"):
                             case["expected_result"] = None
+                            case.pop("reference_review", None)
                             for part in case.get("reference_checks", []):
                                 part.pop("expected_result", None)
                             case["confirmed_at"] = None
@@ -765,13 +793,42 @@ class EvaluationDatasetStore:
                               if value.get("dataset_id") != dataset_id}
             return True
 
+    @contextmanager
+    def reference_request(self, dataset_id, draft_id):
+        """Own the draft across all previews of one request, without holding the lock."""
+        if draft_id is None:
+            yield None
+            return
+        if not isinstance(draft_id, str) or not _ID.fullmatch(draft_id):
+            raise EvaluationDatasetError("参考结果草稿标识无效。")
+        key = (dataset_id, draft_id)
+        with self.lock:
+            self._draft_seq += 1
+            generation = self._draft_seq
+            self._draft_generations[key] = generation
+            self._draft_in_flight[key] = self._draft_in_flight.get(key, 0) + 1
+            self._previews = {
+                token: value for token, value in self._previews.items()
+                if (value["dataset_id"], value.get("draft_id")) != key
+            }
+        try:
+            yield generation
+        finally:
+            with self.lock:
+                self._draft_in_flight[key] -= 1
+                if not self._draft_in_flight[key]:
+                    del self._draft_in_flight[key]
+                    self._draft_generations.pop(key, None)
+
     def preview(
         self, dataset_id: str, question: str, reference_sql: str | None = None, *,
         checks: list[dict] | None = None, draft_id: str | None = None,
         answer_format: str | None = None, case_id: str | None = None,
         issue_confirmation: bool = True, expected_revision: int | None = None,
         ordered: bool | None = None, tolerance: float | None = None,
-        scoring_version: int | None = None,
+        scoring_version: int | None = None, draft_generation: int | None = None,
+        recalculation: str = "not_checked", local_verified: bool = False,
+        semantic_conflict: str | None = None, verify_agreement=None,
     ) -> dict:
         if draft_id is not None and (not isinstance(draft_id, str) or not _ID.fullmatch(draft_id)):
             raise EvaluationDatasetError("参考结果草稿标识无效。")
@@ -788,8 +845,6 @@ class EvaluationDatasetStore:
             raise EvaluationDatasetError("请提供要编辑的测试题。")
 
         draft_key = (dataset_id, draft_id) if draft_id is not None else None
-        draft_generation = None
-        draft_registered = False
         source_id = None
         source_registered = False
 
@@ -802,41 +857,14 @@ class EvaluationDatasetStore:
                     case = None if case_id is None else self._case_at_revision(
                         dataset, case_id, expected_revision, require_revision=explicit_new_rules,
                     )
-                    existing_version = resolve_scoring_version(case) if case is not None else DEFAULT_SCORING_VERSION
-                    target_version = reference_scoring_version(case, scoring_version)
+                    if draft_generation is not None and self._draft_generations.get(draft_key) != draft_generation:
+                        raise DatasetStale("已有更新的预览请求，请以最新预览结果为准。")
                     self._expire_previews()
-                    if draft_key is not None:
-                        self._draft_seq += 1
-                        draft_generation = self._draft_seq
-                        self._draft_generations[draft_key] = draft_generation
-                        self._draft_in_flight[draft_key] = self._draft_in_flight.get(draft_key, 0) + 1
-                        draft_registered = True
-                        self._previews = {
-                            key: value for key, value in self._previews.items()
-                            if (value["dataset_id"], value.get("draft_id")) != draft_key
-                        }
                     question = self._clean_text(question, "测试问题", MAX_QUESTION, required=True)
-                    if case is not None and existing_version in (2, 3):
-                        if ordered is None:
-                            if "ordered" not in case or type(case["ordered"]) is not bool:
-                                raise EvaluationDatasetError("已有基准题缺少有效的结果顺序配置，请显式指定后重新预览。")
-                            resolved_ordered = case["ordered"]
-                        else:
-                            resolved_ordered = ordered
-                        if tolerance is None:
-                            saved_tol = case.get("tolerance")
-                            if (
-                                "tolerance" not in case
-                                or type(saved_tol) not in (int, float)
-                                or not 0 <= saved_tol <= 1
-                            ):
-                                raise EvaluationDatasetError("已有基准题缺少有效的数值容差配置，请显式指定后重新预览。")
-                            resolved_tolerance = float(saved_tol)
-                        else:
-                            resolved_tolerance = float(tolerance)
-                    else:
-                        resolved_ordered = explicit_order(question) if ordered is None else ordered
-                        resolved_tolerance = DEFAULT_TOLERANCE if tolerance is None else float(tolerance)
+                    config = effective_reference_config(case, question, scoring_version=scoring_version,
+                                                       answer_format=answer_format, ordered=ordered, tolerance=tolerance)
+                    answer_format, target_version = config["answer_format"], config["scoring_version"]
+                    resolved_ordered, resolved_tolerance = config["ordered"], config["tolerance"]
                     if checks is None:
                         if not isinstance(reference_sql, str) or not reference_sql.strip() or len(reference_sql) > MAX_SQL_CHARS:
                             raise EvaluationDatasetError("请填写不超过 16,384 个字符的参考 SQL。")
@@ -846,12 +874,13 @@ class EvaluationDatasetStore:
                         if not isinstance(checks, list) or not all(isinstance(item, dict) for item in checks):
                             raise EvaluationDatasetError("参考检查项列表格式无效。")
                         check_reference_draft_budget(checks)
+                        validate_reference_check_ids(checks)
 
                     dataset_snapshot = deepcopy(dataset)
                     source_id = dataset_snapshot["source_id"]
                     source_fingerprint = dataset_snapshot["source_fingerprint"]
                     schema_fingerprint_expected = dataset_snapshot["schema_fingerprint"]
-                    case_revision = case["revision"] if case is not None else None
+                    case_revision = config["case_revision"]
                     legacy_case_revisions = (
                         {item["id"]: item["revision"] for item in dataset_snapshot["cases"]}
                         if case is None and draft_id is None else None
@@ -862,6 +891,8 @@ class EvaluationDatasetStore:
                         raise EvaluationDatasetError("原数据源已永久删除，不能再预览参考 SQL。") from None
                     except (SourceError, SourceNotFound):
                         raise EvaluationDatasetError("测试集绑定的数据源不可用或已归档。") from None
+                    if draft_generation is None:
+                        draft_generation = lease_stack.enter_context(self.reference_request(dataset_id, draft_id))
                     source_generation = self._source_generations.get(source_id, 0)
                     self._source_in_flight[source_id] = self._source_in_flight.get(source_id, 0) + 1
                     source_registered = True
@@ -902,6 +933,47 @@ class EvaluationDatasetStore:
                     if answer_format == "scalar" and (len(check_results or []) > 1 or (result is not None and not single_value)):
                         ready = False
                         reason = "单值回答只能使用一项 1 行 1 列的参考结果；请改用表格回答。"
+                    review = {"execution_success": all(part.get("execution_success", False) for part in check_results)
+                              if check_results is not None else result is not None,
+                              "recalculation": recalculation, "semantic_status": "pending",
+                              "basis": ("local_null_plan" if local_verified else
+                                        "model_agreement" if recalculation == "matched" else "executed_sql"),
+                              "reason": reason or next((part["error"] for part in check_results or [] if part.get("error")), None)}
+                    if ready and issue_confirmation and not semantic_conflict:
+                        if verify_agreement is not None:
+                            semantic_conflict = verify_agreement({"checks": check_results})
+                            if semantic_conflict:
+                                review["recalculation"] = "conflict"
+                        if not semantic_conflict and local_verified and recalculation == "matched":
+                            review.update(semantic_status="verified", basis="local_null_plan")
+                        elif not semantic_conflict:
+                            records = check_results or [{"sql": reference_sql, "expected_result": result}]
+                            if recalculation == "not_checked":
+                                facts = reference_facts(path)
+                                for record in records:
+                                    conflicts = reference_contradictions(
+                                        record["sql"], facts, question, ordered=resolved_ordered,
+                                        result=record["expected_result"],
+                                    )
+                                    if conflicts:
+                                        semantic_conflict = conflicts[0]
+                                        break
+                            try:
+                                finding = None if semantic_conflict else reference_business_check(
+                                    question, records, lambda sql: execute_reference_sql(path, sql), reference_sql_key,
+                                )
+                            except EvaluationDatasetError:
+                                finding = None  # Evidence unavailable; require human review.
+                            if finding is not None:
+                                status, basis, problem = finding
+                                review.update(semantic_status=status, basis=basis, reason=problem)
+                                if status == "conflict":
+                                    ready = False
+                                    reason = problem
+                    if semantic_conflict:
+                        ready = False
+                        reason = semantic_conflict
+                        review.update(semantic_status="conflict", reason=reason)
                     self._resolve_current(dataset_snapshot)
                 except SourceDeleted:
                     raise EvaluationDatasetError("原数据源已永久删除，不能再预览参考 SQL。") from None
@@ -953,6 +1025,7 @@ class EvaluationDatasetStore:
                                 "answer_format_was_auto": answer_format_was_auto,
                                 "explicit_ordered": explicit_ordered,
                                 "explicit_tolerance": explicit_tolerance,
+                                "reference_review": deepcopy(review),
                             }
                             if case_revision is not None:
                                 pending["case_revision"] = case_revision
@@ -976,27 +1049,22 @@ class EvaluationDatasetStore:
                         "expected_result": deepcopy(result), "checks": deepcopy(check_results),
                         "ready": ready, "reason": reason, "answer_format": answer_format,
                         "scoring_version": target_version, "duplicate_check_groups": duplicates,
+                        "effective_config": {**config, "answer_format": answer_format},
+                        "reference_review": review,
+                        "confirmation_eligible": ready and review["semantic_status"] == "verified",
                         "source_name": meta.get("name", latest.get("source_name")),
                         "source_fingerprint": file_digest, "schema_fingerprint": schema_digest,
                         "requires_confirmation": True,
                     }
         finally:
-            if (draft_key is not None and draft_registered) or (source_id is not None and source_registered):
+            if source_id is not None and source_registered:
                 with self.lock:
-                    if draft_key is not None and draft_registered:
-                        remaining = self._draft_in_flight.get(draft_key, 0) - 1
-                        if remaining <= 0:
-                            self._draft_in_flight.pop(draft_key, None)
-                            self._draft_generations.pop(draft_key, None)
-                        else:
-                            self._draft_in_flight[draft_key] = remaining
-                    if source_id is not None and source_registered:
-                        remaining_source = self._source_in_flight.get(source_id, 0) - 1
-                        if remaining_source <= 0:
-                            self._source_in_flight.pop(source_id, None)
-                            self._source_generations.pop(source_id, None)
-                        else:
-                            self._source_in_flight[source_id] = remaining_source
+                    remaining_source = self._source_in_flight.get(source_id, 0) - 1
+                    if remaining_source <= 0:
+                        self._source_in_flight.pop(source_id, None)
+                        self._source_generations.pop(source_id, None)
+                    else:
+                        self._source_in_flight[source_id] = remaining_source
 
     @staticmethod
     def _retain_check_metadata(case: dict | None, question: str, checks: list[dict]) -> None:
@@ -1015,16 +1083,13 @@ class EvaluationDatasetStore:
 
     def _preview_checks(self, path: Path, checks: list[dict]) -> list[dict]:
         deadline = time.perf_counter() + REFERENCE_TIMEOUT_SECONDS
-        used_ids, used_labels = set(), set()
+        used_labels = set()
         remaining_bytes = MAX_RESULT_BYTES
         output = []
         names = [self._clean_text(spec.get("label"), "检查项名称", MAX_CATEGORY) for spec in checks]
         explicitly_named = {label.casefold() for label in names if label}
         for position, (spec, label) in enumerate(zip(checks, names), 1):
-            check_id = spec.get("id", "")
-            if not isinstance(check_id, str) or not _ID.fullmatch(check_id) or check_id in used_ids:
-                raise EvaluationDatasetError("参考检查项标识无效或重复。")
-            used_ids.add(check_id)
+            check_id = spec["id"]
             sql = spec.get("sql", "")
             if not isinstance(sql, str) or len(sql) > MAX_SQL_CHARS:
                 raise EvaluationDatasetError("每个检查项的 SQL 不得超过 16,384 个字符。")
@@ -1049,6 +1114,7 @@ class EvaluationDatasetStore:
                 used_labels.add(label.casefold())
             try:
                 result = execute_reference_sql(path, sql, deadline=deadline)
+                item["execution_success"] = True
                 if auto:
                     title = reference_check_label(position, result["columns"], explicitly_named | used_labels)
                     used_labels.add(title.casefold())
@@ -1080,7 +1146,7 @@ class EvaluationDatasetStore:
                      ordered: bool | None = None, tolerance: float | None = None,
                      case_id: str | None = None, draft_id: str | None = None,
                      expected_revision: int | None = None, scoring_version: int | None = None,
-                     keep_duplicate_checks: bool = False) -> dict:
+                     keep_duplicate_checks: bool = False, business_reviewed: bool = False) -> dict:
         if confirmed is not True:
             raise EvaluationDatasetError("请先核对参考 SQL 和实际查询结果，再明确确认。")
         category = self._clean_text(category, "题目分类", MAX_CATEGORY, required=True)
@@ -1159,19 +1225,18 @@ class EvaluationDatasetStore:
                     target_ordered = preview["ordered"]
                     target_tolerance = preview["tolerance"]
                     if legacy_binding and target_version in (2, 3):
-                        if not preview.get("explicit_ordered") and "ordered" in case and type(case["ordered"]) is bool:
-                            target_ordered = case["ordered"]
-                        if (
-                            not preview.get("explicit_tolerance")
-                            and "tolerance" in case
-                            and type(case["tolerance"]) in (int, float)
-                            and 0 <= case["tolerance"] <= 1
-                        ):
-                            target_tolerance = float(case["tolerance"])
+                        inherited = effective_reference_config(case, preview["question"])
+                        if inherited["ordered"] != target_ordered or inherited["tolerance"] != target_tolerance:
+                            raise EvaluationDatasetError("原题的比较设置与预览不同，请指定题目后重新预览。")
                     if (ordered is not None and ordered != target_ordered) or (
                         tolerance is not None and float(tolerance) != target_tolerance
                     ):
                         raise EvaluationDatasetError("预览与当前评分设置不一致，请重新预览。")
+                    review = preview["reference_review"]
+                    if review["semantic_status"] == "conflict":
+                        raise EvaluationDatasetError("参考结果存在业务口径冲突，请修正并重新预览。")
+                    if review["semantic_status"] == "pending" and business_reviewed is not True:
+                        raise EvaluationDatasetError("请先人工核对当前参考结果的业务口径，再确认保存。")
                     ordered, tolerance = target_ordered, target_tolerance
                     confirmed_checks = preview["checks"]
                     if legacy_binding and confirmed_checks:
@@ -1184,6 +1249,7 @@ class EvaluationDatasetStore:
                         "answer_format": answer_format, "ordered": ordered,
                         "tolerance": tolerance, "confirmed_at": _now(),
                         "needs_confirmation": False,
+                        "reference_review": {**review, "human_reviewed": review["semantic_status"] == "pending"},
                         "revision": case["revision"] + 1,
                     })
                     if target_version != 1 or has_scoring_version(case):

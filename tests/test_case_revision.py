@@ -74,9 +74,9 @@ def test_revision_guards_mutations_and_legacy_edit_previews(dataset):
     assert "scoring_version" not in updated
     for preview in (edit, legacy_edit):
         with pytest.raises(DatasetStale):
-            store.confirm_case(dataset_id, preview["preview_id"], confirmed=True, case_id=case_id)
+            store.confirm_case(dataset_id, preview["preview_id"], business_reviewed=True, confirmed=True, case_id=case_id)
         with pytest.raises(DatasetStale):
-            store.confirm_case(dataset_id, preview["preview_id"], confirmed=True, case_id=case_id, expected_revision=1)
+            store.confirm_case(dataset_id, preview["preview_id"], business_reviewed=True, confirmed=True, case_id=case_id, expected_revision=1)
     with pytest.raises(DatasetStale):
         store.preview(dataset_id, QUESTION, SQL, case_id=case_id, expected_revision=0)
     with pytest.raises(DatasetStale):
@@ -87,14 +87,14 @@ def test_revision_guards_mutations_and_legacy_edit_previews(dataset):
 
     edit = store.preview(dataset_id, QUESTION, SQL, case_id=case_id, expected_revision=1)
     with pytest.raises(DatasetStale):
-        store.confirm_case(dataset_id, edit["preview_id"], confirmed=True, case_id=case_id, expected_revision=0)
-    updated = store.confirm_case(dataset_id, edit["preview_id"], confirmed=True, case_id=case_id, expected_revision=1)
+        store.confirm_case(dataset_id, edit["preview_id"], business_reviewed=True, confirmed=True, case_id=case_id, expected_revision=0)
+    updated = store.confirm_case(dataset_id, edit["preview_id"], business_reviewed=True, confirmed=True, case_id=case_id, expected_revision=1)
     assert updated["revision"] == 2
     assert "scoring_version" not in updated
     edit = store.preview(dataset_id, QUESTION, SQL, case_id=case_id, expected_revision=2)
     assert store.delete_case(dataset_id, case_id, expected_revision=2)
     with pytest.raises(DatasetStale):
-        store.confirm_case(dataset_id, edit["preview_id"], confirmed=True, case_id=case_id, expected_revision=2)
+        store.confirm_case(dataset_id, edit["preview_id"], business_reviewed=True, confirmed=True, case_id=case_id, expected_revision=2)
 
 
 def test_expired_reference_preview_requires_fresh_confirmation(dataset):
@@ -102,14 +102,14 @@ def test_expired_reference_preview_requires_fresh_confirmation(dataset):
     preview = store.preview(dataset_id, QUESTION, SQL, ordered=False)
     store._previews[preview["preview_id"]]["created_at"] -= PREVIEW_TTL_SECONDS + 1
     with pytest.raises(ReferencePreviewExpired):
-        store.confirm_case(dataset_id, preview["preview_id"], confirmed=True)
+        store.confirm_case(dataset_id, preview["preview_id"], business_reviewed=True, confirmed=True)
     assert store.get(dataset_id)["cases"] == []
 
 
 def test_v2_case_requires_revision_for_preview_confirmation_update_and_delete(dataset):
     store, dataset_id = dataset
     original = store.preview(dataset_id, QUESTION, SQL, ordered=False)
-    case = store.confirm_case(dataset_id, original["preview_id"], confirmed=True)
+    case = store.confirm_case(dataset_id, original["preview_id"], business_reviewed=True, confirmed=True)
     case_id, revision = case["id"], case["revision"]
     draft_id = "d" * 32
     pending = store.preview(
@@ -122,10 +122,10 @@ def test_v2_case_requires_revision_for_preview_confirmation_update_and_delete(da
     with pytest.raises(DatasetStale, match="版本"):
         store.preview(dataset_id, QUESTION, SQL, case_id=case_id)
     with pytest.raises(DatasetStale, match="版本"):
-        store.confirm_case(dataset_id, pending["preview_id"], confirmed=True, case_id=case_id, draft_id=draft_id)
+        store.confirm_case(dataset_id, pending["preview_id"], business_reviewed=True, confirmed=True, case_id=case_id, draft_id=draft_id)
 
     saved = store.confirm_case(
-        dataset_id, pending["preview_id"], confirmed=True, case_id=case_id, draft_id=draft_id,
+        dataset_id, pending["preview_id"], business_reviewed=True, confirmed=True, case_id=case_id, draft_id=draft_id,
         expected_revision=revision,
     )
     stale_preview = store.preview(
@@ -140,7 +140,7 @@ def test_v2_case_requires_revision_for_preview_confirmation_update_and_delete(da
             store.delete_case(dataset_id, case_id, **options)
     with pytest.raises(DatasetStale, match="版本"):
         store.confirm_case(
-            dataset_id, stale_preview["preview_id"], confirmed=True, case_id=case_id,
+            dataset_id, stale_preview["preview_id"], business_reviewed=True, confirmed=True, case_id=case_id,
             expected_revision=newer["revision"],
         )
     assert store.get(dataset_id)["cases"] == [newer]
@@ -158,7 +158,7 @@ def test_v2_upgrade_requires_revision_but_legacy_case_mutation_still_accepts_no_
         dataset_id, QUESTION, SQL, case_id=case_id, ordered=False, expected_revision=updated["revision"],
     )
     with pytest.raises(DatasetStale, match="版本"):
-        store.confirm_case(dataset_id, upgrade["preview_id"], confirmed=True, case_id=case_id)
+        store.confirm_case(dataset_id, upgrade["preview_id"], business_reviewed=True, confirmed=True, case_id=case_id)
     assert store.get(dataset_id)["cases"] == [updated]
     assert store.delete_case(dataset_id, case_id)
 
@@ -171,11 +171,11 @@ def test_new_scoring_preview_binds_format_order_and_tolerance(dataset):
     assert preview["answer_format"] == "table"
     for options in ({"ordered": False}, {"tolerance": 1e-6}, {"answer_format": "scalar"}):
         with pytest.raises(EvaluationDatasetError, match="重新预览"):
-            store.confirm_case(dataset_id, preview["preview_id"], confirmed=True, **options)
+            store.confirm_case(dataset_id, preview["preview_id"], business_reviewed=True, confirmed=True, **options)
     assert store.get(dataset_id)["cases"] == []
 
     preview["expected_result"]["rows"][0][0] = "changed"
-    case = store.confirm_case(dataset_id, preview["preview_id"], confirmed=True)
+    case = store.confirm_case(dataset_id, preview["preview_id"], business_reviewed=True, confirmed=True)
     assert case["scoring_version"] == 3
     assert case["ordered"] is True
     assert case["tolerance"] == 0
@@ -186,8 +186,8 @@ def test_new_scoring_preview_binds_format_order_and_tolerance(dataset):
     single = store.preview(dataset_id, QUESTION, SQL, answer_format="auto", tolerance=0)
     assert single["answer_format"] == "scalar"
     with pytest.raises(EvaluationDatasetError, match="重新预览"):
-        store.confirm_case(dataset_id, single["preview_id"], confirmed=True, case_id=case["id"])
-    assert store.confirm_case(dataset_id, single["preview_id"], confirmed=True)["answer_format"] == "scalar"
+        store.confirm_case(dataset_id, single["preview_id"], business_reviewed=True, confirmed=True, case_id=case["id"])
+    assert store.confirm_case(dataset_id, single["preview_id"], business_reviewed=True, confirmed=True)["answer_format"] == "scalar"
 
 
 @pytest.mark.parametrize("columns", ["1 AS total, 2 AS ' Total '", "1 AS ''"])
@@ -206,7 +206,7 @@ def test_check_display_labels_preserve_purpose_and_confirmed_result(dataset):
     store, dataset_id = dataset
     preview = store.preview(dataset_id, QUESTION, checks=deepcopy(CHECKS), ordered=False)
     assert [part["purpose"] for part in preview["checks"]] == [part["purpose"] for part in CHECKS]
-    confirmed = store.confirm_case(dataset_id, preview["preview_id"], confirmed=True)
+    confirmed = store.confirm_case(dataset_id, preview["preview_id"], business_reviewed=True, confirmed=True)
     revision = confirmed["revision"]
     offsets = {"answer_format": "scalar", "ordered": True, "tolerance": 0}
     for field, value in offsets.items():
@@ -235,7 +235,7 @@ def test_check_display_labels_preserve_purpose_and_confirmed_result(dataset):
         expected_revision=labeled["revision"],
     )
     reconfirmed = store.confirm_case(
-        dataset_id, preview["preview_id"], confirmed=True, case_id=confirmed["id"], expected_revision=labeled["revision"],
+        dataset_id, preview["preview_id"], business_reviewed=True, confirmed=True, case_id=confirmed["id"], expected_revision=labeled["revision"],
     )
     assert reconfirmed["revision"] == labeled["revision"] + 1
     assert reconfirmed["scoring_version"] == 3

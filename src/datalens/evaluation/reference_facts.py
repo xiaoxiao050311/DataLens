@@ -38,6 +38,59 @@ def explicit_order(question: str) -> bool:
     return bool(_DIRECTION.search(question))
 
 
+# A deliberately narrow grammar. Unrecognized entities, filters or measures
+# need review rather than substituting a count of a guessed table.
+_TOTAL_RECORD_COUNT = re.compile(
+    rf"(?:请)?(?:统计|计算|查询|给出)\s*(?P<table>{_IDENTIFIER})\s*表\s*(?:所有|全部)"
+    r"(?:订单|记录|实体|数据)?(?:条数|记录数|行数|数量)"
+    r"(?:[，,]\s*(?:包括|包含)\s*(?:未填写|缺失)\s*(?:[A-Za-z_]\w{0,24}|[\u4e00-\u9fff]{1,12})"
+    r"\s*的(?:订单|记录|实体|行))?[。？?!]?", re.I,
+)
+_TWO_AGGREGATES = re.compile(r"(?:总和|合计|总额)\s*(?:以及|[与和、及])\s*(?:平均|最高|最低)")
+_SEPARATE_METRICS = re.compile(r"^(?:在一份结果)?同时(?:给出|列出|返回)|[，,]\s*分别(?:展示|给出|列出)[。？?]?$")
+_UNCLEAR_METRICS = re.compile(r"差|比值|相减|不要|不需要|无需|不必|只要")
+_TOP_LIMIT = re.compile(
+    r"(?:取|列出|给出|返回)\s*(?P<scope>[^，。？,]{0,32}?)前\s*(?P<n>[1-9]\d{0,2}|[一二两三四五六七八九十])"
+    r"\s*[笔行条项](?:[，,]\s*[^，。？,]+?(?:升序|降序))*[。？?]?",
+)
+_SMALL_NUMBER = dict(zip("一二两三四五六七八九十", (1, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10)))
+_NON_GLOBAL_LIMIT = re.compile(r"每|各|分别|分组|并列.*(?:全部|保留|都)|(?:保留|包含|计入).*并列")
+
+
+def reference_business_check(question, records, count_rows, sql_key):
+    """Check explicit obligations only. Return no finding when their meaning is uncertain."""
+    if match := _TOTAL_RECORD_COUNT.fullmatch(question):
+        if len(records) != 1:
+            return None
+        table = _identifier(match["table"])
+        result = records[0]["expected_result"]
+        rows = result["rows"]
+        if len(rows) != 1 or len(result["columns"]) != 1 or type(rows[0][0]) not in (int, float):
+            return None
+        expected = count_rows(f"SELECT COUNT(*) FROM {_quote(table)}")["rows"]
+        if rows != expected:
+            return "conflict", "entity_count", "结果与题目明确要求的全表记录数不符，空字段记录也应计入。"
+        # Equal counts by coincidence do not prove that the query counts all rows.
+        exact = re.fullmatch(
+            r'SELECT\s+COUNT\s*\(\s*\*\s*\)(?:\s+AS\s+(?:[^\W\d]\w*|"[^"]+"))?\s+FROM\s+'
+            rf'(?P<table>{_IDENTIFIER})\s*;?', records[0]["sql"], re.I,
+        )
+        if exact and _identifier(exact["table"]).casefold() == table.casefold():
+            return "verified", "entity_count", None
+    if _TWO_AGGREGATES.search(question) and _SEPARATE_METRICS.search(question) and not _UNCLEAR_METRICS.search(question) and (
+        len({sql_key(record["sql"]) for record in records}) == 1
+        and all(len(record["expected_result"]["columns"]) == 1
+                and len(record["expected_result"]["rows"]) == 1
+                and type(record["expected_result"]["rows"][0][0]) in (int, float) for record in records)
+    ):
+        return "conflict", "missing_metric", "题目明确要求不同的指标，同一个数值不能同时覆盖这些指标。"
+    if len(records) == 1 and (limit := _TOP_LIMIT.fullmatch(question)) and not _NON_GLOBAL_LIMIT.search(question):
+        n = int(limit["n"]) if limit["n"].isascii() else _SMALL_NUMBER[limit["n"]]
+        if len(records[0]["expected_result"]["rows"]) > n:
+            return "conflict", "top_limit", "查询返回的行数超过题目明确要求的前 N 项。"
+    return None
+
+
 def _identifier(name):
     if name[:1] in {'"', '`', '['}:
         return name[1:-1].replace('""', '"')

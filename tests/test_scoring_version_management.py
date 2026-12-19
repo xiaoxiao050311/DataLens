@@ -106,14 +106,14 @@ def test_repreview_preserves_existing_version_until_explicit_v3_upgrade(tmp_path
     preview = store.preview(did, old["question"], old["reference_sql"], **options)
     assert preview["scoring_version"] == existing
     with pytest.raises(EvaluationDatasetError):
-        store.confirm_case(did, preview["preview_id"], confirmed=True, scoring_version=3, **options)
-    unchanged = store.confirm_case(did, preview["preview_id"], confirmed=True, **options)
+        store.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, scoring_version=3, **options)
+    unchanged = store.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, **options)
     assert unchanged.get("scoring_version", 1) == existing
     options["expected_revision"] = unchanged["revision"]
     upgraded_preview = store.preview(did, old["question"], old["reference_sql"], scoring_version=3, **options)
     with pytest.raises(EvaluationDatasetError):
-        store.confirm_case(did, upgraded_preview["preview_id"], confirmed=True, tolerance=0.1, **options)
-    upgraded = store.confirm_case(did, upgraded_preview["preview_id"], confirmed=True, scoring_version=3, **options)
+        store.confirm_case(did, upgraded_preview["preview_id"], business_reviewed=True, confirmed=True, tolerance=0.1, **options)
+    upgraded = store.confirm_case(did, upgraded_preview["preview_id"], business_reviewed=True, confirmed=True, scoring_version=3, **options)
     assert upgraded["scoring_version"] == 3
     options["expected_revision"] = upgraded["revision"]
     with pytest.raises(EvaluationDatasetError):
@@ -132,11 +132,11 @@ def test_v3_duplicate_acknowledgement_is_bound_to_current_preview(tmp_path):
     assert preview["scoring_version"] == 3
     assert preview["duplicate_check_groups"] == [[a, b]]
     with pytest.raises(EvaluationDatasetError, match="重复"):
-        store.confirm_case(did, preview["preview_id"], confirmed=True, draft_id=draft)
+        store.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, draft_id=draft)
     fresh = store.preview(did, "分别核对两项（改）", checks=checks, draft_id=draft, answer_format="table")
     with pytest.raises(EvaluationDatasetError, match="过期"):
-        store.confirm_case(did, preview["preview_id"], confirmed=True, draft_id=draft, keep_duplicate_checks=True)
-    saved = store.confirm_case(did, fresh["preview_id"], confirmed=True, draft_id=draft, keep_duplicate_checks=True)
+        store.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, draft_id=draft, keep_duplicate_checks=True)
+    saved = store.confirm_case(did, fresh["preview_id"], business_reviewed=True, confirmed=True, draft_id=draft, keep_duplicate_checks=True)
     assert [part["id"] for part in saved["reference_checks"]] == [a, b]
 
 
@@ -166,21 +166,29 @@ def test_manual_repreview_preserves_trusted_scope_then_clears_it_when_sql_change
     part = {"id": uuid4().hex, "label": "金额", "sql": "SELECT amount FROM metrics"}
     trusted = {**part, "purpose": "核对金额", "field_scope": {"metrics": ["amount"]}}
     initial = store.preview(did, "统计金额", checks=[trusted], draft_id=draft, answer_format="table")
-    old = store.confirm_case(did, initial["preview_id"], confirmed=True, draft_id=draft)
+    old = store.confirm_case(did, initial["preview_id"], business_reviewed=True, confirmed=True, draft_id=draft)
     options = {"case_id": old["id"], "draft_id": draft, "expected_revision": old["revision"]}
     rechecked = store.preview(did, old["question"], checks=[part], answer_format="table", tolerance=0, **options)
-    kept = store.confirm_case(did, rechecked["preview_id"], confirmed=True, **options)
+    kept = store.confirm_case(did, rechecked["preview_id"], business_reviewed=True, confirmed=True, **options)
     assert kept["reference_checks"][0]["purpose"] == trusted["purpose"]
     assert kept["reference_checks"][0]["field_scope"] == trusted["field_scope"]
     legacy_preview = store.preview(did, old["question"], checks=[part], answer_format="table")
-    kept = store.confirm_case(did, legacy_preview["preview_id"], confirmed=True, case_id=old["id"],
+    with pytest.raises(EvaluationDatasetError, match="比较设置"):
+        store.confirm_case(did, legacy_preview["preview_id"], business_reviewed=True, confirmed=True,
+                           case_id=old["id"], expected_revision=kept["revision"])
+    options["expected_revision"] = kept["revision"]
+    bound = store.preview(did, old["question"], checks=[part], answer_format="table",
+                          tolerance=DEFAULT_TOLERANCE, **options)
+    kept = store.confirm_case(did, bound["preview_id"], business_reviewed=True, confirmed=True, **options)
+    legacy_preview = store.preview(did, old["question"], checks=[part], answer_format="table")
+    kept = store.confirm_case(did, legacy_preview["preview_id"], business_reviewed=True, confirmed=True, case_id=old["id"],
                               expected_revision=kept["revision"])
     assert kept["reference_checks"][0]["purpose"] == trusted["purpose"]
     assert kept["reference_checks"][0]["field_scope"] == trusted["field_scope"]
     options["expected_revision"] = kept["revision"]
     changed = {**part, "sql": "SELECT amount FROM metrics WHERE amount > 5", "purpose": "不同范围"}
     preview = store.preview(did, old["question"], checks=[changed], answer_format="table", **options)
-    saved = store.confirm_case(did, preview["preview_id"], confirmed=True, **options)
+    saved = store.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, **options)
     assert saved["reference_checks"][0]["purpose"] == "不同范围"
     assert "field_scope" not in saved["reference_checks"][0]
 
@@ -217,7 +225,7 @@ def test_new_confirmed_case_always_writes_scoring_version_3_and_defaults(tmp_pat
 
     # Without ordered / tolerance / answer_format at preview time -> scalar confirm
     p_scalar = store.preview(did, "统计总金额", "SELECT SUM(amount) FROM metrics")
-    c_scalar = store.confirm_case(did, p_scalar["preview_id"], confirmed=True, answer_format="scalar")
+    c_scalar = store.confirm_case(did, p_scalar["preview_id"], business_reviewed=True, confirmed=True, answer_format="scalar")
     assert c_scalar["scoring_version"] == 3
     assert c_scalar["ordered"] is False
     assert c_scalar["tolerance"] == DEFAULT_TOLERANCE
@@ -230,7 +238,7 @@ def test_new_confirmed_case_always_writes_scoring_version_3_and_defaults(tmp_pat
         "SELECT category, SUM(amount) AS total FROM metrics GROUP BY category ORDER BY total DESC",
         answer_format="table",
     )
-    c_ordered = store.confirm_case(did, p_ordered["preview_id"], confirmed=True)
+    c_ordered = store.confirm_case(did, p_ordered["preview_id"], business_reviewed=True, confirmed=True)
     assert c_ordered["scoring_version"] == 3
     assert c_ordered["ordered"] is True
     assert c_ordered["tolerance"] == DEFAULT_TOLERANCE
@@ -239,7 +247,7 @@ def test_new_confirmed_case_always_writes_scoring_version_3_and_defaults(tmp_pat
     # Unaliased expression rejected when confirming as table even if preview omitted answer_format
     p_unaliased = store.preview(did, "按类别统计", "SELECT category, SUM(amount) FROM metrics GROUP BY category")
     with pytest.raises(EvaluationDatasetError, match="AS"):
-        store.confirm_case(did, p_unaliased["preview_id"], confirmed=True, answer_format="table")
+        store.confirm_case(did, p_unaliased["preview_id"], business_reviewed=True, confirmed=True, answer_format="table")
 
 
 def test_existing_v2_case_preserves_zero_tolerance_and_inherits_config_on_repreview(tmp_path: Path):
@@ -267,7 +275,7 @@ def test_existing_v2_case_preserves_zero_tolerance_and_inherits_config_on_reprev
     reconfirmed = store.confirm_case(
         did,
         p2["preview_id"],
-        confirmed=True,
+        business_reviewed=True, confirmed=True,
         case_id=saved["id"],
         expected_revision=saved["revision"],
     )
@@ -380,7 +388,7 @@ def test_invalid_scoring_version_rejected_everywhere_before_lease_thread_or_mode
 def test_saved_v2_missing_or_invalid_scoring_config_is_rejected(tmp_path: Path, mutation):
     _, _, store, did = _make_env(tmp_path)
     p = store.preview(did, "统计金额", "SELECT SUM(amount) AS total FROM metrics", answer_format="scalar")
-    saved = store.confirm_case(did, p["preview_id"], confirmed=True)
+    saved = store.confirm_case(did, p["preview_id"], business_reviewed=True, confirmed=True)
     corrupted = {**deepcopy(saved), "scoring_version": 2}
     mutation(corrupted)
     dataset = store._read(did)
@@ -406,7 +414,7 @@ def test_saved_v2_missing_or_invalid_scoring_config_is_rejected(tmp_path: Path, 
 def test_v2_non_finite_tolerance_rejected_in_jobs_and_evaluate_case(tmp_path: Path, bad_tol):
     _, _, store, did = _make_env(tmp_path)
     p = store.preview(did, "统计金额", "SELECT SUM(amount) AS total FROM metrics", answer_format="scalar")
-    saved = store.confirm_case(did, p["preview_id"], confirmed=True)
+    saved = store.confirm_case(did, p["preview_id"], business_reviewed=True, confirmed=True)
     corrupted = deepcopy(saved)
     corrupted["tolerance"] = bad_tol
 
@@ -473,7 +481,7 @@ def test_large_integers_stay_exact_under_default_v2_tolerance():
 def test_web_api_rejects_coerced_tolerance_ordered_and_expected_revision(tmp_path: Path):
     _, _, store, did = _make_env(tmp_path)
     p = store.preview(did, "统计金额", "SELECT SUM(amount) AS total FROM metrics", answer_format="scalar")
-    saved = store.confirm_case(did, p["preview_id"], confirmed=True)
+    saved = store.confirm_case(did, p["preview_id"], business_reviewed=True, confirmed=True)
     app = create_app(tmp_path / "history.db")
     base = f"/api/evaluation/datasets/{did}/cases"
 
@@ -516,7 +524,7 @@ def test_web_api_rejects_coerced_tolerance_ordered_and_expected_revision(tmp_pat
         ):
             r = client.post(
                 base + "/confirm",
-                json={"preview_id": valid_preview["preview_id"], "confirmed": True, **bad_fields},
+                json={"preview_id": valid_preview["preview_id"], "business_reviewed": True, "confirmed": True, **bad_fields},
             )
             assert r.status_code == 422, (bad_fields, r.status_code, r.text)
 
@@ -589,7 +597,7 @@ def test_legacy_client_delayed_case_id_binding_preserves_version_and_revision_gu
     confirmed = store.confirm_case(
         did,
         legacy_preview["preview_id"],
-        confirmed=True,
+        business_reviewed=True, confirmed=True,
         case_id=v1_case["id"],
         answer_format="scalar",
     )
@@ -602,8 +610,8 @@ def test_legacy_client_delayed_case_id_binding_preserves_version_and_revision_gu
     v2_case = _write_disk_case(store, did, {**confirmed, "id": uuid4().hex, "scoring_version": 2})
     p_v2 = store.preview(did, "统计总金额", "SELECT SUM(amount) AS total FROM metrics")
     with pytest.raises(DatasetStale, match="版本"):
-        store.confirm_case(did, p_v2["preview_id"], confirmed=True, case_id=v2_case["id"], answer_format="scalar")
-    v2_confirmed = store.confirm_case(did, p_v2["preview_id"], confirmed=True, case_id=v2_case["id"],
+        store.confirm_case(did, p_v2["preview_id"], business_reviewed=True, confirmed=True, case_id=v2_case["id"], answer_format="scalar")
+    v2_confirmed = store.confirm_case(did, p_v2["preview_id"], business_reviewed=True, confirmed=True, case_id=v2_case["id"],
                                      expected_revision=v2_case["revision"], answer_format="scalar")
     assert v2_confirmed["scoring_version"] == 2
 
@@ -615,7 +623,7 @@ def test_legacy_client_delayed_case_id_binding_preserves_version_and_revision_gu
         store.confirm_case(
             did,
             p_before_mod["preview_id"],
-            confirmed=True,
+            business_reviewed=True, confirmed=True,
             case_id=v1_concurrent["id"],
             answer_format="scalar",
         )
@@ -628,7 +636,7 @@ def test_legacy_client_delayed_case_id_binding_preserves_version_and_revision_gu
         store.confirm_case(
             did,
             p_before_del["preview_id"],
-            confirmed=True,
+            business_reviewed=True, confirmed=True,
             case_id=v1_del["id"],
             answer_format="scalar",
         )
@@ -795,7 +803,7 @@ def test_mixed_versions_and_exploratory_scoring_propagate_end_to_end(tmp_path: P
     exp_case = _seed_exploratory_case(store, did)
     check = {"id": uuid4().hex, "label": "原分类", "sql": "SELECT category, SUM(amount) AS total FROM metrics GROUP BY category"}
     p_v3 = store.preview(did, "统计分类", checks=[check], answer_format="table", ordered=False, tolerance=0)
-    v3_case = store.confirm_case(did, p_v3["preview_id"], confirmed=True)
+    v3_case = store.confirm_case(did, p_v3["preview_id"], business_reviewed=True, confirmed=True)
     v2_case = _write_disk_case(store, did, {**v3_case, "id": uuid4().hex, "scoring_version": 2})
 
     dataset, source_path, cases = store.prepare_run(did, [v1_case["id"], v2_case["id"], v3_case["id"], exp_case["id"]])

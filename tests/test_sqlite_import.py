@@ -115,7 +115,7 @@ def test_sqlite_api_analysis_and_evaluation(tmp_path):
         body = preview.json()['preview']
         assert body['expected_result']['rows'] == [[10.0]]
         confirmed = c.post(f'/api/evaluation/datasets/{dsid}/cases/confirm',
-                           json={'preview_id':body['preview_id'],'confirmed':True,'answer_format':'scalar'})
+                           json={'preview_id':body['preview_id'],"business_reviewed": True, 'confirmed':True,'answer_format':'scalar'})
         assert confirmed.status_code == 200, confirmed.text
         assert calls[0].read_bytes() == data
 

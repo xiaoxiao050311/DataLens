@@ -388,7 +388,7 @@ def test_isolated_one_click_route_compiles_without_manual_preview(tmp_path,contr
         assert out["engine"]=="structured-intent"
         assert out["preview"]["ready"]
         confirmed=client.post(base+"/confirm",json={
-            "answer_format":"table","draft_id":"a"*32,"preview_id":out["preview"]["preview_id"],"confirmed":True})
+            "answer_format":"table","draft_id":"a"*32,"preview_id":out["preview"]["preview_id"],"business_reviewed": True, "confirmed":True})
         assert confirmed.status_code==200,confirmed.text
         saved=client.get(f"/api/evaluation/datasets/{did}").json()["dataset"]["cases"]
         assert len(saved)==1

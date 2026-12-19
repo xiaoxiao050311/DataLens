@@ -406,7 +406,7 @@ async def test_p1_01_lifespan_bounded_when_eval_worker_stuck_does_not_mask_or_dr
     confirmed_case = datasets.confirm_case(
         dataset["id"],
         preview["preview_id"],
-        confirmed=True,
+        business_reviewed=True, confirmed=True,
     )
     source_id = source["id"]
 
