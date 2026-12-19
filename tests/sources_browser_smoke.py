@@ -927,20 +927,256 @@ def run():
                 page.locator('#source-export').click()
                 assert page.locator('#source-actions-menu').get_attribute('open') is None
                 expect(page.locator('#source-export-dialog')).to_be_visible()
-                page.locator('#source-export-zip').click()
                 export_error = page.locator('#source-export-error')
-                expect(export_error).to_contain_text('请先保存字段语义修改')
-                expect(export_error).to_be_visible()
-                page.wait_for_timeout(200)
-                assert export_error.evaluate("""el => {
-                    const r=el.getBoundingClientRect(), card=el.closest('dialog').getBoundingClientRect();
-                    return el.classList.contains('dl-toast') && el.classList.contains('is-error')
-                        && el.matches(':popover-open')
-                        && Math.abs(r.left+r.width/2-card.left-card.width/2)<2
-                        && r.width<=card.width/2+1
-                        && r.top-card.bottom>=7 && r.top-card.bottom<=9;
-                }""")
+
+                def read_export_toast_diag(timings=None, *, timeout_ms=500):
+                    diag = export_error.evaluate("""el => {
+                        const card = el.closest('dialog');
+                        const r = el.getBoundingClientRect();
+                        const cr = card ? card.getBoundingClientRect() : null;
+                        const cs = getComputedStyle(el);
+                        const animInfo = (target) => target ? target.getAnimations().map(a => ({
+                            name: a.animationName || a.id || 'anon',
+                            playState: a.playState,
+                            currentTime: a.currentTime === null ? null : Math.round(a.currentTime * 10) / 10,
+                            duration: a.effect?.getComputedTiming?.().duration ?? null,
+                        })) : [];
+                        return {
+                            dlToast: el.classList.contains('dl-toast'),
+                            dlCardToast: el.classList.contains('dl-card-toast'),
+                            isError: el.classList.contains('is-error'),
+                            popoverOpen: el.matches(':popover-open'),
+                            connected: el.isConnected,
+                            hidden: el.hidden,
+                            display: cs.display,
+                            visibility: cs.visibility,
+                            dialogOpen: card ? card.open : null,
+                            toastRect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height },
+                            dialogRect: cr ? { left: cr.left, top: cr.top, right: cr.right, bottom: cr.bottom, width: cr.width, height: cr.height } : null,
+                            centerDelta: cr ? Math.abs(r.left + r.width / 2 - cr.left - cr.width / 2) : null,
+                            toastWidth: r.width,
+                            dialogWidth: cr ? cr.width : null,
+                            halfWidthLimit: cr ? cr.width / 2 + 1 : null,
+                            verticalGap: cr ? r.top - cr.bottom : null,
+                            cssVars: {
+                                top: el.style.getPropertyValue('--feedback-top'),
+                                center: el.style.getPropertyValue('--feedback-center'),
+                                width: el.style.getPropertyValue('--feedback-width'),
+                                height: el.style.getPropertyValue('--feedback-height'),
+                            },
+                            toastAnimations: animInfo(el),
+                            dialogAnimations: animInfo(card),
+                        };
+                    }""", timeout=timeout_ms)
+                    if timings is not None:
+                        diag['timingsMs'] = timings
+                    return diag
+
+                # Conservative 1400ms total wait budget shared across click, text, visibility, and settle.
+                # Playwright timeouts bound wait operations, not arbitrary browser main-thread stalls.
+                total_budget_ms = 1400
+                t_export_start = time.perf_counter()
+                deadline = t_export_start + total_budget_ms / 1000
+
+                def remaining_budget_ms(stage):
+                    rem = int((deadline - time.perf_counter()) * 1000)
+                    if rem <= 0:
+                        raise TimeoutError(f'Export error toast wait budget ({total_budget_ms}ms) exhausted before {stage}')
+                    return rem
+
+                settle_stage = 'click'
+                t_after_click = None
+                t_export_visible = None
+                settle_budget_ms = None
+                try:
+                    page.locator('#source-export-zip').click(timeout=remaining_budget_ms('click'))
+                    t_after_click = time.perf_counter()
+                    settle_stage = 'text'
+                    expect(export_error).to_contain_text('请先保存字段语义修改', timeout=remaining_budget_ms('text'))
+                    settle_stage = 'visible'
+                    expect(export_error).to_be_visible(timeout=remaining_budget_ms('visible'))
+                    t_export_visible = time.perf_counter()
+                    settle_stage = 'settle_init'
+                    page.evaluate("() => { window.__dlExportToastSettleFrames = 0; }")
+                    settle_stage = 'settle'
+                    settle_budget_ms = remaining_budget_ms('settle')
+                    page.wait_for_function("""() => {
+                        const el = document.querySelector('#source-export-error');
+                        const card = el?.closest('dialog');
+                        if (!el || !card || el.hidden || !el.isConnected) return false;
+                        const running = [...el.getAnimations(), ...card.getAnimations()].some(a => a.playState === 'running');
+                        if (running) {
+                            window.__dlExportToastSettleFrames = 0;
+                            return false;
+                        }
+                        window.__dlExportToastSettleFrames = (window.__dlExportToastSettleFrames || 0) + 1;
+                        return window.__dlExportToastSettleFrames >= 2;
+                    }""", timeout=settle_budget_ms)
+                except Exception as exc:
+                    t_fail = time.perf_counter()
+                    timings = {
+                        'failedStage': settle_stage,
+                        'clickDur': round((t_after_click - t_export_start) * 1000, 2) if t_after_click is not None else None,
+                        'startToVisible': round((t_export_visible - t_export_start) * 1000, 2) if t_export_visible is not None else None,
+                        'settleWait': round((t_fail - t_export_visible) * 1000, 2) if t_export_visible is not None else None,
+                        'totalElapsed': round((t_fail - t_export_start) * 1000, 2),
+                        'totalBudgetMs': total_budget_ms,
+                        'settleBudgetMs': settle_budget_ms,
+                    }
+                    try:
+                        diag = read_export_toast_diag(timings, timeout_ms=500)
+                    except Exception as diag_exc:
+                        diag = {'diagError': f'{type(diag_exc).__name__}: {diag_exc}', 'timingsMs': timings}
+                    cleanup_error = None
+                    try:
+                        page.evaluate("() => { delete window.__dlExportToastSettleFrames; }")
+                    except Exception as cleanup_exc:
+                        cleanup_error = f'{type(cleanup_exc).__name__}: {cleanup_exc}'
+                    msg = f'Export error toast failed at stage={settle_stage} (budget={total_budget_ms}ms): {diag}'
+                    if cleanup_error:
+                        msg += f' (cleanupError={cleanup_error})'
+                    raise AssertionError(msg) from exc
+                else:
+                    page.evaluate("() => { delete window.__dlExportToastSettleFrames; }")
+                t_export_settled = time.perf_counter()
+                export_toast = read_export_toast_diag({
+                    'clickDur': round((t_after_click - t_export_start) * 1000, 2),
+                    'startToVisible': round((t_export_visible - t_export_start) * 1000, 2),
+                    'settleWait': round((t_export_settled - t_export_visible) * 1000, 2),
+                    'totalElapsed': round((t_export_settled - t_export_start) * 1000, 2),
+                    'totalBudgetMs': total_budget_ms,
+                    'settleBudgetMs': settle_budget_ms,
+                })
+                assert export_toast['dlToast'] and export_toast['isError'] and export_toast['popoverOpen'], export_toast
+                assert export_toast['centerDelta'] < 2, export_toast
+                assert export_toast['toastWidth'] <= export_toast['dialogWidth'] / 2 + 1, export_toast
+                assert 7 <= export_toast['verticalGap'] <= 9, export_toast
                 expect(page.locator('#source-export-dialog')).to_be_visible()
+                page.keyboard.press('Escape')
+                expect(page.locator('#source-export-dialog')).to_be_hidden()
+                expect(page.locator('#source-actions-menu > summary')).to_be_focused()
+                assert page.locator('#source-actions-menu').get_attribute('open') is None
+                expect(export_error).to_be_hidden()
+
+                # Controlled deterministic regression: trigger #source-export-zip programmatically while
+                # real dl-dialog-enter (210ms) is running (not masquerading as a manual pointer click),
+                # and sample each rendered frame in a post-rAF MessageChannel task so feedback.js's own
+                # same-frame rAF(place) callback has already executed before geometry is measured.
+                open_source_menu()
+                anim_report = page.evaluate("""async () => {
+                    const exportBtn = document.getElementById('source-export');
+                    const zipBtn = document.getElementById('source-export-zip');
+                    const dlg = document.getElementById('source-export-dialog');
+                    const el = document.getElementById('source-export-error');
+                    exportBtn.click();
+                    const initialAnims = dlg.getAnimations().map(a => ({
+                        name: a.animationName || a.id || 'anon',
+                        playState: a.playState,
+                        currentTime: a.currentTime,
+                        duration: a.effect?.getComputedTiming?.().duration ?? null,
+                    }));
+                    zipBtn.click();
+                    const frames = [];
+                    const t0 = performance.now();
+                    const ch = new MessageChannel();
+                    const timedOut = await new Promise((resolve) => {
+                        let steady = 0;
+                        let done = false;
+                        let rafId = 0;
+                        const finish = (isTimeout = false) => {
+                            if (done) return;
+                            done = true;
+                            clearTimeout(guard);
+                            if (rafId) {
+                                cancelAnimationFrame(rafId);
+                                rafId = 0;
+                            }
+                            ch.port1.onmessage = null;
+                            ch.port1.close();
+                            ch.port2.close();
+                            resolve(isTimeout);
+                        };
+                        const guard = setTimeout(() => finish(true), 1200);
+                        const onFrame = () => {
+                            rafId = 0;
+                            if (done) return;
+                            const rafTs = performance.now();
+                            const rafAnim = dlg.getAnimations().find(a => a.animationName === 'dl-dialog-enter') || null;
+                            const rafCt = rafAnim ? rafAnim.currentTime : null;
+                            ch.port1.onmessage = () => {
+                                if (done) return;
+                                const sampleTs = performance.now();
+                                const anim = dlg.getAnimations().find(a => a.animationName === 'dl-dialog-enter') || null;
+                                const ct = anim ? anim.currentTime : null;
+                                const r = el.getBoundingClientRect();
+                                const cr = dlg.getBoundingClientRect();
+                                frames.push({
+                                    frameIndex: frames.length,
+                                    phase: 'post_raf_task',
+                                    dtMs: Math.round((sampleTs - t0) * 10) / 10,
+                                    rafToSampleMs: Math.round((sampleTs - rafTs) * 100) / 100,
+                                    sameFrameAnim: rafCt === ct,
+                                    animState: anim ? anim.playState : 'finished',
+                                    ct: ct === null ? null : Math.round(ct * 10) / 10,
+                                    dlToast: el.classList.contains('dl-toast'),
+                                    isError: el.classList.contains('is-error'),
+                                    popoverOpen: el.matches(':popover-open'),
+                                    connected: el.isConnected,
+                                    hidden: el.hidden,
+                                    centerDelta: Math.round(Math.abs(r.left + r.width / 2 - cr.left - cr.width / 2) * 1000) / 1000,
+                                    toastWidth: Math.round(r.width * 1000) / 1000,
+                                    dialogWidth: Math.round(cr.width * 1000) / 1000,
+                                    verticalGap: Math.round((r.top - cr.bottom) * 1000) / 1000,
+                                    cssTop: el.style.getPropertyValue('--feedback-top'),
+                                    dialogBottom: Math.round(cr.bottom * 1000) / 1000,
+                                    toastTop: Math.round(r.top * 1000) / 1000,
+                                });
+                                if (!anim || anim.playState !== 'running') steady += 1;
+                                if (steady >= 3) finish(false);
+                                else if (sampleTs - t0 >= 1200) finish(true);
+                                else rafId = requestAnimationFrame(onFrame);
+                            };
+                            ch.port2.postMessage(null);
+                        };
+                        rafId = requestAnimationFrame(onFrame);
+                    });
+                    return { initialAnims, timedOut, frames };
+                }""")
+                assert not anim_report['timedOut'], f'Animation-window regression timed out: {anim_report}'
+                anim_frames = [
+                    f for f in anim_report['frames']
+                    if f['animState'] == 'running' and f['ct'] is not None and f['sameFrameAnim']
+                ]
+                steady_frames = [
+                    f for f in anim_report['frames']
+                    if f['animState'] == 'finished' and f['sameFrameAnim']
+                ]
+                assert len(anim_frames) >= 4, f'Insufficient running animation frames sampled: {anim_report}'
+                anim_span_ms = anim_frames[-1]['ct'] - anim_frames[0]['ct']
+                assert anim_span_ms >= 60, f'Animation time coverage too narrow ({anim_span_ms}ms): {anim_report}'
+                assert len(steady_frames) >= 2, f'Insufficient post-animation steady frames sampled: {anim_report}'
+                bad_frames = [
+                    f for f in (anim_frames + steady_frames)
+                    if not (
+                        f['dlToast'] and f['isError'] and f['popoverOpen']
+                        and f['connected'] and not f['hidden']
+                        and f['centerDelta'] < 2
+                        and f['toastWidth'] <= f['dialogWidth'] / 2 + 1
+                        and 7 <= f['verticalGap'] <= 9
+                    )
+                ]
+                assert not bad_frames, (
+                    f'Export toast violated geometry contract during dl-dialog-enter '
+                    f'(anim_frames={len(anim_frames)}, span={anim_frames[0]["ct"]}..{anim_frames[-1]["ct"]}ms, '
+                    f'steady_frames={len(steady_frames)}, bad_count={len(bad_frames)}): {bad_frames[:5]}'
+                )
+                assert all(abs(f['verticalGap'] - 8) <= 0.5 for f in steady_frames), steady_frames
+                print(
+                    f'Export toast animation-window regression passed: '
+                    f'anim_frames={len(anim_frames)} ({anim_frames[0]["ct"]}..{anim_frames[-1]["ct"]}ms), '
+                    f'gap=[{min(f["verticalGap"] for f in anim_frames)}, {max(f["verticalGap"] for f in anim_frames)}], '
+                    f'steady_frames={len(steady_frames)} (gap={steady_frames[-1]["verticalGap"]})'
+                )
                 page.keyboard.press('Escape')
                 expect(page.locator('#source-export-dialog')).to_be_hidden()
                 expect(page.locator('#source-actions-menu > summary')).to_be_focused()
