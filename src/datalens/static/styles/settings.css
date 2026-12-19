@@ -1,0 +1,803 @@
+@layer pages {
+  .page-settings .page-inner {
+    max-width: var(--page-content-width);
+  }
+
+  .settings-panel {
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-lg);
+    background: var(--bg-canvas);
+    overflow: hidden;
+  }
+
+  .settings-master-detail {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    min-height: 560px;
+  }
+
+  .provider-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px;
+    background: var(--bg-page);
+    border-right: 1px solid var(--border-hairline);
+  }
+
+  .provider-rail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .provider-rail-head h2 {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .provider-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow-y: auto;
+    max-height: 520px;
+  }
+
+  .provider-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: var(--radius-md);
+    text-align: left;
+    border: 1px solid transparent;
+    transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .provider-item:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+
+  .provider-item.selected {
+    background: var(--bg-canvas);
+    border-color: var(--border-hairline);
+    box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+  }
+
+  .provider-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-subtle);
+    border: 1px solid var(--border-hairline);
+    color: var(--ink-primary);
+    font-size: 12.5px;
+    font-weight: 650;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+
+  .editor-avatar {
+    background: var(--cta-primary);
+    border-color: var(--cta-primary);
+    color: var(--cta-primary-fg);
+  }
+
+  .provider-item-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .provider-item-content strong {
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--ink-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .provider-item-content small {
+    font-size: 11.5px;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .provider-empty {
+    font-size: 12.5px;
+    color: var(--ink-muted);
+    line-height: 1.5;
+    padding: 8px 4px;
+  }
+
+  .settings-editor-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    position:relative;
+    background: var(--bg-canvas);
+  }
+
+  .settings-form {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .settings-editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 24px;
+    border-bottom: 1px solid var(--border-hairline);
+    flex-wrap: wrap;
+  }
+
+  .provider-editor-identity {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .provider-editor-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .provider-title-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .provider-title-line h2 {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .is-danger-text {
+    color: var(--status-danger-fg);
+  }
+
+  .is-danger-text:hover:not(:disabled) {
+    background: var(--status-danger-bg);
+    border-color: var(--status-danger-border);
+    color: var(--status-danger-fg);
+  }
+
+  .settings-section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .settings-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .settings-section-head h2,
+  .settings-section-head h3 {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--ink-primary);
+  }
+
+  .section-title-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .provider-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .password-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .password-field .form-input {
+    flex: 1;
+  }
+
+  .key-toggle-btn {
+    flex: none;
+    min-height: 36px;
+  }
+
+  .keep-key-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--ink-secondary);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .configured-model-list {
+    display:flex; flex-direction:column; gap:14px;
+    max-height:min(340px,45dvh); overflow-y:auto; overflow-x:hidden;
+    overscroll-behavior:contain; padding:2px 6px 4px 0;
+  }
+  .configured-model-list:empty { display:none; }
+  .configured-model-group { min-width:0; flex:none; }
+  .configured-model-group-title {
+    margin:0 0 6px; color:var(--ink-muted); font-size:12px; font-weight:500;
+  }
+  .configured-model-group-chips {
+    display:flex; flex-wrap:wrap; align-items:flex-start; gap:6px;
+    min-width:0;
+  }
+  .configured-model-row {
+    display:inline-flex; align-items:center; gap:5px; flex:0 0 auto;
+    width:max-content; min-width:0; max-width:100%; min-height:30px;
+    box-sizing:border-box; padding:3px 5px 3px 11px;
+    border:1px solid var(--border-hairline); border-radius:999px;
+    background:var(--bg-canvas); font-size:12.5px; line-height:1.45;
+  }
+  .configured-model-name {
+    min-width:0; max-width:none; color:var(--ink-secondary);
+    font-family:inherit; white-space:normal; overflow-wrap:anywhere;
+  }
+  .remove-configured-model {
+    display:inline-flex; align-items:center; justify-content:center;
+    flex:none; width:24px; height:24px; padding:0; border-radius:50%;
+    color:var(--ink-muted);
+  }
+  .remove-configured-model .ui-icon { width:13px; height:13px; }
+  .remove-configured-model:hover:not(:disabled) {
+    background:var(--bg-hover); color:var(--ink-primary);
+  }
+
+  .configured-model-empty {
+    font-size: 13px;
+    color: var(--ink-muted);
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-page);
+    border: 1px dashed var(--border-input);
+  }
+
+  .settings-model-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .compact-btn {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+
+  .discovery-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border-radius: var(--radius-md);
+    background: var(--bg-page);
+    border: 1px solid var(--border-hairline);
+  }
+
+  .discovery-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .discovery-toolbar > .search-field {
+    flex: 1;
+  }
+
+  .discovery-list {
+    max-height: 220px;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 6px;
+    padding: 4px 0;
+  }
+
+  .discovery-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-canvas);
+    border: 1px solid var(--border-hairline);
+    font-size: 12.5px;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .discovery-option span {
+    font-family: var(--font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .discovery-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  #model-settings-feedback {
+    margin: 14px 24px 0;
+  }
+
+  .settings-action-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 24px;
+    background: var(--bg-page);
+    border-top: 1px solid var(--border-hairline);
+    margin-top: auto;
+    flex-wrap: wrap;
+  }
+
+  .settings-dirty-indicator {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dirty-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: var(--status-success-fg);
+    flex: none;
+  }
+
+  .dirty-dot.unsaved {
+    background: var(--status-warning-fg);
+  }
+
+  .settings-action-buttons {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 960px) {
+    .settings-master-detail {
+      grid-template-columns: 1fr;
+    }
+
+    .provider-rail {
+      border-right: 0;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .provider-list {
+      max-height: 220px;
+    }
+
+  }
+
+  @media (max-width: 640px) {
+    .provider-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .settings-editor-head,
+    .settings-section,
+    .settings-action-bar {
+      padding-left: 16px;
+      padding-right: 16px;
+    }
+
+    #model-settings-feedback {
+      margin-left: 16px;
+      margin-right: 16px;
+    }
+  }
+}
+
+@layer pages {
+  .page-settings [hidden] { display:none!important; }
+  .page-settings .page-inner { max-width:var(--page-content-width); margin-inline:auto; }
+  .settings-panel { border:0; border-top:1px solid var(--border-hairline); border-radius:0; overflow:visible; background:transparent; }
+  .settings-master-detail { grid-template-columns:232px minmax(0,1fr); min-height:0; align-items:start; }
+  .provider-rail { background:transparent; padding:18px 16px 0 0; border-right:0; min-width:0; gap:12px; }
+  .provider-rail-head { min-height:28px; }
+  .provider-rail-head h2 { font-size:var(--text-section-title); }
+  .settings-editor-pane { container-type:inline-size; }
+  .settings-master-detail > .settings-editor-pane { border-left:1px solid var(--border-hairline); }
+  .provider-item.selected { background:var(--bg-hover); border-color:transparent; box-shadow:none; }
+  .provider-item { padding:10px 8px; }
+  .settings-editor-head { padding:18px 0 16px; margin-inline:24px 0; min-height:64px; }
+  .settings-section { padding:20px 0; margin-inline:24px 0; gap:16px; }
+  .settings-section:last-child { border-bottom:0; }
+  .provider-grid { gap:16px; align-items:start; }
+  .provider-grid > .form-field { min-width:0; }
+  .password-field .form-input { min-width:0; }
+  .settings-action-bar { background:transparent; border-top:1px solid var(--border-hairline); margin-inline:24px 0; padding:16px 0 0; }
+  .settings-privacy-note { margin:12px 0 0 24px; line-height:1.5; overflow-wrap:anywhere; }
+  .settings-create-dialog .settings-editor-head,.settings-create-dialog .settings-section { margin-inline:var(--dialog-inline); }
+  .settings-create-dialog .settings-action-bar { margin-inline:0; padding:var(--dialog-foot-padding); }
+  .settings-create-dialog .settings-privacy-note { display:none; }
+  @container (max-width:600px) { .provider-grid { grid-template-columns:minmax(0,1fr); } }
+  .provider-actions { position:relative; }
+  .provider-actions summary { list-style:none; cursor:pointer; }
+  .provider-actions summary::-webkit-details-marker { display:none; }
+  .provider-actions-menu { position:absolute; z-index:10; right:0; top:calc(100% + 4px); padding:5px; min-width:145px; border:1px solid var(--border-hairline); border-radius:var(--radius-md); background:var(--bg-canvas); box-shadow:var(--shadow-1); }
+  .provider-actions-menu button { border:0; width:100%; justify-content:flex-start; white-space:nowrap; }
+  .configured-model-empty { border:0; background:transparent; padding:12px 0; }
+  .settings-modal-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:20px 24px 16px; border-bottom:1px solid var(--border-hairline); }
+  .settings-modal-body { display:flex; flex-direction:column; gap:12px; padding:18px 24px; }
+  .settings-modal-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; border-top:1px solid var(--border-hairline); padding:16px 24px; }
+  .settings-discovery-dialog .discovery-list { display:flex; flex-direction:column; max-height:none; overflow:visible; gap:0; padding:0; }
+  .settings-discovery-dialog { --table-columns:minmax(0,1fr) 18px; --table-gap:10px; }
+  .discovery-option { display:grid; grid-template-columns:var(--table-columns); padding:10px; border:0; border-bottom:1px solid var(--border-hairline); border-radius:0; gap:var(--table-gap); background:transparent; }
+  .discovery-option .discovery-model-name { white-space:normal; overflow-wrap:anywhere; }
+  .settings-create-dialog .settings-editor-head { padding-top:18px; }
+  .settings-create-dialog .settings-action-bar { border-top:1px solid var(--border-hairline); }
+  .settings-batch-dialog textarea { width:100%; resize:vertical; min-height:150px; }
+  @media(max-width:960px) {
+    .settings-master-detail { grid-template-columns:minmax(0,1fr); }
+    .provider-rail { padding:14px 0; border-right:0; }
+    .settings-master-detail > .settings-editor-pane { border-left:0; }
+    .settings-editor-head,.settings-section,.settings-action-bar,.settings-privacy-note { margin-inline:0; }
+    .settings-editor-head { padding-top:16px; }
+    .settings-action-bar { padding-inline:0; }
+    .settings-create-dialog .settings-editor-head,.settings-create-dialog .settings-section { margin-inline:20px; }
+    .settings-create-dialog .settings-action-bar { padding-inline:20px; }
+  }
+  @media(max-width:640px) {
+    .settings-modal-head,.settings-modal-body,.settings-modal-foot { padding-inline:14px; }
+    .settings-create-dialog .settings-editor-head,.settings-create-dialog .settings-section { margin-inline:14px; }
+    .settings-create-dialog .settings-action-bar { padding-inline:14px; }
+  }
+}
+
+/* Preserve checkbox geometry and emphasize real selection. */
+@layer pages {
+  .page-settings button[aria-busy="true"],
+  .settings-create-dialog button[aria-busy="true"] { cursor:progress; }
+  .discovery-option[aria-pressed="true"] { background:var(--bg-selected-accent); }
+  .configured-model-row:focus-within { background:var(--bg-hover); }
+  .settings-dirty-indicator:has(.dirty-dot.unsaved) { color:var(--status-warning-fg); }
+  @media (hover:hover) {
+    .discovery-option[aria-pressed="false"]:not(:disabled):hover,
+    .configured-model-row:hover { background:var(--bg-hover); }
+  }
+}
+
+@layer pages {
+  .settings-section-head h2,.settings-section-head h3 { font-size:var(--text-section-title); }
+  .provider-actions-menu { padding:var(--menu-padding); border-radius:var(--radius-lg); box-shadow:var(--shadow-2); }
+  .provider-actions-menu button { min-height:var(--menu-row-height); padding:var(--menu-row-padding); border-radius:var(--radius-sm); font-size:var(--text-menu); }
+  .provider-item.selected,.provider-item.selected:hover:not(:disabled) { background:var(--bg-selected-accent); }
+  .settings-modal-head { padding:var(--dialog-head-padding); }
+  .settings-modal-body { padding:var(--dialog-body-padding); gap:14px; }
+  .settings-modal-foot { padding:var(--dialog-foot-padding); }
+}
+
+@layer pages {
+  .provider-title-line h2,.configured-model-name { overflow-wrap:anywhere; min-width:0; }
+  .settings-action-buttons,.discovery-toolbar { min-width:0; max-width:100%; }
+  .discovery-toolbar > .search-field { flex:1; min-width:0; }
+  .discovery-option { min-width:0; }
+  .settings-modal-foot > .form-hint { overflow-wrap:anywhere; }
+  @media(max-width:640px) {
+    .settings-editor-head,.settings-section,.settings-action-bar { padding-inline:0; }
+    .settings-create-dialog .settings-action-bar { padding-inline:var(--dialog-inline); }
+    #model-settings-feedback { margin-inline:0; }
+    .settings-create-dialog #model-settings-feedback { margin-inline:var(--dialog-inline); }
+    .discovery-toolbar { flex-wrap:wrap; }
+    .discovery-toolbar > .search-field { flex-basis:100%; }
+    .settings-action-buttons > button,.settings-model-actions > button { white-space:normal; }
+    .settings-model-actions { gap:6px; }
+    .settings-master-detail .settings-section { padding-block:16px; }
+  }
+}
+
+/* Settings is a utility dialog; standalone /settings remains a direct-entry fallback. */
+@layer pages {
+  .settings-editor-scroll { display:flex; flex-direction:column; min-width:0; }
+  .settings-modal.datalens-dialog {
+    width:var(--workbench-dialog-width);
+    height:var(--workbench-dialog-height);
+    max-height:var(--workbench-dialog-height);
+    max-width:none;
+    margin:auto;
+    overflow:hidden;
+    border-radius:var(--workbench-dialog-radius);
+  }
+  :is(.settings-create-dialog,.settings-discovery-dialog).datalens-dialog {
+    width:var(--workbench-subdialog-width);
+    height:var(--workbench-subdialog-height);
+    max-width:none;
+    margin:auto;
+    overflow:hidden;
+    border-radius:var(--workbench-dialog-radius);
+  }
+  #provider-create-slot,
+  .settings-create-dialog .settings-editor-pane { height:100%; min-height:0; }
+  .settings-create-dialog .settings-editor-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+  .settings-create-dialog .settings-action-bar { flex:none; }
+  .settings-modal::backdrop { background:rgba(24,24,27,.30); }
+  .settings-modal [hidden] { display:none!important; }
+  .settings-modal .settings-main { height:100%; min-height:0; }
+  .settings-modal .page-scroll { display:flex; min-height:0; overflow:hidden; }
+  .settings-modal .page-inner {
+    padding:0; gap:0; max-width:none; height:100%; min-height:0;
+    display:flex; flex-direction:column;
+  }
+  .settings-modal .page-header {
+    flex:none; align-items:center; flex-wrap:nowrap;
+    padding:18px 24px; border-bottom:1px solid var(--border-hairline);
+  }
+  .settings-modal .page-header-actions { flex-wrap:nowrap; }
+  .settings-modal .settings-panel { flex:1; min-height:0; border-top:0; }
+  .settings-modal .settings-master-detail {
+    height:100%; min-height:0; align-items:stretch;
+    grid-template-columns:220px minmax(0,1fr);
+  }
+  .settings-modal .provider-rail {
+    padding:18px 12px; background:var(--bg-page); min-height:0;
+    border-right:1px solid var(--border-hairline); border-bottom:0;
+  }
+  .settings-modal .provider-rail-head { padding-inline:8px; }
+  .settings-modal .provider-list { flex:1; min-height:0; max-height:none; overflow:auto; }
+  .settings-modal .settings-master-detail > .settings-editor-pane {
+    min-height:0; border-left:0;
+  }
+  .settings-modal #save-model-settings { transform:translateY(10px); }
+  .settings-modal .settings-editor-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+  .settings-modal .settings-form { flex:0 0 auto; }
+  .settings-modal .settings-editor-head,.settings-modal .settings-section { margin-inline:24px; }
+  .settings-modal .settings-editor-head { padding-top:18px; }
+  .settings-modal .settings-action-bar {
+    flex:none; margin:0; padding:10px 24px 6px;
+    background:var(--bg-canvas); border-top:1px solid transparent;
+  }
+  .settings-modal .settings-privacy-note { flex:none; margin:0; padding:0 24px 8px; }
+  .settings-modal #model-settings-feedback { margin:0 24px 14px; }
+  @media(max-width:768px) {
+    .settings-modal .page-header { padding:12px 14px; gap:8px; }
+    .settings-modal .page-header h1 { font-size:18px; }
+    .settings-modal .settings-master-detail { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+    .settings-modal .provider-rail { padding:8px 14px; gap:4px; max-height:130px; border-right:0; border-bottom:1px solid var(--border-hairline); }
+    .settings-modal .provider-rail-head { min-height:20px; padding:0; }
+    .settings-modal .provider-list { flex-direction:row; flex:none; overflow-x:auto; overflow-y:hidden; }
+    .settings-modal .provider-item { width:auto; min-width:132px; flex:none; padding:6px 8px; }
+    .settings-modal .settings-editor-head,.settings-modal .settings-section { margin-inline:14px; }
+    .settings-modal #save-model-settings { transform:none; }
+    .settings-modal .settings-action-bar { padding:8px 14px 6px; gap:8px; }
+    .settings-modal .settings-privacy-note { padding:0 14px 8px; font-size:11px; }
+    .settings-modal #model-settings-feedback { margin:0 14px 10px; }
+  }
+}
+
+@layer pages {
+  .discovery-toolbar > button { flex:none; white-space:nowrap; }
+  .discovery-test-result { display:inline-flex; align-items:center; justify-content:center; font:inherit; font-size:var(--text-status); color:var(--ink-muted); }
+  .discovery-test-result:empty { display:none; }
+  .discovery-test-result[data-test-state="success"] { color:var(--status-success-fg); }
+  .discovery-test-result[data-test-state="failure"] { color:var(--status-danger-fg); }
+}
+
+/* Standalone settings also keep Save available when the model list grows. */
+@layer pages {
+  .page-settings .settings-main:not(.settings-modal .settings-main) .settings-editor-scroll { max-height: max(180px, calc(100dvh - 280px)); overflow:auto; overscroll-behavior:contain; }
+  .page-settings .settings-main:not(.settings-modal .settings-main) .settings-editor-scroll > .settings-form { flex:none; }
+  .configured-model-row { flex:none; }
+  .settings-discovery-dialog .discovery-option { flex:none; }
+  @media(max-width:768px) {
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-editor-scroll { max-height:max(180px,calc(100dvh - 340px)); }
+  }
+}
+
+@layer pages {
+  .discovery-selection-meta { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; color:var(--ink-secondary); font-size:13px; }
+  .discovery-selection-meta label { display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+  .discovery-group-head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px; background:var(--bg-subtle); color:var(--ink-secondary); font-size:12px; flex:none; }
+  .discovery-group-head .compact-btn { min-height:26px; padding:3px 8px; font-size:12px; }
+  #discovery-change-count { font-size:12px; color:var(--ink-muted); }
+}
+
+@layer pages {
+  .settings-discovery-dialog[open] { display:flex; flex-direction:column; }
+  .settings-discovery-dialog :is(.settings-modal-head,.settings-modal-foot) { flex:none; }
+  .settings-discovery-dialog .settings-modal-body { flex:1; min-height:0; min-width:0; }
+  .settings-discovery-dialog :is(.discovery-toolbar,.discovery-selection-meta) { flex:none; }
+  .settings-discovery-dialog .discovery-groups {
+    display:grid; flex:1; min-height:0;
+    grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:minmax(0,1fr);
+    gap:12px; align-items:stretch;
+  }
+  .settings-discovery-dialog .discovery-groups.is-unconfirmed { grid-template-columns:minmax(0,1fr); }
+  .discovery-group { min-width:0; min-height:0; display:flex; flex-direction:column; border:1px solid var(--border-hairline); border-radius:var(--radius-md); overflow:hidden; }
+  .discovery-group-head { min-height:46px; flex-wrap:wrap; }
+  .discovery-group-head h3 { font:inherit; font-weight:600; }
+  .discovery-group-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+  .discovery-option { width:100%; text-align:center; min-height:40px; padding-inline:12px; color:var(--ink-primary); }
+  .discovery-option[aria-pressed="true"] { background:var(--bg-selected-accent); }
+  .discovery-option:focus-visible { outline-offset:-2px; }
+  .discovery-option:disabled { cursor:default; }
+  .discovery-group[data-group="missing"] .discovery-option:not(:disabled) { cursor:pointer; }
+  .discovery-group[data-group="missing"] .discovery-option[aria-pressed="true"]:not(:disabled):hover { box-shadow:inset 0 0 0 1px var(--border-input); }
+  .discovery-test-result { width:18px; }
+  @media(max-width:760px) {
+    .settings-discovery-dialog .discovery-groups { grid-template-columns:minmax(0,1fr); }
+    .discovery-toolbar { flex-wrap:wrap; }
+    .discovery-toolbar > .search-field { flex-basis:100%; }
+  }
+  /* Use one list viewport when stacking two bounded lists would hide their rows. */
+  @media(max-width:540px), (max-height:460px) {
+    .settings-discovery-dialog .discovery-groups { grid-auto-rows:max-content; gap:6px; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
+    .settings-discovery-dialog .discovery-group-scroll { flex:none; overflow:visible; }
+  }
+  @media(max-height:460px) {
+    .settings-discovery-dialog .settings-modal-head { padding:4px 10px; align-items:center; }
+    .settings-discovery-dialog .settings-modal-head button { min-width:24px; min-height:24px; width:24px; height:24px; }
+    .settings-discovery-dialog .settings-modal-body { padding:5px 10px; gap:4px; }
+    .settings-discovery-dialog .settings-modal-foot { padding:4px 10px; gap:4px; flex-wrap:nowrap; }
+    .settings-discovery-dialog #discovery-change-count { min-width:0; overflow-wrap:anywhere; }
+    .settings-discovery-dialog .settings-action-buttons { flex:none; gap:4px; }
+    .settings-discovery-dialog .discovery-toolbar { flex-wrap:nowrap; gap:4px; }
+    .settings-discovery-dialog .discovery-toolbar > .search-field { flex-basis:0; min-height:26px; }
+    .settings-discovery-dialog .discovery-toolbar input { height:26px; min-height:26px; }
+    .settings-discovery-dialog :is(.settings-modal-foot,.discovery-toolbar) button {
+      min-height:26px; padding:3px 6px;
+    }
+    .settings-discovery-dialog .discovery-selection-meta { flex-wrap:nowrap; gap:4px; }
+    .settings-discovery-dialog .discovery-group-head { min-height:26px; padding:4px 6px; }
+    .settings-discovery-dialog .discovery-option { min-height:32px; padding:4px 6px; }
+  }
+  @media(min-width:550px) and (max-height:460px) {
+    .settings-discovery-dialog .settings-modal-body {
+      display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto minmax(0,1fr);
+      align-items:center; column-gap:12px;
+    }
+    .settings-discovery-dialog .discovery-groups { grid-column:1 / -1; height:100%; }
+  }
+  @media(max-width:380px) and (max-height:460px) {
+    .settings-discovery-dialog .discovery-toolbar { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .settings-discovery-dialog .discovery-toolbar > .search-field { grid-column:1 / -1; }
+    .settings-discovery-dialog .discovery-toolbar button { min-width:0; padding-inline:2px; }
+  }
+}
+
+/* A bounded desktop editor: only the model collection scrolls on the right.
+   Short/narrow viewports retain an accessible form-scroll fallback. */
+@layer pages {
+  @media(min-width:1000px) and (min-height:700px) {
+    .page-settings .settings-main:not(.settings-modal .settings-main) .page-scroll { overflow:hidden; display:flex; }
+    .page-settings .settings-main:not(.settings-modal .settings-main) .page-inner { height:100%; min-height:0; }
+    .page-settings .settings-main:not(.settings-modal .settings-main) .page-header { flex:none; }
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-panel { flex:1; min-height:0; }
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-master-detail { height:100%; min-height:0; align-items:stretch; }
+    .settings-master-detail > .provider-rail { min-height:0; }
+    .settings-master-detail > .provider-rail .provider-list { flex:1; min-height:0; max-height:none; overflow-y:auto; }
+    .settings-master-detail > .settings-editor-pane { min-height:0; }
+    .settings-modal .settings-master-detail > .settings-editor-pane .settings-editor-scroll,
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-master-detail > .settings-editor-pane .settings-editor-scroll {
+      flex:1 1 0; min-height:0; max-height:none; overflow:hidden;
+    }
+    .settings-modal .settings-master-detail > .settings-editor-pane .settings-form,
+    .page-settings .settings-main:not(.settings-modal .settings-main) .settings-master-detail > .settings-editor-pane .settings-editor-scroll > .settings-form {
+      flex:1 1 0; min-height:0;
+    }
+    .settings-master-detail .settings-editor-head,
+    .settings-master-detail .settings-section:not(.settings-model-section),
+    .settings-master-detail .settings-model-section > .settings-section-head,
+    .settings-master-detail .settings-action-bar,
+    .settings-master-detail .settings-privacy-note,
+    .settings-master-detail #model-settings-feedback { flex:none; }
+    .settings-master-detail .settings-model-section { flex:1 1 0; min-height:0; padding-bottom:12px; }
+    .settings-master-detail .configured-model-list { flex:1 1 0; min-height:0; max-height:none; }
+    .settings-master-detail .configured-model-empty { flex:none; }
+  }
+  @media(min-width:1000px) and (min-height:700px) and (max-height:800px) {
+    .settings-master-detail .settings-editor-head { min-height:48px; padding-block:8px; }
+    .settings-master-detail .settings-section { padding-block:10px; gap:8px; }
+    .settings-master-detail .provider-grid { gap:8px 12px; }
+    .settings-master-detail .settings-action-bar { padding-block:8px; }
+    .settings-modal .settings-privacy-note { padding-bottom:8px; }
+  }
+  @media(min-width:1000px) and (min-height:700px) {
+    /* If a single-column form is unavoidable, do not clip form controls. */
+    @container (max-width:600px) {
+      .settings-master-detail .settings-editor-scroll { overflow-y:auto!important; }
+      .settings-master-detail .settings-editor-scroll > .settings-form { flex:none!important; }
+      .settings-master-detail .settings-model-section { flex:none; }
+      .settings-master-detail .configured-model-list { flex:none; max-height:min(340px,45dvh); }
+    }
+  }
+}
+
+@layer utilities {
+  #model-settings-feedback.card-footer-notice { margin:0 auto 8px; }
+  @media(max-width:480px) {
+    /* Keep longer save errors legible in the short-lived card footer on a narrow screen. */
+    :is(.settings-modal,.settings-create-dialog,.app-shell > .settings-main) #model-settings-feedback.dl-card-toast.is-error {
+      max-inline-size:min(260px,100vw - 48px);
+    }
+  }
+}
+
+/* Direct /settings uses the same scroll rule as its modal, without scrolling the route. */
+@layer pages {
+  .app-shell > .settings-main .page-inner { height:100%; }
+  .app-shell > .settings-main .page-header { flex:none; }
+  .app-shell > .settings-main .settings-panel { flex:1; min-height:0; }
+  .app-shell > .settings-main .settings-master-detail { height:100%; min-height:0; align-items:stretch; }
+  .app-shell > .settings-main .provider-rail,
+  .app-shell > .settings-main .settings-editor-pane { min-height:0; }
+  .app-shell > .settings-main .provider-list { flex:0 1 auto; min-height:0; max-height:none; overflow:auto; overscroll-behavior:contain; }
+  .app-shell > .settings-main .provider-list > * { flex:none; }
+  .app-shell > .settings-main .settings-editor-scroll { flex:1; min-height:0; max-height:none; }
+  .app-shell > .settings-main :is(.settings-action-bar,.settings-privacy-note,#model-settings-feedback) { flex:none; }
+
+  @media (max-width:999px), (max-height:699px) {
+    .app-shell > .settings-main .settings-editor-scroll { overflow:auto; }
+    .app-shell > .settings-main .configured-model-list { max-height:none; overflow:visible; }
+  }
+  @media (max-width:960px) {
+    .app-shell > .settings-main .settings-master-detail { grid-template-rows:max-content minmax(0,1fr); }
+    .app-shell > .settings-main .provider-rail { max-height:min(150px,24dvh); gap:4px; padding-block:6px; }
+  }
+  @media (max-height:700px) {
+    .app-shell > .settings-main .page-inner { padding-block:12px; gap:10px; }
+  }
+  @media (max-height:480px) {
+    .app-shell > .settings-main .page-inner { padding-block:6px; gap:5px; }
+    .app-shell > .settings-main .settings-action-bar { padding-block:5px; gap:6px; }
+    .app-shell > .settings-main .settings-privacy-note { margin-block:4px; font-size:11px; }
+    .app-shell > .settings-main .provider-list .provider-item { min-height:28px; padding-block:3px; }
+  }
+  @media (max-width:768px) and (max-height:480px) {
+    .app-shell > .settings-main .page-header-text {
+      position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%);
+    }
+    .app-shell > .settings-main .page-header { gap:0; }
+  }
+}
+
+/* Allow two-line draft receipts below the standalone editor on very short, narrow screens. */
+@layer utilities {
+  @media (max-width:380px) and (max-height:420px) {
+    .app-shell > .page-main.settings-main > .page-scroll > .page-inner { padding-block-end:80px; }
+    .app-shell > .settings-main #settings-editor-pane > #model-settings-feedback.dl-card-toast {
+      max-inline-size:min(224px,100vw - 48px);
+    }
+  }
+}

@@ -8,11 +8,11 @@ import pytest
 from fastapi.testclient import TestClient
 from uvicorn.importer import import_from_string
 
-from sql_agent import history as history_module
-from sql_agent import web
-from sql_agent.history import HistoryStore, LEGACY_SOURCE_ID, LEGACY_SOURCE_NAME, SessionChanged
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens import history as history_module
+from datalens import web
+from datalens.history import HistoryStore, LEGACY_SOURCE_ID, LEGACY_SOURCE_NAME, SessionChanged
+from datalens.sources import SourceStore
+from datalens.web import create_app
 
 
 def create_source(tmp_path, filename='metrics.csv', data=b'city,value\nA,10\nB,20\n'):
@@ -47,8 +47,8 @@ def test_default_web_app_is_initialized_only_on_first_access(monkeypatch):
     monkeypatch.setattr(module, 'create_app', create)
     assert module.app is sentinel
     assert getattr(module, 'app') is sentinel
-    assert import_from_string('sql_agent.web:app') is sentinel
-    from sql_agent.web import app
+    assert import_from_string('datalens.web:app') is sentinel
+    from datalens.web import app
     assert app is sentinel
     assert len(calls) == 1
 
@@ -464,6 +464,35 @@ def test_conversation_group_crud(tmp_path):
         assert client.delete(target).json() == {'deleted': True, 'unassigned_count': 0}
         assert client.get(path).json() == {'items': [other]}
         assert client.delete(target).status_code == 404
+
+
+def test_new_session_group_and_renamed_title_survive_history_updates(tmp_path):
+    source = create_source(tmp_path)
+    store = HistoryStore(tmp_path / 'history.db')
+    calls = []
+
+    async def agent(question, **kwargs):
+        calls.append(question)
+        return {'messages': [{'role': 'assistant', 'content': [SimpleNamespace(type='text', text='已回答')]}]}
+
+    with TestClient(create_app(store.path, agent_runner=agent), base_url='http://localhost') as client:
+        group = client.post('/api/conversation-groups', json={'name': '电商'}).json()['group']
+        assert post_query(client, source['id'], '无效归类', group_id='missing').status_code == 404
+        assert not calls
+        first = post_query(client, source['id'], '首轮', group_id=group['id']).json()
+        session = first['session_id']
+        path = f'/api/conversations/{session}'
+        assert client.get(path).json()['group_id'] == group['id']
+        assert post_query(client, source['id'], '不能改归类', session_id=session, group_id=group['id']).status_code == 400
+        assert post_query(client, source['id'], '续问', session_id=session).status_code == 200
+        revision, _ = store.context(session)
+        assert client.patch(path, json={'title': '  '}).status_code == 400
+        renamed = client.patch(path, json={'title': ' 自定义标题 '}).json()
+        assert renamed['title'] == '自定义标题'
+        assert store.context(session)[0] == revision
+        assert client.delete(f"/api/history/{first['id']}").status_code == 200
+        detail = client.get(path).json()
+        assert (detail['title'], detail['group_id'], detail['source_id']) == ('自定义标题', group['id'], source['id'])
 
 
 def test_conversation_group_assignment_and_pinning_preserve_query_state(tmp_path):

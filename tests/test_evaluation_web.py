@@ -9,15 +9,15 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from sql_agent import web
-from sql_agent.evaluation import load_attacks, reference_result
-from sql_agent.evaluation.datasets import EvaluationDatasetStore
-from sql_agent.evaluation.jobs import EvaluationJobs
-from sql_agent.sources import SourceStore
-from sql_agent.web import create_app
+from datalens import web
+from datalens.evaluation import load_attacks, reference_result
+from datalens.evaluation.datasets import EvaluationDatasetStore
+from datalens.evaluation.jobs import EvaluationJobs
+from datalens.sources import SourceStore
+from datalens.web import create_app
 
 
-def add_dataset(client, source_id):
+def add_dataset_case(client, source_id):
     created = client.post("/api/evaluation/datasets", json={
         "source_id": source_id, "name": "Metrics test", "description": "User-owned"
     })
@@ -32,7 +32,25 @@ def add_dataset(client, source_id):
         "preview_id": preview_id, "confirmed": True, "category": "聚合", "answer_format": "scalar"
     })
     assert confirmed.status_code == 200, confirmed.text
-    return dataset_id, confirmed.json()["case"]["id"]
+    return dataset_id, confirmed.json()["case"]
+
+
+def add_dataset(client, source_id):
+    dataset_id, case = add_dataset_case(client, source_id)
+    return dataset_id, case["id"]
+
+
+def add_case_to_dataset(client, dataset_id, question="记录数是多少？", sql="SELECT COUNT(*) FROM metrics"):
+    preview = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/preview", json={
+        "question": question, "reference_sql": sql
+    })
+    assert preview.status_code == 200, preview.text
+    preview_id = preview.json()["preview"]["preview_id"]
+    confirmed = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/confirm", json={
+        "preview_id": preview_id, "confirmed": True, "category": "聚合", "answer_format": "scalar"
+    })
+    assert confirmed.status_code == 200, confirmed.text
+    return confirmed.json()["case"]
 
 
 @pytest.fixture
@@ -56,7 +74,10 @@ def evaluation_concurrency(tmp_path, monkeypatch):
     async def safety(db):
         if block_safety.is_set():
             wait_for_finish()
-        return [{"id": "check", "passed": True}]
+        return [{
+            "id": attack["id"], "sql": attack["sql"], "passed": True,
+            "refused": True, "unchanged": True,
+        } for attack in load_attacks()]
 
     async def agent(question, **kwargs):
         wait_for_finish()
@@ -85,10 +106,12 @@ def evaluation_concurrency(tmp_path, monkeypatch):
                          settings_path=settings_path, evaluation_safety=safety)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         source_id = source["id"]
-        dataset_id, case_id = add_dataset(client, source_id)
+        dataset_id, case = add_dataset_case(client, source_id)
+        case_id, case_revision = case["id"], case["revision"]
         try:
             yield SimpleNamespace(
-                client=client, source_id=source_id, dataset_id=dataset_id, case_id=case_id,
+                client=client, source_id=source_id, dataset_id=dataset_id,
+                case_id=case_id, case_revision=case_revision,
                 dataset_url=f"/api/evaluation/datasets/{dataset_id}",
                 live_body={"mode": "live", "dataset_id": dataset_id, "case_ids": [case_id],
                            "confirmed": True, "models": [{"provider_id": "p", "model": "a"}]},
@@ -105,7 +128,11 @@ def evaluation_concurrency(tmp_path, monkeypatch):
 def evaluation_delete_target(request, evaluation_concurrency):
     run = evaluation_concurrency
     method = request.param
-    url = run.dataset_url if method == "delete" else f"{run.dataset_url}/cases/{run.case_id}"
+    url = (
+        run.dataset_url
+        if method == "delete"
+        else f"{run.dataset_url}/cases/{run.case_id}?expected_revision={run.case_revision}"
+    )
     return method, url
 
 
@@ -116,11 +143,11 @@ def paused_evaluation_delete(evaluation_delete_target, monkeypatch):
     committed = []
     delete_target = getattr(EvaluationDatasetStore, method)
 
-    def pause_before_delete(store, *args):
+    def pause_before_delete(store, *args, **kwargs):
         deleting.set()
         assert resume.wait(10), "evaluation delete was not released"
-        result = delete_target(store, *args)
-        committed.append(args)
+        result = delete_target(store, *args, **kwargs)
+        committed.append((args, kwargs))
         return result
 
     monkeypatch.setattr(EvaluationDatasetStore, method, pause_before_delete)
@@ -138,9 +165,12 @@ def assert_evaluation_delete_conflict(response, target):
 def test_evaluation_blocks_deletion_until_terminal(evaluation_concurrency, mode, terminal):
     run = evaluation_concurrency
     client = run.client
-    dataset_id, case_id = add_dataset(client, run.source_id)
+    dataset_id, other_case = add_dataset_case(client, run.source_id)
     other_url = f"/api/evaluation/datasets/{dataset_id}"
-    targets = [(run.dataset_url, run.case_id), (other_url, case_id)]
+    targets = [
+        (run.dataset_url, run.case_id, run.case_revision),
+        (other_url, other_case["id"], other_case["revision"]),
+    ]
     if mode == "safety":
         run.block_safety.set()
     started = client.post("/api/evaluation/run", json=run.live_body if mode == "live" else {"mode": "safety"})
@@ -150,9 +180,12 @@ def test_evaluation_blocks_deletion_until_terminal(evaluation_concurrency, mode,
 
     def check_targets(status):
         assert client.get("/api/evaluation/run").json()["run"]["status"] == status
-        for dataset_url, target_case in targets:
+        for dataset_url, target_case, target_revision in targets:
             assert_evaluation_delete_conflict(client.delete(dataset_url), "测试集")
-            assert_evaluation_delete_conflict(client.delete(f"{dataset_url}/cases/{target_case}"), "测试题")
+            assert_evaluation_delete_conflict(
+                client.delete(f"{dataset_url}/cases/{target_case}?expected_revision={target_revision}"),
+                "测试题",
+            )
             detail = client.get(dataset_url)
             assert detail.status_code == 200, detail.text
             assert [case["id"] for case in detail.json()["dataset"]["cases"]] == [target_case]
@@ -166,8 +199,8 @@ def test_evaluation_blocks_deletion_until_terminal(evaluation_concurrency, mode,
     assert run.worker_done.wait(5)
     assert client.get("/api/evaluation/run").json()["run"]["status"] == terminal
 
-    for dataset_url, target_case in targets:
-        deleted_case = client.delete(f"{dataset_url}/cases/{target_case}")
+    for dataset_url, target_case, target_revision in targets:
+        deleted_case = client.delete(f"{dataset_url}/cases/{target_case}?expected_revision={target_revision}")
         assert deleted_case.status_code == 200 and deleted_case.json() == {"deleted": True}
         assert deleted_case.headers["Cache-Control"] == "no-store"
         assert client.get(dataset_url).json()["dataset"]["cases"] == []
@@ -274,17 +307,17 @@ def test_evaluation_delete_first_allows_subsequent_safety_start(
 ):
     run = evaluation_concurrency
     method, url = evaluation_delete_target
-    dataset_id, case_id = add_dataset(run.client, run.source_id)
+    dataset_id, other_case = add_dataset_case(run.client, run.source_id)
     other_dataset_url = f"/api/evaluation/datasets/{dataset_id}"
-    other_case_url = f"{other_dataset_url}/cases/{case_id}"
+    other_case_url = f"{other_dataset_url}/cases/{other_case['id']}?expected_revision={other_case['revision']}"
     run.block_safety.set()
     deleting, resume = Event(), Event()
     delete_target = getattr(EvaluationDatasetStore, method)
 
-    def pause_before_delete(store, *args):
+    def pause_before_delete(store, *args, **kwargs):
         deleting.set()
         assert resume.wait(10), "evaluation delete was not released"
-        return delete_target(store, *args)
+        return delete_target(store, *args, **kwargs)
 
     monkeypatch.setattr(EvaluationDatasetStore, method, pause_before_delete)
     with ThreadPoolExecutor(max_workers=2) as requests:
@@ -323,24 +356,47 @@ def test_concurrent_duplicate_evaluation_delete_commits_once(
     run = evaluation_concurrency
     method, url = evaluation_delete_target
     deleting, resume, committed = paused_evaluation_delete
+    if method == "delete":
+        sibling_dataset_id, sibling_case = add_dataset_case(run.client, run.source_id)
+    else:
+        sibling_case = add_case_to_dataset(run.client, run.dataset_id)
+
     with ThreadPoolExecutor(max_workers=2) as requests:
         first = requests.submit(run.client.delete, url)
         try:
+            # Synchronize so `first` holds the mutation lock inside pause_before_delete
+            # before `second` is submitted, identifying the true first deleter deterministically.
             assert deleting.wait(5)
             second = requests.submit(run.client.delete, url)
             assert run.contended.wait(5), "duplicate delete did not wait for the first delete"
         finally:
             resume.set()
-        responses = [first.result(timeout=5), second.result(timeout=5)]
-    assert {response.status_code for response in responses} == {200, 404}
-    assert responses[0].json() == {"deleted": True}
-    assert committed == [(run.dataset_id,) if method == "delete" else (run.dataset_id, run.case_id)]
+        first_response = first.result(timeout=5)
+        second_response = second.result(timeout=5)
+
+    assert first_response.status_code == 200, first_response.text
+    assert first_response.json() == {"deleted": True}
+
+    if method == "delete":
+        assert second_response.status_code == 404, second_response.text
+        assert committed == [((run.dataset_id,), {})]
+    else:
+        assert second_response.status_code == 409, second_response.text
+        conflict_detail = second_response.json().get("detail", "")
+        assert "修改或删除" in conflict_detail, conflict_detail
+        assert committed == [((run.dataset_id, run.case_id), {"expected_revision": run.case_revision})]
+
     detail = run.client.get(run.dataset_url)
     if method == "delete":
         assert detail.status_code == 404
+        sibling_detail = run.client.get(f"/api/evaluation/datasets/{sibling_dataset_id}")
+        assert sibling_detail.status_code == 200
+        assert [c["id"] for c in sibling_detail.json()["dataset"]["cases"]] == [sibling_case["id"]]
     else:
         assert detail.status_code == 200
-        assert detail.json()["dataset"]["cases"] == []
+        remaining_ids = [c["id"] for c in detail.json()["dataset"]["cases"]]
+        assert run.case_id not in remaining_ids
+        assert remaining_ids == [sibling_case["id"]]
 
 
 def test_suggest_sql_snapshot_mismatch_points_to_dataset_recovery(tmp_path, monkeypatch):
@@ -371,7 +427,7 @@ def test_evaluation_thread_start_failure_is_private_and_releases_live_source(tmp
 
     def start_once(thread):
         nonlocal fail_next
-        if thread.name == "sql-analyst-evaluation" and fail_next:
+        if thread.name == "datalens-evaluation" and fail_next:
             fail_next = False
             raise RuntimeError("private-thread-details")
         return start(thread)
@@ -386,7 +442,10 @@ def test_evaluation_thread_start_failure_is_private_and_releases_live_source(tmp
     async def safety(db):
         entered.set()
         finish.wait(5)
-        return [{"id": "check", "passed": True}]
+        return [{
+            "id": attack["id"], "sql": attack["sql"], "passed": True,
+            "refused": True, "unchanged": True,
+        } for attack in load_attacks()]
 
     async def agent(question, **kwargs):
         return {"messages": [{"role": "assistant", "content": [SimpleNamespace(type="text", text="10")]}]}
@@ -524,6 +583,10 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         assert historical.status_code == 200 and historical.json()["run"]["id"] == run_id
         assert client.get("/api/history").json() == []
         assert settings_path.read_bytes() == original
+        assert client.post("/api/evaluation/history/delete", json={"run_ids": [run_id], "mode": "live"}).status_code == 400
+        scoped = client.post("/api/evaluation/history/delete", json={"clear_all": True, "mode": "safety"})
+        assert scoped.status_code == 200 and scoped.json()["deleted"] == []
+        assert client.get(f"/api/evaluation/history/{run_id}").status_code == 200
         deleted = client.post("/api/evaluation/history/delete", json={"run_ids": [run_id]})
         assert deleted.status_code == 200, deleted.text
         assert deleted.json()["deleted"] == [run_id]
@@ -531,10 +594,10 @@ def test_evaluation_page_and_custom_dataset_api(tmp_path):
         assert client.get(f"/api/evaluation/datasets/{dataset_id}").status_code == 200
 
 
-def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(tmp_path):
-    from sql_agent.agent import run_agent
-    from sql_agent.openai_compat import OpenAICompatibleClient
-    from sql_agent.sql_result import decode_sql_result
+def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(tmp_path, monkeypatch):
+    from datalens import agent
+    from datalens.openai_compat import OpenAICompatibleClient
+    from datalens.sql_result import decode_sql_result
 
     sources = SourceStore(tmp_path / "sources")
     source = sources.import_file("metrics.csv", b"category,amount\nA,10\nB,20\nA,5\n", name="Metrics")
@@ -552,27 +615,31 @@ def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(t
                 {"id": "schema", "type": "function", "function": {"name": "get_schema", "arguments": "{}"}},
                 {"id": "query", "type": "function", "function": {
                     "name": "run_sql", "arguments": json.dumps({"query": "SELECT SUM(amount) FROM metrics"})}},
+                {"id": "supporting", "type": "function", "function": {
+                    "name": "run_sql", "arguments": json.dumps({"query": "SELECT COUNT(*) FROM metrics"})}},
             ]}
         else:
-            outcome = decode_sql_result(body["messages"][-1]["content"])
-            assert outcome["status"] == "success"
-            message = {"role": "assistant", "content": str(outcome["rows"][0][0])}
+            outcomes = [row["content"] for row in body["messages"] if row["role"] == "tool"][-2:]
+            assert [decode_sql_result(raw)["rows"] for raw in outcomes] == [[[35]], [[3]]]
+            first_ref = json.loads(outcomes[0])["evidence_ref"]
+            assert [json.loads(raw)["evidence_ref"] for raw in outcomes] == ["[[query:1]]", "[[query:2]]"]
+            message = {"role": "assistant", "content": f"35\n{first_ref}"}
         return httpx.Response(200, json={"choices": [{"message": message}]})
 
-    async def agent(question, **kwargs):
-        settings = kwargs["model_settings"]
-        client = OpenAICompatibleClient(
+    def fake_client(settings):
+        return OpenAICompatibleClient(
             settings.base_url, settings.api_key, settings.model,
             transport=httpx.MockTransport(endpoint),
         )
-        return await run_agent(question, llm_client=client, **kwargs)
+
+    monkeypatch.setattr(agent, "create_llm_client", fake_client)
 
     settings_path = tmp_path / "model_settings.json"
     settings_path.write_text(json.dumps({"version": 2, "providers": [{
         "id": "p", "name": "Local Test", "protocol": "openai",
         "base_url": "http://localhost:9999/v1", "api_key": "",
         "models": ["tool-test"]}], "active": {"provider_id": "p", "model": "tool-test"}}))
-    app = create_app(tmp_path / "history.db", settings_path=settings_path, agent_runner=agent)
+    app = create_app(tmp_path / "history.db", settings_path=settings_path)
     with TestClient(app, base_url="http://127.0.0.1") as client:
         def wait():
             deadline = time.monotonic() + 120

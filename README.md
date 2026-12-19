@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="src/sql_agent/static/icons/datalens-logo.png" width="72" alt="DataLens">
+  <img src="src/datalens/static/icons/datalens-logo.svg" width="72" alt="DataLens">
 </p>
 
-<h1 align="center">DataLens</h1>
+<h1 align="center">DataLens 1.0.0</h1>
 <p align="center"><strong>面向本地数据的 AI 分析工作台</strong></p>
 <p align="center">
   自然语言问数 · Text-to-SQL · 可核验分析证据 · 模型评估
@@ -26,8 +26,8 @@ DataLens 是一款基于 **LangGraph、FastMCP 和 FastAPI** 的本地 AI 数据
 | AI 数据分析 | Schema 感知的多轮问答、SSE 流式响应、执行事件、停止生成、会话搜索、置顶与归类 |
 | 分析证据 | 独立分析面板展示真实 SQL 查询结果、确定性图表、AI 整理表格、执行 SQL 与耗时 |
 | 数据源 | CSV / XLSX / SQLite 导入、Schema 浏览、预览、数据画像、字段语义、归档、删除、备份恢复 |
-| 模型评估 | 自定义测试集、参考 SQL 预览与确认、最多四个模型对比、逐题证据、评分与报告 |
-| 系统设置 | OpenAI 兼容接口及 Anthropic Messages API、多供应商、多模型、模型发现、批量录入与连接测试 |
+| 模型评估 | 自定义测试集、参考 SQL 预览与确认、多模型串行对比（支持全选）、逐题证据、评分与报告 |
+| 设置 | OpenAI 兼容接口及 Anthropic Messages API、多供应商、多模型、模型发现、批量录入与连接测试 |
 
 ### 可追溯的分析与导出
 
@@ -88,7 +88,7 @@ flowchart LR
 
 ### 环境要求
 
-- Python 3.11 或更高版本（CI 覆盖 Linux Python 3.11、Windows Python 3.11 与 3.13.7）。
+- Python 3.11 或更高版本（CI 配置覆盖 Linux Python 3.11、Windows Python 3.11 与 3.13.7；当前本机实际验收环境为 Windows Python 3.13.7）。
 - SQLite 3.37 或更高版本（导入 SQLite 文件时）。
 - 可用且支持工具调用的模型服务；离线测试无需真实 API Key。
 - Node.js 和 Playwright 仅用于开发测试，不是工作台启动依赖。
@@ -119,25 +119,27 @@ python -m pip install -r requirements.txt
 python -m pip install -e .
 ~~~
 
+使用 Python 3.13（如当前本机实际验收环境 Python 3.13.7）时，将上述创建虚拟环境命令中的 `py -3.11` / `python3.11` 替换为 `py -3.13` / `python3.13`（或直接指向本机 Python 3.13 可执行文件）即可。
+
 ### 启动
 
 Windows 双击 `启动工作台.bat`，也可在项目根目录执行：
 
 ~~~powershell
-& ".\.venv\Scripts\python.exe" -m uvicorn sql_agent.web:app --host 127.0.0.1 --port 8010
+& ".\.venv\Scripts\python.exe" -m uvicorn datalens.web:app --host 127.0.0.1 --port 8010
 ~~~
 
 Linux（已激活虚拟环境）：
 
 ~~~bash
-python -m uvicorn sql_agent.web:app --host 127.0.0.1 --port 8010
+python -m uvicorn datalens.web:app --host 127.0.0.1 --port 8010
 ~~~
 
 浏览器打开 **[http://127.0.0.1:8010](http://127.0.0.1:8010)**。保持服务终端运行。
 
 ### 使用流程
 
-1. 在「系统设置」配置供应商、API Base URL、API Key 和支持工具调用的模型，测试并保存。
+1. 在「设置」配置供应商、API Base URL、API Key 和支持工具调用的模型，测试并保存。
 2. 在「数据源」导入文件，预览数据、查看画像，并按需确认字段角色、单位及聚合方式。
 3. 返回分析工作区，新建会话，选择数据源和模型，输入问题，例如“有哪些表和字段？”或“按类别统计记录数并展示分布”。
 4. 在分析面板核验 SQL、真实查询结果与图表，继续追问或导出报告。
@@ -170,10 +172,12 @@ python -m uvicorn sql_agent.web:app --host 127.0.0.1 --port 8010
 CLI 直接分析指定 SQLite 文件。复制 `.env.example` 为 `.env`，填写模型配置后运行：
 
 ~~~bash
-python -m sql_agent --database path/to/database.sqlite "Summarize the available data"
+python -m datalens --database path/to/database.sqlite "Summarize the available data"
 ~~~
 
-为兼容现有安装与集成，Python 包名 `sql-analyst-agent`、模块名 `sql_agent` 和 CLI 命令 `sql-agent` 保持不变。安装后也可使用 `sql-agent` 命令。独立 MCP Server 通过 `SQL_AGENT_DB` 接收数据库路径，不自动寻找或创建业务数据库。
+安装本仓库后，可使用 `datalens` 命令。发行包是 `datalens-agent`，Python 模块是 `datalens`。请从本仓库安装（`python -m pip install -e .`）或使用本项目的 Wheel，不要安装 PyPI 上无关的同名包。
+
+旧工作台建议在独立虚拟环境中安装新版；pip 不会把不同名称的两个发行包当成同一个，也不要在共享环境中覆盖安装后再卸载旧发行包。新版仅提供 DataLens 命令和启动入口（CLI、Web、MCP、评估 CLI），不再提供旧运行时兼容入口；旧备份格式的恢复能力保留，详见[本地使用指南](docs/本地使用指南.md)。独立 MCP Server 通过 `DATALENS_DB` 接收数据库路径，不自动寻找或创建业务数据库。
 
 ## 测试与质量保障
 
@@ -181,20 +185,20 @@ python -m sql_agent --database path/to/database.sqlite "Summarize the available 
 
 ~~~bash
 python -m pytest -ra
-node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_sse.cjs
+node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
 ~~~
 
 SQL 安全回归（Linux）：
 
 ~~~bash
-python -m sql_agent.evaluation --guardrails-only --output "$(mktemp -d)"
+python -m datalens.evaluation --guardrails-only --output "$(mktemp -d)"
 ~~~
 
 SQL 安全回归（Windows PowerShell）：
 
 ~~~powershell
 $reportDir = Join-Path $env:TEMP ("datalens-safety-" + [guid]::NewGuid().ToString("N"))
-python -m sql_agent.evaluation --guardrails-only --output $reportDir
+python -m datalens.evaluation --guardrails-only --output $reportDir
 ~~~
 
 浏览器及打包验证：
@@ -203,19 +207,22 @@ python -m sql_agent.evaluation --guardrails-only --output $reportDir
 python -m pip install playwright
 python -m playwright install chromium
 python tests/spa_navigation_smoke.py
+python tests/scrollbar_browser_smoke.py
 python tests/browser_smoke.py
 python tests/evaluation_browser_smoke.py
+python tests/reference_one_click_browser_smoke.py
+python tests/ai_sql_confirmation_browser_smoke.py
 python tests/sources_browser_smoke.py
 python -m pip wheel . --no-deps --wheel-dir dist
 ~~~
 
-[GitHub Actions](https://github.com/xiaoxiao050311/DataLens/actions) 执行 Python、Node、四个浏览器场景、22 项 SQL 安全回归、Windows 启动及 Wheel 资源检查。测试使用隔离数据库、公开或合成测试数据和 Stub 模型，不需要真实模型凭据。真实模型准确率、延迟及成本取决于模型与数据集配置。
+[GitHub Actions](https://github.com/xiaoxiao050311/DataLens/actions) 工作流配置了 Python、Node、七个浏览器场景、22 项 SQL 安全回归、Windows 启动及 Wheel 资源检查（远端状态以对应提交的实际运行记录为准；当前 1.0.0 基线已完成本机 Windows Python 3.13.7 隔离验收，远端三矩阵待推送交付分支后实测）。测试使用隔离数据库、公开或合成测试数据和 Stub 模型，不需要真实模型凭据。真实模型准确率、延迟及成本取决于模型与数据集配置。
 
 ## 项目结构
 
 ~~~text
 DataLens/
-├── src/sql_agent/
+├── src/datalens/
 │   ├── agent.py                # LangGraph Agent
 │   ├── web.py                  # FastAPI / SSE
 │   ├── server.py               # FastMCP 工具服务

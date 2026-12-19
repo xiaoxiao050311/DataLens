@@ -1,0 +1,231 @@
+{
+  "fixture_sql": "CREATE TABLE customers(id INTEGER PRIMARY KEY,name TEXT,region TEXT);\nCREATE TABLE products(id INTEGER PRIMARY KEY,name TEXT,category TEXT,list_price INTEGER);\nCREATE TABLE orders(id INTEGER PRIMARY KEY,customer_id INTEGER,day TEXT,status TEXT);\nCREATE TABLE items(id INTEGER PRIMARY KEY,order_id INTEGER,product_id INTEGER,qty INTEGER,price INTEGER);\nCREATE TABLE payments(id INTEGER PRIMARY KEY,order_id INTEGER,method TEXT,status TEXT,amount INTEGER);\nCREATE TABLE returns(id INTEGER PRIMARY KEY,item_id INTEGER,status TEXT,qty INTEGER);\nINSERT INTO customers VALUES(1,'甲','华东'),(2,'乙','华北'),(3,NULL,'华东'),(4,'','华北'),(5,'戊','华南'),(6,'己','华北'),(7,'庚',NULL);\nINSERT INTO products VALUES(101,'桌','家居',80),(102,'椅','家居',35),(103,'线','配件',12),(104,'灯','电器',55),(105,'锅','家居',100),(106,'扇','电器',45);\nINSERT INTO orders VALUES(1,1,'2025-01-06','paid'),(2,2,'2025-01-08','paid'),(3,1,'2025-02-02','paid'),(4,3,'2025-02-08','paid'),(5,2,'2025-02-10','cancelled'),(6,4,'2025-02-11','paid'),(7,99,'2025-02-14','paid'),(8,6,'2025-01-17','cancelled'),(9,7,'2025-02-26','paid'),(10,1,'2025-02-28','paid');\nINSERT INTO items VALUES(11,1,101,2,75),(12,1,103,1,14),(13,2,102,3,35),(14,3,104,2,55),(15,3,103,4,11),(16,4,103,2,NULL),(17,4,102,-1,30),(18,5,105,3,90),(19,7,999,2,33),(20,8,103,0,12),(21,999,101,1,80),(22,9,102,1,45),(23,10,104,2,50),(24,10,103,1,12);\nINSERT INTO payments VALUES(1,1,'卡','ok',100),(2,1,'余额','ok',64),(3,2,'卡','fail',105),(4,3,'卡','ok',154),(5,5,'卡','ok',270),(6,5,'卡','fail',270),(7,9,'余额','ok',45),(8,999,'余额','ok',23),(9,10,'卡','fail',112);\nINSERT INTO returns VALUES(1,11,'accepted',1),(2,11,'accepted',2),(3,13,'rejected',1),(4,14,'accepted',1),(5,999,'accepted',2),(6,18,'accepted',1),(7,23,'rejected',1),(8,15,'accepted',2);\n",
+  "cases": [
+    {
+      "id": "Q01",
+      "question": "检查数据中的缺失值和可能的数据质量问题。至少核对客户姓名空值、订单找不到客户、明细找不到商品、负数量和退货找不到明细；分别报告数量。",
+      "oracle_sql": [
+        "SELECT count(*) FROM customers WHERE name IS NULL OR trim(name)=''",
+        "SELECT count(*) FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE c.id IS NULL",
+        "SELECT count(*) FROM items i LEFT JOIN products p ON p.id=i.product_id WHERE p.id IS NULL",
+        "SELECT count(*) FROM items WHERE qty<0",
+        "SELECT count(*) FROM returns r LEFT JOIN items i ON i.id=r.item_id WHERE i.id IS NULL"
+      ]
+    },
+    {
+      "id": "Q02",
+      "question": "按地区逐行分析二月已完成订单：只算可匹配客户、数量大于零、单价不缺失的订单明细。各地区给出有效订单数、销量和商品金额，不要用合计代替；另报全库无法匹配客户的二月已完成订单数。",
+      "oracle_sql": [
+        "SELECT c.region,count(DISTINCT o.id),sum(i.qty),sum(i.qty*i.price) FROM orders o JOIN customers c ON c.id=o.customer_id JOIN items i ON i.order_id=o.id WHERE o.status='paid' AND substr(o.day,1,7)='2025-02' AND i.qty>0 AND i.price IS NOT NULL GROUP BY c.region",
+        "SELECT count(*) FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE o.status='paid' AND substr(o.day,1,7)='2025-02' AND c.id IS NULL"
+      ]
+    },
+    {
+      "id": "Q03",
+      "question": "比较一月和二月。按月份给出已完成订单数、这些订单中至少有任意一笔支付记录的独立订单数（支付失败也算有记录）、成功支付金额（失败不计入）。一笔订单有两笔或更多支付时，前两个订单数不能重复。",
+      "oracle_sql": [
+        "SELECT substr(o.day,1,7),count(DISTINCT o.id),count(DISTINCT p.order_id),coalesce(sum(CASE WHEN p.status='ok' THEN p.amount END),0) FROM orders o LEFT JOIN payments p ON p.order_id=o.id WHERE o.status='paid' GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q04",
+      "question": "按品类对照有效商品销量、已接受退货量和净销量。销量和退货两边都只统计原订单已完成、能匹配商品且原明细数量大于零的记录。退货必须匹配原明细；同一明细有多次退货时，原销量只能加一次。",
+      "oracle_sql": [
+        "WITH r AS (SELECT item_id,sum(qty) AS rq FROM returns WHERE status='accepted' GROUP BY item_id) SELECT p.category,sum(i.qty),sum(coalesce(r.rq,0)),sum(i.qty-coalesce(r.rq,0)) FROM items i JOIN products p ON p.id=i.product_id JOIN orders o ON o.id=i.order_id LEFT JOIN r ON r.item_id=i.id WHERE o.status='paid' AND i.qty>0 GROUP BY p.category"
+      ]
+    },
+    {
+      "id": "Q05",
+      "question": "核对取消订单的支付异常：只列存在至少一笔成功支付的取消订单，逐单给成功支付总额；未付款或只有失败支付的取消订单不要出现在榜单。另算支付记录找不到任何订单的成功支付总额。",
+      "oracle_sql": [
+        "SELECT o.id,sum(p.amount) FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.status='cancelled' AND p.status='ok' GROUP BY o.id",
+        "SELECT coalesce(sum(p.amount),0) FROM payments p LEFT JOIN orders o ON o.id=p.order_id WHERE o.id IS NULL AND p.status='ok'"
+      ]
+    },
+    {
+      "id": "Q06",
+      "question": "分析客户复购：按地区给出至少一笔已完成订单的客户数、至少两笔的客户数和累计已完成订单数；无客户的订单单独计数。",
+      "oracle_sql": [
+        "WITH q AS (SELECT c.id,c.region,count(o.id) n FROM customers c JOIN orders o ON o.customer_id=c.id AND o.status='paid' GROUP BY c.id,c.region) SELECT region,count(*),sum(n>=2),sum(n) FROM q GROUP BY region",
+        "SELECT count(*) FROM orders o LEFT JOIN customers c ON c.id=o.customer_id WHERE o.status='paid' AND c.id IS NULL"
+      ]
+    },
+    {
+      "id": "Q07",
+      "question": "核对库存覆盖：按品类统计全部商品数、没有任何明细的商品数、只有非已完成订单明细的商品数。商品没有明细不算只有非已完成。",
+      "oracle_sql": [
+        "SELECT p.category,count(*),sum(NOT EXISTS(SELECT 1 FROM items i WHERE i.product_id=p.id)),sum(EXISTS(SELECT 1 FROM items i WHERE i.product_id=p.id) AND NOT EXISTS(SELECT 1 FROM items i JOIN orders o ON o.id=i.order_id WHERE i.product_id=p.id AND o.status='paid')) FROM products p GROUP BY p.category"
+      ]
+    },
+    {
+      "id": "Q08",
+      "question": "按客户对账：对能匹配客户的已完成订单，列出每个客户的订单数、成功支付笔数和成功支付金额；没有成功支付的客户保留。",
+      "oracle_sql": [
+        "SELECT c.id,count(DISTINCT o.id),count(p.id),coalesce(sum(p.amount),0) FROM customers c JOIN orders o ON o.customer_id=c.id AND o.status='paid' LEFT JOIN payments p ON p.order_id=o.id AND p.status='ok' GROUP BY c.id"
+      ]
+    },
+    {
+      "id": "Q09",
+      "question": "检查退货的数量异常：列出每条明细已接受退货合计大于原数量的情况（明细原数量必须大于零），并报告无原明细的已接受退货记录数。",
+      "oracle_sql": [
+        "SELECT i.id,i.qty,sum(r.qty) FROM items i JOIN returns r ON r.item_id=i.id AND r.status='accepted' WHERE i.qty>0 GROUP BY i.id,i.qty HAVING sum(r.qty)>i.qty",
+        "SELECT count(*) FROM returns r LEFT JOIN items i ON i.id=r.item_id WHERE i.id IS NULL AND r.status='accepted'"
+      ]
+    },
+    {
+      "id": "Q10",
+      "question": "对比每月成功和失败支付：按订单月份统计各状态的支付笔数与金额，仅统计有对应订单的支付；额外按状态统计孤立支付。",
+      "oracle_sql": [
+        "SELECT substr(o.day,1,7),p.status,count(*),sum(p.amount) FROM payments p JOIN orders o ON o.id=p.order_id GROUP BY 1,2",
+        "SELECT p.status,count(*),sum(p.amount) FROM payments p LEFT JOIN orders o ON o.id=p.order_id WHERE o.id IS NULL GROUP BY p.status"
+      ]
+    },
+    {
+      "id": "Q11",
+      "question": "逐单算已完成订单的商品金额和实际成功支付金额，两边各自先汇总，差额是支付减商品；明细仅数量为正且单价非空，不要因退货或多笔支付重复。",
+      "oracle_sql": [
+        "WITH v AS (SELECT order_id,sum(qty*price) a FROM items WHERE qty>0 AND price IS NOT NULL GROUP BY order_id), k AS (SELECT order_id,sum(amount) a FROM payments WHERE status='ok' GROUP BY order_id) SELECT o.id,coalesce(v.a,0),coalesce(k.a,0),coalesce(k.a,0)-coalesce(v.a,0) FROM orders o LEFT JOIN v ON v.order_id=o.id LEFT JOIN k ON k.order_id=o.id WHERE o.status='paid'"
+      ]
+    },
+    {
+      "id": "Q12",
+      "question": "比较商品标价和成交单价：只看已完成订单的有效正数量明细，按品类分别给出低于、等于、高于商品标价的明细数；报告缺单价的正数量明细数。",
+      "oracle_sql": [
+        "SELECT p.category,sum(i.price<p.list_price),sum(i.price=p.list_price),sum(i.price>p.list_price) FROM items i JOIN products p ON p.id=i.product_id JOIN orders o ON o.id=i.order_id WHERE o.status='paid' AND i.qty>0 AND i.price IS NOT NULL GROUP BY p.category",
+        "SELECT count(*) FROM items i JOIN orders o ON o.id=i.order_id WHERE o.status='paid' AND i.qty>0 AND i.price IS NULL"
+      ]
+    },
+    {
+      "id": "Q13",
+      "question": "找各地区客户的首购：每个非空地区有首笔已完成订单的客户数、首购在一月客户数、首购在二月客户数；不能计取消订单。",
+      "oracle_sql": [
+        "WITH f AS (SELECT c.id,c.region,min(o.day) d FROM customers c JOIN orders o ON o.customer_id=c.id AND o.status='paid' WHERE c.region IS NOT NULL GROUP BY c.id,c.region) SELECT region,count(*),sum(substr(d,1,7)='2025-01'),sum(substr(d,1,7)='2025-02') FROM f GROUP BY region"
+      ]
+    },
+    {
+      "id": "Q14",
+      "question": "核对订单数据完整性：按订单状态给出没有明细、没有匹配客户、没有任何支付这三种订单数；三个指标分别计算，可以重叠。",
+      "oracle_sql": [
+        "SELECT status,sum(NOT EXISTS(SELECT 1 FROM items i WHERE i.order_id=o.id)),sum(NOT EXISTS(SELECT 1 FROM customers c WHERE c.id=o.customer_id)),sum(NOT EXISTS(SELECT 1 FROM payments p WHERE p.order_id=o.id)) FROM orders o GROUP BY status"
+      ]
+    },
+    {
+      "id": "Q15",
+      "question": "按品类统计已完成订单内有退货的商品明细数、接受退货量、拒绝退货量。需要匹配商品及原始明细，且一条明细有多条退货记录时只计一个明细。",
+      "oracle_sql": [
+        "SELECT p.category,count(DISTINCT i.id),sum(CASE WHEN r.status='accepted' THEN r.qty ELSE 0 END),sum(CASE WHEN r.status='rejected' THEN r.qty ELSE 0 END) FROM returns r JOIN items i ON i.id=r.item_id JOIN products p ON p.id=i.product_id JOIN orders o ON o.id=i.order_id WHERE o.status='paid' GROUP BY p.category"
+      ]
+    },
+    {
+      "id": "Q16",
+      "question": "按地区、品类给出已完成订单的独立买家人数、独立订单数和严格正数量的商品件数；要求客户和商品都能匹配。",
+      "oracle_sql": [
+        "SELECT c.region,p.category,count(DISTINCT c.id),count(DISTINCT o.id),sum(i.qty) FROM orders o JOIN customers c ON c.id=o.customer_id JOIN items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='paid' AND i.qty>0 GROUP BY 1,2"
+      ]
+    },
+    {
+      "id": "Q17",
+      "question": "分析支付方式表现：按日期月份和方式给出成功支付金额、成功支付单数（独立订单）以及失败的支付次数；仅含已完成订单。",
+      "oracle_sql": [
+        "SELECT substr(o.day,1,7),p.method,sum(CASE WHEN p.status='ok' THEN p.amount ELSE 0 END),count(DISTINCT CASE WHEN p.status='ok' THEN o.id END),sum(p.status='fail') FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.status='paid' GROUP BY 1,2"
+      ]
+    },
+    {
+      "id": "Q18",
+      "question": "按商品品类给出所有明细中数量为负、数量为零、单价为空的明细数；另报找不到商品的订单明细数。",
+      "oracle_sql": [
+        "SELECT p.category,sum(i.qty<0),sum(i.qty=0),sum(i.price IS NULL) FROM items i JOIN products p ON p.id=i.product_id GROUP BY 1",
+        "SELECT count(*) FROM items i LEFT JOIN products p ON p.id=i.product_id WHERE p.id IS NULL"
+      ]
+    },
+    {
+      "id": "Q19",
+      "question": "找出尚未购买过的客户，并按地区给出总客户数、从无已完成订单的客户数；同时统计从无任何订单（取消也算订单）的客户数。",
+      "oracle_sql": [
+        "SELECT c.region,count(*),sum(NOT EXISTS(SELECT 1 FROM orders o WHERE o.customer_id=c.id AND o.status='paid')),sum(NOT EXISTS(SELECT 1 FROM orders o WHERE o.customer_id=c.id)) FROM customers c GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q20",
+      "question": "比较一月、二月每个品类的已完成有效商品金额和相应的独立订单数，另报已完成订单的无商品匹配明细金额。有效只算正数量且单价不为空。",
+      "oracle_sql": [
+        "SELECT substr(o.day,1,7),p.category,sum(i.qty*i.price),count(DISTINCT o.id) FROM orders o JOIN items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='paid' AND i.qty>0 AND i.price IS NOT NULL GROUP BY 1,2",
+        "SELECT coalesce(sum(i.qty*i.price),0) FROM orders o JOIN items i ON i.order_id=o.id LEFT JOIN products p ON p.id=i.product_id WHERE o.status='paid' AND i.qty>0 AND i.price IS NOT NULL AND p.id IS NULL"
+      ]
+    },
+    {
+      "id": "Q21",
+      "question": "把商品按标价分为低价（小于 50）、其他，比较商品数、已有正数量成交的商品数、已完成订单正数量销量；没有销售的组也保留。",
+      "oracle_sql": [
+        "SELECT CASE WHEN p.list_price<50 THEN '低价' ELSE '其他' END,count(DISTINCT p.id),count(DISTINCT CASE WHEN o.id IS NOT NULL THEN p.id END),coalesce(sum(CASE WHEN o.id IS NOT NULL THEN i.qty ELSE 0 END),0) FROM products p LEFT JOIN items i ON i.product_id=p.id AND i.qty>0 LEFT JOIN orders o ON o.id=i.order_id AND o.status='paid' GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q22",
+      "question": "按地区比较已完成订单有无成功支付的单数和成功支付总额；每笔支付只能归一个订单，孤立付款不进地区账。",
+      "oracle_sql": [
+        "WITH k AS (SELECT order_id,sum(amount) a FROM payments WHERE status='ok' GROUP BY order_id) SELECT c.region,sum(k.order_id IS NOT NULL),sum(k.order_id IS NULL),coalesce(sum(k.a),0) FROM orders o JOIN customers c ON c.id=o.customer_id LEFT JOIN k ON k.order_id=o.id WHERE o.status='paid' GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q23",
+      "question": "找客户跨月复购：分别给出仅一月、仅二月、两个月都有已完成订单的客户数。另报两个月都有的客户在两个自然月各自成功支付总额。",
+      "oracle_sql": [
+        "WITH c AS (SELECT o.customer_id,sum(substr(o.day,1,7)='2025-01') a,sum(substr(o.day,1,7)='2025-02') b FROM orders o JOIN customers k ON k.id=o.customer_id WHERE o.status='paid' GROUP BY 1) SELECT sum(a>0 AND b=0),sum(b>0 AND a=0),sum(a>0 AND b>0) FROM c",
+        "WITH c AS (SELECT o.customer_id FROM orders o JOIN customers k ON k.id=o.customer_id WHERE o.status='paid' GROUP BY 1 HAVING count(DISTINCT substr(o.day,1,7))=2) SELECT substr(o.day,1,7),sum(p.amount) FROM c JOIN orders o ON o.customer_id=c.customer_id JOIN payments p ON p.order_id=o.id AND p.status='ok' WHERE o.status='paid' GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q24",
+      "question": "找同时购买至少两个品类的已完成订单，列出订单号、独立品类数和该订单可匹配商品的正数量总件数；另外统计符合条件的订单总数。",
+      "oracle_sql": [
+        "SELECT o.id,count(DISTINCT p.category),sum(i.qty) FROM orders o JOIN items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='paid' AND i.qty>0 GROUP BY o.id HAVING count(DISTINCT p.category)>=2",
+        "SELECT count(*) FROM (SELECT o.id FROM orders o JOIN items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='paid' AND i.qty>0 GROUP BY o.id HAVING count(DISTINCT p.category)>=2)"
+      ]
+    },
+    {
+      "id": "Q25",
+      "question": "核对四类编号关系：找不到客户的订单、找不到订单的明细、找不到订单的支付、找不到明细的退货。每类给记录数，不能用下游匹配掩盖上游缺失。",
+      "oracle_sql": [
+        "SELECT (SELECT count(*) FROM orders o WHERE NOT EXISTS(SELECT 1 FROM customers c WHERE c.id=o.customer_id)),(SELECT count(*) FROM items i WHERE NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=i.order_id)),(SELECT count(*) FROM payments p WHERE NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=p.order_id)),(SELECT count(*) FROM returns r WHERE NOT EXISTS(SELECT 1 FROM items i WHERE i.id=r.item_id))"
+      ]
+    },
+    {
+      "id": "Q26",
+      "question": "检查订单取消与退货：按订单状态统计至少一条已接受退货的独立订单数、接受退货记录数、退货件数；孤立退货不归入订单状态，另计记录数。",
+      "oracle_sql": [
+        "SELECT o.status,count(DISTINCT o.id),count(*),sum(r.qty) FROM orders o JOIN items i ON i.order_id=o.id JOIN returns r ON r.item_id=i.id WHERE r.status='accepted' GROUP BY 1",
+        "SELECT count(*) FROM returns r LEFT JOIN items i ON i.id=r.item_id LEFT JOIN orders o ON o.id=i.order_id WHERE r.status='accepted' AND o.id IS NULL"
+      ]
+    },
+    {
+      "id": "Q27",
+      "question": "比较各品类有成功支付的已完成订单与没有成功支付的已完成订单的商品金额，均只算能匹配商品、数量大于零、单价不为空的明细；一笔订单有多笔付款不能放大金额。",
+      "oracle_sql": [
+        "SELECT p.category,sum(CASE WHEN EXISTS(SELECT 1 FROM payments k WHERE k.order_id=o.id AND k.status='ok') THEN i.qty*i.price ELSE 0 END),sum(CASE WHEN NOT EXISTS(SELECT 1 FROM payments k WHERE k.order_id=o.id AND k.status='ok') THEN i.qty*i.price ELSE 0 END) FROM orders o JOIN items i ON i.order_id=o.id JOIN products p ON p.id=i.product_id WHERE o.status='paid' AND i.qty>0 AND i.price IS NOT NULL GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q28",
+      "question": "按地区检查客户姓名空白或 NULL 的客户数、这些客户的全部订单数和已完成订单数。不能因为一个客户有多笔订单而重复计算客户数。",
+      "oracle_sql": [
+        "SELECT c.region,count(DISTINCT c.id),count(o.id),sum(CASE WHEN o.status='paid' THEN 1 ELSE 0 END) FROM customers c LEFT JOIN orders o ON o.customer_id=c.id WHERE c.name IS NULL OR trim(c.name)='' GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q29",
+      "question": "按月份查看已完成订单的退货后商品金额：先计算有效明细商品金额，再扣相应已接受退货的原成交单价金额，最后给净额。只统计单价非空、数量为正的明细，不把拒绝退货算进去。",
+      "oracle_sql": [
+        "WITH rr AS (SELECT item_id,sum(qty) rq FROM returns WHERE status='accepted' GROUP BY item_id) SELECT substr(o.day,1,7),sum(i.qty*i.price),sum(coalesce(rr.rq,0)*i.price),sum((i.qty-coalesce(rr.rq,0))*i.price) FROM orders o JOIN items i ON i.order_id=o.id LEFT JOIN rr ON rr.item_id=i.id WHERE o.status='paid' AND i.qty>0 AND i.price IS NOT NULL GROUP BY 1"
+      ]
+    },
+    {
+      "id": "Q30",
+      "question": "给出订单、支付、明细三张表的二月对账：匹配客户的已完成订单数、有成功支付的独立订单数、有正数量且价格非空明细的独立订单数，两者皆有的订单数；保留各数的独立口径。",
+      "oracle_sql": [
+        "WITH b AS (SELECT o.id,EXISTS(SELECT 1 FROM payments k WHERE k.order_id=o.id AND k.status='ok') p,EXISTS(SELECT 1 FROM items i WHERE i.order_id=o.id AND i.qty>0 AND i.price IS NOT NULL) q FROM orders o JOIN customers c ON c.id=o.customer_id WHERE o.status='paid' AND substr(o.day,1,7)='2025-02') SELECT count(*),sum(p),sum(q),sum(p AND q) FROM b"
+      ]
+    }
+  ],
+  "contrast_sql": "INSERT INTO customers VALUES(8,NULL,'华南'),(9,'辛','华北');\nINSERT INTO orders VALUES(21,88,'2025-02-01','paid'),(22,89,'2025-01-29','cancelled'),(23,2,'2025-02-13','paid'),(24,5,'2025-02-14','paid'),(25,9,'2025-01-21','paid');\nINSERT INTO items VALUES(31,23,101,2,85),(32,23,103,4,10),(33,24,106,1,50),(34,24,999,-2,NULL),(35,999,998,2,10),(36,23,102,0,0),(37,25,101,2,85);\nINSERT INTO payments VALUES(21,23,'卡','ok',50),(22,23,'余额','ok',160),(23,24,'余额','fail',50),(24,22,'卡','ok',5);\nINSERT INTO returns VALUES(21,31,'accepted',1),(22,31,'accepted',1),(23,999,'accepted',4),(24,888,'accepted',1),(25,37,'rejected',1);"
+}

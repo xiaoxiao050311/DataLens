@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>设置 · DataLens</title>
+  <link rel="icon" type="image/svg+xml" href="/static/icons/datalens-logo.svg?v=1">
+  <link rel="stylesheet" href="/static/styles/layers.css?v=2.0.0">
+  <link rel="stylesheet" href="/static/styles/tokens.css?v=2.0.5">
+  <link rel="stylesheet" href="/static/styles/base.css?v=2.0.5">
+  <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.25">
+  <link rel="stylesheet" href="/static/styles/components.css?v=2.0.18">
+  <link rel="stylesheet" href="/static/styles/settings.css?v=2.0.38">
+  <link rel="expect" href="#app-shell" blocking="render">
+  <script type="importmap">
+  {
+    "imports": {
+      "@core/api": "/static/js/core/api.js?v=2.0.1",
+      "/static/js/core/api.js": "/static/js/core/api.js?v=2.0.1",
+      "@core/sse": "/static/js/core/sse.js?v=2.0.2",
+      "@core/markdown": "/static/js/core/markdown.js?v=2.0.1",
+      "/static/js/core/markdown.js": "/static/js/core/markdown.js?v=2.0.1",
+      "@core/layout-state": "/static/js/core/layout-state.js?v=2.0.1",
+      "@core/evidence-store": "/static/js/core/evidence-store.js?v=2.0.1",
+      "@core/model-catalog": "/static/js/core/model-catalog.js?v=2.0.1",
+      "@core/sidebar-store": "/static/js/core/sidebar-store.js?v=2.0.5",
+      "@core/charts-adapter": "/static/js/core/charts-adapter.js?v=2.0.2",
+      "@components/icons": "/static/js/components/icons.js?v=2.0.13",
+      "@components/confirm-dialog": "/static/js/components/confirm-dialog.js?v=2.0.8",
+      "@components/sidebar": "/static/js/components/sidebar.js?v=2.0.24",
+      "@components/schema-popover": "/static/js/components/schema-popover.js?v=2.0.0",
+      "@components/model-picker": "/static/js/components/model-picker.js?v=2.0.7",
+      "@components/turn-view": "/static/js/components/turn-view.js?v=2.0.13",
+      "@components/inspector-panel": "/static/js/components/inspector-panel.js?v=2.0.9",
+      "/static/js/core/layout-state.js": "/static/js/core/layout-state.js?v=2.0.1",
+      "/static/js/core/model-catalog.js": "/static/js/core/model-catalog.js?v=2.0.1",
+      "/static/js/core/sidebar-store.js": "/static/js/core/sidebar-store.js?v=2.0.5",
+      "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
+      "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.8",
+      "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.24",
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.69",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.69",
+      "/static/js/core/spa-route.js": "/static/js/core/spa-route.js?v=2.0.1"
+    }
+  }
+  </script>
+  <script defer src="/static/charts.js?v=2.0.3"></script>
+  <script defer src="/static/exports.js?v=2.0.1"></script>
+  <script type="module" src="/static/js/components/select-menu.js?v=2.0.5"></script>
+  <script type="module" src="/static/js/core/spa-app.js?v=2.0.66"></script>
+</head>
+<body class="page-settings">
+  <div id="app-shell" class="app-shell" data-sidebar-effective="expanded" data-drawer-open="false">
+    <script src="/static/js/core/navigation-init.js?v=2.0.1"></script>
+    <aside id="sidebar" class="app-sidebar" aria-label="主导航">
+      <div class="sidebar-header">
+        <a id="analysis-link" class="sidebar-brand" href="/#analysis" aria-label="DataLens 首页">
+          <img class="brand-mark-svg" src="/static/icons/datalens-logo.svg?v=1" alt="" aria-hidden="true" width="20" height="20">
+          <span class="sidebar-brand-text">DataLens</span>
+        </a>
+        <div class="sidebar-header-actions">
+          <button class="icon-btn sidebar-search-trigger" type="button" title="搜索会话" aria-label="搜索会话">
+            <svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg>
+          </button>
+          <button id="sidebar-collapse-btn" class="icon-btn sidebar-collapse-toggle" type="button" title="显示/隐藏侧边栏" aria-label="显示/隐藏侧边栏">
+            <img class="brand-mark-svg sidebar-collapse-mark" src="/static/icons/datalens-logo.svg?v=1" alt="" aria-hidden="true" width="20" height="20">
+            <svg class="ui-icon sidebar-collapse-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-sidebar-collapse"></use></svg>
+          </button>
+        </div>
+      </div>
+      <div class="sidebar-primary-actions">
+        <nav class="sidebar-nav" aria-label="主要功能">
+          <button id="new-session" class="sidebar-nav-link sidebar-new-btn" type="button" title="新建会话" aria-label="新建会话">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-compose"></use></svg>
+            <span class="sidebar-nav-label">新建会话</span>
+          </button>
+          <a class="sidebar-nav-link" href="/sources" title="数据源" aria-label="数据源">
+            <svg class="ui-icon source-nav-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-source"></use></svg>
+            <span class="sidebar-nav-label">数据源</span>
+          </a>
+          <a id="evaluation-link" class="sidebar-nav-link" href="/evaluation" title="模型评估" aria-label="模型评估">
+            <svg class="ui-icon evaluation-nav-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-evaluation"></use></svg>
+            <span class="sidebar-nav-label">模型评估</span>
+          </a>
+        </nav>
+      </div>
+      <div id="session-list" class="sidebar-groups" aria-label="会话分组导航"></div>
+      <div class="sidebar-footer">
+        <a id="open-model-settings" class="sidebar-settings-link" href="/settings" title="设置" aria-label="设置" aria-current="page">
+          <svg class="ui-icon settings-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-settings"></use></svg>
+          <span class="sidebar-nav-label">设置</span>
+        </a>
+      </div>
+    </aside>
+    <button id="sidebar-overlay" class="sidebar-backdrop" type="button" aria-label="关闭导航抽屉" hidden></button>
+
+    <main class="page-main settings-main">
+      <div class="page-mobile-bar">
+        <div class="page-mobile-bar-left">
+          <button id="open-sidebar" class="icon-btn mobile-menu-btn" type="button" aria-label="打开导航抽屉" aria-controls="sidebar" aria-expanded="false">
+            <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-menu"></use></svg>
+          </button>
+          <span class="page-mobile-title">设置</span>
+        </div>
+      </div>
+
+      <div class="page-scroll">
+        <div class="page-inner">
+          <header class="page-header">
+            <div class="page-header-text">
+              <div class="page-header-title-row">
+                <h1>设置</h1>
+                
+              </div>
+              
+            </div>
+            <div class="page-header-actions">
+              <button id="add-provider" class="btn-primary" type="button">
+                <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-plus"></use></svg>
+                <span>添加供应商</span>
+              </button>
+            </div>
+          </header>
+          <section id="providers-section" class="settings-panel" aria-label="模型与供应商">
+            <div id="settings-master-detail" class="settings-master-detail">
+              <aside class="provider-rail" aria-label="模型供应商">
+                <div class="provider-rail-head">
+                  <h2>供应商</h2>
+                </div>
+                <div id="provider-list" class="provider-list" tabindex="0" role="region" aria-label="供应商列表"></div>
+                <p id="provider-empty" class="provider-empty">暂无供应商</p>
+              </aside>
+
+              <div id="settings-editor-pane" data-card-feedback-card class="settings-editor-pane" data-feedback-anchor data-feedback-dialog-anchor>
+                <div class="settings-editor-scroll" tabindex="0" role="region" aria-label="供应商设置表单">
+                <form id="model-settings-form" class="settings-form" autocomplete="off">
+                  <div class="settings-editor-head">
+                    <div class="provider-editor-identity">
+                      <span id="editor-provider-icon" class="provider-avatar editor-avatar" aria-hidden="true">+</span>
+                      <div class="provider-editor-title-wrap">
+                        <div class="provider-title-line">
+                          <h2 id="provider-editor-title">添加供应商</h2>
+                        </div>
+                        <p id="provider-editor-subtitle" class="sr-only">配置接口并添加模型。</p>
+                      </div>
+                    </div>
+                    <details id="provider-actions" class="provider-actions" hidden><summary class="icon-btn" aria-label="供应商更多操作">···</summary><div class="provider-actions-menu"><button id="delete-provider" type="button" class="btn-secondary is-danger-text" hidden>
+                      <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-trash"></use></svg>
+                      <span>删除供应商</span>
+                    </button></div></details>
+                    <button id="cancel-provider-create" type="button" class="icon-btn" aria-label="取消添加供应商" hidden>×</button>
+                  </div>
+
+                  <section class="settings-section" aria-labelledby="connection-title">
+                    <div class="settings-section-head">
+                      <h3 id="connection-title">接口连接</h3>
+                    </div>
+
+                    <div class="provider-grid">
+                      <div class="form-field">
+                        <label class="form-label" for="provider-name">供应商名称</label>
+                        <input id="provider-name" class="form-input" type="text" required maxlength="80" placeholder="例如 DeepSeek 或本地模型" autocomplete="off">
+                      </div>
+                      <div class="form-field">
+                        <label class="form-label" for="model-provider">接口协议</label>
+                        <select id="model-provider" class="form-select" required>
+                          <option value="openai">OpenAI 兼容</option>
+                          <option value="anthropic">Anthropic Messages</option>
+                        </select>
+                      </div>
+
+                      <div class="form-field">
+                      <label class="form-label" for="model-base-url">API Base URL</label>
+                      <input id="model-base-url" class="form-input mono" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://api.openai.com/v1">
+                      <p id="base-url-hint" class="form-hint">不含 /chat/completions。</p>
+                    </div>
+
+                    <div class="form-field">
+                      <label class="form-label" for="model-api-key">
+                        <span>API Key</span>
+                        <span id="key-badge" class="status-badge is-success" hidden>已有密钥</span>
+                      </label>
+                      <div class="password-field">
+                        <input id="model-api-key" class="form-input mono" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" placeholder="输入 API Key">
+                        <button id="toggle-model-key" class="btn-secondary key-toggle-btn" type="button" aria-label="显示 API Key" aria-pressed="false">显示</button>
+                      </div>
+                      <label id="keep-key-row" class="keep-key-row" hidden>
+                        <input id="keep-model-key" type="checkbox">
+                        <span>沿用该供应商的已有密钥</span>
+                      </label>
+                      <p id="model-key-hint" class="form-hint">本地兼容接口可留空。</p>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="settings-section settings-model-section" aria-labelledby="models-section-title">
+                    <div class="settings-section-head">
+                      <div>
+                        <div class="section-title-line">
+                          <h3 id="models-section-title">已配置模型</h3>
+                          <span id="model-count" class="count-chip">0 个</span>
+                        </div>
+                        
+                      </div>
+                      <div class="settings-model-actions">
+                        <button id="toggle-batch-models" type="button" class="btn-secondary" aria-expanded="false" aria-haspopup="dialog" aria-controls="batch-model-editor">
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-plus"></use></svg>
+                        <span>批量编辑</span>
+                      </button>
+                      <button id="discover-models" class="btn-secondary" type="button">
+                        <svg class="ui-icon" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-refresh"></use></svg>
+                        <span>获取模型列表</span>
+                      </button>
+                      </div>
+                    </div>
+
+                    <div id="configured-model-list" class="configured-model-list" role="region" tabindex="0" aria-label="已添加模型"></div>
+                    <p id="configured-model-empty" class="configured-model-empty">暂无模型</p>
+
+
+                    <textarea id="model-id" hidden aria-label="已配置模型 ID"></textarea>
+                  </section>
+                </form>
+
+                </div>
+
+                <div class="settings-action-bar">
+                  <div class="settings-dirty-indicator">
+                    <span id="settings-dirty-dot" class="dirty-dot" aria-hidden="true"></span>
+                    <span id="settings-save-status" class="form-hint" role="status">已保存</span>
+                  </div>
+                  <div class="settings-action-buttons">
+                    <button id="cancel-provider-create-footer" type="button" class="btn-secondary" hidden>取消</button>
+                    <button id="save-model-settings" class="btn-primary" type="submit" form="model-settings-form">保存供应商</button>
+                  </div>
+                </div>
+                <div id="model-settings-feedback" class="page-notice card-footer-notice" role="status" aria-live="polite" hidden></div>
+                <p class="form-hint settings-privacy-note">配置保存在本机，API Key 不回传网页；分析时问题、Schema 和查询结果可能发送至所选模型服务。</p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <dialog id="provider-create-dialog" data-card-feedback-room class="datalens-dialog is-wide settings-create-dialog" aria-label="添加供应商">
+    <div id="provider-create-slot"></div>
+  </dialog>
+  <dialog id="discovery-panel" data-card-feedback-room class="datalens-dialog is-wide settings-discovery-dialog" aria-labelledby="discovery-title">
+    <div class="settings-modal-head"><h2 id="discovery-title" class="datalens-dialog-title">选择模型</h2><button id="close-discovery" type="button" class="icon-btn" aria-label="关闭模型导入">×</button></div>
+    <div class="settings-modal-body">
+      <div class="discovery-toolbar"><div class="search-field search-field--inset"><svg class="ui-icon search-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="/static/icons/sprite.svg?v=2.0.12#icon-search"></use></svg><input id="discovery-search" class="form-input" type="search" placeholder="搜索模型 ID…" aria-label="搜索模型"></div><button id="select-discovered" class="btn-secondary" type="button" title="选择所有供应商返回的模型">全选</button><button id="clear-discovered" class="btn-secondary" type="button">全不选</button><button id="discovery-only-available" class="btn-secondary" type="button">仅选可用</button></div>
+      <div class="discovery-selection-meta"><span id="discovery-selection-count" role="status"></span><label><input id="discovery-selected-only" type="checkbox">只看已选</label></div>
+      <div id="discovery-list" class="discovery-list discovery-groups" tabindex="0" role="region" aria-label="模型列表"></div>
+      <p id="discovery-error" role="alert" hidden></p>
+    </div>
+    <div id="discovery-test-notice" class="discovery-test-notice" role="status" aria-live="polite" hidden></div>
+    <div class="settings-modal-foot"><span id="discovery-change-count" role="status"></span><div class="settings-action-buttons"><button id="test-discovered" class="btn-secondary" type="button" title="测试所选模型的连接（仅发送 hi），可能消耗 API 额度">测试模型</button><button id="import-discovered" type="button" class="btn-primary">应用</button></div></div>
+  </dialog>
+  <dialog id="batch-model-editor" data-card-feedback-room class="datalens-dialog is-medium settings-batch-dialog" aria-labelledby="batch-title">
+    <div class="settings-modal-head"><h2 id="batch-title" class="datalens-dialog-title">批量编辑模型</h2><button id="close-batch" class="icon-btn" type="button" aria-label="关闭批量编辑">×</button></div>
+    <div class="settings-modal-body"><label class="form-label" for="batch-model-input">模型 ID</label><textarea id="batch-model-input" class="form-textarea mono" rows="9" spellcheck="false" placeholder="每行一个模型 ID"></textarea><p class="form-hint">支持换行或逗号分隔，自动去重。</p><p id="batch-model-error" role="alert" hidden></p></div>
+    <div class="settings-modal-foot"><span id="batch-model-count" class="form-hint" role="status"></span><div class="settings-action-buttons"><button id="cancel-batch" class="btn-secondary" type="button">取消</button><button id="apply-batch" class="btn-primary" type="button">应用修改</button></div></div>
+  </dialog>
+</body>
+</html>

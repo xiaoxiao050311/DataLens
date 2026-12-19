@@ -23,7 +23,7 @@ Attribution: Fanaee-T, H. (2013). *Bike Sharing* [Dataset]. UCI Machine Learning
 - File: `ecommerce.py`
 - Purpose: deterministic synthetic data used only by isolated browser and SQLite lifecycle tests.
 - Scope: generated into each test's temporary directory and registered through the same explicit SourceStore import path as any user-owned database.
-- Runtime: never imported by `src/sql_agent`, never registered as a product data source, and never selected by the application.
+- Runtime: never imported by `src/datalens`, never registered as a product data source, and never selected by the application.
 
 
 ## UCI Bank Marketing (representative sample)

@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const root = path.join(__dirname, '../src/sql_agent/static/js/core');
+const root = path.join(__dirname, '../src/datalens/static/js/core');
 const encode = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64');
 const apiUrl = encode(fs.readFileSync(path.join(root, 'api.js'), 'utf8'));
 const modulePromise = import(encode(fs.readFileSync(path.join(root, 'sse.js'), 'utf8').replace("'@core/api'", JSON.stringify(apiUrl))));

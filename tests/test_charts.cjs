@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {
   buildChartSpecs, valueDomain, dateCoordinate, formatValue,
   niceScale, axisScaleUnit, selectXTicks, exportSVG, palette
-} = require('../src/sql_agent/static/charts.js');
+} = require('../src/datalens/static/charts.js');
 
 function result(columns, rows, options = {}) {
   return {status: 'success', columns, rows, truncated: false, ...options};
@@ -201,7 +201,7 @@ test('selectXTicks thins dense time points dynamically for narrow viewports', ()
   }
 });
 
-test('downloaded SVG has no active content and uses DataLens 2.0 branding and palette', () => {
+test('downloaded SVG has no active content and uses DataLens branding and palette', () => {
   assert.equal(palette[0], '#0066cc');
   const {charts} = buildChartSpecs([
     result(['month','revenue_cny'],[['2025-01',10],['2025-02',null],['2025-04',30]]),

@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const charts = require('../src/sql_agent/static/charts.js');
+const charts = require('../src/datalens/static/charts.js');
 
 // Lightweight DOM mock for verifying real browser ES Modules & chart geometry in Node.
 class Element {
@@ -9,7 +9,11 @@ class Element {
     this.ownerDocument = globalThis.document ?? null;
     this.children = [];
     this.attributes = {};
-    this.style = {};
+    this.style = {
+      setProperty(name, value) { this[name] = String(value); },
+      getPropertyValue(name) { return this[name] ?? ''; },
+      removeProperty(name) { const previous = this[name] ?? ''; delete this[name]; return previous; },
+    };
     this.handlers = {};
     this.value = '';
     this.clientWidth = 0;
@@ -30,6 +34,7 @@ class Element {
   }
   append(...children) { this.children.push(...children); }
   prepend(...children) { this.children.unshift(...children); }
+  insertBefore(child, anchor) { this.children.splice(this.children.indexOf(anchor), 0, child); }
   focus() {}
   showModal() { this.open = true; }
   close() { this.open = false; }
@@ -205,7 +210,7 @@ test('explicit chart preferences flow from the user question into the multi-char
   assert.match(byClass(target, 'donut-total')[0].textContent, /10/);
 }));
 
-test('DataLens 2.0 theme palette uses #0066cc and #0d9488 in SVG export', () => {
+test('DataLens theme palette uses #0066cc and #0d9488 in SVG export', () => {
   const spec = charts.buildChartSpecs([query(['month', 'revenue_cny'], [['2025-01', 10], ['2025-02', 20]])]).charts[0];
   const lineSvg = charts.exportSVG(spec);
   assert.match(lineSvg, /stroke="#0066cc"/);
@@ -216,7 +221,7 @@ test('DataLens 2.0 theme palette uses #0066cc and #0d9488 in SVG export', () => 
 });
 
 test('markdown ES module constructs safe DOM, strips SVG, and extracts 1-based AI tables', async () => {
-  const {renderMarkdownAnswer} = await import('../src/sql_agent/static/js/core/markdown.js');
+  const {renderMarkdownAnswer} = await import('../src/datalens/static/js/core/markdown.js');
   await withDOMAsync(async () => {
     const target = new Element('div');
     const clicked = [];
@@ -245,27 +250,35 @@ test('markdown ES module constructs safe DOM, strips SVG, and extracts 1-based A
   });
 });
 
-test('layout-state ES module enforces 1216/1016/768 breakpoints without clobbering manual preference', async () => {
-  const {computeLayout} = await import('../src/sql_agent/static/js/core/layout-state.js');
-  // 1440px, 1280px, 1216px default clamp -> all 3 columns fit comfortably
+test('layout-state ES module enforces sidebar-dependent / 1016 / 768 breakpoints without clobbering manual preference', async () => {
+  const {computeLayout} = await import('../src/datalens/static/js/core/layout-state.js');
+  // With the default 294px sidebar, three columns fit at 1258px and above.
   const wide = computeLayout({viewportWidth: 1440, inspectorOpen: true, manualCollapsed: false});
   assert.equal(wide.sidebarEffective, 'expanded');
   assert.equal(wide.inspectorMode, 'docked');
-  assert.equal(wide.inspectorWidth, 512);
+  assert.equal(wide.inspectorWidth, 494);
 
   const w1280 = computeLayout({viewportWidth: 1280, inspectorOpen: true, manualCollapsed: false});
   assert.equal(w1280.sidebarEffective, 'expanded');
-  assert.equal(w1280.inspectorWidth, 442);
+  assert.equal(w1280.inspectorWidth, 423);
 
+  const boundary = computeLayout({viewportWidth: 1258, inspectorOpen: true, manualCollapsed: false});
+  assert.equal(boundary.sidebarEffective, 'expanded');
+  assert.equal(boundary.inspectorWidth, 420);
+  const belowBoundary = computeLayout({viewportWidth: 1257, inspectorOpen: true, manualCollapsed: false});
+  assert.equal(belowBoundary.sidebarEffective, 'collapsed');
   const w1216 = computeLayout({viewportWidth: 1216, inspectorOpen: true, manualCollapsed: false});
-  assert.equal(w1216.sidebarEffective, 'expanded');
-  assert.equal(w1216.inspectorWidth, 420);
+  assert.equal(w1216.sidebarEffective, 'collapsed');
+  assert.equal(w1216.inspectorWidth, 502);
+  const narrowerSidebar = computeLayout({viewportWidth: 1216, inspectorOpen: true, manualCollapsed: false, desiredSidebarWidth: 252});
+  assert.equal(narrowerSidebar.sidebarEffective, 'expanded');
+  assert.equal(narrowerSidebar.inspectorWidth, 420);
 
   // 1280px when inspector dragged wide enough to squeeze chat < 520 -> auto-collapse sidebar
   const squeezed = computeLayout({viewportWidth: 1280, inspectorOpen: true, manualCollapsed: false, desiredInspectorWidth: 560});
   assert.equal(squeezed.sidebarEffective, 'collapsed');
 
-  // 1024px (1016 <= W < 1216) -> auto-collapse sidebar when inspector opens
+  // 1024px (1016 <= W < 1258 with the default sidebar) -> auto-collapse when inspector opens
   const medium = computeLayout({viewportWidth: 1024, inspectorOpen: true, manualCollapsed: false, desiredInspectorWidth: 460});
   assert.equal(medium.sidebarEffective, 'collapsed');
   assert.equal(medium.inspectorMode, 'docked');
@@ -285,7 +298,7 @@ test('layout-state ES module enforces 1216/1016/768 breakpoints without clobberi
 });
 
 test('charts-adapter ES module passes rawIndex and 1-based AI table index accurately', async () => {
-  const mod = await import('../src/sql_agent/static/js/core/charts-adapter.js');
+  const mod = await import('../src/datalens/static/js/core/charts-adapter.js');
   const calls = [];
   const prevExports = globalThis.SalesExports;
   globalThis.SalesExports = {
@@ -314,7 +327,7 @@ test('evidence-store ES module handles multi-page deletion, equal-count delete+a
     fetchAuthoritativeConversationPages,
     runPostDeleteSync,
     runPostSubmitSync,
-  } = await import('../src/sql_agent/static/js/core/evidence-store.js');
+  } = await import('../src/datalens/static/js/core/evidence-store.js');
 
   await withDOMAsync(async () => {
     const store = new EvidenceStore();
@@ -766,7 +779,7 @@ test('evidence-store ES module handles multi-page deletion, equal-count delete+a
 });
 
 test('sidebar-store ES module prevents stale concurrent refresh from resurrecting deleted sessions', async () => {
-  const {SidebarStore} = await import('../src/sql_agent/static/js/core/sidebar-store.js');
+  const {SidebarStore} = await import('../src/datalens/static/js/core/sidebar-store.js');
   await withDOMAsync(async () => {
     const store = new SidebarStore();
 
@@ -842,7 +855,7 @@ test('sidebar-store ES module prevents stale concurrent refresh from resurrectin
     assert.equal(store.groups.length, 1);
 
     // 5. runPostDeleteSync clears workspace on HTTP 404 even if concurrent sidebar refresh returns stale=true with s1 still present
-    const {runPostDeleteSync} = await import('../src/sql_agent/static/js/core/evidence-store.js');
+    const {runPostDeleteSync} = await import('../src/datalens/static/js/core/evidence-store.js');
     store.sessions = [{session_id: 's1', title: 'Last Turn Deleted'}];
     let resolveNewerPostDelete;
     const newerPostDeletePending = new Promise((resolve) => {
@@ -913,7 +926,7 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
   const {pathToFileURL} = require('node:url');
   const {registerHooks} = require('node:module');
 
-  const jsRoot = path.resolve(__dirname, '../src/sql_agent/static/js');
+  const jsRoot = path.resolve(__dirname, '../src/datalens/static/js');
   const hook = registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier.startsWith('@core/')) {
@@ -950,7 +963,7 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
 
   try {
     // The unified SPA entry owns boot; importing WorkspaceApp is inert.
-    const {WorkspaceApp} = await import('../src/sql_agent/static/js/pages/workspace.js');
+    const {WorkspaceApp} = await import('../src/datalens/static/js/pages/workspace.js');
 
     globalThis.window = {
       innerWidth: 1440,
@@ -1129,6 +1142,13 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
       assert.equal(freshApp.sourceId, 'src1');
       assert.equal(freshQ.disabled, false, 'composer must stay enabled when initial sidebar load fails');
       assert.equal(freshQ.value, 'from-url');
+      const sendButton = getEl('send');
+      freshQ.value = '';
+      freshApp.syncSendAvailability();
+      assert.equal(sendButton.disabled, false, 'empty composer keeps the send action clickable');
+      await freshApp.submitQuestion({preventDefault() {}});
+      assert.equal(getEl('notice').textContent, '请先输入问题');
+      freshQ.value = 'from-url';
       const retryInitBtn = descendants(freshSidebar).find((n) => n.id === 'retry-sessions');
       assert.ok(retryInitBtn);
 
@@ -1187,7 +1207,7 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
         assert.match(freshNotice.textContent, /数据集分组已创建，但会话归类失败：Assign Err/);
         assert.doesNotMatch(freshNotice.textContent, /会话列表加载失败/);
 
-        // 5. In-flight handleTogglePin blocks concurrent selectSession until PATCH completes, keeping active.pinned consistent
+        // 5. Session navigation stays clickable during a sidebar write and opens the latest requested session after it completes.
         let releaseSlowPin;
         slowPinGate = new Promise((resolve) => {
           releaseSlowPin = resolve;
@@ -1195,13 +1215,22 @@ test('workspace-app ES module handles collapsed sidebar error reveal, decoupled 
         fetchLog.length = 0;
         const pinPromise = freshApp.handleTogglePin({session_id: 's3', title: 'Other Session', pinned: false});
         await new Promise((resolve) => setTimeout(resolve, 10));
-        assert.equal(freshApp.busy, true);
-        await freshApp.selectSession('s3');
-        assert.equal(fetchLog.includes('GET /api/conversations/s3'), false, 'concurrent selectSession must be serialized while pin PATCH is in flight');
+        assert.equal(freshApp.sidebarMutationBusy, true);
+        assert.equal(freshApp.busy, false, 'sidebar writes do not lock the chat workspace');
+        const firstQueuedSelection = await freshApp.selectSession('s2');
+        assert.equal(firstQueuedSelection, false);
+        const queuedSelection = await freshApp.selectSession('s3');
+        assert.equal(queuedSelection, false, 'the click is queued rather than starting a concurrent request');
+        assert.equal(freshApp.pendingSessionSelection.id, 's3', 'the latest requested session wins');
+        assert.equal(fetchLog.includes('GET /api/conversations/s2'), false);
+        assert.equal(fetchLog.includes('GET /api/conversations/s3'), false, 'the conversation request waits for the write to finish');
         releaseSlowPin();
         await pinPromise;
+        for (let attempt = 0; attempt < 20 && freshApp.active?.session_id !== 's3'; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
         assert.equal(freshApp.busy, false);
-        await freshApp.selectSession('s3');
+        assert.equal(fetchLog.includes('GET /api/conversations/s3'), true, 'queued navigation runs after the write');
         assert.equal(freshApp.active.session_id, 's3');
         assert.equal(freshApp.active.pinned, true);
 
@@ -1289,7 +1318,7 @@ test('SidebarView supports read-only secondary mode and idempotent destroy()', a
   const fs = require('node:fs');
   const path = require('node:path');
   const {pathToFileURL} = require('node:url');
-  const staticRoot = path.resolve(__dirname, '../src/sql_agent/static/js');
+  const staticRoot = path.resolve(__dirname, '../src/datalens/static/js');
   const aliasMap = {
     '@core/api': path.join(staticRoot, 'core/api.js'),
     '@core/sidebar-store': path.join(staticRoot, 'core/sidebar-store.js'),
@@ -1352,6 +1381,11 @@ test('SidebarView supports read-only secondary mode and idempotent destroy()', a
       assert.equal(currentLinks[0].href, '/sources');
       assert.equal(docListeners.length, 3, 'pointer, keyboard and capture-phase scroll listeners are registered');
       assert.equal(viewportListeners.length, 1, 'viewport resize listener is registered');
+      view.setState({busy: true});
+      const sessionLinks = descendants(root).filter((node) => node.className.includes('session-link'));
+      assert.ok(sessionLinks.length > 0);
+      assert.equal(sessionLinks.every((node) => !node.disabled), true, 'session navigation stays clickable while lists refresh');
+      view.setState({busy: false});
       view.destroy();
       view.destroy();
       assert.equal(docListeners.length, 0);
@@ -1369,11 +1403,11 @@ test('SidebarView supports read-only secondary mode and idempotent destroy()', a
   }
 });
 
-test('evaluation-controller unlocks AI suggest buttons when dialogGeneration changes mid-flight', async () => {
+test('evaluation-controller keeps AI suggest clickable while generation runs and ignores stale responses', async () => {
   const path = require('node:path');
   const {pathToFileURL} = require('node:url');
   const {createEvaluationController} = await import(
-    pathToFileURL(path.resolve(__dirname, '../src/sql_agent/static/js/core/evaluation-controller.js')).href
+    pathToFileURL(path.resolve(__dirname, '../src/datalens/static/js/core/evaluation-controller.js')).href
   );
   const byId = new Map();
   const makeFakeEl = (tag, id) => {
@@ -1381,15 +1415,13 @@ test('evaluation-controller unlocks AI suggest buttons when dialogGeneration cha
     node.id = id;
     node.tBodies = [new Element('tbody')];
     node.options = node.children;
-    node.querySelectorAll = () => [];
-    node.querySelector = () => null;
-    node.closest = () => null;
     return node;
   };
   const ensure = (id) => {
     if (!byId.has(id)) {
       const tag = id.includes('table') || id === 'eval-comparison' ? 'table' : 'div';
-      byId.set(id, makeFakeEl(tag, id));
+      const node = makeFakeEl(tag, id);
+      byId.set(id, node);
     }
     return byId.get(id);
   };
@@ -1434,73 +1466,207 @@ test('evaluation-controller unlocks AI suggest buttons when dialogGeneration cha
     if (url === '/api/sources') return ok([{id: 's1', name: 'S1', archived: false}]);
     if (url === '/api/evaluation/datasets') return ok({items: [{id: 'ds1', source_id: 's1', name: 'D1'}]});
     if (url === '/api/evaluation/datasets/ds1') {
-      return ok({dataset: {id: 'ds1', source_id: 's1', name: 'D1', cases: [], source_available: true}});
+      return ok({dataset: {id: 'ds1', source_id: 's1', name: 'D1', cases: [], source_available: true, reference_protocol: 2, reference_uncapped_checks: true}});
     }
     if (url.startsWith('/api/evaluation/history')) return ok({items: []});
-    if (url === '/api/evaluation/cases') return ok({safety_cases: [], safety_count: 22, max_models: 4});
+    if (url === '/api/evaluation/cases') return ok({safety_cases: [], safety_count: 22});
     if (url === '/api/evaluation/run') return ok({run: null});
     return ok({});
   };
+  let decision;
+  let confirmationCalls = 0;
   const ctrl = createEvaluationController({
     document: doc,
     window: {},
     fetch: fetchFn,
-    showConfirmDialog: async () => true,
+    showConfirmDialog: (opts) => new Promise((resolve) => {
+      confirmationCalls += 1;
+      decision = {opts, resolve};
+      opts.signal.addEventListener('abort', () => resolve(false), {once: true});
+    }),
     setInterval: () => 1,
     clearInterval: () => {},
   });
   await ctrl.ready;
 
+  const suggest = ensure('eval-case-suggest');
   ensure('eval-case-dialog').open = true;
+  ensure('eval-case-format').value = 'table';
   ensure('eval-case-question').value = 'original question';
-  await ensure('eval-case-suggest').handlers.click();
-  assert.equal(ensure('eval-suggest-confirm-bar').hidden, false);
+  const cancelled = suggest.handlers.click();
+  assert.equal(decision.opts.focusCancel, true);
+  assert.equal(decision.opts.trigger, suggest);
+  await suggest.handlers.click();
+  assert.equal(confirmationCalls, 1, 'multiple clicks share a single confirmation');
+  decision.resolve(false);
+  await cancelled;
+  assert.equal(suggestCalls, 0, 'cancelling does not start a request');
+  const firstFlight = suggest.handlers.click();
+  decision.resolve(true);
+  await flush();
+  assert.equal(suggestCalls, 1);
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), 'true');
+  await ensure('eval-case-preview').handlers.click();
+  assert.equal(previewCalls, 0, 'preview cannot race a pending SQL generation');
+  assert.equal(suggest.disabled, false);
 
-  const inFlight = ensure('eval-case-suggest-confirm').handlers.click();
-  assert.equal(ensure('eval-case-suggest').disabled, true);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, true);
-
-  // Edit question mid-flight -> bumps dialogGeneration and immediately unlocks buttons
+  // Editing the question invalidates the pending response but does not lock the action.
   ensure('eval-case-question').value = 'edited question';
   await ensure('eval-case-question').handlers.input();
-  assert.equal(ensure('eval-case-suggest').disabled, false);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, false);
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), 'true');
 
-  // Trigger second suggest while first is still in flight; then resolve first -> second stays locked
-  await ensure('eval-case-suggest').handlers.click();
-  const secondFlight = ensure('eval-case-suggest-confirm').handlers.click();
-  assert.equal(ensure('eval-case-suggest').disabled, true);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, true);
+  // A second click during generation stays clickable and reports the in-flight operation.
+  await suggest.handlers.click();
+  assert.equal(suggestCalls, 1);
+  assert.equal(suggest.disabled, false);
 
   resolveSuggest();
-  await inFlight;
+  await firstFlight;
   await flush();
   assert.equal(ensure('eval-case-sql').value, '');
-  assert.equal(ensure('eval-case-suggest').disabled, true);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, true);
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), null);
 
+  const secondFlight = suggest.handlers.click();
+  decision.resolve(true);
+  await flush();
+  assert.equal(suggestCalls, 2);
+  assert.equal(suggest.disabled, false);
   resolveSecondSuggest();
   await secondFlight;
   await flush();
   assert.equal(ensure('eval-case-sql').value, 'SELECT 2');
-  assert.equal(ensure('eval-case-suggest').disabled, false);
-  assert.equal(ensure('eval-case-suggest-confirm').disabled, false);
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), null);
 
-  // Stale preview failure settling BEFORE newer suggest succeeds must NOT discard newer AI SQL
+  // A stale preview failure must not overwrite a newer AI-generated SQL result.
   ensure('eval-case-sql').value = 'SELECT old_preview';
   const previewFlight = ensure('eval-case-preview').handlers.click();
+  await flush();
   assert.equal(previewCalls, 1);
+  const confirmsBeforePreview = confirmationCalls;
+  await suggest.handlers.click();
+  assert.equal(confirmationCalls, confirmsBeforePreview, 'pending preview cannot open a competing confirmation');
+  assert.equal(suggestCalls, 2);
   ensure('eval-case-question').value = 'third question';
   await ensure('eval-case-question').handlers.input();
-  await ensure('eval-case-suggest').handlers.click();
-  const thirdSuggestPromise = ensure('eval-case-suggest-confirm').handlers.click();
+  const thirdFlight = suggest.handlers.click();
+  decision.resolve(true);
+  await flush();
+  assert.equal(suggestCalls, 3);
   rejectPreview(new Error('stale preview timeout'));
   await previewFlight;
   await flush();
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), 'true');
   resolveThirdSuggest();
-  await thirdSuggestPromise;
+  await thirdFlight;
   await flush();
   assert.equal(ensure('eval-case-sql').value, 'SELECT 3');
+  assert.equal(suggest.disabled, false);
+  assert.equal(suggest.getAttribute('aria-busy'), null);
   assert.equal(ensure('eval-case-preview').disabled, false);
+  const abandoned = suggest.handlers.click();
+  assert.equal(decision.opts.signal.aborted, false);
   ctrl.destroy();
+  assert.equal(decision.opts.signal.aborted, true);
+  await abandoned;
+  assert.equal(suggestCalls, 3, 'leaving the route while confirming does not start a request');
+});
+
+test('model context displays only numeric estimates and notable budget changes per call', async () => {
+  const {resolve} = require('node:path');
+  const {pathToFileURL} = require('node:url');
+  const {registerHooks} = require('node:module');
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const alias = specifier.match(/^@(components|core)\/(.+)$/);
+      return nextResolve(alias
+        ? pathToFileURL(resolve(__dirname, '../src/datalens/static/js', alias[1], alias[2] + '.js')).href
+        : specifier, context);
+    },
+  });
+  try {
+    const {InspectorPanel} = await import('../src/datalens/static/js/components/inspector-panel.js');
+    withDOM(() => {
+      const context = {question_chars: 6, system_chars: 20, history_turns: 2, history_sample_turns: 0,
+        tools: [], schema_results: 0, sql_results: 0, sql_rows: 0};
+      const budget = {estimated: true, input_tokens_before: 990, input_tokens_after: 550, input_budget: 800,
+        mode: 'compacted', compacted_turns: 2, dropped_turns: 0, summary: 'never expose this'};
+      const target = new Element('div');
+      InspectorPanel.prototype._renderModelContext({runStats: {steps: [
+        {type: 'model_start', context: {...context, budget}},
+        {type: 'model_end'},
+        {type: 'model_start', context: {...context, budget: {...budget, mode: 'degraded',
+          input_tokens_after: 850, compacted_turns: 0, dropped_turns: 1}}},
+        {type: 'model_end'},
+        {type: 'model_start', context: {...context, budget: {...budget, mode: 'unchanged',
+          input_tokens_before: 550, compacted_turns: 0}}},
+        {type: 'model_end'},
+        {type: 'model_start', context},
+        {type: 'model_end'},
+      ]}}, target);
+      const [compacted, degraded, unchanged, legacy] = byClass(target, 'model-context-call').map(card => card.textContent);
+      assert.match(compacted, /估算输入：990 → 550 Token/);
+      assert.match(compacted, /输入上限：800 Token，余量 250 Token/);
+      assert.match(compacted, /压缩历史：2 轮/);
+      assert.doesNotMatch(compacted, /降级|省略历史|never expose this/);
+      assert.match(degraded, /超出 50 Token/);
+      assert.match(degraded, /省略历史：1 轮/);
+      assert.match(degraded, /已降级/);
+      assert.doesNotMatch(degraded, /压缩历史/);
+      assert.match(unchanged, /估算输入：550 Token/);
+      assert.doesNotMatch(unchanged, /→|压缩历史|省略历史|降级/);
+      assert.match(legacy, /供应商未返回 Token/);
+      assert.doesNotMatch(legacy, /估算输入|输入上限|压缩历史|省略历史|降级/);
+    });
+  } finally {
+    hook.deregister();
+  }
+});
+
+test('turn plan renders validated lifecycle stages without assuming success', async () => {
+  const {resolve} = require('node:path');
+  const {pathToFileURL} = require('node:url');
+  const {registerHooks} = require('node:module');
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const alias = specifier.match(/^@(components|core)\/(.+)$/);
+      return nextResolve(alias
+        ? pathToFileURL(resolve(__dirname, '../src/datalens/static/js', alias[1], alias[2] + '.js')).href
+        : specifier, context);
+    },
+  });
+  try {
+    const {createPendingTurn, renderCompletedTurn} = await import('../src/datalens/static/js/components/turn-view.js');
+    withDOM(() => {
+      const steps = [
+        {id: 'scope', title: '明确销售额口径', status: 'completed'},
+        {id: 'evidence', title: '<img onerror=alert(1)>查证据', status: 'running', query_indices: [1]},
+        {id: 'summary', title: '总结结果', status: 'pending'},
+      ];
+      const turn = {id: 1, question: 'Why did sales drop?', answer: 'Not yet.'};
+      const pending = createPendingTurn(turn.question);
+      assert.equal(byClass(pending.group, 'analysis-plan').length, 0);
+      assert.equal(pending.setPlan({status: 'running', steps}), true);
+      const plan = byClass(pending.group, 'analysis-plan')[0];
+      assert.deepEqual(byClass(plan, 'analysis-plan-step').map(step => step.dataset.status),
+        ['completed', 'running', 'pending']);
+      assert.equal(plan.textContent.includes('<img onerror=alert(1)>查证据'), true);
+      assert.equal(descendants(plan).some(node => node.tag === 'img'), false);
+      assert.equal(pending.setPlan({status: 'running', steps: [{id: 'fake'}]}), false);
+      assert.equal(byClass(pending.group, 'analysis-plan')[0], plan);
+
+      const resumed = renderCompletedTurn({...turn, run_stats: {
+        analysis_plan: {status: 'running', steps}, partial_analysis: {status: 'incomplete'},
+      }});
+      assert.deepEqual(byClass(resumed, 'analysis-plan-step').map(step => step.dataset.status),
+        ['completed', 'paused', 'pending']);
+      assert.equal(byClass(renderCompletedTurn(turn), 'analysis-plan').length, 0);
+    });
+  } finally {
+    hook.deregister();
+  }
 });

@@ -22,7 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from sql_agent.guardrails import (  # noqa: E402
+from datalens.guardrails import (  # noqa: E402
     SQLGuardError,
     check_read_only,
     is_read_only,
@@ -104,7 +104,7 @@ def test_load_extension_refused_inside_a_select():
 
 
 def test_query_size_parser_limits_and_function_names():
-    from sql_agent.guardrails import MAX_SQL_CHARS
+    from datalens.guardrails import MAX_SQL_CHARS
     assert check_read_only("SELECT 'load_extension' AS writefile")
     assert check_read_only("SELECT 1 AS readfile_count")
     for query in [
@@ -191,7 +191,7 @@ def test_metadata_isolation_keeps_ordinary_aggregates_and_schema_tool(demo_db):
 
 def test_expired_query_is_interrupted_and_classified(monkeypatch, demo_db):
     from time import perf_counter
-    from sql_agent import server
+    from datalens import server
     monkeypatch.setattr(server, "DB_PATH", demo_db)
     conn = server._connect(deadline=perf_counter() - 1)
     try:
@@ -244,7 +244,7 @@ async def test_live_mcp_server_refuses_every_bypass(tmp_path):
     """
     from fastmcp import Client
     from fastmcp.client.transports import StdioTransport
-    from sql_agent.sql_result import decode_sql_result
+    from datalens.sql_result import decode_sql_result
 
     src_dir = Path(__file__).resolve().parents[1] / "src"
     db_path = tmp_path / "sales.db"
@@ -256,9 +256,9 @@ async def test_live_mcp_server_refuses_every_bypass(tmp_path):
 
     env = dict(os.environ)
     env["PYTHONPATH"] = str(src_dir)
-    env["SQL_AGENT_DB"] = str(db_path)
+    env["DATALENS_DB"] = str(db_path)
     transport = StdioTransport(
-        command=sys.executable, args=["-m", "sql_agent.server"], env=env, cwd=str(src_dir.parent)
+        command=sys.executable, args=["-m", "datalens.server"], env=env, cwd=str(src_dir.parent)
     )
 
     async with Client(transport) as client:
@@ -328,8 +328,8 @@ def _row_count(path: Path) -> int:
 
 
 def test_mcp_requires_an_explicit_database_path(monkeypatch):
-    from sql_agent import server
+    from datalens import server
 
     monkeypatch.setattr(server, "DB_PATH", None)
-    with pytest.raises(FileNotFoundError, match="SQL_AGENT_DB"):
+    with pytest.raises(FileNotFoundError, match="DATALENS_DB"):
         server._connect()

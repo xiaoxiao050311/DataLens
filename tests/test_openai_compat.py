@@ -3,8 +3,8 @@ import json
 import httpx
 import pytest
 
-from sql_agent.agent import build_graph, extract_final_text
-from sql_agent.openai_compat import OpenAICompatibleClient
+from datalens.agent import build_graph, extract_final_text
+from datalens.openai_compat import OpenAICompatibleClient
 
 
 async def test_openai_compatible_tool_cycle_preserves_ids_arguments_and_results():
@@ -42,7 +42,7 @@ async def test_openai_compatible_tool_cycle_preserves_ids_arguments_and_results(
 
 
 def test_openai_compatible_configuration_requires_key(monkeypatch):
-    from sql_agent.agent import create_llm_client
+    from datalens.agent import create_llm_client
     monkeypatch.setenv('LLM_PROVIDER', 'openai')
     monkeypatch.setenv('OPENAI_BASE_URL', 'https://api.example.com/v1')
     monkeypatch.delenv('OPENAI_API_KEY', raising=False)
@@ -51,7 +51,7 @@ def test_openai_compatible_configuration_requires_key(monkeypatch):
 
 
 async def test_streaming_graph_executes_tools_and_reports_actual_steps():
-    from sql_agent.execution import ExecutionTrace
+    from datalens.execution import ExecutionTrace
     requests, events = [], []
     def endpoint(request):
         body = json.loads(request.content)

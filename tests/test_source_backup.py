@@ -10,10 +10,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from sql_agent.sources import SourceStore, SourceError
-from sql_agent.source_backup import export_database, export_backup, restore_backup, LIMITS
-from sql_agent.web import create_app
-from sql_agent.evaluation import reference_result
+from datalens.sources import SourceStore, SourceError
+from datalens.source_backup import export_database, export_backup, restore_backup, LIMITS
+from datalens.web import create_app
+from datalens.evaluation import reference_result
 
 
 def unpack(data):
@@ -55,6 +55,7 @@ def test_roundtrip_relational_source_and_confirmed_semantics(tmp_path):
     backup = export_backup(store, sid)
     files = unpack(backup)
     assert set(files) == set(LIMITS)
+    assert json.loads(files["manifest.json"])["format"] == "datalens-source"
     assert files["data.db"] == raw
     assert "signature" not in json.loads(files["profile.json"])
     store.update(sid, archived=True)
@@ -177,3 +178,22 @@ def test_backup_api_recovery_is_shared_and_keeps_old_history_readonly(tmp_path):
         assert dataset.status_code == 201
         assert c.post("/api/sources/import?filename=bad.zip", content=b"bad", headers=headers).status_code == 400
         assert len(c.get("/api/sources").json()) == 1
+
+
+
+def test_restore_legacy_brand_manifest_preserves_rows(tmp_path):
+    store = SourceStore(tmp_path / "sources")
+    source = store.import_file("legacy.csv", b"amount\n4\n7")
+    files = unpack(export_backup(store, source["id"]))
+    manifest = json.loads(files["manifest.json"])
+    manifest["format"] = "sql-analyst-source"
+    files["manifest.json"] = json.dumps(manifest).encode()
+    restored = restore_backup(store, repack(files))
+    assert restored["id"] != source["id"]
+    path, _ = store.resolve(restored["id"])
+    assert reference_result(path, "SELECT SUM(amount) FROM legacy")["rows"] == [[11]]
+
+    manifest["format"] = "unknown-source"
+    files["manifest.json"] = json.dumps(manifest).encode()
+    with pytest.raises(SourceError, match="不支持的备份格式"):
+        restore_backup(store, repack(files))

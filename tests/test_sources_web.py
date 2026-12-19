@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 import sqlite3
 from fastapi.testclient import TestClient
-from sql_agent.web import create_app
+from datalens.web import create_app
 
 
 def test_source_workflow(tmp_path):
@@ -94,9 +94,9 @@ def test_source_workflow(tmp_path):
 
 
 async def test_imported_source_real_mcp_read_only(tmp_path):
-    from sql_agent.sources import SourceStore
-    from sql_agent.agent import mcp_tool_runner
-    from sql_agent.sql_result import decode_sql_result
+    from datalens.sources import SourceStore
+    from datalens.agent import mcp_tool_runner
+    from datalens.sql_result import decode_sql_result
     store = SourceStore(tmp_path/'数据 目录#'/'sources')
     source = store.import_file('库存.csv','商品,数量\n茶叶,4\n咖啡,7'.encode())
     path,_ = store.resolve(source['id'])

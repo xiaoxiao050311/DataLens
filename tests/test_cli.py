@@ -1,6 +1,6 @@
 import pytest
 
-from sql_agent.cli import build_parser
+from datalens.cli import build_parser
 
 
 def test_cli_requires_an_explicit_sqlite_database():
@@ -15,9 +15,9 @@ def test_cli_requires_an_explicit_sqlite_database():
 
 
 def test_cli_version_matches_package(capsys):
-    from sql_agent import __version__
+    from datalens import __version__
 
     with pytest.raises(SystemExit) as error:
         build_parser().parse_args(["--version"])
     assert error.value.code == 0
-    assert capsys.readouterr().out.strip() == f"sql-analyst-agent {__version__}"
+    assert capsys.readouterr().out.strip() == f"DataLens {__version__}"

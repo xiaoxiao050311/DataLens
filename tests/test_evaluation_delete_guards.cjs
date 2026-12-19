@@ -50,6 +50,7 @@ class FakeEl {
       this.tBodies[0].parentNode = this;
     }
   }
+  get parentElement() { return this.parentNode; }
   get options() {
     return this.children;
   }
@@ -147,7 +148,7 @@ function matches(el, selector) {
   return false;
 }
 
-async function makeHarness({datasets, casesByDataset, initialRun = null, fetchHandler = null}) {
+async function makeHarness({datasets, casesByDataset, initialRun = null, fetchHandler = null, workbench = false}) {
   const byId = new Map();
   const root = new FakeEl('body');
   const selectIds = new Set([
@@ -164,7 +165,7 @@ async function makeHarness({datasets, casesByDataset, initialRun = null, fetchHa
         el.value = 'all';
       } else if (id === 'eval-history-sort') {
         el.value = 'desc';
-      } else if (id === 'eval-notice') {
+      } else if (id === 'eval-notice' || id === 'eval-selection-toast') {
         el.hidden = true;
       }
       byId.set(id, el);
@@ -183,6 +184,7 @@ async function makeHarness({datasets, casesByDataset, initialRun = null, fetchHa
     createElement: tag => new FakeEl(tag),
     getElementById: id => ensureEl(id),
     querySelectorAll: selector => root.querySelectorAll(selector),
+    querySelector: selector => root.querySelector(selector),
     addEventListener(type, fn) { (this.handlers[type] ||= []).push(fn); }
   };
 
@@ -259,7 +261,7 @@ async function makeHarness({datasets, casesByDataset, initialRun = null, fetchHa
       return ok({deleted: true});
     }
     if (url.startsWith('/api/evaluation/history') && method === 'GET') return ok({items: []});
-    if (url === '/api/evaluation/cases' && method === 'GET') return ok({safety_cases: [], safety_count: 22, max_models: 4});
+    if (url === '/api/evaluation/cases' && method === 'GET') return ok({safety_cases: [], safety_count: 22});
     if (url === '/api/evaluation/run' && method === 'GET') return ok({run: runState});
     if (url === '/api/evaluation/run' && method === 'POST') {
       runState = {
@@ -272,6 +274,7 @@ async function makeHarness({datasets, casesByDataset, initialRun = null, fetchHa
   }
 
   const windowObj = {
+    addEventListener() {},
     confirm: () => true,
     showConfirmDialog: async opts => {
       if (confirmQueue.length) {
@@ -283,11 +286,12 @@ async function makeHarness({datasets, casesByDataset, initialRun = null, fetchHa
   };
 
   const controllerUrl = pathToFileURL(
-    path.join(__dirname, '../src/sql_agent/static/js/core/evaluation-controller.js')
+    path.join(__dirname, '../src/datalens/static/js/core/evaluation-controller.js')
   ).href;
   const {createEvaluationController} = await import(controllerUrl);
   const controller = createEvaluationController({
     document,
+    workbench,
     window: windowObj,
     fetch: defaultFetch,
     showConfirmDialog: windowObj.showConfirmDialog,
@@ -351,7 +355,7 @@ test('normal deleteCase and deleteDataset issue single DELETE and clear UI', asy
   const deleteCallsAfterCase = h.calls.filter(c => c.method === 'DELETE');
   assert.equal(deleteCallsAfterCase.length, 1);
   assert.equal(deleteCallsAfterCase[0].url, '/api/evaluation/datasets/ds1/cases/c1');
-  assert.equal(h.el('eval-notice').hidden, true);
+  assert.equal(h.el('eval-selection-toast').hidden, true);
   assert.equal(h.el('eval-case-list').querySelectorAll('[data-case-delete]').length, 0);
 
   await h.el('eval-dataset-delete').dispatch('click');
@@ -361,7 +365,7 @@ test('normal deleteCase and deleteDataset issue single DELETE and clear UI', asy
   assert.equal(deleteCalls.length, 2);
   assert.equal(deleteCalls[1].url, '/api/evaluation/datasets/ds1');
   assert.equal(datasets.has('ds1'), false);
-  assert.equal(h.el('eval-notice').hidden, true);
+  assert.equal(h.el('eval-selection-toast').hidden, true);
 });
 
 for (const status of ['running', 'cancelling']) {
@@ -386,9 +390,9 @@ for (const status of ['running', 'cancelling']) {
     await pendingDs;
 
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.equal(h.el('eval-notice').hidden, false);
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.equal(h.el('eval-dataset-delete').disabled, true);
+    assert.equal(h.el('eval-selection-toast').hidden, false);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.equal(h.el('eval-dataset-delete').disabled, false);
 
     // Recover idle state to open case confirm dialog, then start eval again while open.
     h.setRun({
@@ -415,8 +419,8 @@ for (const status of ['running', 'cancelling']) {
     await pendingCase;
 
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
   });
 }
 
@@ -468,7 +472,7 @@ for (const targetKind of ['dataset', 'case']) {
     }
     await h.flush();
 
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
     assert.equal(datasets.has('ds1'), true);
     assert.equal(casesByDataset.get('ds1').length, 1);
 
@@ -478,10 +482,10 @@ for (const targetKind of ['dataset', 'case']) {
     await h.flush();
 
     assert.equal(runGetCount, 3, 'exactly one queued refresh should run after stale poll settles');
-    assert.equal(h.el('eval-dataset-delete').disabled, true);
-    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.doesNotMatch(h.el('eval-notice').textContent, /无法读取评估状态/);
+    assert.equal(h.el('eval-dataset-delete').disabled, false);
+    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.doesNotMatch(h.el('eval-selection-toast').textContent, /无法读取评估状态/);
   });
 }
 
@@ -504,12 +508,12 @@ test('blocks deletion while page is locally busy starting an evaluation', async 
   // Bypass disabled button attribute to invoke handler directly while state.busy === true.
   await h.el('eval-dataset-delete').dispatch('click');
   assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-  assert.match(h.el('eval-notice').textContent, /正在处理评估操作/);
+  assert.match(h.el('eval-selection-toast').textContent, /正在处理评估操作/);
 
   const caseBtn = h.el('eval-case-list').querySelector('[data-case-delete]');
   await h.el('eval-case-list').dispatch('click', {target: caseBtn});
   assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-  assert.match(h.el('eval-notice').textContent, /正在处理评估操作/);
+  assert.match(h.el('eval-selection-toast').textContent, /正在处理评估操作/);
 
   postRun.resolve({
     ok: true,
@@ -549,7 +553,7 @@ for (const targetKind of ['dataset', 'case']) {
       await h.el('eval-case-list').dispatch('click', {target: caseBtn});
     }
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.match(h.el('eval-notice').textContent, /数据源或测试集正在切换/);
+    assert.match(h.el('eval-selection-toast').textContent, /数据源或测试集正在切换/);
     assert.equal(datasets.has('ds1'), true);
     assert.equal(casesByDataset.get('ds1').length, 1);
 
@@ -589,7 +593,7 @@ for (const targetKind of ['dataset', 'case']) {
     await h.flush();
 
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.match(h.el('eval-notice').textContent, /当前数据源或测试集已切换/);
+    assert.match(h.el('eval-selection-toast').textContent, /当前数据源或测试集已切换/);
     assert.equal(datasets.has('ds1'), true);
     assert.equal(casesByDataset.get('ds1').length, 1);
 
@@ -638,7 +642,7 @@ for (const targetKind of ['dataset', 'case']) {
     await h.flush();
 
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 0);
-    assert.match(h.el('eval-notice').textContent, /当前数据源或测试集已切换/);
+    assert.match(h.el('eval-selection-toast').textContent, /当前数据源或测试集已切换/);
 
     pendingDs2.resolve({
       ok: true,
@@ -715,15 +719,15 @@ for (const targetKind of ['dataset', 'case']) {
     });
     await delPromise;
     await h.flush();
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
 
     // 5. In-flight ordinary poll fails BEFORE busy clears -> preserves 409 notice and keeps queue.
     stalePoll.reject(new Error('network timeout'));
     await stalePollPromise;
     await h.flush();
     assert.equal(runGetCount, 2);
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.doesNotMatch(h.el('eval-notice').textContent, /无法读取评估状态/);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.doesNotMatch(h.el('eval-selection-toast').textContent, /无法读取评估状态/);
 
     // 6. start() finishes (e.g. another tab had already started -> 409 or active run) and calls refreshStatus() in finally.
     postRun.resolve({
@@ -741,10 +745,10 @@ for (const targetKind of ['dataset', 'case']) {
 
     // Expect EXACTLY 1 status GET after busy clears (total 3, NOT 4!).
     assert.equal(runGetCount, 3, 'busy clear must consume queued refresh in a single GET');
-    assert.match(h.el('eval-notice').textContent, /评估任务正在运行或停止中/);
-    assert.doesNotMatch(h.el('eval-notice').textContent, /无法读取评估状态/);
-    assert.equal(h.el('eval-dataset-delete').disabled, true);
-    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
+    assert.match(h.el('eval-selection-toast').textContent, /评估任务正在运行或停止中/);
+    assert.doesNotMatch(h.el('eval-selection-toast').textContent, /无法读取评估状态/);
+    assert.equal(h.el('eval-dataset-delete').disabled, false);
+    assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
   });
 }
 
@@ -785,29 +789,29 @@ for (const targetKind of ['dataset', 'case']) {
     await h.flush();
 
     if (targetKind === 'dataset') {
-      assert.equal(h.el('eval-dataset-delete').disabled, true);
+      assert.equal(h.el('eval-dataset-delete').disabled, false);
       await h.el('eval-dataset-delete').dispatch('click');
     } else {
-      assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
+      assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
       await h.el('eval-case-list').dispatch('click', {target: caseBtn});
     }
     assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 1);
-    assert.match(h.el('eval-notice').textContent, /删除请求正在处理/);
+    assert.match(h.el('eval-selection-toast').textContent, /删除请求正在处理/);
 
     deleteGate.resolve();
     await firstClick;
     await h.flush();
 
-    // Start another run, verify disabled during run, then complete run and verify deletion recovers.
+    // Start another run; delete remains clickable but is guarded until the run completes.
     h.setRun({
       id: 'run-recovery', mode: 'safety', status: 'running', phase: 'safety',
       created_at: new Date().toISOString(), progress: {completed: 0, total: 22}, models: [], case_ids: [], safety: []
     });
     await h.pollNow();
     await h.flush();
-    assert.equal(h.el('eval-dataset-delete').disabled, true);
+    assert.equal(h.el('eval-dataset-delete').disabled, false);
     if (targetKind === 'case') {
-      assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, true);
+      assert.equal(h.el('eval-case-list').querySelector('[data-case-delete]').disabled, false);
     }
 
     h.setRun({
@@ -855,9 +859,9 @@ test('keeps the dataset editor open and blocks source or dataset switching durin
   await h.flush();
 
   assert.equal(h.controller.state.datasetMutation?.datasetId, 'ds1');
-  assert.equal(h.el('eval-dataset-save').disabled, true);
-  assert.equal(h.el('eval-dataset-select').disabled, true);
-  assert.equal(h.el('eval-source-switch').disabled, true);
+  assert.equal(h.el('eval-dataset-save').disabled, false);
+  assert.equal(h.el('eval-dataset-select').disabled, false);
+  assert.equal(h.el('eval-source-switch').disabled, false);
   const cancel = await dialog.dispatch('cancel');
   assert.equal(cancel.defaultPrevented, true);
   await dialog.dispatch('click', {target: dialog});
@@ -880,68 +884,60 @@ test('keeps the dataset editor open and blocks source or dataset switching durin
   assert.equal(h.controller.state.datasetMutation, null);
 });
 
-for (const operation of ['confirm', 'unscored']) {
-  test(`keeps the ${operation} case mutation bound to its original dataset`, async () => {
-    const {datasets, casesByDataset} = baseFixture();
-    const saveGate = deferred();
-    const h = await makeHarness({
-      datasets,
-      casesByDataset,
-      fetchHandler: async ({method, url}) => {
-        const target = operation === 'confirm'
-          ? method === 'POST' && url === '/api/evaluation/datasets/ds1/cases/confirm'
-          : method === 'POST' && url === '/api/evaluation/datasets/ds1/cases';
-        return target ? await saveGate.promise : null;
-      }
-    });
-    await h.flush();
-    await h.el('eval-case-add').dispatch('click');
-    if (operation === 'confirm') {
-      h.controller.state.preview = {preview_id: 'preview-1'};
-      h.el('eval-case-confirm').disabled = false;
-    } else {
-      h.el('eval-case-question').value = '探索题';
+test('keeps the confirm case mutation bound to its original dataset', async () => {
+  const {datasets, casesByDataset} = baseFixture();
+  const saveGate = deferred();
+  const h = await makeHarness({
+    datasets,
+    casesByDataset,
+    fetchHandler: async ({method, url}) => {
+      const target = method === 'POST' && url === '/api/evaluation/datasets/ds1/cases/confirm';
+      return target ? await saveGate.promise : null;
     }
-    const dialog = h.el('eval-case-dialog');
-    const button = operation === 'confirm' ? h.el('eval-case-confirm') : h.el('eval-case-save-unscored');
-    const pending = button.dispatch('click');
-    await h.flush();
-
-    assert.equal(h.controller.state.datasetMutation?.datasetId, 'ds1');
-    const cancel = await dialog.dispatch('cancel');
-    assert.equal(cancel.defaultPrevented, true);
-    await dialog.dispatch('click', {target: dialog});
-    assert.equal(dialog.open, true);
-
-    const switching = await startSourceSwitch(h, 'src2');
-    await switching.done;
-    h.el('eval-dataset-select').value = 'ds2';
-    await h.el('eval-dataset-select').dispatch('change');
-    await h.flush();
-    assert.equal(h.controller.state.sourceId, 'src1');
-    assert.equal(h.controller.state.dataset.id, 'ds1');
-    assert.equal(h.calls.some(c => c.method === 'GET' && c.url === '/api/evaluation/datasets/ds2'), false);
-
-    casesByDataset.set('ds1', [
-      ...casesByDataset.get('ds1'),
-      {
-        id: 'c-new', question: operation === 'confirm' ? '确认题' : '探索题',
-        category: '自定义',
-        reference_sql: operation === 'confirm' ? 'SELECT 9' : null,
-        expected_result: operation === 'confirm' ? {columns: ['a'], rows: [[9]]} : null,
-        answer_format: operation === 'confirm' ? 'scalar' : 'none'
-      }
-    ]);
-    saveGate.resolve({ok: true, status: 200, json: async () => ({case: {id: 'c-new'}})});
-    await pending;
-    await h.flush();
-
-    assert.equal(dialog.open, false);
-    assert.equal(h.controller.state.dataset.id, 'ds1');
-    assert.equal(h.controller.state.custom.has('c-new'), true);
-    assert.equal(h.controller.state.datasetMutation, null);
   });
-}
+  await h.flush();
+  await h.el('eval-case-add').dispatch('click');
+  h.controller.state.preview = {preview_id: 'preview-1'};
+  h.el('eval-case-confirm').disabled = false;
+  const dialog = h.el('eval-case-dialog');
+  const button = h.el('eval-case-confirm');
+  const pending = button.dispatch('click');
+  await h.flush();
+
+  assert.equal(h.controller.state.datasetMutation?.datasetId, 'ds1');
+  const cancel = await dialog.dispatch('cancel');
+  assert.equal(cancel.defaultPrevented, true);
+  await dialog.dispatch('click', {target: dialog});
+  assert.equal(dialog.open, true);
+
+  const switching = await startSourceSwitch(h, 'src2');
+  await switching.done;
+  h.el('eval-dataset-select').value = 'ds2';
+  await h.el('eval-dataset-select').dispatch('change');
+  await h.flush();
+  assert.equal(h.controller.state.sourceId, 'src1');
+  assert.equal(h.controller.state.dataset.id, 'ds1');
+  assert.equal(h.calls.some(c => c.method === 'GET' && c.url === '/api/evaluation/datasets/ds2'), false);
+
+  casesByDataset.set('ds1', [
+    ...casesByDataset.get('ds1'),
+    {
+      id: 'c-new', question: '确认题',
+      category: '自定义',
+      reference_sql: 'SELECT 9',
+      expected_result: {columns: ['a'], rows: [[9]]},
+      answer_format: 'scalar'
+    }
+  ]);
+  saveGate.resolve({ok: true, status: 200, json: async () => ({case: {id: 'c-new'}})});
+  await pending;
+  await h.flush();
+
+  assert.equal(dialog.open, false);
+  assert.equal(h.controller.state.dataset.id, 'ds1');
+  assert.equal(h.controller.state.custom.has('c-new'), true);
+  assert.equal(h.controller.state.datasetMutation, null);
+});
 
 test('deduplicates rapid dataset duplicate requests', async () => {
   const {datasets, casesByDataset} = baseFixture();
@@ -961,7 +957,8 @@ test('deduplicates rapid dataset duplicate requests', async () => {
   await h.flush();
   await button.dispatch('click');
   assert.equal(h.calls.filter(c => c.method === 'POST' && c.url === '/api/evaluation/datasets/ds1/duplicate').length, 1);
-  assert.equal(button.disabled, true);
+  assert.equal(button.disabled, false);
+  assert.equal(h.el('eval-selection-toast').textContent, '另一个测试集操作正在保存，请稍候。');
 
   datasets.set('ds4', {id: 'ds4', name: 'Copy of Set One', source_id: 'src1'});
   casesByDataset.set('ds4', [...casesByDataset.get('ds1')]);
@@ -974,4 +971,211 @@ test('deduplicates rapid dataset duplicate requests', async () => {
   assert.equal(h.controller.state.dataset.id, 'ds4');
   assert.equal(h.controller.state.datasetMutation, null);
   assert.equal(button.disabled, false);
+});
+
+test('retained safety report does not repopulate the idle run card', async () => {
+  const h = await makeHarness({...baseFixture(), workbench: true});
+  await h.flush();
+  h.setRun({
+    id: 'already-finished', mode: 'safety', status: 'completed', phase: 'finished',
+    report_available: true, database_unchanged: true,
+    progress: {completed: 1, total: 1}, safety: [{passed: true}], models: [], case_ids: [],
+  });
+  await h.pollNow();
+  await h.el('eval-tab-safety').dispatch('click');
+  assert.equal(h.el('eval-safety-card-status').hidden, true);
+  assert.equal(h.el('eval-safety-report').hidden, true);
+  assert.equal(h.el('eval-safety-start').hidden, false);
+});
+
+test('fresh safety result briefly appears then clears without deleting the report', async () => {
+  const h = await makeHarness({...baseFixture(), workbench: true});
+  await h.flush();
+  const now = Date.now;
+  let offset = 0;
+  Date.now = () => now() + offset;
+  try {
+    await h.el('eval-tab-safety').dispatch('click');
+    await h.el('eval-safety-start').dispatch('click');
+    await h.flush();
+    assert.equal(h.el('eval-safety-card-progress').hidden, false);
+    h.setRun({
+      id: 'run1', mode: 'safety', status: 'completed', phase: 'finished',
+      report_available: true, database_unchanged: true,
+      progress: {completed: 1, total: 1}, safety: [{passed: true}], models: [], case_ids: [],
+    });
+    await h.pollNow();
+    assert.equal(h.el('eval-safety-report').hidden, false);
+    offset = 12000;
+    await h.pollNow();
+    assert.equal(h.el('eval-safety-report').hidden, true);
+    assert.equal(h.el('eval-safety-card-status').hidden, true);
+    await h.pollNow();
+    assert.equal(h.el('eval-safety-report').hidden, true);
+    assert.equal(h.calls.some(c => c.method === 'DELETE'), false);
+  } finally {
+    Date.now = now;
+  }
+});
+
+test('keeps the case editor open until post-save refresh finishes, then allows immediate next action', async () => {
+  const {datasets, casesByDataset} = baseFixture();
+  const refreshGate = deferred();
+  let saveCompleted = false;
+  let refreshBlocked = false;
+  const h = await makeHarness({
+    datasets,
+    casesByDataset,
+    fetchHandler: async ({method, url}) => {
+      if (method === 'POST' && url === '/api/evaluation/datasets/ds1/cases/confirm') {
+        casesByDataset.set('ds1', [
+          ...casesByDataset.get('ds1'),
+          {
+            id: 'c-new', question: '新保存题',
+            category: '自定义',
+            reference_sql: 'SELECT 9',
+            expected_result: {columns: ['a'], rows: [[9]]},
+            answer_format: 'scalar'
+          }
+        ]);
+        saveCompleted = true;
+        return {ok: true, status: 200, json: async () => ({case: {id: 'c-new'}})};
+      }
+      if (saveCompleted && !refreshBlocked && method === 'GET' && url === '/api/evaluation/datasets/ds1') {
+        refreshBlocked = true;
+        return await refreshGate.promise;
+      }
+      return null;
+    }
+  });
+  await h.flush();
+
+  await h.el('eval-case-add').dispatch('click');
+  h.controller.state.preview = {preview_id: 'preview-refresh-order'};
+  h.el('eval-case-confirm').disabled = false;
+  const dialog = h.el('eval-case-dialog');
+  const pending = h.el('eval-case-confirm').dispatch('click');
+  await h.flush();
+
+  assert.equal(saveCompleted, true);
+  assert.equal(refreshBlocked, true);
+  assert.equal(dialog.open, true, 'case dialog must stay open while post-save catalog refresh is in flight');
+  assert.equal(h.controller.state.datasetMutation?.datasetId, 'ds1');
+  assert.equal(h.controller.state.datasetLoading, true);
+  const cancel = await dialog.dispatch('cancel');
+  assert.equal(cancel.defaultPrevented, true);
+  assert.equal(dialog.open, true);
+
+  await h.el('eval-case-add').dispatch('click');
+  assert.match(h.el('eval-case-selection-toast').textContent, /正在处理中/);
+
+  refreshGate.resolve({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      dataset: {
+        id: 'ds1', name: 'Set One', source_id: 'src1', source_name: 'Sales',
+        case_count: casesByDataset.get('ds1').length,
+        needs_confirmation_count: 0, stale: false, source_available: true, source_archived: false,
+        cases: casesByDataset.get('ds1')
+      }
+    })
+  });
+  await pending;
+  await h.flush();
+
+  assert.equal(dialog.open, false);
+  assert.equal(h.controller.state.datasetMutation, null);
+  assert.equal(h.controller.state.datasetLoading, false);
+  assert.equal(h.controller.state.custom.has('c-new'), true);
+  const editButtons = h.el('eval-case-list').querySelectorAll('[data-case-edit]');
+  assert.equal(editButtons.length, 2);
+
+  h.el('eval-selection-toast').textContent = '';
+  h.el('eval-selection-toast').hidden = true;
+  await h.el('eval-case-add').dispatch('click');
+  assert.equal(dialog.open, true, 'immediate click on add after dialog close must open editor');
+  assert.equal(h.controller.state.editingCaseId, null);
+  assert.equal(h.el('eval-selection-toast').hidden, true);
+  dialog.close();
+
+  const lastEdit = editButtons[editButtons.length - 1];
+  await h.el('eval-case-list').dispatch('click', {target: lastEdit});
+  assert.equal(dialog.open, true, 'immediate click on newly saved case edit must open editor');
+  assert.equal(h.controller.state.editingCaseId, 'c-new');
+});
+
+test('closes case editor and distinguishes save success from refresh failure without leaving busy state', async () => {
+  const {datasets, casesByDataset} = baseFixture();
+  let saveCompleted = false;
+  const h = await makeHarness({
+    datasets,
+    casesByDataset,
+    fetchHandler: async ({method, url}) => {
+      if (method === 'POST' && url === '/api/evaluation/datasets/ds1/cases/confirm') {
+        saveCompleted = true;
+        return {ok: true, status: 200, json: async () => ({case: {id: 'c-saved-no-refresh'}})};
+      }
+      if (saveCompleted && method === 'GET' && url === '/api/evaluation/datasets/ds1') {
+        return {ok: false, status: 500, json: async () => ({detail: '数据库短暂忙'})};
+      }
+      return null;
+    }
+  });
+  await h.flush();
+
+  await h.el('eval-case-add').dispatch('click');
+  h.el('eval-case-question').value = '刷新失败样例';
+  h.controller.state.preview = {preview_id: 'preview-refresh-fail'};
+  h.el('eval-case-confirm').disabled = false;
+  const dialog = h.el('eval-case-dialog');
+  await h.el('eval-case-confirm').dispatch('click');
+  await h.flush();
+
+  assert.equal(saveCompleted, true);
+  assert.equal(dialog.open, false, 'dialog must close after save succeeded to prevent duplicate submission');
+  assert.equal(h.controller.state.datasetMutation, null);
+  assert.equal(h.controller.state.datasetLoading, false);
+  assert.equal(h.el('eval-case-error').hidden, true);
+  assert.equal(h.el('eval-selection-toast').hidden, false);
+  assert.match(h.el('eval-selection-toast').textContent, /题目已保存/);
+  assert.match(h.el('eval-selection-toast').textContent, /刷新失败/);
+  assert.match(h.el('eval-selection-toast').textContent, /数据库短暂忙/);
+
+  await h.el('eval-case-add').dispatch('click');
+  assert.equal(dialog.open, true, 'controller must not remain stuck busy after refresh failure');
+});
+
+test('preserves case editor dialog, draft, and error feedback when save request fails', async () => {
+  const {datasets, casesByDataset} = baseFixture();
+  const h = await makeHarness({
+    datasets,
+    casesByDataset,
+    fetchHandler: async ({method, url}) => {
+      if (method === 'POST' && url === '/api/evaluation/datasets/ds1/cases/confirm') {
+        return {
+          ok: false,
+          status: 400,
+          headers: {get: name => (name === 'X-DataLens-Preview' ? 'expired' : null)},
+          json: async () => ({detail: '参考结果预览已过期，请重新执行预览。'})
+        };
+      }
+      return null;
+    }
+  });
+  await h.flush();
+
+  await h.el('eval-case-add').dispatch('click');
+  h.el('eval-case-question').value = '保留草稿问题';
+  h.controller.state.preview = {preview_id: 'preview-expired'};
+  h.el('eval-case-confirm').disabled = false;
+  const dialog = h.el('eval-case-dialog');
+  await h.el('eval-case-confirm').dispatch('click');
+  await h.flush();
+
+  assert.equal(dialog.open, true);
+  assert.equal(h.el('eval-case-question').value, '保留草稿问题');
+  assert.equal(h.controller.state.datasetMutation, null);
+  assert.equal(h.el('eval-case-error').hidden, false);
+  assert.match(h.el('eval-case-error').textContent, /参考结果预览已过期/);
 });

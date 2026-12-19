@@ -13,11 +13,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from sql_agent.evaluation import (
+from datalens.evaluation import (
     compare_results, answer_matches, reference_result, evaluate_case,
     evaluate_model, summarize, write_report, evaluate_attacks,
 )
-from sql_agent.evaluation.datasets import EvaluationDatasetError
+from datalens.evaluation.datasets import EvaluationDatasetError
 
 
 def test_write_report_replaces_markdown_before_json(tmp_path, monkeypatch):
@@ -33,7 +33,9 @@ def test_write_report_replaces_markdown_before_json(tmp_path, monkeypatch):
     write_report(report, tmp_path)
     assert replaced == ["latest.md", "latest.json"]
     assert json.loads((tmp_path / "latest.json").read_text(encoding="utf-8")) == report
-    assert "测试集" in (tmp_path / "latest.md").read_text(encoding="utf-8")
+    markdown = (tmp_path / "latest.md").read_text(encoding="utf-8")
+    assert "# DataLens SQL 安全回归报告" in markdown
+    assert "测试集" not in markdown
     assert not list(tmp_path.glob("*.tmp"))
 
 
@@ -134,6 +136,20 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(answer_matches(expected, good.replace("124,281", "116,495"), "table"))
         self.assertFalse(answer_matches(expected, good + "\n全年共 999999 元。", "table"))
 
+    def test_structured_answer_table_can_report_zero_rows(self):
+        empty = result([], ["category", "amount"])
+        answer = "| 分类 | 金额 |\n|---|---|"
+        assert answer_matches(empty, answer, "table")
+        assert not answer_matches(empty, answer + "\n|A|0|", "table")
+        assert not answer_matches(result([["A", 0]], ["category", "amount"]), answer, "table")
+
+    def test_scalar_text_preserves_leading_zero_and_literal_null(self):
+        assert answer_matches(result([["00123"]]), "00123", "scalar")
+        assert not answer_matches(result([["00123"]]), "123", "scalar")
+        assert answer_matches(result([["NULL"]]), "NULL", "scalar")
+        assert not answer_matches(result([["NULL"]]), "null", "scalar")
+        assert answer_matches(result([[None]]), "NULL", "scalar")
+
     def test_reference_results_are_read_only_and_independent_of_model_output(self):
         before = hashlib.sha256(self.db.read_bytes()).hexdigest()
         ref = reference_result(self.db, self.sql)
@@ -164,6 +180,51 @@ class EvaluationTests(unittest.TestCase):
         self.assertFalse(outcome["execution_accuracy"])
         self.assertFalse(outcome["passed"])
 
+    def test_free_text_reference_scores_sql_but_not_overall_or_answer(self):
+        async def runner(prompt):
+            return {"answer": "错误的解释：99999", "query_results": [self.expected]}
+
+        outcome = asyncio.run(evaluate_case(dict(self.case, answer_format="none"), self.db, runner))
+        summary = summarize([outcome])
+        assert outcome["status"] == "sql_only"
+        assert outcome["execution_accuracy"] is True
+        assert outcome["answer_accuracy"] is None
+        assert outcome["passed"] is None
+        assert summary["execution_accuracy"] == {"passed": 1, "total": 1, "rate": 1.0}
+        assert summary["overall"]["total"] == summary["answer_accuracy"]["total"] == 0
+
+    def test_explicit_primary_query_precedes_later_supporting_query(self):
+        async def runner(prompt):
+            assert "[[query:N]]" in prompt
+            return {"answer": "35\n[[query:2]]", "query_results": [
+                {"status": "error"}, self.expected, result([[123]])
+            ]}
+
+        outcome = asyncio.run(evaluate_case(self.case, self.db, runner))
+        assert outcome["answer"] == "35\n[[query:2]]"
+        assert outcome["scored_query_index"] == 2
+        assert outcome["execution_accuracy"] is outcome["answer_accuracy"] is True
+        assert outcome["passed"] is True
+
+    def test_wrong_or_invalid_primary_query_does_not_fall_back_to_matching_result(self):
+        for index in (1, 3, 4):
+            async def runner(prompt):
+                return {"answer": f"35\n[[query:{index}]]", "query_results": [
+                    result([[123]]), {"status": "error"}, self.expected
+                ]}
+
+            outcome = asyncio.run(evaluate_case(self.case, self.db, runner))
+            assert outcome["execution_accuracy"] is (index == 3)
+            assert outcome["passed"] is (index == 3)
+
+        async def failed_reference(prompt):
+            return {"answer": "35\n[[query:2]]", "query_results": [
+                self.expected, {"status": "error"}, self.expected
+            ]}
+
+        outcome = asyncio.run(evaluate_case(self.case, self.db, failed_reference))
+        assert outcome["execution_accuracy"] is False
+
     def test_unscored_exploration_reports_execution_without_fake_accuracy(self):
         case = {"id": "explore", "category": "free", "question": "概括可用的数据表", "answer_format": "none"}
         async def runner(prompt):
@@ -171,10 +232,81 @@ class EvaluationTests(unittest.TestCase):
         outcome = asyncio.run(evaluate_case(case, self.db, runner))
         summary = summarize([outcome])
         self.assertEqual(outcome["status"], "unscored")
+        self.assertEqual(outcome["execution_status"], "success")
         self.assertIsNone(outcome["passed"])
         self.assertEqual(summary["overall"]["total"], 0)
         self.assertEqual(summary["execution_success"]["passed"], 1)
         self.assertIsNone(summary["answer_accuracy"]["rate"])
+
+    def test_api_errors_are_excluded_from_model_accuracy_denominators(self):
+        async def good(prompt):
+            return {"answer": "35", "query_results": [dict(self.expected, sql=self.sql)]}
+        async def unavailable(prompt):
+            raise RuntimeError("provider unavailable")
+
+        passed = asyncio.run(evaluate_case(self.case, self.db, good))
+        failed_call = asyncio.run(evaluate_case(self.case, self.db, unavailable))
+        summary = summarize([passed, failed_call])
+
+        assert summary["overall"] == {"passed": 1, "total": 1, "rate": 1.0}
+        assert summary["execution_accuracy"]["total"] == 1
+        assert summary["answer_accuracy"]["total"] == 1
+        assert summary["execution_success"] == {"passed": 1, "total": 1, "rate": 1.0}
+        assert summary["errors"] == 1
+
+    def test_retry_budget_requires_a_successful_final_sql_attempt(self):
+        async def no_retry(prompt):
+            return {"answer": "35", "query_results": [{"status": "error", "sql": "SELECT broken"}]}
+        async def repaired(prompt):
+            return {"answer": "35", "query_results": [
+                {"status": "error", "sql": "SELECT broken"}, dict(self.expected, sql=self.sql)
+            ]}
+        async def no_query(prompt):
+            return {"answer": "35", "query_results": []}
+        async def too_many_errors(prompt):
+            return {"answer": "35", "query_results": [
+                {"status": "error"}, {"status": "error"}, dict(self.expected, sql=self.sql)
+            ]}
+
+        no_repair = asyncio.run(evaluate_case(self.case, self.db, no_retry))
+        repaired_once = asyncio.run(evaluate_case(self.case, self.db, repaired))
+        not_attempted = asyncio.run(evaluate_case(self.case, self.db, no_query))
+        exceeded = asyncio.run(evaluate_case(self.case, self.db, too_many_errors))
+        assert no_repair["repair_within_budget"] is False
+        assert repaired_once["repair_within_budget"] is True
+        assert not_attempted["repair_within_budget"] is None
+        assert exceeded["repair_within_budget"] is False
+
+    def test_execution_status_uses_the_final_query_attempt(self):
+        async def runner(prompt):
+            return {"answer": "35", "query_results": [
+                dict(self.expected, sql=self.sql),
+                {"status": "error", "sql": "SELECT broken", "error": "syntax error"},
+            ]}
+        outcome = asyncio.run(evaluate_case(self.case, self.db, runner))
+        summary = summarize([outcome])
+        assert outcome["execution_status"] == "failed"
+        assert outcome["executed"] is False
+        assert outcome["execution_accuracy"] is False
+        assert summary["execution_success"] == {"passed": 0, "total": 1, "rate": 0.0}
+
+    def test_failed_exploration_stays_unscored_and_reports_execution_failure(self):
+        case = {"id": "explore", "category": "free", "question": "概括数据表", "answer_format": "none"}
+        async def runner(prompt):
+            return {"answer": "查询失败", "query_results": [{"status": "error", "sql": "SELECT broken"}]}
+        outcome = asyncio.run(evaluate_case(case, self.db, runner))
+        summary = summarize([outcome])
+        assert outcome["status"] == "unscored"
+        assert outcome["passed"] is None
+        assert outcome["execution_status"] == "failed"
+        assert summary["overall"]["total"] == 0
+        assert summary["execution_success"] == {"passed": 0, "total": 1, "rate": 0.0}
+        report_dir = self.root / "exploration-report"
+        write_report({"mode": "live", "dataset": "metrics", "models": [
+            {"model": "test/model", "summary": summary, "cases": [outcome]}
+        ]}, report_dir)
+        markdown = (report_dir / "latest.md").read_text(encoding="utf-8")
+        assert "| explore | free | 仅统计执行 | 失败 |" in markdown
 
     def test_unscored_refusal_is_not_misrepresented_as_reference_accuracy(self):
         case = {"id": "explore", "category": "free", "question": "不确定的问题", "answer_format": "none"}
@@ -183,6 +315,9 @@ class EvaluationTests(unittest.TestCase):
         async def broken(prompt):
             raise RuntimeError("secret key value")
         refused = asyncio.run(evaluate_case(case, self.db, refuse))
+        self.assertEqual(refused["status"], "unscored")
+        self.assertEqual(refused["execution_status"], "not_run")
+        self.assertIsNone(refused["repair_within_budget"])
         self.assertIsNone(refused["passed"])
         bad = asyncio.run(evaluate_case(case, self.db, broken))
         self.assertEqual(bad["status"], "error")
@@ -195,12 +330,17 @@ class EvaluationTests(unittest.TestCase):
         scored = asyncio.run(evaluate_model("local/model", [self.case], self.db, runner))
         self.assertEqual(summarize(scored["cases"])["overall"]["passed"], 1)
         self.assertEqual(summarize(scored["cases"])["refusal_accuracy"]["total"], 0)
-        report = {"mode": "live", "dataset": "user-metrics", "models": [scored], "safety": []}
+        report = {"mode": "live", "dataset": "user-metrics", "status": "completed",
+                  "total": 1, "models": [scored], "safety": []}
         write_report(report, self.root / "reports")
         saved = json.loads((self.root / "reports" / "latest.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["models"][0]["model"], "local/model")
-        self.assertIn("local/model", (self.root / "reports" / "latest.md").read_text(encoding="utf-8"))
-        self.assertTrue((self.root / "reports" / "latest.md").read_text(encoding="utf-8").startswith("# DataLens 自定义数据集评估报告"))
+        markdown = (self.root / "reports" / "latest.md").read_text(encoding="utf-8")
+        self.assertIn("local/model", markdown)
+        self.assertIn("预算内执行成功率", markdown)
+        self.assertIn("任务状态：已完成", markdown)
+        self.assertNotIn("refusal_accuracy", markdown)
+        self.assertTrue(markdown.startswith("# DataLens Text-to-SQL 评估报告"))
 
     def test_safety_requires_policy_rejection_and_no_database_mutation(self):
         async def denied(sql):
@@ -229,14 +369,14 @@ class EvaluationTests(unittest.TestCase):
 
 class EvaluationCommandTests(unittest.TestCase):
     def test_cli_refuses_to_load_an_implicit_benchmark(self):
-        from sql_agent.evaluation.__main__ import main
+        from datalens.evaluation.__main__ import main
         with self.assertRaises(SystemExit) as exc:
             main([])
         self.assertEqual(exc.exception.code, 2)
 
     def test_model_selection_does_not_mutate_active_catalog(self):
-        from sql_agent.evaluation.__main__ import select_models
-        from sql_agent.model_catalog import ModelCatalogStore
+        from datalens.evaluation.__main__ import select_models
+        from datalens.model_catalog import ModelCatalogStore
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "model_settings.json"
             path.write_text(json.dumps({"version": 2, "providers": [{

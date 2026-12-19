@@ -6,8 +6,8 @@ from contextlib import closing
 from pathlib import Path
 
 from openpyxl import Workbook
-from sql_agent.sources import SourceStore, SourceError, SourceNotFound, SourceDeleted, SourceInUse
-from sql_agent.history import HistoryStore, SessionChanged
+from datalens.sources import SourceStore, SourceError, SourceNotFound, SourceDeleted, SourceInUse
+from datalens.history import HistoryStore, SessionChanged
 
 
 class SourceTests(unittest.TestCase):
@@ -133,7 +133,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(amount['semantic']['unit'], 'USD')
 
     def test_uci_bike_sharing_schema_uses_confirmation_for_ambiguous_fields(self):
-        from sql_agent.semantic_context import build_semantic_context
+        from datalens.semantic_context import build_semantic_context
         import json
 
         fixture = Path(__file__).parent / 'fixtures' / 'uci_bike_sharing_hour_sample.csv'
@@ -432,7 +432,7 @@ def test_permanent_delete_removes_source_bytes_and_keeps_metadata_tombstone(tmp_
 
 
 def test_interrupted_delete_never_restores_partial_source(tmp_path, monkeypatch):
-    from sql_agent import sources as module
+    from datalens import sources as module
     store = SourceStore(tmp_path / 'sources')
     source_id = store.import_file('values.csv', b'amount\n4\n7')['id']
     original = module.shutil.rmtree

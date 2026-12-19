@@ -1,6 +1,6 @@
 # DataLens 技术基线
 
-DataLens 是本地自然语言数据分析工作台；仓库 `xiaoxiao050311/DataLens`，Python 包 `sql-analyst-agent`，模块 `sql_agent`，当前包版本由 `pyproject.toml` 与 `src/sql_agent/__init__.py` 定义。项目功能冻结，以稳定维护与交付为目标。
+DataLens 是本地自然语言数据分析工作台；仓库 `xiaoxiao050311/DataLens`，Python 包 `datalens-agent`，模块 `datalens`，当前发行线从 1.0.0 开始，包版本由 `pyproject.toml` 与 `src/datalens/__init__.py` 定义。项目功能冻结，以稳定维护与交付为目标。
 
 ## 事实入口
 
@@ -12,13 +12,13 @@ DataLens 是本地自然语言数据分析工作台；仓库 `xiaoxiao050311/Dat
 
 ## 工程摘要
 
-- Web：FastAPI，默认回环地址 127.0.0.1:8010，四个直接 URL 与统一 SPA 入口；无账号认证及多租户权限系统。
+- Web：FastAPI，默认回环地址 127.0.0.1:8010，四个直接 URL 分别返回页面 HTML，加载同一 SPA 应用；无账号认证及多租户权限系统。
 - Agent：LangGraph 编排，OpenAI 兼容协议或 Anthropic Messages API；独立 FastMCP stdio 工具读取 Schema、执行只读 SQL。
 - 持久化：SQLite 会话、每个数据源独立数据库、服务端模型配置、字段画像、自定义测试集及评估报告。所有运行数据均位于 Git 忽略的本机目录。
 - 并发：普通与 SSE 分析共享同会话互斥和四个任务预算，保存阶段保留源租约；活动会话不可删除。SSE 断连使用短时回执核对结果；未知结果不得视为确定失败。
-- 评估：后台单任务，最多四模型、用户确认参考 SQL 和结果，隔离数据快照；安全回归不调用模型，报告完整发布后可恢复，服务关闭协作式取消。
+- 评估：后台单任务，多模型串行对比（支持全选）、用户确认参考 SQL 和结果，隔离数据快照；安全回归不调用模型，报告完整发布后可恢复，服务关闭协作式取消。
 - 前端：原生 HTML/CSS/ES Modules/SVG。常驻侧栏及工作区，次级页面由 scope 管理监听、读请求和轮询，异步写入和未保存修改受保护。
-- 测试：Python、Node、Playwright 四个浏览器场景、22 项真实 MCP 安全回归、Linux/Windows、Wheel 与 Windows 启动。测试使用临时数据与 Stub；真实模型质量不能由离线测试推导。
+- 测试：Python、Node、Playwright 七个正式浏览器场景、22 项真实 MCP 安全回归、Wheel 打包与 Windows 启动；当前已完成本机 Windows Python 3.13.7 隔离验收，远端 GitHub Actions CI（含 Linux Python 3.11 与 Windows Python 3.11 矩阵）待推送交付分支后实际验证。测试使用临时数据与 Stub；真实模型质量不能由离线测试推导。
 
 ## 产品边界
 

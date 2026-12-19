@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from sql_agent.sources import SourceStore, SourceError, import_byte_limit
-from sql_agent.sqlite_import import SQLITE_MAX_BYTES
-from sql_agent.web import create_app
+from datalens.sources import SourceStore, SourceError, import_byte_limit
+from datalens.sqlite_import import SQLITE_MAX_BYTES
+from datalens.web import create_app
 
 JOIN = 'SELECT SUM(c.amount) FROM child c JOIN parent p ON c.parent_id=p.id'
 
@@ -121,8 +121,8 @@ def test_sqlite_api_analysis_and_evaluation(tmp_path):
 
 
 async def test_sqlite_real_mcp_readonly(tmp_path):
-    from sql_agent.agent import mcp_tool_runner
-    from sql_agent.sql_result import decode_sql_result
+    from datalens.agent import mcp_tool_runner
+    from datalens.sql_result import decode_sql_result
     data = database(tmp_path/'original.db')
     store = SourceStore(tmp_path/'sources')
     src = store.import_file('original.db', data)

@@ -2,7 +2,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../src/sql_agent/static/js/core/spa-page-scope.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../src/datalens/static/js/core/spa-page-scope.js'), 'utf8');
 const mod = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 function setup() {
   const doc = new EventTarget(), main = {id:'main'}, dialog = {id:'dialog'}, item = {id:'same'}, other = {id:'same'};
@@ -77,6 +77,22 @@ test('write guard remains locked until asynchronous response body is parsed',asy
   releaseBody({ok:true});
   assert.deepEqual(await result,{ok:true});
   assert.equal(scope.pendingWrites,0);
+  assert.equal(await guard.canLeave(),true);
+  scope.destroy();
+});
+
+test('settings host dialog does not block its own leave guard but nested dialogs do',async()=>{
+  const {createPageScope,createLeaveGuard}=await mod,h=setup(),host={id:'settings-modal'};
+  h.view.hostDialog=host;
+  let dialogs=[host];
+  h.doc.querySelectorAll=()=>dialogs;
+  const scope=createPageScope(h),guard=createLeaveGuard({scope});
+  assert.equal(await guard.canLeave(),true);
+  assert.equal(guard.canDeactivate(),true);
+  dialogs=[host,h.dialog];
+  assert.equal(await guard.canLeave(),false);
+  assert.equal(guard.canDeactivate(),false);
+  dialogs=[host];
   assert.equal(await guard.canLeave(),true);
   scope.destroy();
 });

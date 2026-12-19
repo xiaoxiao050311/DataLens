@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 # This test deliberately removes generated runtime data. Never run it
@@ -13,9 +13,9 @@ if ($repoRoot -ne $workspaceRoot) {
 $dataDir = Join-Path $repoRoot "data"
 $venvPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
 $runId = [Guid]::NewGuid().ToString("N")
-$junction = Join-Path $env:TEMP "SQL Analyst 工作台 $runId"
-$stdout = Join-Path $env:TEMP "sql-agent-launcher-$runId.stdout.log"
-$stderr = Join-Path $env:TEMP "sql-agent-launcher-$runId.stderr.log"
+$junction = Join-Path $env:TEMP "DataLens 工作台 $runId"
+$stdout = Join-Path $env:TEMP "datalens-launcher-$runId.stdout.log"
+$stderr = Join-Path $env:TEMP "datalens-launcher-$runId.stderr.log"
 $process = $null
 
 if (!(Test-Path -LiteralPath $venvPython)) {

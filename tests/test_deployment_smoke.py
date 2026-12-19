@@ -16,8 +16,8 @@ import httpx
 
 
 def _collect_static_rel_paths(repo_root: Path) -> list[str]:
-    static_root = repo_root / "src" / "sql_agent" / "static"
-    package_root = repo_root / "src" / "sql_agent"
+    static_root = repo_root / "src" / "datalens" / "static"
+    package_root = repo_root / "src" / "datalens"
     return sorted(
         path.relative_to(package_root).as_posix()
         for path in static_root.rglob("*")
@@ -42,7 +42,7 @@ def running_workbench(project, log_path, *, site_packages=None):
         env["PYTHONPATH"] = str(site_packages)
     env["PYTHONUTF8"] = "1"
     command = [
-        sys.executable, "-m", "uvicorn", "sql_agent.web:app",
+        sys.executable, "-m", "uvicorn", "datalens.web:app",
     ]
     if site_packages is None:
         command.extend(["--app-dir", str(project / "src")])
@@ -80,9 +80,9 @@ def running_workbench(project, log_path, *, site_packages=None):
 
 
 def test_fresh_deployment_and_restart(tmp_path):
-    project = tmp_path / "SQL Analyst 中文路径"
-    source = Path(__file__).resolve().parents[1] / "src" / "sql_agent"
-    shutil.copytree(source, project / "src" / "sql_agent",
+    project = tmp_path / "DataLens 中文路径"
+    source = Path(__file__).resolve().parents[1] / "src" / "datalens"
+    shutil.copytree(source, project / "src" / "datalens",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     assert not (project / "data").exists()
 
@@ -130,10 +130,10 @@ def _matches_package_data_pattern(rel_posix_path: str, pattern: str) -> bool:
 def test_pyproject_package_data_covers_static_assets():
     repo_root = Path(__file__).resolve().parents[1]
     pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
-    patterns = pyproject["tool"]["setuptools"]["package-data"]["sql_agent"]
+    patterns = pyproject["tool"]["setuptools"]["package-data"]["datalens"]
 
-    static_root = repo_root / "src" / "sql_agent" / "static"
-    package_root = repo_root / "src" / "sql_agent"
+    static_root = repo_root / "src" / "datalens" / "static"
+    package_root = repo_root / "src" / "datalens"
     actual_rel_paths = _collect_static_rel_paths(repo_root)
     assert actual_rel_paths
     for rel_path in actual_rel_paths:
@@ -161,8 +161,8 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
     if (repo_root / "README.md").is_file():
         shutil.copy2(repo_root / "README.md", wheel_src / "README.md")
     shutil.copytree(
-        repo_root / "src" / "sql_agent",
-        wheel_src / "src" / "sql_agent",
+        repo_root / "src" / "datalens",
+        wheel_src / "src" / "datalens",
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
 
@@ -182,7 +182,7 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
         f"Wheel 构建失败:\n{build_proc.stdout}\n{build_proc.stderr}"
     )
 
-    wheels = list(wheelhouse.glob("sql_analyst_agent-*.whl"))
+    wheels = list(wheelhouse.glob("datalens_agent-*.whl"))
     assert len(wheels) == 1, f"未生成预期 Wheel: {list(wheelhouse.iterdir())}"
 
     expected_rel_paths = _collect_static_rel_paths(repo_root)
@@ -192,8 +192,18 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
     site_packages.mkdir()
     with zipfile.ZipFile(wheels[0]) as zf:
         names = set(zf.namelist())
+        assert {"datalens/cli.py", "datalens/web.py", "datalens/server.py",
+                "datalens/evaluation/__main__.py"} <= names
+        assert not any(name.startswith("sql_agent/") for name in names)
+        from configparser import ConfigParser
+
+        entry_points = [name for name in names if name.endswith(".dist-info/entry_points.txt")]
+        assert len(entry_points) == 1
+        config = ConfigParser(interpolation=None)
+        config.read_string(zf.read(entry_points[0]).decode("utf-8"))
+        assert dict(config["console_scripts"]) == {"datalens": "datalens.cli:main"}
         for rel_path in expected_rel_paths:
-            member = f"sql_agent/{rel_path}"
+            member = f"datalens/{rel_path}"
             assert member in names, f"Wheel 缺失静态资源: {member}"
         zf.extractall(site_packages)
 
@@ -208,9 +218,9 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
             sys.executable,
             "-c",
             (
-                "import pathlib, sql_agent; "
+                "import pathlib, datalens; "
                 f"target = pathlib.Path({str(site_packages)!r}).resolve(); "
-                "actual = pathlib.Path(sql_agent.__file__).resolve(); "
+                "actual = pathlib.Path(datalens.__file__).resolve(); "
                 "assert actual.is_relative_to(target), actual"
             ),
         ],
@@ -234,7 +244,7 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
 
 
 def test_runtime_module_references_resolve():
-    root = Path(__file__).resolve().parents[1] / "src" / "sql_agent" / "static"
+    root = Path(__file__).resolve().parents[1] / "src" / "datalens" / "static"
     # Absolute static paths and relative ES module specifiers must resolve
     # even when no HTML entry references the module directly.
     absolute = re.compile(r"""['"](/static/[^'"?#\s]+\.(?:js|css|svg|png|ico|html))(?=[?#'"])""")

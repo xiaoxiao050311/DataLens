@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from sql_agent.exports import ExportError, export_csv, export_html, export_markdown, export_ai_table
-from sql_agent.history import HistoryStore
-from sql_agent.web import create_app
+from datalens.exports import ExportError, export_csv, export_html, export_markdown, export_ai_table
+from datalens.history import HistoryStore
+from datalens.web import create_app
 
 
 def evidence():
@@ -78,6 +78,30 @@ class ExportTests(unittest.TestCase):
         self.assertIn("Content-Security-Policy",report)
         saved["query_results"]=[]
         self.assertIn("未记录执行状态",export_markdown(saved).decode())
+
+    def test_reports_format_only_valid_evidence_references(self):
+        saved=sample()
+        tick=chr(96)
+        saved["answer"]="Supported [[query:2]]. Failed [[query:1]]. Missing [[query:99]]. Literal "+tick+"[[query:2]]"+tick+".\n"+tick*3+"text\n[[query:2]]\n"+tick*3
+        for rendered in (export_markdown(saved).decode(), export_html(saved).decode()):
+            self.assertIn("Supported \uFF08\u67E5\u8BE2 2\uFF09.", rendered)
+            self.assertIn("Failed [[query:1]].", rendered)
+            self.assertIn("Missing [[query:99]].", rendered)
+            self.assertEqual(rendered.count("[[query:2]]"), 2)
+
+    def test_history_citations_are_readable_without_claiming_the_report_contains_original_rows(self):
+        saved = sample()
+        saved["query_results"] = []
+        saved["sql"] = []
+        saved["run_stats"] = {"historical_evidence": {"turn_id": 42, "queries": [2]}}
+        saved["answer"] = ("收入 900 [[history-query:2]]。[[history-query:99]] [[query:2]]\n"
+                           "\x60[[history-query:2]]\x60\n\x60\x60\x60text\n[[history-query:2]]\n\x60\x60\x60")
+        for rendered in (export_markdown(saved).decode(), export_html(saved).decode()):
+            self.assertIn("收入 900 （原查询 2）", rendered)
+            self.assertIn("原查询结果未随本报告导出，请回原会话核对。", rendered)
+            self.assertIn("[[history-query:99]]", rendered)
+            self.assertIn("[[query:2]]", rendered)
+            self.assertEqual(rendered.count("[[history-query:2]]"), 2)
 
     def test_read_saved_turn_only(self):
         with TemporaryDirectory() as folder:
