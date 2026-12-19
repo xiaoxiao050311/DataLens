@@ -29,7 +29,7 @@ def add_dataset_case(client, source_id):
     assert preview.status_code == 200, preview.text
     preview_id = preview.json()["preview"]["preview_id"]
     confirmed = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/confirm", json={
-        "preview_id": preview_id, "confirmed": True, "category": "聚合", "answer_format": "scalar"
+        "preview_id": preview_id, "business_reviewed": True, "confirmed": True, "category": "聚合", "answer_format": "scalar"
     })
     assert confirmed.status_code == 200, confirmed.text
     return dataset_id, confirmed.json()["case"]
@@ -47,7 +47,7 @@ def add_case_to_dataset(client, dataset_id, question="记录数是多少？", sq
     assert preview.status_code == 200, preview.text
     preview_id = preview.json()["preview"]["preview_id"]
     confirmed = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/confirm", json={
-        "preview_id": preview_id, "confirmed": True, "category": "聚合", "answer_format": "scalar"
+        "preview_id": preview_id, "business_reviewed": True, "confirmed": True, "category": "聚合", "answer_format": "scalar"
     })
     assert confirmed.status_code == 200, confirmed.text
     return confirmed.json()["case"]
@@ -604,7 +604,7 @@ def test_web_evaluation_real_mcp_uses_selected_user_source_and_empty_safety_db(t
     datasets = EvaluationDatasetStore(tmp_path / "evaluation_sets", sources)
     dataset = datasets.create(source["id"], "MCP metrics")
     preview = datasets.preview(dataset["id"], "总金额是多少？", "SELECT SUM(amount) FROM metrics")
-    case = datasets.confirm_case(dataset["id"], preview["preview_id"], confirmed=True, answer_format="scalar")
+    case = datasets.confirm_case(dataset["id"], preview["preview_id"], business_reviewed=True, confirmed=True, answer_format="scalar")
     requests = []
 
     def endpoint(request):

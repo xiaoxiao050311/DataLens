@@ -125,7 +125,7 @@
     },
     {
       "id": "Q17",
-      "question": "分析支付方式表现：按日期月份和方式给出成功支付金额、成功支付单数（独立订单）以及失败的支付次数；仅含已完成订单。",
+      "question": "分析支付方式表现：按关联订单日期所在的自然月和支付方式，给出成功支付金额、成功支付单数（独立订单）以及失败的支付次数；仅含已完成订单。",
       "oracle_sql": [
         "SELECT substr(o.day,1,7),p.method,sum(CASE WHEN p.status='ok' THEN p.amount ELSE 0 END),count(DISTINCT CASE WHEN p.status='ok' THEN o.id END),sum(p.status='fail') FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.status='paid' GROUP BY 1,2"
       ]
@@ -169,10 +169,10 @@
     },
     {
       "id": "Q23",
-      "question": "找客户跨月复购：分别给出仅一月、仅二月、两个月都有已完成订单的客户数。另报两个月都有的客户在两个自然月各自成功支付总额。",
+      "question": "找客户跨月复购：只比较 2025 年 1 月和 2 月，分别给出仅一月、仅二月、两个月都有已完成订单的客户数。其他月份的订单不影响客户归属。另报这两个月都有已完成订单的客户在一月和二月各自的成功支付总额，按关联订单所在月份统计，仅纳入这两个月的已完成订单及其成功支付。",
       "oracle_sql": [
-        "WITH c AS (SELECT o.customer_id,sum(substr(o.day,1,7)='2025-01') a,sum(substr(o.day,1,7)='2025-02') b FROM orders o JOIN customers k ON k.id=o.customer_id WHERE o.status='paid' GROUP BY 1) SELECT sum(a>0 AND b=0),sum(b>0 AND a=0),sum(a>0 AND b>0) FROM c",
-        "WITH c AS (SELECT o.customer_id FROM orders o JOIN customers k ON k.id=o.customer_id WHERE o.status='paid' GROUP BY 1 HAVING count(DISTINCT substr(o.day,1,7))=2) SELECT substr(o.day,1,7),sum(p.amount) FROM c JOIN orders o ON o.customer_id=c.customer_id JOIN payments p ON p.order_id=o.id AND p.status='ok' WHERE o.status='paid' GROUP BY 1"
+        "WITH c AS (SELECT o.customer_id,sum(substr(o.day,1,7)='2025-01') a,sum(substr(o.day,1,7)='2025-02') b FROM orders o JOIN customers k ON k.id=o.customer_id WHERE o.status='paid' AND substr(o.day,1,7) IN ('2025-01','2025-02') GROUP BY 1) SELECT count(CASE WHEN a>0 AND b=0 THEN 1 END),count(CASE WHEN b>0 AND a=0 THEN 1 END),count(CASE WHEN a>0 AND b>0 THEN 1 END) FROM c",
+        "WITH eligible AS (SELECT o.id,o.customer_id,substr(o.day,1,7) AS month FROM orders o JOIN customers k ON k.id=o.customer_id WHERE o.status='paid' AND substr(o.day,1,7) IN ('2025-01','2025-02')), both AS (SELECT customer_id FROM eligible GROUP BY customer_id HAVING count(DISTINCT month)=2) SELECT o.month,sum(p.amount) FROM eligible o JOIN both b ON b.customer_id=o.customer_id JOIN payments p ON p.order_id=o.id AND p.status='ok' GROUP BY o.month"
       ]
     },
     {

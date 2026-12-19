@@ -55,7 +55,7 @@ def test_one_request_verifies_and_can_save_without_another_preview(tmp_path, dup
             [["2026-02-01", "2026-03-01"]],
             [["2026-02-01", "2026-03-01"]] if duplicate else [["2026-01-01", "2026-04-01"]], [[1]]]
         assert client.get(prefix).json()["dataset"]["cases"] == []
-        confirm = {"preview_id": verdict["preview"]["preview_id"], "confirmed": True,
+        confirm = {"preview_id": verdict["preview"]["preview_id"], "business_reviewed": True, "confirmed": True,
                    "draft_id": DRAFT, "answer_format": "table"}
         if duplicate:
             assert verdict["preview"]["duplicate_check_groups"] == [[check["id"] for check in verdict["checks"][:2]]]
@@ -99,7 +99,7 @@ def test_scoring_distinguishes_same_column_names_by_scoped_query(tmp_path):
              "SELECT MIN(ordered_at) AS first, MAX(ordered_at) AS last FROM orders WHERE status='cancelled'"}
     preview = store.preview(did, QUESTION, checks=[left, right], draft_id=DRAFT, answer_format="table")
     assert preview["ready"]
-    case = store.confirm_case(did, preview["preview_id"], confirmed=True, draft_id=DRAFT, answer_format="table")
+    case = store.confirm_case(did, preview["preview_id"], business_reviewed=True, confirmed=True, draft_id=DRAFT, answer_format="table")
     results = [part["expected_result"] for part in case["reference_checks"]]
     tables = "\n".join(f'[[answer:{part["id"]}]]\n| first | last |\n| --- | --- |\n| ' +
                        " | ".join(part["expected_result"]["rows"][0]) + " |" for part in case["reference_checks"])
@@ -343,7 +343,7 @@ def test_structural_recovery_one_call_preserves_existing_candidates(tmp_path, br
     def replies(stage,payload):
         if stage=="compose":
             if broken in {"json","dropped_sql"}:
-                return '输出：{"checks":[{"sql":"' + primary_sql + '"},{"sql":"' + other_sql + '"}],'
+                return '输出：{"checks":[{"label":"有时间记录","sql":"' + primary_sql + '"},{"label":"缺失时间记录","sql":"' + other_sql + '"}],'
             return {"checks":[{key:value for key,value in first.items() if key!="contract"},second]}
         if stage=="format_repair":
             assert payload["phase"]=="compose"
@@ -365,6 +365,13 @@ def test_structural_recovery_one_call_preserves_existing_candidates(tmp_path, br
             assert result.status_code==200, result.text
             assert result.json()["preview"]["ready"]
             assert [item["expected_result"]["rows"] for item in result.json()["preview"]["checks"]]==[[[4]],[[1]]]
+        elif broken == "twice":
+            assert result.status_code == 200
+            out = result.json()
+            assert out["reference_failure"]["code"] == "model_format"
+            assert not out["preview"]["preview_id"]
+            assert len(out["checks"]) == 2
+            assert client.get(prefix).json()["dataset"]["cases"] == []
         else:
             assert result.status_code==400
             assert client.get(prefix).json()["dataset"]["cases"]==[]

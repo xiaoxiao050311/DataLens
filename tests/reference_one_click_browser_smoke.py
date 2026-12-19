@@ -68,7 +68,10 @@ def exercise(browser, base, width, height, variant):
             expect(editor.locator("#eval-case-error")).to_contain_text("不能保存")
             assert writes.count("suggest-sql") == 1 and "confirm" not in writes and "preview" not in writes
         else:
-            expect(state).to_contain_text("可以确认保存")
+            expect(state).to_contain_text("复算一致")
+            expect(state).to_contain_text("待人工核对业务口径")
+            review = editor.locator("#eval-case-coverage-checked")
+            expect(review).not_to_be_checked()
             if variant == "修改题意":
                 editor.locator("#eval-case-question").fill(question + "，另算找不到客户的记录")
                 editor.locator("#eval-case-confirm").click()
@@ -92,6 +95,10 @@ def exercise(browser, base, width, height, variant):
                 page.keyboard.press("Escape")
                 expect(preview).to_be_hidden()
                 expect(button).to_be_focused()
+            editor.locator("#eval-case-confirm").click()
+            expect(editor.locator("#eval-case-error")).to_contain_text("覆盖整道题")
+            assert "confirm" not in writes
+            review.check()
             editor.locator("#eval-case-confirm").click()
             expect(editor).to_be_hidden()
             expect(page.locator("#eval-case-list").get_by_text(question,exact=True)).to_be_visible()
@@ -137,6 +144,7 @@ def exercise_saved_and_manual(browser, base, dataset):
     ttl = datasets.PREVIEW_TTL_SECONDS
     try:
         datasets.PREVIEW_TTL_SECONDS = -1
+        el("#eval-case-coverage-checked").check()
         el("#eval-case-confirm").click()
         expect(el("#eval-case-preview-state")).to_contain_text("过期")
     finally:
@@ -144,6 +152,8 @@ def exercise_saved_and_manual(browser, base, dataset):
     el("#eval-case-preview").click()
     expect(preview).to_be_visible()
     el("#eval-case-preview-close").click()
+    expect(el("#eval-case-coverage-checked")).not_to_be_checked()
+    el("#eval-case-coverage-checked").check()
     el("#eval-case-confirm").click()
     expect(dialog).to_be_hidden()
     data = page.request.get(base + "/api/evaluation/datasets/" + dataset).json()["dataset"]
@@ -234,6 +244,27 @@ def main():
                 exercise(browser,base,320,360,"缺口样例")
                 exercise(browser,base,390,650,"修改题意")
                 exercise_saved_and_manual(browser, base, dataset)
+                page = browser.new_page(viewport={"width":390, "height":650}, reduced_motion="reduce")
+                page.goto(base + "/evaluation")
+                page.get_by_role("button", name="测试集", exact=True).click()
+                page.locator("#eval-dataset-rows").get_by_role("button", name="管理题目", exact=True).click()
+                page.locator("#eval-case-add").click()
+                page.locator("#eval-case-question").fill("统计 orders 表所有订单条数，包括未填写日期的订单")
+                page.locator("#eval-case-advanced summary").click()
+                page.locator("#eval-case-sql").fill("SELECT COUNT(ordered_at) AS n FROM orders")
+                page.locator("#eval-case-preview").click()
+                page.locator("#eval-case-preview-close").click()
+                expect(page.locator("#eval-case-preview-state")).to_contain_text("业务口径存在冲突")
+                expect(page.locator("#eval-case-confirm")).to_be_disabled()
+                expect(page.locator("#eval-case-coverage-review")).to_be_hidden()
+                page.locator("#eval-case-sql").fill("SELECT COUNT(*) AS n FROM orders")
+                page.locator("#eval-case-preview").click()
+                page.locator("#eval-case-preview-close").click()
+                expect(page.locator("#eval-case-preview-state")).to_contain_text("业务口径已核对")
+                page.locator("#eval-case-confirm").click()
+                expect(page.locator("#eval-case-dialog")).to_be_hidden()
+                page.close()
+                print("Definite business conflict blocked; corrected entity count confirmed", flush=True)
                 browser.close()
         finally:
             server.should_exit=True

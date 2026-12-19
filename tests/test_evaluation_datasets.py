@@ -58,7 +58,7 @@ def test_reference_sql_preview_requires_explicit_confirmation_and_persists_resul
         store.confirm_case(dataset["id"], preview["preview_id"], confirmed=False)
 
     case = store.confirm_case(
-        dataset["id"], preview["preview_id"], confirmed=True,
+        dataset["id"], preview["preview_id"], business_reviewed=True, confirmed=True,
         category="聚合", answer_format="table",
     )
     restored = store.get(dataset["id"])
@@ -87,7 +87,7 @@ def test_dataset_catalog_reports_confirmed_and_exploration_counts(tmp_path):
     dataset = store.create(source["id"], "混合基准")
     _seed_legacy_case(store, dataset["id"], "概括数据结构")
     preview = store.preview(dataset["id"], "总金额", "SELECT SUM(amount) FROM metrics")
-    store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True, answer_format="scalar")
+    store.confirm_case(dataset["id"], preview["preview_id"], business_reviewed=True, confirmed=True, answer_format="scalar")
 
     summary = store.list()[0]
     detail = store.get(dataset["id"])
@@ -110,7 +110,7 @@ def test_reference_sql_uses_read_only_policy_and_bounded_results(tmp_path):
     six_column_sql = "SELECT 1 AS a,2 AS b,3 AS c,4 AS d,5 AS e,6 AS f"
     preview = store.preview(dataset["id"], "查看六列结果", six_column_sql)
     assert len(preview["expected_result"]["columns"]) == 6
-    saved_six = store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
+    saved_six = store.confirm_case(dataset["id"], preview["preview_id"], business_reviewed=True, confirmed=True)
     assert saved_six["scoring_version"] == 3
     assert len(saved_six["expected_result"]["columns"]) == 6
 
@@ -134,7 +134,7 @@ def test_source_change_invalidates_confirmed_reference_results(tmp_path):
     with pytest.raises(DatasetStale, match=stale):
         store.preview(dataset["id"], question, sql)
     with pytest.raises(DatasetStale, match=stale):
-        store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
+        store.confirm_case(dataset["id"], preview["preview_id"], business_reviewed=True, confirmed=True)
     with pytest.raises(DatasetStale, match=stale):
         store.prepare_run(dataset["id"], [case["id"]])
 
@@ -147,7 +147,7 @@ def test_valid_dataset_with_mismatched_preview_requires_only_a_new_preview(tmp_p
 
     assert store.get(dataset["id"])["stale"] is False
     with pytest.raises(DatasetStale, match="^本次预览与当前测试集版本不一致，请重新执行预览。$"):
-        store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
+        store.confirm_case(dataset["id"], preview["preview_id"], business_reviewed=True, confirmed=True)
 
 
 @pytest.mark.parametrize("source_changed", [False, True])
@@ -166,7 +166,7 @@ def test_confirm_checks_dataset_version_before_expired_preview(tmp_path, monkeyp
     message = ("请先复制测试集，再在副本中重新预览并确认参考 SQL" if source_changed
                else "参考结果预览已过期，请重新执行预览。")
     with pytest.raises(error, match=message):
-        store.confirm_case(dataset["id"], preview["preview_id"], confirmed=True)
+        store.confirm_case(dataset["id"], preview["preview_id"], business_reviewed=True, confirmed=True)
     assert not store.get(dataset["id"])["cases"]
 
 
@@ -179,14 +179,14 @@ def test_scalar_reference_requires_one_cell(tmp_path):
     )
     with pytest.raises(EvaluationDatasetError, match="1 行、1 列"):
         store.confirm_case(
-            dataset["id"], preview["preview_id"], confirmed=True, answer_format="scalar"
+            dataset["id"], preview["preview_id"], business_reviewed=True, confirmed=True, answer_format="scalar"
         )
 
 def test_stale_dataset_can_be_duplicated_and_reconfirmed_before_running(tmp_path):
     sources, source, store = make_store(tmp_path)
     original = store.create(source["id"], "Original")
     preview = store.preview(original["id"], "按类别统计", "SELECT category, SUM(amount) AS total FROM metrics GROUP BY category")
-    old_case = store.confirm_case(original["id"], preview["preview_id"], confirmed=True, answer_format="table")
+    old_case = store.confirm_case(original["id"], preview["preview_id"], business_reviewed=True, confirmed=True, answer_format="table")
     db_path, _ = sources.resolve(source["id"])
     import sqlite3
     with sqlite3.connect(db_path) as db:
@@ -207,7 +207,7 @@ def test_stale_dataset_can_be_duplicated_and_reconfirmed_before_running(tmp_path
         case_id=copied_case["id"], expected_revision=copied_case["revision"],
     )
     confirmed = store.confirm_case(
-        copied["id"], new_preview["preview_id"], confirmed=True,
+        copied["id"], new_preview["preview_id"], business_reviewed=True, confirmed=True,
         answer_format="table", case_id=copied_case["id"], expected_revision=copied_case["revision"],
     )
     assert confirmed["expected_result"]["rows"] != old_case["expected_result"]["rows"]
@@ -237,10 +237,10 @@ def test_preview_cache_is_bounded_and_evicts_oldest_first(tmp_path):
     assert previews[0]["preview_id"] not in store._previews
     assert previews[-1]["preview_id"] in store._previews
     with pytest.raises(EvaluationDatasetError, match="参考结果预览已过期"):
-        store.confirm_case(dataset["id"], previews[0]["preview_id"], confirmed=True)
+        store.confirm_case(dataset["id"], previews[0]["preview_id"], business_reviewed=True, confirmed=True)
 
     confirmed = store.confirm_case(
-        dataset["id"], previews[-1]["preview_id"], confirmed=True
+        dataset["id"], previews[-1]["preview_id"], business_reviewed=True, confirmed=True
     )
     assert confirmed["question"] == "统计行数"
     assert previews[-1]["preview_id"] not in store._previews
@@ -345,7 +345,7 @@ def test_b2_02_dataset_a_sql_block_does_not_block_dataset_b_mutations(tmp_path, 
         assert renamed["name"] == "测试集 B 已重命名"
 
         preview_b = store.preview(ds_b["id"], "统计 B", "SELECT COUNT(*) AS total FROM metrics")
-        case_b = store.confirm_case(ds_b["id"], preview_b["preview_id"], confirmed=True, answer_format="table")
+        case_b = store.confirm_case(ds_b["id"], preview_b["preview_id"], business_reviewed=True, confirmed=True, answer_format="table")
         updated_b = store.update_case(
             ds_b["id"], case_b["id"], {"category": "并发更新"}, expected_revision=case_b["revision"]
         )
@@ -413,8 +413,8 @@ def test_b2_03_two_datasets_execute_preview_sql_in_parallel(tmp_path, monkeypatc
     assert sources.active_uses(source["id"]) == {}
 
     # Both previews can be confirmed cleanly.
-    c_a = store.confirm_case(ds_a["id"], results["a"]["preview_id"], confirmed=True)
-    c_b = store.confirm_case(ds_b["id"], results["b"]["preview_id"], confirmed=True)
+    c_a = store.confirm_case(ds_a["id"], results["a"]["preview_id"], business_reviewed=True, confirmed=True)
+    c_b = store.confirm_case(ds_b["id"], results["b"]["preview_id"], business_reviewed=True, confirmed=True)
     assert c_a["expected_result"]["rows"] == [[1]]
     assert c_b["expected_result"]["rows"] == [[2]]
     assert store._previews == {}
@@ -476,7 +476,7 @@ def test_b2_05_case_revision_change_or_delete_during_preview_blocks_stale_commit
     sources, source, store = make_store(tmp_path)
     ds = store.create(source["id"], "题目版本冲突测试集")
     init_prev = store.preview(ds["id"], "初始问题", "SELECT COUNT(*) AS cnt FROM metrics")
-    case = store.confirm_case(ds["id"], init_prev["preview_id"], confirmed=True, answer_format="table")
+    case = store.confirm_case(ds["id"], init_prev["preview_id"], business_reviewed=True, confirmed=True, answer_format="table")
     assert case["revision"] == 1
 
     entered = threading.Event()
@@ -615,7 +615,7 @@ def test_b2_06_concurrent_same_draft_id_latest_request_wins(
     assert store._previews[new_preview["preview_id"]]["reference_sql"] == sql_new
 
     confirmed = store.confirm_case(
-        ds["id"], new_preview["preview_id"], confirmed=True, draft_id=draft_id, answer_format="table"
+        ds["id"], new_preview["preview_id"], business_reviewed=True, confirmed=True, draft_id=draft_id, answer_format="table"
     )
     assert confirmed["expected_result"]["rows"] == [[222]]
     assert store._previews == {}
@@ -648,7 +648,7 @@ def test_b2_07_expired_previews_cleared_before_fifo_eviction(tmp_path, monkeypat
 
     for expired in (p1, p2):
         with pytest.raises(ReferencePreviewExpired, match="参考结果预览已过期"):
-            store.confirm_case(ds["id"], expired["preview_id"], confirmed=True)
+            store.confirm_case(ds["id"], expired["preview_id"], business_reviewed=True, confirmed=True)
 
     # Now fill to capacity (4 valid entries) and verify the next insert FIFO-evicts the oldest valid entry (p0).
     p5 = store.preview(ds["id"], "题 5", "SELECT 5 AS v FROM metrics LIMIT 1")
@@ -659,9 +659,9 @@ def test_b2_07_expired_previews_cleared_before_fifo_eviction(tmp_path, monkeypat
     assert list(store._previews.keys()) == [p3["preview_id"], p4["preview_id"], p5["preview_id"], p6["preview_id"]]
 
     with pytest.raises(ReferencePreviewExpired, match="参考结果预览已过期"):
-        store.confirm_case(ds["id"], p0["preview_id"], confirmed=True)
+        store.confirm_case(ds["id"], p0["preview_id"], business_reviewed=True, confirmed=True)
 
-    confirmed = store.confirm_case(ds["id"], p3["preview_id"], confirmed=True)
+    confirmed = store.confirm_case(ds["id"], p3["preview_id"], business_reviewed=True, confirmed=True)
     assert confirmed["expected_result"]["rows"] == [[3]]
     assert p3["preview_id"] not in store._previews
 
@@ -684,11 +684,11 @@ def test_b2_08_cache_state_after_confirm_delete_and_source_invalidation(tmp_path
     assert len(store._previews) == 4
 
     # 1. Confirm consumes only p_confirm; double confirm raises ReferencePreviewExpired.
-    confirmed = store.confirm_case(ds1a["id"], p_confirm["preview_id"], confirmed=True)
+    confirmed = store.confirm_case(ds1a["id"], p_confirm["preview_id"], business_reviewed=True, confirmed=True)
     assert confirmed["expected_result"]["rows"] == [[1]]
     assert p_confirm["preview_id"] not in store._previews
     with pytest.raises(ReferencePreviewExpired, match="参考结果预览已过期"):
-        store.confirm_case(ds1a["id"], p_confirm["preview_id"], confirmed=True)
+        store.confirm_case(ds1a["id"], p_confirm["preview_id"], business_reviewed=True, confirmed=True)
     assert set(store._previews.keys()) == {p_ds1a_extra["preview_id"], p_ds1b["preview_id"], p_ds2["preview_id"]}
 
     # 2. Deleting ds1a clears only ds1a previews.
@@ -700,9 +700,9 @@ def test_b2_08_cache_state_after_confirm_delete_and_source_invalidation(tmp_path
     store.invalidate_source_previews(src1["id"])
     assert p_ds1b["preview_id"] not in store._previews
     with pytest.raises(ReferencePreviewExpired, match="参考结果预览已过期"):
-        store.confirm_case(ds1b["id"], p_ds1b["preview_id"], confirmed=True)
+        store.confirm_case(ds1b["id"], p_ds1b["preview_id"], business_reviewed=True, confirmed=True)
     assert list(store._previews.keys()) == [p_ds2["preview_id"]]
-    confirmed_ds2 = store.confirm_case(ds2["id"], p_ds2["preview_id"], confirmed=True)
+    confirmed_ds2 = store.confirm_case(ds2["id"], p_ds2["preview_id"], business_reviewed=True, confirmed=True)
     assert confirmed_ds2["expected_result"]["rows"] == [[4]]
     assert store._previews == {}
 
@@ -956,7 +956,7 @@ def test_b2_11_source_invalidation_isolates_independent_sources(tmp_path, monkey
     assert res2["result"]["preview_id"] in store._previews
     assert list(store._previews.keys()) == [res2["result"]["preview_id"]]
 
-    confirmed = store.confirm_case(ds2["id"], res2["result"]["preview_id"], confirmed=True)
+    confirmed = store.confirm_case(ds2["id"], res2["result"]["preview_id"], business_reviewed=True, confirmed=True)
     assert confirmed["expected_result"]["rows"] == [[1102]]
     assert store._previews == {}
     assert store._source_in_flight == {}
@@ -976,7 +976,7 @@ def test_b2_12_source_generations_do_not_accumulate_when_no_active_previews(tmp_
         ds = store.create(src["id"], f"测试集 {idx}")
         prev = store.preview(ds["id"], f"问题 {idx}", f"SELECT {idx} AS v FROM s_{idx} LIMIT 1")
         assert prev["ready"] is True
-        store.confirm_case(ds["id"], prev["preview_id"], confirmed=True)
+        store.confirm_case(ds["id"], prev["preview_id"], business_reviewed=True, confirmed=True)
         sources.delete(src["id"])
         store.invalidate_source_previews(src["id"])
         assert store._source_in_flight == {}

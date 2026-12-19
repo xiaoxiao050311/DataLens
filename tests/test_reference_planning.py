@@ -21,9 +21,11 @@ def source(tmp_path):
 
 
 async def prepare(path, question, model=None, **kwargs):
-    async def verify(checks, issue_confirmation):
+    async def verify(checks, issue_confirmation, **options):
         results = [{**part, "status": "success", "expected_result": execute_reference_sql(path, part["sql"])}
                    for part in checks]
+        review = options.get("verify_agreement")
+        issue_confirmation = issue_confirmation and (review is None or review({"checks": results}) is None)
         return {"checks": results, "ready": issue_confirmation, "preview_id": "ok" if issue_confirmation else None}
 
     return await prepare_reference_answer(
@@ -128,7 +130,7 @@ def test_local_check_survives_preview_confirmation_and_reload(source, tmp_path, 
         preview = reply.json()["preview"]
         assert preview["ready"] and preview["answer_format"] == "table"
         assert client.get(prefix).json()["dataset"]["cases"] == []
-        confirmed = client.post(prefix + "/cases/confirm", json={**options, "confirmed": True, "preview_id": preview["preview_id"]})
+        confirmed = client.post(prefix + "/cases/confirm", json={**options, "business_reviewed": True, "confirmed": True, "preview_id": preview["preview_id"]})
         assert confirmed.status_code == 200, confirmed.text
         case, = client.get(prefix).json()["dataset"]["cases"]
         part, = case["reference_checks"]
@@ -181,7 +183,7 @@ async def test_local_disagreement_does_not_trigger_a_model_or_issue_confirmation
     async def forbidden(*args):
         pytest.fail("local verification must not use a model as a tiebreaker")
 
-    async def verify(checks, issue_confirmation):
+    async def verify(checks, issue_confirmation, **_):
         assert not issue_confirmation
         check, = checks
         result = execute_reference_sql(source, check["sql"])

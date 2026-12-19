@@ -33,7 +33,7 @@ def test_v3_contract_rejects_unsupported_fields_without_echo_and_preflights_corr
         })
         preview = response.json()["preview"]
         assert "field_scope" not in preview["checks"][0]
-        response = client.post(prefix + "/confirm", json={"preview_id": preview["preview_id"], "confirmed": True})
+        response = client.post(prefix + "/confirm", json={"preview_id": preview["preview_id"], "business_reviewed": True, "confirmed": True})
         assert response.status_code == 200
         cid = response.json()["case"]["id"]
         launch = {"dataset_id": did, "case_ids": [cid], "confirmed": True}
@@ -80,7 +80,7 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
         assert unconfirmed.status_code == 400
 
         confirmed = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/confirm", json={
-            "preview_id": preview_body["preview_id"], "confirmed": True,
+            "preview_id": preview_body["preview_id"], "business_reviewed": True, "confirmed": True,
             "category": "聚合", "answer_format": "table"
         })
         assert confirmed.status_code == 200, confirmed.text
@@ -109,7 +109,7 @@ def test_custom_evaluation_dataset_api_contract(tmp_path):
             "case_id": case_id, "expected_revision": revision,
         }).json()["preview"]
         updated = client.post(f"/api/evaluation/datasets/{dataset_id}/cases/confirm", json={
-            "preview_id": revised["preview_id"], "case_id": case_id, "confirmed": True,
+            "preview_id": revised["preview_id"], "case_id": case_id, "business_reviewed": True, "confirmed": True,
             "answer_format": "table", "expected_revision": revision,
         })
         assert updated.status_code == 200
@@ -150,7 +150,7 @@ def test_duplicate_dataset_endpoint_resets_stale_reference_baselines(tmp_path, m
             "question": "总金额", "reference_sql": "SELECT SUM(amount) FROM metrics"
         }).json()["preview"]
         case = client.post(f"/api/evaluation/datasets/{created['id']}/cases/confirm", json={
-            "preview_id": preview["preview_id"], "confirmed": True, "answer_format": "scalar"
+            "preview_id": preview["preview_id"], "business_reviewed": True, "confirmed": True, "answer_format": "scalar"
         }).json()["case"]
         cases_url = f"/api/evaluation/datasets/{created['id']}/cases"
         preview_body = {"question": "总金额", "reference_sql": "SELECT SUM(amount) FROM metrics"}
@@ -164,7 +164,7 @@ def test_duplicate_dataset_endpoint_resets_stale_reference_baselines(tmp_path, m
         monkeypatch.setattr(datasets.time, "time", lambda: now)
         for url, body in (
             (f"{cases_url}/preview", preview_body),
-            (f"{cases_url}/confirm", {"preview_id": pending["preview_id"], "confirmed": True}),
+            (f"{cases_url}/confirm", {"preview_id": pending["preview_id"], "business_reviewed": True, "confirmed": True}),
             (f"{cases_url}/suggest-sql", {"question": "总金额"}),
             ("/api/evaluation/run", {
                 "mode": "live", "dataset_id": created["id"], "confirmed": True,
@@ -191,7 +191,7 @@ def test_duplicate_dataset_endpoint_resets_stale_reference_baselines(tmp_path, m
         }).json()["preview"]
         reconfirmed = client.post(f"/api/evaluation/datasets/{copy['id']}/cases/confirm", json={
             "preview_id": next_preview["preview_id"], "case_id": copied_case["id"],
-            "confirmed": True, "answer_format": "scalar", "expected_revision": copied_case["revision"],
+            "business_reviewed": True, "confirmed": True, "answer_format": "scalar", "expected_revision": copied_case["revision"],
         })
         assert reconfirmed.status_code == 200
         assert reconfirmed.json()["case"]["expected_result"]["rows"] == [[32]]

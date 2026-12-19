@@ -53,7 +53,7 @@ def test_source_delete_retains_history_and_blocks_active_tasks(tmp_path):
         body = {"question": "sum", "reference_sql": "SELECT SUM(amount) FROM metrics"}
         preview = c.post(ds_url + "/cases/preview", json=body).json()["preview"]
         case = c.post(ds_url + "/cases/confirm", json={
-            "preview_id": preview["preview_id"], "confirmed": True,
+            "preview_id": preview["preview_id"], "business_reviewed": True, "confirmed": True,
             "answer_format": "scalar"}).json()["case"]
         pending = c.post(ds_url + "/cases/preview", json=body).json()["preview"]
 
@@ -115,7 +115,7 @@ def test_source_delete_retains_history_and_blocks_active_tasks(tmp_path):
         assert c.post(ds_url + "/duplicate", json={}).status_code == 400
         assert c.post(ds_url + "/cases/preview", json=body).status_code == 400
         assert c.post(ds_url + "/cases/confirm", json={
-            "preview_id": pending["preview_id"], "confirmed": True}).status_code == 400
+            "preview_id": pending["preview_id"], "business_reviewed": True, "confirmed": True}).status_code == 400
         assert c.post("/api/evaluation/run", json=run_body).status_code == 400
         assert c.get(f"/api/evaluation/run/{rid}/report/json").status_code == 200
         assert c.get(f"/api/evaluation/run/{rid}/report/md").status_code == 200

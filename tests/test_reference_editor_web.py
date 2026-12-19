@@ -22,7 +22,7 @@ def test_editor_revision_and_scoring_options(tmp_path):
     }]}
     with TestClient(create_app(tmp_path / "history.db"), base_url="http://localhost") as c:
         preview = c.post(url + "/preview", json=draft).json()["preview"]
-        confirm = {**options, "confirmed": True, "preview_id": preview["preview_id"]}
+        confirm = {**options, "business_reviewed": True, "confirmed": True, "preview_id": preview["preview_id"]}
         assert c.post(url + "/confirm", json={**confirm, "ordered": False}).status_code == 400
         case = c.post(url + "/confirm", json=confirm).json()["case"]
         assert case["scoring_version"] == 3
@@ -51,7 +51,7 @@ def test_editor_uses_inferred_format_and_order_and_rejects_stale_generation(tmp_
     with TestClient(create_app(tmp_path / "history.db"), base_url="http://localhost") as c:
         p = c.post(url + "/preview", json={**draft, "reference_sql": "SELECT COUNT(*) FROM orders"}).json()["preview"]
         assert p["answer_format"] == "scalar"
-        body = {"confirmed": True, "draft_id": draft["draft_id"], "preview_id": p["preview_id"]}
+        body = {"business_reviewed": True, "confirmed": True, "draft_id": draft["draft_id"], "preview_id": p["preview_id"]}
         case = c.post(url + "/confirm", json=body).json()["case"]
         assert case["answer_format"] == "scalar"
         assert c.post(url + "/suggest-sql", json={**draft, "case_id": case["id"]}).status_code == 409
@@ -82,7 +82,7 @@ def test_split_scoring_gets_field_ranges_but_not_reference_sql(tmp_path):
         draft = {"draft_id": "b"*32, "answer_format": "auto", "question": "统计所有表各字段的缺失数量"}
         preview = c.post(url + "/suggest-sql", json=draft).json()["preview"]
         assert preview["ready"]
-        body = {"preview_id": preview["preview_id"], "confirmed": True, "draft_id": draft["draft_id"]}
+        body = {"preview_id": preview["preview_id"], "business_reviewed": True, "confirmed": True, "draft_id": draft["draft_id"]}
         case = c.post(url + "/confirm", json=body).json()["case"]
         _, _, selected = sets.prepare_run(dataset["id"], [case["id"]])
         checks = selected[0]["reference_checks"]

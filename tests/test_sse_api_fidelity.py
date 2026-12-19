@@ -156,7 +156,7 @@ def _build_isolated_app(tmp_path: Path):
         reference_sql=SQL_EVALUATION,
         answer_format="table",
     )
-    ds_store.confirm_case(ds["id"], preview["preview_id"], confirmed=True, category="精度边界")
+    ds_store.confirm_case(ds["id"], preview["preview_id"], business_reviewed=True, confirmed=True, category="精度边界")
     return app, source, ds
 
 

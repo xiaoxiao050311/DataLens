@@ -136,7 +136,7 @@ def main():
         dataset_store=EvaluationDatasetStore(root/'evaluation_sets',source_store)
         dataset=dataset_store.create(source['id'],'预览测试集')
         prepared=dataset_store.preview(dataset['id'],QUESTION,QUERY)
-        dataset_store.confirm_case(dataset['id'],prepared['preview_id'],confirmed=True)
+        dataset_store.confirm_case(dataset['id'],prepared['preview_id'],confirmed=True,business_reviewed=True)
         app=create_app(root/'history.db',agent_runner=never_called)
 
         @app.middleware('http')

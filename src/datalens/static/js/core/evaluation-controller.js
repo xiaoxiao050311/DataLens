@@ -1345,7 +1345,21 @@ export function createEvaluationController(env = {}) {
 
   function savedReference(item) {
     return {question: item.question, checks: item.reference_checks, expected_result: item.expected_result,
-      reference_sql: item.reference_sql, answer_format: item.answer_format, confirmed_at: item.confirmed_at};
+      reference_sql: item.reference_sql, answer_format: item.answer_format, confirmed_at: item.confirmed_at,
+      reference_review: item.reference_review};
+  }
+
+  function referenceReviewText(preview) {
+    const review = preview?.reference_review;
+    if (!review) return preview && Object.hasOwn(preview, 'confirmed_at') ? '业务核验未记录' : '';
+    const labels = [];
+    if (review.execution_success) labels.push('查询已执行');
+    if (review.recalculation === 'matched') labels.push('复算一致');
+    if (review.semantic_status === 'conflict') labels.push('业务口径存在冲突');
+    else if (review.semantic_status === 'verified') labels.push('业务口径已核对');
+    else if (review.human_reviewed) labels.push('已人工核对');
+    else labels.push('待人工核对业务口径');
+    return labels.join(' · ');
   }
 
   function describeReference(preview) {
@@ -1514,6 +1528,7 @@ export function createEvaluationController(env = {}) {
     state.referenceView = null;
     state.activePreviewSeq = 0;
     showDuplicateReview(null);
+    showBusinessReview(null);
     describeReference(null);
     $('eval-case-preview-result').hidden = true;
     $('eval-case-preview-result').replaceChildren();
@@ -1538,6 +1553,20 @@ export function createEvaluationController(env = {}) {
     if (!box) return;
     box.hidden = !required;
     $('eval-case-coverage-checked').checked = false;
+  }
+
+  function showBusinessReview(preview) {
+    const button = $('eval-case-confirm');
+    if (preview?.reference_review?.semantic_status === 'conflict') {
+      button.disabled = true;
+      button.dataset.referenceConflict = 'true';
+    } else if (button?.dataset.referenceConflict) {
+      button.disabled = false;
+      delete button.dataset.referenceConflict;
+    }
+    if (!preview || preview.reference_review) {
+      setCoverageReview(Boolean(preview?.ready && preview.preview_id && preview.reference_review?.semantic_status === 'pending'));
+    }
   }
 
   function invalidateCaseDraft() {
@@ -1614,7 +1643,8 @@ export function createEvaluationController(env = {}) {
       if (saved) {
         state.referenceView = savedReference(item);
         const date = item.confirmed_at?.slice(0, 10);
-        $('eval-case-preview-state').textContent = '已确认' + (date ? ' · ' + date : '');
+        $('eval-case-preview-state').textContent = ['已确认', date, referenceReviewText(state.referenceView)]
+          .filter(Boolean).join(' · ');
         describeReference(state.referenceView);
       }
     }
@@ -1679,13 +1709,13 @@ export function createEvaluationController(env = {}) {
     const label = button.querySelector('span');
     const datasetId = state.dataset.id;
     const generation = ++state.dialogGeneration;
-    const previousView = state.referenceView;
-    const previousPreview = state.preview;
     const mySuggestSeq = ++suggestCounter;
     state.activeSuggestSeq = mySuggestSeq;
 
     state.suggestPending = true;
     state.preview = null;
+    showBusinessReview(null);
+    showDuplicateReview(null);
     $('eval-case-preview-result').hidden = true;
     $('eval-case-preview-result').replaceChildren();
     $('eval-case-preview-state').title = '';
@@ -1719,17 +1749,12 @@ export function createEvaluationController(env = {}) {
       if (oneClick) {
         if (!data.preview) throw new Error('当前服务尚未加载自动核验，请更新本地服务。');
         const ready = Boolean(data.preview.ready && data.preview.preview_id && !data.coverage_unverified);
-        if (modernEditor() && !ready && draftChecks.some(c => c.sql)) {
-          state.referenceView = previousView;
-          state.preview = previousPreview;
-          $('eval-case-preview-state').textContent = '未替换原稿。' + (data.preview.reason || '请补充问题范围后重新生成。');
-          return;
-        }
+        const keepDraft = modernEditor() && !ready && draftChecks.some(c => c.sql);
         state.generatedUnverified = !ready;
         state.referenceDraftIsBound = true;
         state.referenceDraftStale = false;
         setCoverageReview(false);
-        fillReferenceChecks(data.checks || []);
+        if (!keepDraft) fillReferenceChecks(data.checks || []);
         boundQuestion = caseQuestion();
         boundSql = sqlText();
         state.referenceView = data.preview;
@@ -1738,14 +1763,17 @@ export function createEvaluationController(env = {}) {
         $('eval-case-preview-state').title = data.local_only ? '本机计算' : data.model || '';
         $('eval-case-confirm').textContent = '确认参考结果';
         const rows = referenceRows();
-        (data.preview.checks || []).forEach((part, i) => {
+        (keepDraft ? [] : data.preview.checks || []).forEach((part, i) => {
           if (rows[i]) markReferenceRow(rows[i], part.status, part.error);
         });
         showDuplicateReview(state.preview);
-        $('eval-case-preview-state').textContent = ready ? (modernEditor()
-          ? (data.local_only ? '已在本机复算，未调用模型，可以确认保存。' : '两次查询结果一致，可以确认保存。')
-          : '参考答案已核验，可以确认保存。')
-          : data.preview.reason || '部分题意还没有查到可靠结果，暂不能保存。';
+        showBusinessReview(data.preview);
+        $('eval-case-preview-state').textContent = [
+          keepDraft && '未替换原稿',
+          referenceReviewText(data.preview),
+          ready && data.local_only && '未调用模型',
+          data.preview.reason || data.reference_failure?.message || (ready ? '' : '暂无有效确认票据。'),
+        ].filter(Boolean).join(' · ');
         return;
       }
       const suggestions = Array.isArray(data.checks) && data.checks.length
@@ -1768,8 +1796,6 @@ export function createEvaluationController(env = {}) {
           + '，请按题意核对覆盖范围并预览。';
     } catch (error) {
       if (generation === state.dialogGeneration && $('eval-case-dialog').open) {
-        state.referenceView = previousView;
-        state.preview = previousPreview;
         $('eval-case-preview-state').textContent = modernEditor()
           ? '已保留草稿。' + error.message : '生成失败 · 草稿未改变';
         dialogError('case', error.message);
@@ -1816,6 +1842,8 @@ export function createEvaluationController(env = {}) {
     const description = preview.confirmed_at ? '已确认 · ' + preview.confirmed_at.slice(0, 10)
       : problem ? '待核对' : '共 ' + parts.length + ' 项';
     summary.append(make('strong', description), make('span', preview.question));
+    const evidence = referenceReviewText(preview);
+    if (evidence) summary.append(make('span', evidence));
     target.append(summary);
     if (problem) target.append(make('p', problem, 'hint is-reference-warning'));
     const button = (text, action, cls = 'text-button') => {
@@ -2026,9 +2054,10 @@ export function createEvaluationController(env = {}) {
       const ready = preview.ready !== false && Boolean(preview.preview_id) && columns <= columnLimit;
       state.preview = ready ? preview : null;
       showDuplicateReview(state.preview);
-      $('eval-case-preview-state').textContent = ready
-        ? (modernEditor() ? '查询已执行，请核对结果后确认。' : state.dataset.reference_one_click ? '参考答案已核验，可以确认保存。' : '预览成功 · 等待确认')
-        : (preview.reason || (columns > columnLimit ? '参考结果超过评分基准列数上限' : '核验未完成 · 暂不能确认'));
+      showBusinessReview(preview);
+      $('eval-case-preview-state').textContent = [referenceReviewText(preview),
+        preview.reason || (ready ? '' : columns > columnLimit ? '参考结果超过评分基准列数上限' : '核验未完成 · 暂不能确认')]
+        .filter(Boolean).join(' · ') || '预览成功 · 等待确认';
       dialogError('case', '');
       if (openResult) {
         target.hidden = false;
@@ -2063,6 +2092,9 @@ export function createEvaluationController(env = {}) {
     if (state.suggestPending) return dialogError('case', 'SQL 正在生成，请稍候。');
     if (state.activePreviewSeq) return;
     if (state.referenceDraftStale) return dialogError('case', '题意或回答格式已修改，请重新生成参考答案。');
+    if (state.referenceView?.reference_review?.semantic_status === 'conflict') {
+      return dialogError('case', state.referenceView.reason || '请修正业务冲突后重新预览。');
+    }
     if (state.generatedUnverified) return dialogError('case', '参考答案还没核验完整，不能保存。');
     if (!validScoringOptions()) return;
     if (modernEditor() && originalCase?.expected_result && !originalCase.needs_confirmation && !state.preview &&
@@ -2108,6 +2140,8 @@ export function createEvaluationController(env = {}) {
       ...scoringOptions(), ...revision(),
       ...(state.preview.scoring_version != null ? {scoring_version: state.preview.scoring_version} : {}),
       ...(hasDuplicates ? {keep_duplicate_checks: true} : {}),
+      ...(state.preview.reference_review?.semantic_status === 'pending'
+        ? {business_reviewed: $('eval-case-coverage-checked').checked} : {}),
     };
     if (state.editingCaseId) body.case_id = state.editingCaseId;
     return saveCase(target.id, body);

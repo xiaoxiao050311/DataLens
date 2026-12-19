@@ -240,7 +240,7 @@ def test_scoring_version_and_criteria_survive_confirmation_and_run_preparation(t
         dataset_id, "比较指标", "SELECT 1 AS first, 2 AS second",
         answer_format="table", ordered=False, tolerance=0,
     )
-    saved = store.confirm_case(dataset_id, preview["preview_id"], confirmed=True)
+    saved = store.confirm_case(dataset_id, preview["preview_id"], business_reviewed=True, confirmed=True)
     _, _, [prepared] = store.prepare_run(dataset_id, [saved["id"]])
     assert prepared["scoring_version"] == 3 and prepared["tolerance"] == 0
     swapped = result(["first", "second"], [[2, 1]])
@@ -267,7 +267,7 @@ def test_manual_v2_table_preview_requires_alias_for_output_expressions(tmp_path,
         assert "AS" in problem
 
     named = preview(f'SELECT 123456 AS amount, {expression} AS "item | count"')
-    saved = store.confirm_case(dataset_id, named["preview_id"], confirmed=True)
+    saved = store.confirm_case(dataset_id, named["preview_id"], business_reviewed=True, confirmed=True)
     _, _, [prepared] = store.prepare_run(dataset_id, [saved["id"]])
     actual = result(["amount", "item | count"], [[123456, 2]])
     outcome, prompt = score(prepared, actual, "|amount|item \\| count|\n|---|---|\n|123456|2|")

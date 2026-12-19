@@ -12,7 +12,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 import threading
 from uuid import uuid4
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import ExitStack, asynccontextmanager, contextmanager, suppress
 from pathlib import Path
 from typing import Literal
 
@@ -46,10 +46,13 @@ from .source_backup import BACKUP_MAX_BYTES, export_backup, export_database, res
 from .evaluation import load_attacks
 from .evaluation.datasets import (DatasetNotFound, DatasetStale,
                                   EvaluationDatasetError, EvaluationDatasetStore, check_reference_draft_budget, database_fingerprint,
-                                  has_scoring_version, ReferencePreviewExpired, reference_scoring_version,
-                                  reference_suggestions, schema_fingerprint, validate_scoring_version)
+                                  has_scoring_version, ReferencePreviewExpired, effective_reference_config,
+                                  reference_suggestions, schema_fingerprint, validate_reference_check_ids,
+                                  validate_scoring_version)
 from .evaluation.__main__ import run_safety, select_models
-from .evaluation.reference_generation import prepare_reference_answer, reference_model as default_reference_model, reference_schema
+from .evaluation.reference_generation import (ReferenceConnectionError, ReferenceFormatError,
+                                              prepare_reference_answer, reference_failure,
+                                              reference_model as default_reference_model, reference_schema)
 from .evaluation.reference_facts import explicit_order, reference_facts
 from .evaluation.reference_intent import prepare_compiled_reference, reference_intent_schema
 from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, JobStartError
@@ -244,6 +247,7 @@ class EvaluationReferenceConfirm(BaseModel):
     tolerance: float | None = Field(default=None, ge=0, le=1)
     scoring_version: int | None = None
     keep_duplicate_checks: StrictBool = False
+    business_reviewed: StrictBool = False
 
     @field_validator('scoring_version', mode='before')
     @classmethod
@@ -826,9 +830,15 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
     async def evaluation_case_suggest_sql(dataset_id: str, body: EvaluationSqlSuggestion, response: Response):
         response.headers['Cache-Control'] = 'no-store'
         options = body.preview_options()
+        scope = ExitStack()
         try:
             drafted_checks = [item.model_dump(exclude_unset=True) for item in body.checks]
             check_reference_draft_budget(drafted_checks)
+            validate_reference_check_ids(drafted_checks)
+            if not body.question.strip():
+                raise EvaluationDatasetError("请先填写测试问题。")
+            if body.case_id is None and body.expected_revision is not None:
+                raise EvaluationDatasetError("请提供要编辑的测试题。")
             dataset = evaluation_datasets.get(dataset_id)
             if dataset.get('source_deleted'):
                 raise HTTPException(410, '原数据源已永久删除，不能生成参考 SQL。')
@@ -850,9 +860,15 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             else:
                 settings, _ = settings_store.current()
             if body.draft_id is not None:
-                if body.answer_format is None:
+                effective = effective_reference_config(
+                    current, body.question, scoring_version=body.scoring_version,
+                    answer_format=body.answer_format, ordered=options.get('ordered'), tolerance=body.tolerance,
+                )
+                if effective['answer_format'] is None:
                     raise EvaluationDatasetError("请选择单值回答或表格回答。")
-                target_version = reference_scoring_version(current, body.scoring_version)
+                if current is not None:
+                    options.setdefault('expected_revision', effective['case_revision'])
+                generation = scope.enter_context(evaluation_datasets.reference_request(dataset_id, body.draft_id))
                 source_id = dataset["source_id"]
                 with sources.lease(source_id, purpose="reference_sql") as (db_path, _):
                     schema_loader = reference_intent_schema if enable_reference_intent else reference_schema
@@ -865,28 +881,30 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                         profile = await _run_in_threadpool_uninterruptible(sources.profile, source_id, refresh=False)
                         semantics = build_semantic_context(profile, relevant_to=body.question)
 
-                async def verify(checks, issue_confirmation):
+                async def verify(checks, issue_confirmation, **evidence):
                     return await _run_in_threadpool_uninterruptible(
                         evaluation_datasets.preview, dataset_id, body.question, checks=checks,
-                        **options, issue_confirmation=issue_confirmation,
+                        **options, issue_confirmation=issue_confirmation, draft_generation=generation, **evidence,
                     )
 
                 try:
-                    async with asyncio.timeout(REFERENCE_SUGGEST_TIMEOUT_SECONDS):
+                    async with asyncio.timeout(REFERENCE_SUGGEST_TIMEOUT_SECONDS) as deadline:
                         if enable_reference_intent:
                             generated = await prepare_compiled_reference(
-                                make_reference, settings, body.question, body.answer_format, schema, facts, verify,
+                                make_reference, settings, body.question, effective['answer_format'], schema, facts, verify,
                             )
                         else:
                             generated = await prepare_reference_answer(
                                 make_reference, settings, body.question,
-                                'table' if body.answer_format == 'auto' else body.answer_format, schema, facts, verify,
+                                'table' if effective['answer_format'] == 'auto' else effective['answer_format'], schema, facts, verify,
                                 require_contract=reference_model is None,
-                                ordered=options.get('ordered', False), tolerance=options.get('tolerance', 1e-6),
+                                ordered=effective['ordered'], tolerance=effective['tolerance'],
                                 drafted_checks=drafted_checks, semantic_context=semantics,
-                                allow_duplicate_checks=target_version == 3,
+                                allow_duplicate_checks=effective['scoring_version'] == 3,
                             )
                 except TimeoutError:
+                    if deadline.expired():
+                        logger.warning("reference_generation_deadline")
                     raise HTTPException(504, "参考答案本次未能在时限内生成并核实，未改变已保存的题目。") from None
                 return {**generated, "source_name": dataset.get("source_name"), "model": settings.model}
 
@@ -907,11 +925,12 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             )
             # Protect the source for the entire candidate-generation task.
             source_id = dataset['source_id']
+            deadline = None
             try:
                 with sources.lease(source_id, purpose='reference_sql') as (db_path, source):
                     with TemporaryDirectory(prefix='datalens-reference-') as tmp:
                         snapshot = Path(tmp) / 'reference.db'
-                        async with asyncio.timeout(REFERENCE_SUGGEST_TIMEOUT_SECONDS):
+                        async with asyncio.timeout(REFERENCE_SUGGEST_TIMEOUT_SECONDS) as deadline:
                             try:
                                 profile = await _run_in_threadpool_uninterruptible(sources.profile, source_id)
                                 semantic_context = build_semantic_context(profile)
@@ -927,6 +946,8 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                                 model_settings=settings, semantic_context=semantic_context, **options,
                             )
             except TimeoutError:
+                if deadline is not None and deadline.expired():
+                    logger.warning("reference_generation_deadline")
                 raise HTTPException(504, "参考答案本次未能在时限内生成并核实，未改变已保存的题目。") from None
             final_text = extract_final_text(result) if result.get("messages") else result.get("answer", "")
             candidates = reference_suggestions(
@@ -943,6 +964,9 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 only = candidates["unassigned"][0]
             return {**candidates, "sql": only["sql"] if only else None,
                     "source_name": source.get("name"), "model": settings.model}
+        except asyncio.CancelledError:
+            logger.info("reference_generation_cancelled")
+            raise
         except SourceDeleted as exc:
             raise HTTPException(410, str(exc)) from None
         except SourceNotFound as exc:
@@ -951,12 +975,19 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
             raise HTTPException(404, str(exc)) from None
         except DatasetStale as exc:
             raise HTTPException(409, str(exc)) from None
+        except (ReferenceFormatError, IncompleteModelResponse, ReferenceConnectionError) as exc:
+            failure = reference_failure(exc)
+            status = 502 if isinstance(exc, ReferenceConnectionError) else 422 if isinstance(exc, IncompleteModelResponse) else 400
+            return JSONResponse({"detail": failure["message"], "reference_failure": failure},
+                                status_code=status, headers={"Cache-Control": "no-store"})
         except (EvaluationDatasetError, SettingsError) as exc:
             raise HTTPException(400, str(exc)) from None
         except HTTPException:
             raise
         except Exception:
             raise HTTPException(502, "未能生成参考答案，请检查当前模型配置后重试。") from None
+        finally:
+            scope.close()
 
     @app.post('/api/evaluation/datasets/{dataset_id}/cases/confirm',
               dependencies=[Depends(local_settings_only)])
@@ -969,6 +1000,7 @@ def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
                 ordered=body.ordered, tolerance=body.tolerance, case_id=body.case_id, draft_id=body.draft_id,
                 expected_revision=body.expected_revision, scoring_version=body.scoring_version,
                 keep_duplicate_checks=body.keep_duplicate_checks,
+                business_reviewed=body.business_reviewed,
             )
         })
 

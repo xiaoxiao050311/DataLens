@@ -5,21 +5,26 @@ from collections import Counter
 from contextlib import closing
 from copy import deepcopy
 import json
+import logging
 import re
 import sqlite3
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
 from starlette.concurrency import run_in_threadpool
 
 from . import compare_results
 from ..agent import create_llm_client
 from ..guardrails import MAX_SQL_CHARS
+from ..openai_compat import IncompleteModelResponse
 from .datasets import EvaluationDatasetError, MAX_CATEGORY, check_reference_draft_budget, duplicate_reference_groups
 from .reference_facts import reference_contradictions
 from .reference_intent import INTENT_PROMPT
 from .reference_nulls import null_count_plan
 
+
+logger = logging.getLogger(__name__)
 
 _MAX_SCHEMA_BYTES = 96 * 1024
 _MAX_RESPONSE_BYTES = 256 * 1024
@@ -110,6 +115,32 @@ class ReferenceFormatError(EvaluationDatasetError):
         self.original_output = original_output
 
 
+class ReferenceConnectionError(RuntimeError):
+    """Model request failed without safely usable provider details."""
+
+
+class _ReferenceContractError(EvaluationDatasetError):
+    """Keep the binding diagnostic within the in-request repair prompt."""
+
+    def __init__(self, check_index, field, columns):
+        super().__init__("没有完整识别参考答案的范围或分组，未保存任何基准。")
+        self.repair_issue = (
+            f"checks[{check_index}].contract.group_by 中的 {json.dumps(field, ensure_ascii=False)} "
+            f"未绑定到输出列。允许的输出列为 {json.dumps(columns, ensure_ascii=False)}。"
+            "仅修正字段绑定，保留原 SQL 和检查项身份。"
+        )
+
+
+def reference_failure(exc):
+    if isinstance(exc, IncompleteModelResponse):
+        return {"code": "model_incomplete", "message": str(exc)}
+    if isinstance(exc, TimeoutError):
+        return {"code": "timeout", "message": "参考答案核验超时，请重试。"}
+    if isinstance(exc, ReferenceConnectionError):
+        return {"code": "model_connection", "message": "未能连接所选模型，请检查模型配置后重试。"}
+    return {"code": "model_format", "message": str(exc)}
+
+
 def reference_schema(path: Path) -> str:
     """Provide bounded metadata only, no row data, to the provider."""
     uri = Path(path).resolve().as_uri() + "?mode=ro"
@@ -160,7 +191,7 @@ def _object(text: str) -> dict:
     return value
 
 
-async def reference_model(stage: str, payload: dict, settings) -> dict:
+async def reference_model(stage: str, payload: dict, settings, *, usage_observer=None) -> dict:
     """Use the project's existing provider adapter; do not expose DB rows/credentials."""
     def request():
         phase = payload.get("phase") if stage == "format_repair" else stage
@@ -180,7 +211,13 @@ async def reference_model(stage: str, payload: dict, settings) -> dict:
                             if stage == "repair" else "") + "\n" +
                            json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}],
             )
-            text = "".join(block.text for block in response.content if getattr(block, "type", "") == "text")
+            if usage_observer is not None:
+                usage_observer(getattr(response, "usage", None))
+            stop = getattr(response, "stop_reason", None)
+            if stop not in (None, "end_turn"):
+                raise IncompleteModelResponse(stop)
+            text = "".join(block.text for block in (getattr(response, "content", None) or ())
+                           if getattr(block, "type", "") == "text")
             return _object(text)
         finally:
             close = getattr(client, "close", None)
@@ -298,27 +335,45 @@ def _kept_queries(original, revised):
                 return False
             if isinstance(value, str) and value.strip():
                 extracted.append(value.strip())
-        if not extracted:
-            fence = chr(96) * 3
-            extracted = [block.strip() for block in re.findall(
-                fence + r"(?:sql|sqlite)\s*\n(.+?)\n" + fence, original, re.I | re.S
-            ) if block.strip()]
-        return bool(extracted) and Counter(extracted) == Counter(query for _, query in current)
-    previous = _model_sql_records(original)
-    if Counter(query for _, query in previous) != Counter(query for _, query in current):
-        return False
-    revised_by_key = {(key, query) for key, query in current if key}
-    return all(not key or (key, query) in revised_by_key for key, query in previous)
+        previous = []
+        end = 0
+        for match in re.finditer(r"\{", original):
+            if match.start() < end:
+                continue
+            try:
+                obj, end = decoder.raw_decode(original, match.start())
+            except (ValueError, RecursionError):
+                continue
+            previous.extend(_model_sql_records(obj))
+        if not extracted or Counter(extracted) != Counter(sql for _, sql in previous):
+            return False
+    else:
+        previous = _model_sql_records(original)
+    return (bool(previous) and all(key for key, _ in previous)
+            and len({key for key, _ in previous}) == len(previous)
+            and Counter(previous) == Counter(current))
 
 
 def _stage_caller(model, settings):
     format_repaired = False
 
+    async def call(stage_name, payload):
+        try:
+            return await model(stage_name, payload, settings)
+        except (EvaluationDatasetError, IncompleteModelResponse, TimeoutError):
+            raise
+        except Exception as exc:
+            if isinstance(exc, httpx.ReadTimeout) or isinstance(exc.__cause__, httpx.ReadTimeout):
+                logger.warning("reference_stage_read_timeout stage=%s", stage_name)
+            if isinstance(exc, httpx.TimeoutException) or isinstance(exc.__cause__, httpx.TimeoutException):
+                raise TimeoutError("参考答案核验超时。") from exc
+            raise ReferenceConnectionError() from exc
+
     async def stage(stage_name, payload, validate):
         nonlocal format_repaired
         response = None
         try:
-            response = await model(stage_name, payload, settings)
+            response = await call(stage_name, payload)
             return validate(response)
         except EvaluationDatasetError as issue:
             if isinstance(issue, ReferenceFormatError):
@@ -328,18 +383,58 @@ def _stage_caller(model, settings):
             format_repaired = True
             if response == "" and isinstance(issue, ReferenceFormatError):
                 # An empty provider response has no SQL to preserve.
-                return validate(await model(stage_name, payload, settings))
+                return validate(await call(stage_name, payload))
             if not response:
                 raise
-            fixed = await model("format_repair", {
-                "phase": stage_name, "validation_issue": str(issue),
+            fixed = await call("format_repair", {
+                "phase": stage_name,
+                "validation_issue": issue.repair_issue if isinstance(issue, _ReferenceContractError) else str(issue),
                 "original_output": response, "request": payload,
-            }, settings)
+            })
             checked = validate(fixed)
             if not _kept_queries(response, fixed):
                 raise EvaluationDatasetError("参考查询在格式修复时改变，未确认保存。") from None
             return checked
     return stage
+
+
+def _reference_response(parts, preview, failure=None):
+    statuses = {item["id"]: item["status"] for item in preview["checks"]}
+    checks = [{**part, "status": "candidate" if statuses.get(part["id"]) == "success"
+               else statuses.get(part["id"], "missing")} for part in _specs(parts)]
+    response = {"checks": checks, "unassigned": [], "preview": preview,
+                "coverage_unverified": not preview["ready"], "generation_incomplete": not preview["ready"]}
+    if failure is None and not preview["ready"]:
+        review = preview.get("reference_review") or {}
+        if review.get("semantic_status") == "conflict":
+            code = "business_conflict"
+        elif any(item["status"] == "failed" for item in preview["checks"]):
+            code = "sql_or_result_failure"
+        else:
+            code = "business_uncertain"
+        failure = {"code": code, "message": preview.get("reason") or "尚未获得可确认的参考依据。"}
+    if failure:
+        response["reference_failure"] = failure
+    return response
+
+
+def _partial_reference(parts, exc, *previews):
+    """Keep observed candidates for editing only; intermediate previews have no ticket."""
+    failure = reference_failure(exc)
+    observations = {}
+    for preview in previews:
+        for item in preview["checks"]:
+            if item["id"] not in observations or item["status"] == "success":
+                observations[item["id"]] = item
+    retained = [dict(part, sql=observations.get(part["id"], part)["sql"]) for part in parts]
+    partial = {**previews[0], "checks": list(observations.values()), "preview_id": None,
+               "ready": False, "confirmation_eligible": False, "reason": failure["message"]}
+    partial["reference_review"] = {
+        **partial["reference_review"], "recalculation": "incomplete",
+        "semantic_status": "pending", "reason": failure["message"],
+        "execution_success": all(observations.get(part["id"], {}).get("execution_success") for part in parts),
+    }
+    return _reference_response(retained, partial, failure)
 
 
 async def prepare_reference_answer(model, settings, question, answer_format, schema, facts, verify,
@@ -367,6 +462,9 @@ async def prepare_reference_answer(model, settings, question, answer_format, sch
         if (require_contract or any(part.get("contract") for part in parts)) and (
             not parts or any(not part.get("contract") for part in parts)
         ):
+            for index, part in enumerate(parts):
+                if not part["contract"]:
+                    _contract(composed["checks"][index].get("contract"), check_index=index)
             raise EvaluationDatasetError("没有完整识别参考答案的范围或分组，未保存任何基准。")
         return parts
 
@@ -424,10 +522,7 @@ async def prepare_reference_answer(model, settings, question, answer_format, sch
         preview = await verify(_specs(parts), reason is None)
     if reason is not None:
         preview["reason"] = reason
-    checks = [{**part, "status": "candidate" if result["status"] == "success" else result["status"]}
-              for part, result in zip(_specs(parts), preview["checks"])]
-    return {"checks": checks, "unassigned": [], "preview": preview,
-            "coverage_unverified": not preview["ready"], "generation_incomplete": not preview["ready"]}
+    return _reference_response(parts, preview)
 
 
 
@@ -447,7 +542,7 @@ def _metric(raw):
     return ""
 
 
-def _contract(raw):
+def _contract(raw, *, check_index=None):
     if not isinstance(raw, dict):
         return None
     columns, group, metrics = raw.get("columns"), raw.get("group_by"), raw.get("metrics")
@@ -471,6 +566,8 @@ def _contract(raw):
             if qualified[1].casefold() in normalized:
                 valid_group.append(qualified[1])
                 continue
+        if check_index is not None:
+            raise _ReferenceContractError(check_index, name, columns)
         return None
     return {"columns": columns, "group_by": valid_group, "population": population, "metrics": metrics}
 
@@ -524,6 +621,7 @@ async def _crosschecked_reference(stage, context, parts, verify, drafts, local_p
     mismatch = _apply_draft_names(parts, drafts, deterministic=local_proofs is not None)
     primary = await verify(_specs(parts), False)
     issues = {}
+    semantic_conflicts = set()
 
     def observations(preview):
         data = {}
@@ -539,6 +637,7 @@ async def _crosschecked_reference(stage, context, parts, verify, drafts, local_p
                                                  ordered=context["ordered"] and not total, result=result)
             if conflicts:
                 issues[spec["ref"]] = conflicts[0]
+                semantic_conflicts.add(spec["ref"])
                 continue
             contract = spec["contract"]
             fixed = _fixed_columns(item, contract)
@@ -569,15 +668,19 @@ async def _crosschecked_reference(stage, context, parts, verify, drafts, local_p
         return _read_proofs(response, plan, accept_add=True), plan
 
     if local_proofs is None:
-        (witness, coverage, uncovered), updated = await stage(
-            "crosscheck", {**context, "checks": _proof_payload(parts)}, validate_independent,
-        )
+        try:
+            (witness, coverage, uncovered), updated = await stage(
+                "crosscheck", {**context, "checks": _proof_payload(parts)}, validate_independent,
+            )
+        except (EvaluationDatasetError, IncompleteModelResponse, ReferenceConnectionError, TimeoutError) as exc:
+            return _partial_reference(parts, exc, primary)
         parts[:] = updated
     else:
         witness, coverage, uncovered = local_proofs, True, []
     secondary = await verify(spec_sql(witness), False)
     first, second = observations(primary), observations(secondary)
     agreed = agree(first, second)
+    conflicts = (first.keys() & second.keys()) - agreed.keys()
     eligible = (first.keys() | second.keys()) - agreed.keys()
     if coverage and eligible and local_proofs is None:
         # One independent tiebreaker, limited to unsettled checks. It receives
@@ -588,9 +691,12 @@ async def _crosschecked_reference(stage, context, parts, verify, drafts, local_p
                 raise EvaluationDatasetError("独立核对没有返回完整的检查清单。")
             return _read_proofs(response, disputed, accept_add=False)
 
-        proposals, coverage, remaining = await stage(
-            "reconcile", {**context, "checks": _proof_payload(disputed)}, validate_final,
-        )
+        try:
+            proposals, coverage, remaining = await stage(
+                "reconcile", {**context, "checks": _proof_payload(disputed)}, validate_final,
+            )
+        except (EvaluationDatasetError, IncompleteModelResponse, ReferenceConnectionError, TimeoutError) as exc:
+            return _partial_reference(parts, exc, primary, secondary)
         uncovered = [*uncovered, *remaining]
         third_preview = await verify([{
             **item, "sql": proposals.get(part["ref"], ""),
@@ -598,6 +704,7 @@ async def _crosschecked_reference(stage, context, parts, verify, drafts, local_p
         third = observations(third_preview)
         agreed.update(agree(first, third))
         agreed.update(agree(second, third))
+        conflicts.update((first.keys() | second.keys()) & third.keys())
     if not coverage or len(agreed) != len(parts):
         differing = [part["label"] + "：" + issues.get(part["ref"], "复算结果不一致。")
                      for part in parts if part["ref"] not in agreed]
@@ -616,16 +723,18 @@ async def _crosschecked_reference(stage, context, parts, verify, drafts, local_p
         reason = "不同检查项引用了同一份结果，尚不能确认各自范围。"
     if mismatch:
         reason = mismatch
-    preview = await verify(_specs(chosen), reason is None)
-    if preview["ready"]:
-        final = observations(preview)
+    def verify_agreement(final_preview):
+        final = observations(final_preview)
         if any(ref not in final or not same(item[1], final[ref][1]) for ref, item in agreed.items()):
-            # A volatile result must not retain a confirmation ticket.
-            preview = await verify(_specs(chosen), False)
-            reason = "重复查询得到不一致的结果，未建立参考答案。"
+            return "重复查询得到不一致的结果，未建立参考答案。"
+        return None
+
+    preview = await verify(
+        _specs(chosen), reason is None, local_verified=local_proofs is not None,
+        recalculation="matched" if reason is None else "conflict" if conflicts - agreed.keys() else "incomplete",
+        semantic_conflict=reason if ((conflicts | semantic_conflicts) - agreed.keys()) else None,
+        verify_agreement=verify_agreement,
+    )
     if reason:
         preview["reason"] = reason
-    return {"checks":[{**part, "status": "candidate" if item["status"] == "success" else item["status"]}
-                      for part, item in zip(_specs(chosen), preview["checks"])],
-            "unassigned": [], "preview": preview, "coverage_unverified": not preview["ready"],
-            "generation_incomplete": not preview["ready"]}
+    return _reference_response(chosen, preview)
