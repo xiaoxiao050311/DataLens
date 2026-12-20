@@ -62,7 +62,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="DataLens read-only policy regression")
     parser.add_argument("--guardrails-only", action="store_true",
                         help="Run generic SQL safety tests on an empty temporary database.")
-    parser.add_argument("--output", type=Path, help="报告输出目录，默认使用工作台数据目录下的 evaluation_reports。")
+    parser.add_argument("--output", type=Path,
+                        help="Directory for reports (default: evaluation_reports under the workbench data directory).")
     args = parser.parse_args(argv)
     if not args.guardrails_only:
         parser.error("模型评估请在工作台中使用已确认的自定义测试集；CLI 仅支持 SQL 安全回归。")

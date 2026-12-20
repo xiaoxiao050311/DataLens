@@ -11,6 +11,7 @@ class TestDataPaths(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        # Keep the input spelling: Windows TEMP may use a real 8.3 alias.
         self.root = Path(self.tmp.name)
         self.module = self.root / 'venv' / 'Lib' / 'site-packages' / 'datalens' / 'data_paths.py'
         self.module.parent.mkdir(parents=True)
@@ -33,7 +34,7 @@ class TestDataPaths(unittest.TestCase):
 
     def test_wheel_default_does_not_use_business_db_or_create_directories_when_resolving(self):
         with patch.dict(paths.os.environ, DATALENS_DB=str(self.root / 'business.sqlite')):
-            self.assertEqual(paths.resolve_data_dir(), self.default)
+            self.assertEqual(paths.resolve_data_dir(), self.default.resolve())
         self.assertFalse(self.default.exists())
         self.assertFalse(self.legacy.exists())
 
@@ -42,7 +43,7 @@ class TestDataPaths(unittest.TestCase):
         original = self.legacy / 'model_settings.json'
         original.write_bytes(b'not parsed: synthetic')
         with patch.dict(paths.os.environ, DATALENS_DATA_DIR='~/chosen-folder'):
-            self.assertEqual(paths.resolve_data_dir(prepare=True), self.profile / 'chosen-folder')
+            self.assertEqual(paths.resolve_data_dir(prepare=True), (self.profile / 'chosen-folder').resolve())
         self.assertFalse(self.default.exists())
         self.assertEqual(original.read_bytes(), b'not parsed: synthetic')
 
@@ -79,7 +80,7 @@ class TestDataPaths(unittest.TestCase):
         src.touch()
         (repo / 'pyproject.toml').write_text('[project]\nname = "datalens-agent"\n', encoding='utf8')
         with patch.object(paths, '__file__', str(src)):
-            self.assertEqual(paths.resolve_data_dir(), repo / 'data')
+            self.assertEqual(paths.resolve_data_dir(), (repo / 'data').resolve())
         self.assertFalse((repo / '.git').exists())
         self.assertFalse((repo / 'data').exists())
 
@@ -91,7 +92,7 @@ class TestDataPaths(unittest.TestCase):
         (repo / 'pyproject.toml').write_text('[project]\nname = "other-project"\n', encoding='utf8')
         (repo / '.git').mkdir()
         with patch.object(paths, '__file__', str(src)):
-            self.assertEqual(paths.resolve_data_dir(), self.default)
+            self.assertEqual(paths.resolve_data_dir(), self.default.resolve())
         self.assertFalse((repo / 'data').exists())
 
     def test_discover_legacy_without_opening_known_files_or_creating_new_root(self):
@@ -100,8 +101,8 @@ class TestDataPaths(unittest.TestCase):
         secret.write_bytes(b'unparseable synthetic settings')
         with self.assertRaises(paths.LegacyDataDirectoryError) as err:
             paths.resolve_data_dir(prepare=True)
-        self.assertIn(str(self.legacy), str(err.exception))
-        self.assertIn(str(self.default), str(err.exception))
+        self.assertIn(str(self.legacy.resolve()), str(err.exception))
+        self.assertIn(str(self.default.resolve()), str(err.exception))
         self.assertIn('DATALENS_DATA_DIR', str(err.exception))
         self.assertIn('同时', str(err.exception))
         self.assertFalse(self.default.exists())
@@ -124,7 +125,7 @@ class TestDataPaths(unittest.TestCase):
         (self.legacy / 'sources' / 'empty-shell').mkdir(parents=True)
         (self.legacy / 'not-datalens.txt').write_text('ignored', encoding='utf8')
         (self.legacy / 'query_history.db').touch()
-        self.assertEqual(paths.resolve_data_dir(prepare=True), self.default)
+        self.assertEqual(paths.resolve_data_dir(prepare=True), self.default.resolve())
         self.assertTrue(self.default.is_dir())
         self.assertEqual(list(self.default.iterdir()), [])
 
