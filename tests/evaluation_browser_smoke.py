@@ -183,6 +183,40 @@ def assert_selection_toast(page, message):
     expect(toast).to_be_hidden(timeout=3500)
 
 
+def choose_library_dataset_source(page, source_id):
+    dialog = page.locator("#eval-dataset-dialog")
+    expect(dialog).to_be_visible()
+    combo = dialog.locator("#eval-dataset-source-field").get_by_role("combobox")
+    expect(combo).to_be_visible()
+    expect(combo).to_be_enabled()
+    select = dialog.locator("#eval-dataset-source-select")
+    before = select.input_value()
+    label = select.evaluate(
+        "(el, id) => Array.from(el.options).find(option => option.value === id)?.textContent.trim()",
+        source_id,
+    )
+    assert label, source_id
+    combo.click()
+    expect(combo).to_have_attribute("aria-expanded", "true")
+    dialog.get_by_role("listbox").get_by_role("option", name=label, exact=True).click()
+    expect(select).to_have_value(source_id)
+    expect(combo).to_have_attribute("aria-expanded", "false")
+    return before
+
+
+def save_library_dataset(page, name, source_id):
+    page.locator("#eval-dataset-name").fill(name)
+    with page.expect_response(lambda response: response.request.method == "POST"
+                              and response.url.endswith("/api/evaluation/datasets")) as saved:
+        page.locator("#eval-dataset-save").click()
+    assert saved.value.status == 201, saved.value.status
+    assert saved.value.request.post_data_json == {"name": name, "source_id": source_id}
+    expect(page.locator("#eval-dataset-dialog")).to_be_hidden()
+    expect(page.locator("#eval-dataset-rows tr").filter(has_text=name)).to_have_count(1)
+    # The committed row appears before the follow-up reads release the mutation lock.
+    expect(page.locator("#eval-dataset-save")).to_be_enabled()
+
+
 def run():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -522,15 +556,14 @@ def run():
                 expect(library_row.locator("td").nth(1)).to_have_text(rename)
                 preserved = page.evaluate("""async id => (await (await fetch('/api/evaluation/datasets/' + id)).json()).dataset.description""", dataset["id"])
                 assert preserved == dataset["description"]
+                dataset_save = page.locator("#eval-dataset-save")
+                expect(dataset_save).to_be_enabled()
                 page.locator("#eval-library-create").click()
                 assert_dialog_accessible(page, "#eval-dataset-dialog", "#eval-dataset-save")
                 expect(page.locator("#eval-dataset-source-select option")).to_have_count(2)
-                page.locator("#eval-dataset-source-select").select_option(source["id"])
+                choose_library_dataset_source(page, source["id"])
                 expect(page.locator("#eval-dataset-dialog textarea")).to_have_count(0)
-                page.locator("#eval-dataset-name").fill("Browser UI set")
-                page.locator("#eval-dataset-save").click()
-                expect(page.locator("#eval-dataset-dialog")).to_be_hidden()
-                expect(page.locator("#eval-dataset-rows")).to_contain_text("Browser UI set")
+                save_library_dataset(page, "Browser UI set", source["id"])
                 dataset_table = page.locator(".eval-dataset-table")
                 described = dataset_table.locator("tbody tr").filter(has_text="Browser smoke").first
                 plain = dataset_table.locator("tbody tr").filter(has_text="Browser UI set")
@@ -556,13 +589,12 @@ def run():
                         described.locator('[data-dataset-action="manage"]').press("Tab")
                         expect(described.locator('[data-dataset-action="edit"]')).to_be_focused()
                 page.set_viewport_size(viewport)
-                for name in ("批量夹具甲", "批量夹具乙"):
+                for name, source_id in (("批量夹具甲", ecommerce["id"]), ("批量夹具乙", source["id"])):
                     page.locator("#eval-library-create").click()
-                    page.locator("#eval-dataset-source-select").select_option(source["id"])
-                    page.locator("#eval-dataset-name").fill(name)
-                    page.locator("#eval-dataset-save").click()
-                    expect(page.locator("#eval-dataset-dialog")).to_be_hidden()
-                    expect(dataset_table.locator("tbody")).to_contain_text(name)
+                    before = choose_library_dataset_source(page, source_id)
+                    if source_id == ecommerce["id"]:
+                        assert before == source["id"] and before != source_id
+                    save_library_dataset(page, name, source_id)
                 delete_sets = page.locator("#eval-dataset-delete-selected")
                 checks = dataset_table.locator("tbody input[type=checkbox]")
                 for width in (1536, 390):

@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="/static/styles/base.css?v=2.0.5">
   <link rel="stylesheet" href="/static/styles/shell.css?v=2.0.25">
   <link rel="stylesheet" href="/static/styles/components.css?v=2.0.18">
-  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.61">
+  <link rel="stylesheet" href="/static/styles/evaluation.css?v=2.0.62">
   <link rel="expect" href="#app-shell" blocking="render">
   <script type="importmap">
   {
@@ -38,8 +38,8 @@
       "/static/js/components/icons.js": "/static/js/components/icons.js?v=2.0.13",
       "/static/js/components/confirm-dialog.js": "/static/js/components/confirm-dialog.js?v=2.0.8",
       "/static/js/components/sidebar.js": "/static/js/components/sidebar.js?v=2.0.24",
-      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.69",
-      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.69",
+      "@core/evaluation-controller": "/static/js/core/evaluation-controller.js?v=2.0.70",
+      "/static/js/core/evaluation-controller.js": "/static/js/core/evaluation-controller.js?v=2.0.70",
       "/static/js/core/spa-route.js": "/static/js/core/spa-route.js?v=2.0.1"
     }
   }
@@ -229,6 +229,10 @@
                 <button id="eval-dataset-delete-selected" class="btn-secondary" type="button" aria-busy="false">删除</button>
                 <button id="eval-library-create" class="btn-primary" type="button">＋ 新建测试集</button>
               </div>
+            </div>
+            <div id="eval-dataset-refresh" class="eval-dataset-refresh" hidden>
+              <span id="eval-dataset-refresh-status" role="status">已保存，列表未刷新</span>
+              <button id="eval-dataset-retry" class="btn-secondary compact-btn" type="button">重试刷新</button>
             </div>
             <div class="table-scroll" tabindex="0" role="region" aria-label="测试集列表">
               <table class="data-table data-table--named eval-dataset-table">

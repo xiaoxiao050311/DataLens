@@ -26,6 +26,7 @@ export function createEvaluationController(env = {}) {
   let caseTableSignature = null;
   let detailRequestSequence = 0;
   let historyRequestSequence = 0;
+  let savedDatasetRefresh = null;
   const state = {
     catalog: null,
     selected: new Map(),
@@ -547,7 +548,10 @@ export function createEvaluationController(env = {}) {
     $('eval-case-count').textContent = chosen.length + ' / ' + state.cases.length + ' 题';
     $('eval-estimate').textContent =
       '评估题次 ' + state.selected.size * chosen.length + '（' + state.selected.size + ' 个模型 × ' + chosen.length + ' 道题）';
-    if (workbench) $('eval-dataset-source-select').disabled = Boolean(state.datasetMutation);
+    if (workbench) {
+      $('eval-dataset-source-select').disabled = Boolean(state.datasetMutation);
+      $('eval-dataset-save').disabled = Boolean(state.datasetMutation);
+    }
     syncWorkbench();
   }
 
@@ -868,6 +872,26 @@ export function createEvaluationController(env = {}) {
     }
   }
 
+  function acceptDatasetDetail(dataset, insertSummary = false) {
+    const previousId = state.dataset?.id;
+    if (previousId && previousId !== dataset.id) state.caseSelections.set(previousId, new Set(state.custom));
+    const choices = previousId === dataset.id ? new Set(state.custom) : new Set(state.caseSelections.get(dataset.id) || []);
+    state.dataset = dataset;
+    if (workbench) {
+      const index = state.datasets.findIndex(item => item.id === dataset.id);
+      const {cases, ...summary} = dataset;
+      if (index >= 0) state.datasets[index] = summary;
+      else if (insertSummary) state.datasets.unshift(summary);
+      if (insertSummary) state.datasets.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+    }
+    state.cases = dataset.cases || [];
+    state.custom = new Set(
+      state.cases.filter(c => choices.has(c.id) && !c.needs_confirmation && !(c.reference_sql && !c.expected_result)).map(c => c.id)
+    );
+    renderDatasetSelector();
+    renderCases();
+  }
+
   async function loadDataset(id) {
     if (state.datasetMutation && id !== state.datasetMutation.datasetId) {
       renderDatasetSelector();
@@ -889,30 +913,16 @@ export function createEvaluationController(env = {}) {
     if (workbench) updateConfig();
     try {
       const data = await api('/api/evaluation/datasets/' + encodeURIComponent(id));
-      if (generation !== state.datasetGeneration || data.dataset.source_id !== state.sourceId) return;
-      const previousId = state.dataset?.id;
-      if (previousId && previousId !== id) state.caseSelections.set(previousId, new Set(state.custom));
-      const choices = previousId === id ? new Set(state.custom) : new Set(state.caseSelections.get(id) || []);
-      state.dataset = data.dataset;
-      if (workbench) {
-        const index = state.datasets.findIndex(d=>d.id === data.dataset.id);
-        if (index >= 0) { const {cases, ...summary} = data.dataset; state.datasets[index] = summary; }
-      }
-      state.cases = data.dataset.cases || [];
-      state.custom = new Set(
-        state.cases
-          .filter((c) => choices.has(c.id) && !c.needs_confirmation && !(c.reference_sql && !c.expected_result))
-          .map((c) => c.id)
-      );
-      renderDatasetSelector();
-      renderCases();
+      if (destroyed || generation !== state.datasetGeneration || data.dataset.source_id !== state.sourceId) return;
+      acceptDatasetDetail(data.dataset);
     } finally {
-      if (generation === state.datasetGeneration) { state.datasetLoading = false; if (workbench) updateConfig(); }
+      if (!destroyed && generation === state.datasetGeneration) { state.datasetLoading = false; if (workbench) updateConfig(); }
     }
   }
 
   async function loadDatasetCatalog(preferredId, reloadToken = null) {
     const [sources, datasets] = await Promise.all([api('/api/sources'), api('/api/evaluation/datasets')]);
+    if (destroyed) return;
     state.datasets = datasets.items || [];
     const registered = sources || [];
     const usedIds = new Set(state.datasets.map((item) => item.source_id));
@@ -945,7 +955,7 @@ export function createEvaluationController(env = {}) {
     const wanted = preferred || allowed.find((item) => item.id === state.dataset?.id)?.id || allowed[0]?.id || '';
     if (reloadToken && reloadToken === state.datasetMutation) reloadToken.datasetId = wanted;
     await loadDataset(wanted);
-    renderDatasetLibrary();
+    if (!destroyed) renderDatasetLibrary();
   }
 
   const dialogTriggers = new Map();
@@ -1062,6 +1072,54 @@ export function createEvaluationController(env = {}) {
     $('eval-dataset-name').focus();
   }
 
+  function updateSavedDatasetRefresh() {
+    const panel = $('eval-dataset-refresh');
+    if (!panel) return;
+    panel.hidden = !savedDatasetRefresh?.failed;
+    $('eval-dataset-retry').disabled = Boolean(savedDatasetRefresh?.running);
+  }
+
+  async function refreshSavedDataset(refresh) {
+    if (!refresh || refresh.running || destroyed) return;
+    const {id, sourceId} = refresh;
+    const {view, mode, datasetGeneration, datasetMutation, sourceId: selectedSource} = state;
+    const selectedId = state.dataset?.id;
+    const current = () => !destroyed && savedDatasetRefresh === refresh &&
+      state.view === view && state.mode === mode && state.datasetGeneration === datasetGeneration &&
+      state.datasetMutation === datasetMutation && state.sourceId === selectedSource && state.dataset?.id === selectedId;
+    refresh.running = true;
+    updateSavedDatasetRefresh();
+    try {
+      const [catalog, {dataset}] = await Promise.all([
+        api('/api/evaluation/datasets'),
+        api('/api/evaluation/datasets/' + encodeURIComponent(id)),
+      ]);
+      if (!current()) return;
+      const listed = catalog.items?.find(item => item.id === id);
+      const existing = state.datasets.find(item => item.id === id);
+      if (!listed || !existing || listed.source_id !== sourceId ||
+          dataset?.id !== id || dataset.source_id !== sourceId ||
+          dataset.updated_at < listed.updated_at || dataset.updated_at < existing.updated_at) {
+        // Keep the committed version visible if a follow-up read is incomplete or older.
+        refresh.failed = true;
+        return;
+      }
+      const restoreFocus = doc.activeElement === $('eval-dataset-retry');
+      const {cases, ...summary} = dataset;
+      const summaryChanged = snapshotStringify(existing) !== snapshotStringify(summary);
+      if (id === selectedId && sourceId === selectedSource) acceptDatasetDetail(dataset, true);
+      else if (summaryChanged) state.datasets = state.datasets.map(item => item.id === id ? summary : item);
+      savedDatasetRefresh = null;
+      if (summaryChanged) renderDatasetLibrary();
+      if (restoreFocus) $('eval-library-create')?.focus({preventScroll:true});
+    } catch (_) {
+      if (current()) refresh.failed = true;
+    } finally {
+      refresh.running = false;
+      if (!destroyed) updateSavedDatasetRefresh();
+    }
+  }
+
   async function saveDataset() {
     const name = $('eval-dataset-name').value.trim();
     if (!name) return dialogError('dataset', '请填写测试集名称。');
@@ -1075,35 +1133,51 @@ export function createEvaluationController(env = {}) {
     const token = beginDatasetMutation(editingId);
     if (!token) return notice('另一个测试集操作正在保存，请稍候。');
     try {
-      let id;
-      if (editingId) {
-        id = editingId;
-        // Omitting description preserves legacy descriptions when this form only renames a set.
-        await api('/api/evaluation/datasets/' + encodeURIComponent(id), { name }, 'PUT');
-      } else {
-        if (!sourceId) return dialogError('dataset', '请先选择数据源。');
-        const data = await api('/api/evaluation/datasets', { source_id: sourceId, name });
-        id = data.dataset.id;
+      let data;
+      try {
+        // Omitting description preserves legacy descriptions on rename.
+        data = editingId
+          ? await api('/api/evaluation/datasets/' + encodeURIComponent(editingId), {name}, 'PUT')
+          : await api('/api/evaluation/datasets', {source_id: sourceId, name});
+      } catch (error) {
+        if (!destroyed && state.datasetMutation === token && $('eval-dataset-dialog').open) {
+          dialogError('dataset', error.message);
+        }
+        return;
       }
-      if (state.datasetMutation !== token || state.sourceId !== token.sourceId) return;
-      token.datasetId = id;
+      if (destroyed || state.datasetMutation !== token || state.sourceId !== token.sourceId) return;
+      const dataset = data.dataset;
+      token.datasetId = dataset.id;
+      if (!workbench) {
+        closeDialogAndRestoreFocus('eval-dataset-dialog', true);
+        state.editingDatasetId = null;
+        await loadDatasetCatalog(dataset.id);
+        return;
+      }
       if (fromLibrary) {
-        state.sourceId = sourceId;
-        if ($('eval-dataset-filter-source').value) $('eval-dataset-filter-source').value = sourceId;
+        state.sourceId = dataset.source_id;
+        if ($('eval-dataset-filter-source').value) $('eval-dataset-filter-source').value = dataset.source_id;
         $('eval-dataset-search').value = '';
+        renderSourceSwitcher();
+      }
+      // The write reply is authoritative. Refresh cannot decide whether this write succeeded.
+      acceptDatasetDetail(dataset, true);
+      if (!visibleDatasets().some(item => item.id === dataset.id)) $('eval-dataset-search').value = '';
+      renderDatasetLibrary();
+      if (state.view === 'datasets' && editingId) {
+        const row = [...$('eval-dataset-rows').children].find(el => el.dataset.datasetId === editingId);
+        dialogTriggers.set('eval-dataset-dialog', row?.querySelector('[data-dataset-action="edit"]') || $('eval-library-create'));
       }
       closeDialogAndRestoreFocus('eval-dataset-dialog', true);
       state.editingDatasetId = null;
       state.datasetDialogFromLibrary = false;
-      await loadDatasetCatalog(id);
-      if (workbench && !fromLibrary && state.view === 'datasets') $('eval-dataset-search').focus({preventScroll:true});
       notice('');
+      const refresh = savedDatasetRefresh = {id: dataset.id, sourceId: dataset.source_id, failed: false, running: false};
+      await refreshSavedDataset(refresh);
     } catch (error) {
-      if ($('eval-dataset-dialog').open) dialogError('dataset', error.message);
-      else notice(error.message);
+      if (!destroyed) notice(error.message);
     } finally {
-      finishDatasetMutation(token);
-      if (fromLibrary && !$('eval-dataset-dialog').open) $('eval-library-create').focus({preventScroll:true});
+      if (!destroyed) finishDatasetMutation(token);
     }
   }
 
@@ -3648,6 +3722,9 @@ export function createEvaluationController(env = {}) {
     $('eval-dataset-deselect-all').addEventListener('click', () => updateDatasetSelection(true));
     $('eval-dataset-delete-selected').addEventListener('click', event => void deleteSelectedDatasets(event.currentTarget));
     $('eval-library-create').addEventListener('click', () => void createDatasetFromLibrary());
+    $('eval-dataset-retry')?.addEventListener('click', () => {
+      if (!state.datasetMutation) void refreshSavedDataset(savedDatasetRefresh);
+    });
     $('eval-manage-category').addEventListener('change', renderCases);
     $('eval-manage-status').addEventListener('change', renderCases);
     $('eval-manage-questions').addEventListener('click', (event) => {
@@ -3892,6 +3969,8 @@ export function createEvaluationController(env = {}) {
         state.followRun = false;
         applyMode('live');
         $('eval-history-mode').value = 'live';
+        // The default is not a new navigation once the user has opened the test sets.
+        if (state.view === 'datasets') { updateConfig(); return; }
         setWorkbenchView('history', false);
         renderHistory();
       }
