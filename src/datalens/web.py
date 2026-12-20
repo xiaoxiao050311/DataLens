@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field, SecretStr, StrictBool, field_validator, m
 import httpx
 
 from . import __version__
+from .data_paths import resolve_data_dir
 from .compaction import ContextBudgetExceeded
 from .openai_compat import IncompleteModelResponse
 from .recovery import PARTIAL_ANSWER, capture_summary_context, resume_summary
@@ -59,9 +60,7 @@ from .evaluation.jobs import EvaluationJobs, JobConflict, JobNotFound, JobStartE
 
 logger = logging.getLogger(__name__)
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_DIR = Path(__file__).parent / 'static'
-HISTORY_DB = PROJECT_ROOT / 'data' / 'query_history.db'
 REFERENCE_SUGGEST_TIMEOUT_SECONDS = 90
 SHUTDOWN_STREAM_TIMEOUT_SECONDS = 30.0
 
@@ -430,15 +429,20 @@ async def _run_in_threadpool_uninterruptible(func, *args, propagate_cancel: bool
     return result, pending_cancel
 
 
-def create_app(history_path: Path = HISTORY_DB, agent_runner=None,
+def create_app(history_path: Path | None = None, agent_runner=None,
                settings_path: Path | None = None, model_tester=None, model_discoverer=None,
                evaluation_safety=None, reference_model=None, *, enable_reference_intent: bool = False) -> FastAPI:
-    history_path = Path(history_path)
+    if history_path is None:
+        history_path = resolve_data_dir(prepare=True) / "query_history.db"
+    else:
+        history_path = Path(history_path)
     runner = agent_runner or run_agent
     store = HistoryStore(history_path)
     sources = SourceStore(history_path.parent / "sources")
     evaluation_datasets = EvaluationDatasetStore(history_path.parent / "evaluation_sets", sources)
-    settings_store = ModelCatalogStore(settings_path or history_path.with_name('model_settings.json'))
+    settings_store = ModelCatalogStore(
+        settings_path if settings_path is not None else history_path.with_name('model_settings.json')
+    )
     probe = model_tester or test_model_connection
     discover = model_discoverer or discover_models
     make_reference = reference_model or default_reference_model
