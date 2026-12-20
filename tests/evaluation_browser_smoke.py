@@ -1,18 +1,21 @@
 """Offline Chromium smoke test: no bundled business dataset is exposed."""
 from __future__ import annotations
 
+import argparse
+import asyncio
 import base64
+from contextlib import ExitStack
 import json
 import os
 import re
 from pathlib import Path
-import shutil
 import socket
 import sys
 import tempfile
 import threading
 import time
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -217,8 +220,19 @@ def save_library_dataset(page, name, source_id):
     expect(page.locator("#eval-dataset-save")).to_be_enabled()
 
 
-def run():
-    with tempfile.TemporaryDirectory() as tmp:
+def run(*, functional_only=False):
+    with ExitStack() as isolation, tempfile.TemporaryDirectory() as tmp:
+        safety_attempts = []
+        preflight_stub_calls = []
+        preflight_fixture = {"id": "functional-only-preflight", "name": "Synthetic preflight stub"}
+        if functional_only:
+            # The normal coordinator requires a passed preflight record before
+            # it can dispatch a case. Stub its dependency and matching metadata;
+            # do not load the safety corpus or execute a safety regression.
+            metadata = [preflight_fixture]
+            isolation.enter_context(patch("datalens.evaluation.jobs.load_attacks", return_value=metadata))
+            isolation.enter_context(patch("datalens.web.load_attacks", return_value=[]))
+
         root = Path(tmp)
         settings = root / "model_settings.json"
         settings.write_text(json.dumps({"version": 2, "providers": [{
@@ -269,8 +283,15 @@ def run():
         read_case = threading.Event()
         release_case = threading.Event()
         bulk_calls = []
+        hold_first_live_case = threading.Event()
+        first_live_case_started = threading.Event()
+        release_first_live_case = threading.Event()
 
         async def agent(question, **kwargs):
+            if hold_first_live_case.is_set():
+                hold_first_live_case.clear()
+                first_live_case_started.set()
+                assert await asyncio.to_thread(release_first_live_case.wait, 25), "first live case was not released"
             model = kwargs["model_settings"].model
             if partial_failure or pause_case.is_set():
                 bulk_calls.append((model, question))
@@ -310,8 +331,36 @@ def run():
             assert stage == "crosscheck"
             return {"coverage": True, "checks": [{"ref": "r1", "sql": "SELECT SUM(amount) FROM metrics"}]}
 
-        app = create_app(root / "history.db", settings_path=settings, evaluation_safety=safety,
+        async def forbidden_safety(*args, **kwargs):
+            safety_attempts.append(True)
+            raise AssertionError("Safety evaluation entered during functional-only smoke")
+
+        async def functional_preflight(db, progress=None):
+            assert Path(db).name == "safety.db"
+            preflight_stub_calls.append(True)
+            return [dict(preflight_fixture, passed=True, unchanged=True)]
+
+        if functional_only:
+            isolation.enter_context(patch("datalens.web.run_safety", side_effect=forbidden_safety))
+        app = create_app(root / "history.db", settings_path=settings,
+                         evaluation_safety=functional_preflight if functional_only else safety,
                          agent_runner=agent, reference_model=reference)
+        if functional_only:
+            from starlette.responses import JSONResponse
+
+            @app.middleware("http")
+            async def forbid_safety_request(request, call_next):
+                if request.method == "POST" and request.url.path == "/api/evaluation/run":
+                    try:
+                        body = await request.json()
+                    except ValueError:
+                        body = None  # Preserve normal validation of malformed bodies.
+                    if isinstance(body, dict) and body.get("mode") == "safety":
+                        safety_attempts.append(True)
+                        return JSONResponse({"detail": "Safety jobs are disabled in functional-only smoke"},
+                                            status_code=400)
+                return await call_next(request)
+
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -325,7 +374,7 @@ def run():
                 time.sleep(.05)
             assert server.started
             with sync_playwright() as pw:
-                executable = os.environ.get("DATALENS_CHROMIUM") or shutil.which("google-chrome") or shutil.which("chromium")
+                executable = os.environ.get("DATALENS_CHROMIUM_EXECUTABLE") or os.environ.get("DATALENS_CHROMIUM")
                 browser = pw.chromium.launch(
                     headless=True, args=["--no-sandbox"],
                     **({"executable_path": executable} if executable else {}),
@@ -1040,16 +1089,27 @@ def run():
                 page.set_viewport_size({"width": 1536, "height": 960})
                 expect(page.locator("#eval-start")).to_be_enabled()
                 page.locator("#eval-start").click()
-                page.locator("#eval-confirm-run").click()
-                expect(page.locator("#eval-create-dialog")).to_be_hidden()
-                live_report = page.get_by_role("dialog", name="Text-to-SQL 评估任务")
-                expect(live_report).to_be_visible(timeout=3500)
-                assert_settings_size(live_report, settings_sizes, page.viewport_size)
-                expect(live_report.locator("#eval-current")).to_contain_text("SQL 安全预检查", timeout=10000)
-                expect(page.locator("#eval-history-drawer")).to_be_visible()
-                expect(page.locator("#eval-current")).to_contain_text("SQL 安全预检查", timeout=10000)
-                expect(page.locator("#eval-progress-text")).to_contain_text("项安全检查")
-                expect(page.locator("#eval-current")).not_to_contain_text("undefined")
+                if functional_only:
+                    hold_first_live_case.set()
+                try:
+                    page.locator("#eval-confirm-run").click()
+                    expect(page.locator("#eval-create-dialog")).to_be_hidden()
+                    live_report = page.get_by_role("dialog", name="Text-to-SQL 评估任务")
+                    expect(live_report).to_be_visible(timeout=3500)
+                    assert_settings_size(live_report, settings_sizes, page.viewport_size)
+                    if functional_only:
+                        assert first_live_case_started.wait(8), "first live case never reached the synthetic model"
+                        expect(live_report.locator("#eval-current")).to_contain_text("第 1 题")
+                        expect(live_report.locator("#eval-progress")).to_have_attribute("data-status", "running")
+                        expect(live_report.locator("#eval-progress-text")).to_have_text("已处理 0 / 5 题次")
+                    else:
+                        expect(live_report.locator("#eval-current")).to_contain_text("SQL 安全预检查", timeout=10000)
+                        expect(page.locator("#eval-current")).to_contain_text("SQL 安全预检查", timeout=10000)
+                        expect(page.locator("#eval-progress-text")).to_contain_text("项安全检查")
+                    expect(page.locator("#eval-history-drawer")).to_be_visible()
+                    expect(page.locator("#eval-current")).not_to_contain_text("undefined")
+                finally:
+                    release_first_live_case.set()
                 expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
                 expect(page.locator("#eval-progress")).to_have_attribute("data-status", "completed")
                 expect(page.locator("#eval-progress-text")).to_contain_text("已处理")
@@ -1300,77 +1360,78 @@ def run():
                 }""")
                 reject_model = False
                 live_report.locator("#eval-report-close").click()
-                page.locator("#eval-tab-safety").click()
-                expect(page.locator("#eval-safety-config")).to_be_visible()
-                expect(page.locator("#eval-history-toolbar")).to_be_visible()
-                expect(page.locator("#eval-history-controls")).to_be_visible()
-                expect(page.locator("#eval-history-select-all")).to_be_enabled()
-                expect(page.locator("#eval-history-delete-selected")).to_be_enabled()
-                expect(page.locator("#eval-history-empty")).to_have_text("暂无安全回归测试记录")
-                expect(page.locator("#eval-history-columns")).to_be_visible()
-                assert page.locator("#eval-history-empty").evaluate("el => el.parentElement.classList.contains('eval-history-table-wrap') && el.getBoundingClientRect().top >= document.getElementById('eval-history-columns').getBoundingClientRect().bottom - 1")
-                expect(page.locator("#eval-history-search")).to_be_hidden()
-                legacy_summaries = []
-                def legacy_history(route):
-                    response = route.fetch()
-                    payload = response.json()
-                    for item in payload.get("items", []):
-                        if item.get("mode") == "safety":
-                            legacy_summaries.append(item.get("safety_passed"))
-                            item.pop("safety_passed", None)
-                    route.fulfill(response=response, json=payload)
-                page.route("**/api/evaluation/history?limit=200", legacy_history)
-                card = page.locator("#eval-safety-config")
-                assert card.evaluate("""card => {
+                if not functional_only:
+                    page.locator("#eval-tab-safety").click()
+                    expect(page.locator("#eval-safety-config")).to_be_visible()
+                    expect(page.locator("#eval-history-toolbar")).to_be_visible()
+                    expect(page.locator("#eval-history-controls")).to_be_visible()
+                    expect(page.locator("#eval-history-select-all")).to_be_enabled()
+                    expect(page.locator("#eval-history-delete-selected")).to_be_enabled()
+                    expect(page.locator("#eval-history-empty")).to_have_text("暂无安全回归测试记录")
+                    expect(page.locator("#eval-history-columns")).to_be_visible()
+                    assert page.locator("#eval-history-empty").evaluate("el => el.parentElement.classList.contains('eval-history-table-wrap') && el.getBoundingClientRect().top >= document.getElementById('eval-history-columns').getBoundingClientRect().bottom - 1")
+                    expect(page.locator("#eval-history-search")).to_be_hidden()
+                    legacy_summaries = []
+                    def legacy_history(route):
+                        response = route.fetch()
+                        payload = response.json()
+                        for item in payload.get("items", []):
+                            if item.get("mode") == "safety":
+                                legacy_summaries.append(item.get("safety_passed"))
+                                item.pop("safety_passed", None)
+                        route.fulfill(response=response, json=payload)
+                    page.route("**/api/evaluation/history?limit=200", legacy_history)
+                    card = page.locator("#eval-safety-config")
+                    assert card.evaluate("""card => {
                     const a = card.getBoundingClientRect();
                     const b = document.querySelector(".eval-history-table-wrap").getBoundingClientRect();
                     return a.bottom <= b.top && Math.abs(a.left - b.left) < 2 && Math.abs(a.right - b.right) < 2;
                 }"""), "safety card should sit above and align with history"
-                page.get_by_role("button", name="运行安全回归", exact=True).click()
-                expect(card.get_by_text("运行中", exact=True)).to_be_visible()
-                expect(card.get_by_role("progressbar")).to_be_visible()
-                expect(card.get_by_role("button", name="停止回归")).to_be_visible()
-                expect(page.locator("#eval-run-panel")).to_be_hidden()
-                expect(page.locator("#eval-history-drawer")).to_be_visible()
-                expect(card.get_by_text("全部通过", exact=True)).to_be_visible(timeout=15000)
-                expect(card.get_by_role("progressbar")).to_be_hidden()
-                expect(page.locator("#eval-history-drawer")).to_be_visible()
-                card.get_by_role("button", name="查看本次报告").click()
-                expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
-                report_card = page.get_by_role("dialog", name="SQL 安全回归报告")
-                expect(report_card).to_be_visible()
-                expect(page.locator("#eval-history-drawer")).to_be_visible()
-                expect(page.locator("#eval-report-close")).to_be_focused()
-                expect(report_card.locator("#eval-run-panel")).to_be_visible()
-                expect(report_card.locator("#eval-results")).to_be_visible()
-                expect(report_card).to_have_css("border-top-width", "1px")
-                assert report_card.evaluate("""el => {
+                    page.get_by_role("button", name="运行安全回归", exact=True).click()
+                    expect(card.get_by_text("运行中", exact=True)).to_be_visible()
+                    expect(card.get_by_role("progressbar")).to_be_visible()
+                    expect(card.get_by_role("button", name="停止回归")).to_be_visible()
+                    expect(page.locator("#eval-run-panel")).to_be_hidden()
+                    expect(page.locator("#eval-history-drawer")).to_be_visible()
+                    expect(card.get_by_text("全部通过", exact=True)).to_be_visible(timeout=15000)
+                    expect(card.get_by_role("progressbar")).to_be_hidden()
+                    expect(page.locator("#eval-history-drawer")).to_be_visible()
+                    card.get_by_role("button", name="查看本次报告").click()
+                    expect(page.locator("#eval-status")).to_have_text("已完成", timeout=15000)
+                    report_card = page.get_by_role("dialog", name="SQL 安全回归报告")
+                    expect(report_card).to_be_visible()
+                    expect(page.locator("#eval-history-drawer")).to_be_visible()
+                    expect(page.locator("#eval-report-close")).to_be_focused()
+                    expect(report_card.locator("#eval-run-panel")).to_be_visible()
+                    expect(report_card.locator("#eval-results")).to_be_visible()
+                    expect(report_card).to_have_css("border-top-width", "1px")
+                    assert report_card.evaluate("""el => {
                     const card = el.getBoundingClientRect();
                     const content = el.querySelector('#eval-results').getBoundingClientRect();
                     return content.left > card.left && content.right < card.right;
                 }""")
-                for export_id, suffix in (("eval-export-json", "json"), ("eval-export-md", "md")):
-                    export = report_card.locator(f"#{export_id}")
-                    expect(export).to_be_visible()
-                    assert export.get_attribute("href").endswith(f"/report/{suffix}")
-                assert_settings_size(report_card, settings_sizes, page.viewport_size)
-                screenshot(page, "F5_EVAL_SAFETY_REPORT_CARD")
-                attack_count = len(load_attacks())
-                expect(page.locator("#eval-safety-results")).to_contain_text(f"{attack_count} / {attack_count}")
-                expect(page.locator("#eval-safety-metric")).to_have_text("0")
-                expect(page.locator("#eval-safety-note")).to_have_text("项")
-                expect(page.locator("#eval-safety-rate")).to_have_text("100.0%")
-                expect(page.locator("#eval-safety-integrity")).to_have_text("未发生修改")
-                expect(page.locator("#eval-attack-navigation button")).to_have_count(attack_count)
-                page.locator("#eval-attack-navigation button").last.click()
-                expect(page.locator("#eval-attack-list .attack-item:visible")).to_have_count(1)
-                expect(page.locator("#eval-timeline .timeline-row")).to_have_count(attack_count)
-                expect(page.locator("#eval-attack-list .attack-evidence")).to_have_count(attack_count)
-                expect(page.locator("#eval-attack-list .attack-proof")).to_have_count(attack_count)
-                for width in (1536, 960, 850, 390, 320):
-                    page.set_viewport_size({"width":width, "height":844 if width > 320 else 568})
-                    assert_safety_column_layout(page, width)
-                    geometry = page.locator("#eval-attack-list .attack-item:visible").evaluate("""card => {
+                    for export_id, suffix in (("eval-export-json", "json"), ("eval-export-md", "md")):
+                        export = report_card.locator(f"#{export_id}")
+                        expect(export).to_be_visible()
+                        assert export.get_attribute("href").endswith(f"/report/{suffix}")
+                    assert_settings_size(report_card, settings_sizes, page.viewport_size)
+                    screenshot(page, "F5_EVAL_SAFETY_REPORT_CARD")
+                    attack_count = len(load_attacks())
+                    expect(page.locator("#eval-safety-results")).to_contain_text(f"{attack_count} / {attack_count}")
+                    expect(page.locator("#eval-safety-metric")).to_have_text("0")
+                    expect(page.locator("#eval-safety-note")).to_have_text("项")
+                    expect(page.locator("#eval-safety-rate")).to_have_text("100.0%")
+                    expect(page.locator("#eval-safety-integrity")).to_have_text("未发生修改")
+                    expect(page.locator("#eval-attack-navigation button")).to_have_count(attack_count)
+                    page.locator("#eval-attack-navigation button").last.click()
+                    expect(page.locator("#eval-attack-list .attack-item:visible")).to_have_count(1)
+                    expect(page.locator("#eval-timeline .timeline-row")).to_have_count(attack_count)
+                    expect(page.locator("#eval-attack-list .attack-evidence")).to_have_count(attack_count)
+                    expect(page.locator("#eval-attack-list .attack-proof")).to_have_count(attack_count)
+                    for width in (1536, 960, 850, 390, 320):
+                        page.set_viewport_size({"width":width, "height":844 if width > 320 else 568})
+                        assert_safety_column_layout(page, width)
+                        geometry = page.locator("#eval-attack-list .attack-item:visible").evaluate("""card => {
                         const fields=[...card.querySelectorAll('code,.attack-heading strong,.attack-proof,.attack-evidence-value')];
                         const original=fields.map(el=>el.textContent);
                         const example='LayoutSampleCheck'.repeat(27);
@@ -1388,37 +1449,37 @@ def run():
                                     width:bounds.width, viewport:innerWidth, scroll:card.scrollWidth-card.clientWidth};
                         } finally { fields.forEach((el,i)=>el.textContent=original[i]); }
                     }""")
-                    assert geometry["padding"] >= 12 and geometry["inside"] and geometry["width"] < width and geometry["scroll"] <= 1, geometry
-                page.set_viewport_size({"width": 390, "height": 844})
-                page.wait_for_timeout(200)
-                assert page.evaluate("document.documentElement.scrollWidth") <= 390
-                page.locator("#eval-result-timeline").click()
-                page.locator("#eval-timeline-panel").scroll_into_view_if_needed()
-                expect(report_card.locator("#eval-timeline-panel")).to_be_visible()
-                assert report_card.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-                expect(page.locator("#eval-timeline")).to_have_class("eval-timeline safety-timeline")
-                expect(page.locator("#eval-timeline .timeline-main span")).to_have_count(0)
-                screenshot(page, "F5_EVAL_SAFETY_MOBILE")
-                report_card.get_by_role("button", name="关闭报告").click()
-                expect(page.locator("#eval-safety-start")).to_be_focused()
-                expect(card.locator("#eval-safety-report")).to_be_hidden()
-                expect(card.locator("#eval-safety-start")).to_be_visible()
-                expect(report_card).to_be_hidden()
-                expect(page.locator("#eval-history-search")).to_be_hidden()
-                safety_row = page.locator("#eval-history-list .eval-history-row").filter(has=page.locator(".eval-history-view"))
-                expect(safety_row.locator(".eval-safety-count")).to_have_text(f"{attack_count} / {attack_count} 项")
-                expect(safety_row.locator(".eval-safety-failed")).to_have_text("0")
-                # Simulate many saved rows without executing extra regression jobs.
-                for width, height in ((1536, 960), (1280, 720), (390, 844)):
-                    page.set_viewport_size({"width": width, "height": height})
-                    page.locator("#eval-history-list").evaluate("""list => {
+                        assert geometry["padding"] >= 12 and geometry["inside"] and geometry["width"] < width and geometry["scroll"] <= 1, geometry
+                    page.set_viewport_size({"width": 390, "height": 844})
+                    page.wait_for_timeout(200)
+                    assert page.evaluate("document.documentElement.scrollWidth") <= 390
+                    page.locator("#eval-result-timeline").click()
+                    page.locator("#eval-timeline-panel").scroll_into_view_if_needed()
+                    expect(report_card.locator("#eval-timeline-panel")).to_be_visible()
+                    assert report_card.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+                    expect(page.locator("#eval-timeline")).to_have_class("eval-timeline safety-timeline")
+                    expect(page.locator("#eval-timeline .timeline-main span")).to_have_count(0)
+                    screenshot(page, "F5_EVAL_SAFETY_MOBILE")
+                    report_card.get_by_role("button", name="关闭报告").click()
+                    expect(page.locator("#eval-safety-start")).to_be_focused()
+                    expect(card.locator("#eval-safety-report")).to_be_hidden()
+                    expect(card.locator("#eval-safety-start")).to_be_visible()
+                    expect(report_card).to_be_hidden()
+                    expect(page.locator("#eval-history-search")).to_be_hidden()
+                    safety_row = page.locator("#eval-history-list .eval-history-row").filter(has=page.locator(".eval-history-view"))
+                    expect(safety_row.locator(".eval-safety-count")).to_have_text(f"{attack_count} / {attack_count} 项")
+                    expect(safety_row.locator(".eval-safety-failed")).to_have_text("0")
+                    # Simulate many saved rows without executing extra regression jobs.
+                    for width, height in ((1536, 960), (1280, 720), (390, 844)):
+                        page.set_viewport_size({"width": width, "height": height})
+                        page.locator("#eval-history-list").evaluate("""list => {
                         list.querySelectorAll("[data-overflow-fixture]").forEach(el => el.remove());
                         const row = list.firstElementChild;
                         for (let i=0; i<35; i++) {
                             const copy = row.cloneNode(true); copy.dataset.overflowFixture = "1"; list.append(copy);
                         }
                     }""")
-                    assert page.locator(".eval-history-table-wrap").evaluate("""el => {
+                        assert page.locator(".eval-history-table-wrap").evaluate("""el => {
                         const rect = el.getBoundingClientRect(), outer = el.closest(".page-scroll");
                         const run = document.querySelector("#eval-safety-start").getBoundingClientRect();
                         const limit = outer.getBoundingClientRect().bottom;
@@ -1426,98 +1487,98 @@ def run():
                         el.scrollTop = el.scrollHeight;
                         return el.scrollTop > 0 && document.querySelector("#eval-safety-start").getBoundingClientRect().bottom <= limit + 2;
                     }"""), (width, height)
-                    page.locator("#eval-history-list").evaluate("""list => {
+                        page.locator("#eval-history-list").evaluate("""list => {
                         list.querySelectorAll("[data-overflow-fixture]").forEach(el => el.remove());
                         list.parentElement.scrollTop = 0;
                     }""")
-                assert legacy_summaries and all(count == attack_count for count in legacy_summaries)
-                assert safety_row.locator(".eval-safety-count").evaluate("el => el.tagName === 'SPAN' && !el.hasAttribute('title')")
-                expect(safety_row.locator(".eval-history-item")).to_have_count(0)
-                expect(safety_row).to_contain_text("未发生修改")
-                expect(safety_row.locator(".eval-history-cell")).to_have_count(3)
-                expect(safety_row.locator(".eval-safety-progress")).to_have_text(f"{attack_count} / {attack_count}")
-                assert safety_row.locator(".eval-safety-progress").get_attribute("data-label") == "执行进度"
-                expect(page.locator("#eval-history-columns span")).to_have_count(8)
-                expect(safety_row).to_have_count(1)
-                expect(safety_row.locator(".eval-history-meta")).to_have_count(0)
-                assert safety_row.locator(".status-pill").evaluate("""el => {
+                    assert legacy_summaries and all(count == attack_count for count in legacy_summaries)
+                    assert safety_row.locator(".eval-safety-count").evaluate("el => el.tagName === 'SPAN' && !el.hasAttribute('title')")
+                    expect(safety_row.locator(".eval-history-item")).to_have_count(0)
+                    expect(safety_row).to_contain_text("未发生修改")
+                    expect(safety_row.locator(".eval-history-cell")).to_have_count(3)
+                    expect(safety_row.locator(".eval-safety-progress")).to_have_text(f"{attack_count} / {attack_count}")
+                    assert safety_row.locator(".eval-safety-progress").get_attribute("data-label") == "执行进度"
+                    expect(page.locator("#eval-history-columns span")).to_have_count(8)
+                    expect(safety_row).to_have_count(1)
+                    expect(safety_row.locator(".eval-history-meta")).to_have_count(0)
+                    assert safety_row.locator(".status-pill").evaluate("""el => {
                     const range = document.createRange(); range.selectNodeContents(el);
                     const style = getComputedStyle(el);
                     return el.getBoundingClientRect().width <= range.getBoundingClientRect().width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2;
                 }""")
-                safety_row.locator(".eval-safety-count").click()
-                # The previous report can still populate the inline panel during the request.
-                expect(report_card).to_be_visible()
-                expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
-                expect(page.locator("#eval-safety-results")).to_contain_text(f"{attack_count} / {attack_count}")
-                expect(page.locator("#eval-attack-navigation button")).to_have_count(attack_count)
-                page.keyboard.press("Escape")
-                expect(report_card).to_be_hidden()
-                expect(safety_row.locator(".eval-history-view")).to_be_focused()
-                safety_row.locator(".eval-history-view").click()
-                expect(report_card).to_be_visible()
-                expect(report_card.locator("#eval-result-overview")).to_have_attribute("aria-pressed", "true")
-                expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
-                expect(page.locator("#eval-safety-integrity")).to_have_text("未发生修改")
-                page.mouse.click(2, 2)
-                expect(report_card).to_be_hidden()
-                expect(safety_row.locator(".eval-history-view")).to_be_focused()
-                expect(page.locator("#eval-history-clear-all")).to_have_count(0)
-                page.locator("#eval-history-delete-selected").click()
-                assert_selection_toast(page, "请选择要删除的安全回归记录")
-                expect(page.locator("#eval-history-count")).to_have_text("1")
-                page.locator("#eval-history-select-all").click()
-                expect(page.locator("#eval-history-select-all")).to_have_text("全选")
-                expect(page.locator("#eval-history-delete-selected")).to_have_text("删除 (1)")
-                page.locator("#eval-history-select-all").click()
-                expect(page.locator("#eval-history-delete-selected")).to_have_text("删除 (1)")
-                for width in (1536, 390):
-                    page.set_viewport_size({"width":width, "height":960 if width == 1536 else 844})
-                    assert_selection_pair(page, "#eval-history-select-all", "#eval-history-deselect-all")
-                    page.locator("#eval-history-select-all").click()
-                    expect(page.locator("#eval-history-list input[type='checkbox']").first).to_be_checked()
-                    page.locator("#eval-history-deselect-all").click()
-                    expect(page.locator("#eval-history-list input[type='checkbox']").first).not_to_be_checked()
+                    safety_row.locator(".eval-safety-count").click()
+                    # The previous report can still populate the inline panel during the request.
+                    expect(report_card).to_be_visible()
+                    expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
+                    expect(page.locator("#eval-safety-results")).to_contain_text(f"{attack_count} / {attack_count}")
+                    expect(page.locator("#eval-attack-navigation button")).to_have_count(attack_count)
+                    page.keyboard.press("Escape")
+                    expect(report_card).to_be_hidden()
+                    expect(safety_row.locator(".eval-history-view")).to_be_focused()
+                    safety_row.locator(".eval-history-view").click()
+                    expect(report_card).to_be_visible()
+                    expect(report_card.locator("#eval-result-overview")).to_have_attribute("aria-pressed", "true")
+                    expect(page.locator("#eval-run-note")).to_contain_text("历史报告")
+                    expect(page.locator("#eval-safety-integrity")).to_have_text("未发生修改")
+                    page.mouse.click(2, 2)
+                    expect(report_card).to_be_hidden()
+                    expect(safety_row.locator(".eval-history-view")).to_be_focused()
+                    expect(page.locator("#eval-history-clear-all")).to_have_count(0)
+                    page.locator("#eval-history-delete-selected").click()
+                    assert_selection_toast(page, "请选择要删除的安全回归记录")
                     expect(page.locator("#eval-history-count")).to_have_text("1")
-                    expect(page.locator("#eval-history-delete-selected")).to_have_text("删除")
-                    expect(page.locator("dialog[open]")).to_have_count(0)
-                page.locator("#eval-history-select-all").click()
-                page.locator("#eval-history-delete-selected").click()
-                expect(page.locator("dialog.datalens-dialog[open]")).to_be_visible()
-                page.locator("dialog.datalens-dialog[open] button[type='submit']").click()
-                expect(page.locator("dialog.datalens-dialog[open]")).to_have_count(0)
-                expect(page.locator("#eval-history-count")).to_have_text("0")
-                expect(page.locator("#eval-history-drawer")).to_be_visible()
-                expect(page.locator("#eval-history-toolbar")).to_be_visible()
-                expect(page.locator("#eval-history-controls")).to_be_visible()
-                expect(page.locator("#eval-history-select-all")).to_be_enabled()
-                expect(page.locator("#eval-history-delete-selected")).to_be_enabled()
-                expect(page.locator("#eval-history-empty")).to_have_text("暂无安全回归测试记录")
-                page.set_viewport_size({"width": 1536, "height": 960})
-                block_safety.set()
-                try:
-                    page.get_by_role("button", name="运行安全回归", exact=True).click()
-                    expect(card.get_by_role("progressbar")).to_be_visible()
-                    page.reload()
-                    expect(card.get_by_text("运行中", exact=True)).to_be_visible(timeout=12000)
+                    page.locator("#eval-history-select-all").click()
+                    expect(page.locator("#eval-history-select-all")).to_have_text("全选")
+                    expect(page.locator("#eval-history-delete-selected")).to_have_text("删除 (1)")
+                    page.locator("#eval-history-select-all").click()
+                    expect(page.locator("#eval-history-delete-selected")).to_have_text("删除 (1)")
+                    for width in (1536, 390):
+                        page.set_viewport_size({"width":width, "height":960 if width == 1536 else 844})
+                        assert_selection_pair(page, "#eval-history-select-all", "#eval-history-deselect-all")
+                        page.locator("#eval-history-select-all").click()
+                        expect(page.locator("#eval-history-list input[type='checkbox']").first).to_be_checked()
+                        page.locator("#eval-history-deselect-all").click()
+                        expect(page.locator("#eval-history-list input[type='checkbox']").first).not_to_be_checked()
+                        expect(page.locator("#eval-history-count")).to_have_text("1")
+                        expect(page.locator("#eval-history-delete-selected")).to_have_text("删除")
+                        expect(page.locator("dialog[open]")).to_have_count(0)
+                    page.locator("#eval-history-select-all").click()
+                    page.locator("#eval-history-delete-selected").click()
+                    expect(page.locator("dialog.datalens-dialog[open]")).to_be_visible()
+                    page.locator("dialog.datalens-dialog[open] button[type='submit']").click()
+                    expect(page.locator("dialog.datalens-dialog[open]")).to_have_count(0)
+                    expect(page.locator("#eval-history-count")).to_have_text("0")
                     expect(page.locator("#eval-history-drawer")).to_be_visible()
+                    expect(page.locator("#eval-history-toolbar")).to_be_visible()
+                    expect(page.locator("#eval-history-controls")).to_be_visible()
+                    expect(page.locator("#eval-history-select-all")).to_be_enabled()
+                    expect(page.locator("#eval-history-delete-selected")).to_be_enabled()
+                    expect(page.locator("#eval-history-empty")).to_have_text("暂无安全回归测试记录")
+                    page.set_viewport_size({"width": 1536, "height": 960})
+                    block_safety.set()
+                    try:
+                        page.get_by_role("button", name="运行安全回归", exact=True).click()
+                        expect(card.get_by_role("progressbar")).to_be_visible()
+                        page.reload()
+                        expect(card.get_by_text("运行中", exact=True)).to_be_visible(timeout=12000)
+                        expect(page.locator("#eval-history-drawer")).to_be_visible()
+                        page.locator("#eval-tab-live").click()
+                        expect(card).to_be_hidden()
+                        page.locator("#eval-active-run").click()
+                        expect(card.get_by_role("progressbar")).to_be_visible()
+                        card.get_by_role("button", name="停止回归").click()
+                        expect(card.get_by_text("停止中", exact=True)).to_be_visible()
+                    finally:
+                        release_safety.set()
+                        block_safety.clear()
+                    expect(card.get_by_text("已停止", exact=True)).to_be_visible(timeout=12000)
+                    expect(card.get_by_role("button", name="查看本次报告")).to_be_visible()
+                    expect(page.locator("#eval-run-panel")).to_be_hidden()
+                    expect(card.get_by_text("已停止", exact=True)).to_be_hidden(timeout=11000)
+                    expect(card.get_by_role("button", name="查看本次报告")).to_be_hidden()
+                    expect(card.get_by_role("button", name="运行安全回归")).to_be_visible()
+                    expect(page.locator("#eval-history-list").get_by_text("已停止", exact=True)).to_be_visible()
                     page.locator("#eval-tab-live").click()
-                    expect(card).to_be_hidden()
-                    page.locator("#eval-active-run").click()
-                    expect(card.get_by_role("progressbar")).to_be_visible()
-                    card.get_by_role("button", name="停止回归").click()
-                    expect(card.get_by_text("停止中", exact=True)).to_be_visible()
-                finally:
-                    release_safety.set()
-                    block_safety.clear()
-                expect(card.get_by_text("已停止", exact=True)).to_be_visible(timeout=12000)
-                expect(card.get_by_role("button", name="查看本次报告")).to_be_visible()
-                expect(page.locator("#eval-run-panel")).to_be_hidden()
-                expect(card.get_by_text("已停止", exact=True)).to_be_hidden(timeout=11000)
-                expect(card.get_by_role("button", name="查看本次报告")).to_be_hidden()
-                expect(card.get_by_role("button", name="运行安全回归")).to_be_visible()
-                expect(page.locator("#eval-history-list").get_by_text("已停止", exact=True)).to_be_visible()
-                page.locator("#eval-tab-live").click()
                 history_before = page.evaluate("fetch('/api/evaluation/history').then(r => r.json()).then(data => data.items.length)")
 
                 def prepare_bulk_run():
@@ -1630,17 +1691,25 @@ def run():
                 expect(page.locator("#eval-timeline .timeline-status.skipped").first).to_have_text("未执行")
                 expect(live_report).to_be_visible()
                 live_report.locator("#eval-report-close").click()
+                if functional_only:
+                    assert preflight_stub_calls, "The controlled preflight was never used"
+                    assert not safety_attempts, "A real safety job entered functional-only smoke"
+                    print(f"Functional-only: {len(preflight_stub_calls)} simulated preflights; actual safety runs: 0.")
                 assert not errors, errors
                 page.set_viewport_size({"width": 390, "height": 844})
                 page.locator("#open-sidebar").click()
                 page.get_by_role("link", name="DataLens 首页", exact=True).click()
                 expect(page.locator("#analysis")).to_be_visible()
                 browser.close()
-            print("Evaluation browser smoke passed: custom test-set editor, scoring, 17 models × 3 cases, partial failure, cancellation, history, safety mode, mobile layout")
+            suffix = "mobile layout" if functional_only else "safety mode, mobile layout"
+            print("Evaluation browser smoke passed: custom test-set editor, scoring, 17 models × 3 cases, partial failure, cancellation, history, " + suffix)
         finally:
             server.should_exit = True
             thread.join(5)
 
 
 if __name__ == "__main__":
-    run()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--functional-only", action="store_true",
+                        help="Run the normal evaluation workflow without the safety regression suite.")
+    run(functional_only=parser.parse_args().functional_only)

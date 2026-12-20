@@ -990,7 +990,16 @@ export function createEvaluationController(env = {}) {
   function bindDialogFocusRestore(dialogId) {
     const dialog = $(dialogId);
     if (!dialog) return;
+    let generation = 0;
+    const closingGenerations = [];
+    // Native focus restoration happens before the queued close event.
+    dialog.addEventListener('beforetoggle', (event) => {
+      if (event.newState === 'open') generation++;
+      if (event.newState === 'closed') closingGenerations.push(generation);
+    });
     dialog.addEventListener('close', () => {
+      const closedGeneration = closingGenerations.shift();
+      if (dialog.open || (closedGeneration !== undefined && closedGeneration !== generation)) return;
       if (dialogId === 'eval-dataset-dialog' && !dialog.open) dialogError('dataset', '');
       if (dialogId === 'eval-case-dialog' && !dialog.open) {
         if ($('eval-case-preview-dialog')?.open) {
@@ -1013,12 +1022,20 @@ export function createEvaluationController(env = {}) {
       if (dialogId === 'eval-create-dialog' && !destroyed && state.view === 'config' && !dialog.open) {
         setWorkbenchView('history', false);
       }
-      if (trigger && typeof trigger.focus === 'function') {
-        try {
-          trigger.focus();
-        } catch (_) {
-          /* ignore */
-        }
+      const focused = doc.activeElement;
+      if (focused?.isConnected && focused !== doc.body && focused !== doc.documentElement &&
+          !dialog.contains(focused)) return;
+      if (!trigger?.isConnected || typeof trigger.focus !== 'function' ||
+          trigger.matches(':disabled, [aria-disabled="true"]') ||
+          trigger.closest('[hidden], [inert], [aria-hidden="true"], dialog:not([open])') ||
+          trigger.checkVisibility?.({visibilityProperty: true}) === false) return;
+      const modals = doc.querySelectorAll('dialog:modal');
+      // Only restore within a known active modal; never guess the top of a stack.
+      if (modals.length && (modals.length !== 1 || !modals[0].contains(trigger))) return;
+      try {
+        trigger.focus();
+      } catch (_) {
+        /* ignore */
       }
     });
     dialog.addEventListener('cancel', (event) => {

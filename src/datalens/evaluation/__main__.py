@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ..data_paths import DataDirectoryError, resolve_data_dir
+from ..platform_support import require_native_windows
 from . import evaluate_attacks, write_report, error_hint
 
 
@@ -53,12 +54,14 @@ async def run_safety(db_path, progress=None):
 
 
 def resolve_report_directory(output: Path | None, *, prepare: bool = False) -> Path:
+    require_native_windows()
     if output is not None:
         return output
     return resolve_data_dir(prepare=prepare) / "evaluation_reports"
 
 
 def main(argv=None):
+    require_native_windows()
     parser = argparse.ArgumentParser(description="DataLens read-only policy regression")
     parser.add_argument("--guardrails-only", action="store_true",
                         help="Run generic SQL safety tests on an empty temporary database.")

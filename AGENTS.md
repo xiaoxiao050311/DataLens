@@ -1,6 +1,6 @@
 # AGENTS.md — DataLens 维护规范
 
-DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `datalens-agent`）是本地 AI 数据分析工作台。以实际源码、测试、[架构说明](docs/架构说明.md) 与 [设计规范](DESIGN.md) 为事实基线。
+DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `datalens-agent`）是仅面向原生 Windows 的本地 AI 数据分析工作台。以实际源码、测试、[架构说明](docs/架构说明.md) 与 [设计规范](DESIGN.md) 为事实基线。
 
 ## 范围与执行
 
@@ -27,12 +27,12 @@ DataLens（仓库 `xiaoxiao050311/DataLens`，Python 包 `datalens-agent`）是�
 
 ## 验证
 
-- Python：`python -m pytest -ra`
-- Node：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs`
-- SQL 安全回归：`python -m datalens.evaluation --guardrails-only --output <隔离临时目录>`；禁止使用业务数据目录。
-- 浏览器（七个正式 CI 场景）：`python tests/spa_navigation_smoke.py`、`python tests/scrollbar_browser_smoke.py`、`python tests/browser_smoke.py`、`python tests/evaluation_browser_smoke.py`、`python tests/reference_one_click_browser_smoke.py`、`python tests/ai_sql_confirmation_browser_smoke.py`、`python tests/sources_browser_smoke.py`。
+- 测试环境：原生 Windows、Python 3.11 或更高版本；CI 使用 3.11 与 3.13.7。使用独占临时目录、合成数据、Stub 和临时端口，不动日用 8010。
+- Python 与 Playwright：参照 [Windows CI](.github/workflows/tests.yml) 的明确功能用例清单；业务 Smoke 和独立 Layer 4 分别记录。不要用未经筛查的全量命令代替正常功能验证。
+- Node：`node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_evaluation_history_summary.cjs tests/test_json_fidelity.cjs tests/test_model_catalog.cjs tests/test_sse.cjs`
+- Windows 启动：保留 BAT 的日用回环地址和默认端口；不得对原仓库运行会清理运行数据的旧 Smoke。
 - 实验契约边界：`tests/reference_intent_v9_delivery_contract.py` 为未实现的 V9 实验契约，不属于正式发布门禁；未跟踪实验或诊断脚本不得混入正式回归结论。
-- 打包：`python -m pip wheel . --no-deps --wheel-dir dist`；检查 Wheel 资源、版本与冷启动。
+- 打包：`python scripts/build_windows_wheel.py --wheel-dir dist`；在目标 Windows 架构核对 Wheel 外部和内部平台标签、资源、版本与冷启动。
 - 完整 GitHub Actions 通过是合并前的自动化门禁；真实本机操作验收单独记录。
 
 ## Git 与交付

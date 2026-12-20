@@ -1,6 +1,5 @@
 """Browser coverage of the shared native scrollbar styles, without opening user data."""
 import os
-import shutil
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -55,7 +54,7 @@ def run():
     url = f"http://127.0.0.1:{server.server_port}/"
     try:
         with sync_playwright() as playwright:
-            executable = os.getenv("DATALENS_CHROMIUM_EXECUTABLE") or shutil.which("google-chrome")
+            executable = os.getenv("DATALENS_CHROMIUM_EXECUTABLE") or os.getenv("DATALENS_CHROMIUM")
             browser = playwright.chromium.launch(ignore_default_args=["--hide-scrollbars"], **({"executable_path": executable} if executable else {}))
             page = browser.new_page(viewport={"width": 850, "height": 520})
             page.set_default_timeout(5000)

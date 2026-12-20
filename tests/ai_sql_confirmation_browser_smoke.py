@@ -1,7 +1,6 @@
 """Local AI SQL confirmation UI. All generation requests are intercepted."""
 import asyncio
 import os
-import shutil
 import socket
 import tempfile
 import threading
@@ -158,7 +157,7 @@ def main():
                 time.sleep(.05)
             assert server.started
             with sync_playwright() as pw:
-                chrome=os.getenv('DATALENS_CHROMIUM') or shutil.which('google-chrome')
+                chrome=os.getenv('DATALENS_CHROMIUM_EXECUTABLE') or os.getenv('DATALENS_CHROMIUM')
                 args={'executable_path':chrome} if chrome else {}
                 browser=pw.chromium.launch(headless=True,**args)
                 for width,height in [(1440,900),(390,650),(320,360)]:

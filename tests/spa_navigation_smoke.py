@@ -69,7 +69,7 @@ def run():
         thread.start()
         try:
             with sync_playwright() as p:
-                executable = os.environ.get('DATALENS_CHROMIUM_EXECUTABLE') or shutil.which('google-chrome')
+                executable = os.environ.get('DATALENS_CHROMIUM_EXECUTABLE') or os.environ.get('DATALENS_CHROMIUM')
                 browser = p.chromium.launch(**({'executable_path': executable} if executable else {}))
                 page = browser.new_page()
                 documents, uncaught = [], []

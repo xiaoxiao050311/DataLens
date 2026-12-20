@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .agent import run_agent
+from .platform_support import require_native_windows
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -31,11 +31,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    require_native_windows()
     parser = build_parser()
     args = parser.parse_args(argv)
     database = args.database.expanduser().resolve()
     if not database.is_file():
         parser.error("SQLite database file does not exist: " + str(database))
+    from .agent import extract_final_text, run_agent
+
     try:
         final_state = asyncio.run(run_agent(args.question, verbose=not args.quiet,
                                              db_path=database))
@@ -48,8 +51,6 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.quiet:
-        from .agent import extract_final_text
-
         print(extract_final_text(final_state))
     return 0
 

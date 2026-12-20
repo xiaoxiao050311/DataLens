@@ -4,7 +4,6 @@ from contextlib import ExitStack
 import io
 import json
 import os
-import shutil
 import socket
 import sqlite3
 import tempfile
@@ -21,7 +20,7 @@ from datalens.web import create_app
 def run():
     os.environ['LLM_PROVIDER']='openai'
     os.environ['OPENAI_MODEL']='source-browser-stub'
-    os.environ['OPENAI_BASE_URL']='http://127.0.0.1:3425/v1'
+    os.environ['OPENAI_BASE_URL']='http://127.0.0.1:1/v1'
     os.environ['OPENAI_API_KEY']=''
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
@@ -61,7 +60,8 @@ def run():
             assert server.started
             with sync_playwright() as pw, ExitStack() as cleanup:
                 options={'headless':True,'args':['--no-sandbox']}
-                if shutil.which('google-chrome'):options['executable_path']=shutil.which('google-chrome')
+                executable=os.getenv('DATALENS_CHROMIUM_EXECUTABLE') or os.getenv('DATALENS_CHROMIUM')
+                if executable:options['executable_path']=executable
                 browser=pw.chromium.launch(**options)
                 cleanup.callback(browser.close)
                 page=browser.new_page(viewport={'width':1440,'height':900})

@@ -5,9 +5,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import stat
-import sys
 import tomllib
 from uuid import uuid4
+
+from .platform_support import require_native_windows
 
 DATA_DIRECTORY_ENV = "DATALENS_DATA_DIR"
 _DATA_FILES = ("query_history.db", "query_history.db-wal", "query_history.db-shm", "model_settings.json")
@@ -53,14 +54,7 @@ def _source_project(module_file: Path) -> Path | None:
 
 
 def _user_directory() -> Path:
-    if sys.platform == "win32":
-        return _absolute(os.environ.get("LOCALAPPDATA", ""), "LOCALAPPDATA") / "DataLens" / "data"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "DataLens" / "data"
-    xdg = os.environ.get("XDG_DATA_HOME")
-    # XDG defines relative paths as invalid, like an unset value.
-    parent = Path(xdg) if xdg and Path(xdg).is_absolute() else Path.home() / ".local" / "share"
-    return parent / "DataLens" / "data"
+    return _absolute(os.environ.get("LOCALAPPDATA", ""), "LOCALAPPDATA") / "DataLens" / "data"
 
 
 def _stat(path: Path) -> os.stat_result | None:
@@ -112,6 +106,7 @@ def _contains_data(root: Path) -> bool:
 
 def resolve_data_dir(*, prepare: bool = False) -> Path:
     """Select a workbench directory; create and check it only for a real launch."""
+    require_native_windows()
     override = os.environ.get(DATA_DIRECTORY_ENV)
     if override is not None:
         root = _absolute(override, DATA_DIRECTORY_ENV)

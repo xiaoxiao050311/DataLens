@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from .platform_support import require_native_windows
+
+require_native_windows()
+
 import asyncio
 import contextvars
 import functools
@@ -432,6 +436,7 @@ async def _run_in_threadpool_uninterruptible(func, *args, propagate_cancel: bool
 def create_app(history_path: Path | None = None, agent_runner=None,
                settings_path: Path | None = None, model_tester=None, model_discoverer=None,
                evaluation_safety=None, reference_model=None, *, enable_reference_intent: bool = False) -> FastAPI:
+    require_native_windows()
     if history_path is None:
         history_path = resolve_data_dir(prepare=True) / "query_history.db"
     else:
