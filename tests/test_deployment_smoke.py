@@ -27,20 +27,37 @@ def _collect_static_rel_paths(repo_root: Path) -> list[str]:
     )
 
 
+def _workbench_env(profile: Path, *, site_packages: Path | None = None) -> dict[str, str]:
+    # Allow only OS startup variables: no data overrides, model credentials or
+    # caller's Python search path may leak into this synthetic deployment.
+    env = {
+        key: os.environ[key]
+        for key in ("SYSTEMROOT", "WINDIR", "COMSPEC", "SYSTEMDRIVE", "PATH")
+        if key in os.environ
+    }
+    for key, name in (
+        ("HOME", "home"), ("USERPROFILE", "home"),
+        ("LOCALAPPDATA", "localappdata"), ("APPDATA", "appdata"),
+        ("XDG_DATA_HOME", "xdg"), ("TEMP", "tmp"),
+        ("TMP", "tmp"), ("TMPDIR", "tmp"),
+    ):
+        directory = profile / name
+        directory.mkdir(parents=True, exist_ok=True)
+        env[key] = str(directory)
+    env.update(PYTHON_DOTENV_DISABLED="1", PYTHONNOUSERSITE="1",
+               PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1")
+    if site_packages is not None:
+        env["PYTHONPATH"] = str(site_packages)
+    return env
+
+
 @contextmanager
-def running_workbench(project, log_path, *, site_packages=None):
+def running_workbench(project, log_path, *, profile, site_packages=None):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
 
-    env = dict(os.environ)
-    for key in list(env):
-        if key.upper().startswith(("ANTHROPIC_", "OPENAI_", "LLM_")):
-            env.pop(key)
-    env.pop("PYTHONPATH", None)
-    if site_packages is not None:
-        env["PYTHONPATH"] = str(site_packages)
-    env["PYTHONUTF8"] = "1"
+    env = _workbench_env(profile, site_packages=site_packages)
     command = [
         sys.executable, "-m", "uvicorn", "datalens.web:app",
     ]
@@ -81,15 +98,16 @@ def running_workbench(project, log_path, *, site_packages=None):
 
 def test_fresh_deployment_and_restart(tmp_path):
     project = tmp_path / "DataLens 中文路径"
-    source = Path(__file__).resolve().parents[1] / "src" / "datalens"
+    repo_root = Path(__file__).resolve().parents[1]
+    source = repo_root / "src" / "datalens"
     shutil.copytree(source, project / "src" / "datalens",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copy2(repo_root / "pyproject.toml", project / "pyproject.toml")
+    profile = tmp_path / "user"
     assert not (project / "data").exists()
 
-    with running_workbench(project, tmp_path / "startup.log") as client:
-        static_urls = tuple(
-            f"/{rel}" for rel in _collect_static_rel_paths(Path(__file__).resolve().parents[1])
-        )
+    with running_workbench(project, tmp_path / "startup.log", profile=profile) as client:
+        static_urls = tuple(f"/{rel}" for rel in _collect_static_rel_paths(repo_root))
         assets = ("/", "/sources", "/evaluation", "/settings") + static_urls
         for page in assets:
             res = client.get(page)
@@ -111,13 +129,14 @@ def test_fresh_deployment_and_restart(tmp_path):
         source_id = response.json()["id"]
 
     assert (project / "data" / "query_history.db").is_file()
-    with running_workbench(project, tmp_path / "restart.log") as client:
+    with running_workbench(project, tmp_path / "restart.log", profile=profile) as client:
         response = client.get("/api/sources")
         assert response.status_code == 200
         assert [item["id"] for item in response.json()] == [source_id]
         exported = client.get(f"/api/sources/{source_id}/export/db")
         assert exported.status_code == 200
         assert exported.content.startswith(b"SQLite format 3\x00")
+    assert not list(profile.rglob("query_history.db"))
 
 
 def _matches_package_data_pattern(rel_posix_path: str, pattern: str) -> bool:
@@ -153,7 +172,7 @@ def test_pyproject_package_data_covers_static_assets():
             ), f"{html_name} 引用未被 package-data 覆盖: {asset_url}"
 
 
-def test_wheel_artifact_serves_all_static_assets(tmp_path):
+def test_wheel_artifact_serves_all_static_assets(tmp_path, monkeypatch):
     repo_root = Path(__file__).resolve().parents[1]
     wheel_src = tmp_path / "wheel_src"
     wheel_src.mkdir()
@@ -209,10 +228,11 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
 
     wheel_run = tmp_path / "wheel_run"
     wheel_run.mkdir()
-    env = dict(os.environ)
-    env["PYTHONPATH"] = str(site_packages)
-    env["PYTHONUTF8"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
+    profile = tmp_path / "user"
+    parent_override = tmp_path / "parent-override"
+    parent_override.mkdir()
+    monkeypatch.setenv("DATALENS_DATA_DIR", str(parent_override))
+    env = _workbench_env(profile, site_packages=site_packages)
     probe = subprocess.run(
         [
             sys.executable,
@@ -235,12 +255,24 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path):
     assert probe.returncode == 0
 
     static_urls = tuple(f"/{rel_path}" for rel_path in expected_rel_paths)
-    with running_workbench(wheel_run, tmp_path / "wheel_startup.log", site_packages=site_packages) as client:
+    with running_workbench(wheel_run, tmp_path / "wheel_startup.log",
+                           profile=profile, site_packages=site_packages) as client:
         for asset_url in ("/", "/sources", "/evaluation", "/settings") + static_urls:
             res = client.get(asset_url)
             assert res.status_code == 200, f"Wheel 启动后请求失败: {asset_url}"
             if asset_url.endswith(".js"):
                 assert "javascript" in res.headers.get("content-type", ""), (asset_url, res.headers)
+    if sys.platform == "win32":
+        user_data = profile / "localappdata" / "DataLens" / "data"
+    elif sys.platform == "darwin":
+        user_data = profile / "home" / "Library" / "Application Support" / "DataLens" / "data"
+    else:
+        user_data = profile / "xdg" / "DataLens" / "data"
+    assert (user_data / "query_history.db").is_file()
+    assert not list(parent_override.iterdir())
+    assert not (site_packages.parent / "data").exists()  # Old package-relative root.
+    assert not (site_packages / "data").exists()
+    assert not (wheel_run / "data").exists()
 
 
 def test_runtime_module_references_resolve():

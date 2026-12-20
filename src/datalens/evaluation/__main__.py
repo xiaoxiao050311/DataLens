@@ -10,8 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parents[3]
-
+from ..data_paths import DataDirectoryError, resolve_data_dir
 from . import evaluate_attacks, write_report, error_hint
 
 
@@ -53,14 +52,25 @@ async def run_safety(db_path, progress=None):
         return await evaluate_attacks(db_path, runner, progress=progress)
 
 
+def resolve_report_directory(output: Path | None, *, prepare: bool = False) -> Path:
+    if output is not None:
+        return output
+    return resolve_data_dir(prepare=prepare) / "evaluation_reports"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="DataLens read-only policy regression")
     parser.add_argument("--guardrails-only", action="store_true",
                         help="Run generic SQL safety tests on an empty temporary database.")
-    parser.add_argument("--output", type=Path, default=ROOT / "data" / "evaluation_reports")
+    parser.add_argument("--output", type=Path,
+                        help="Directory for reports (default: evaluation_reports under the workbench data directory).")
     args = parser.parse_args(argv)
     if not args.guardrails_only:
         parser.error("模型评估请在工作台中使用已确认的自定义测试集；CLI 仅支持 SQL 安全回归。")
+    try:
+        args.output = resolve_report_directory(args.output, prepare=True)
+    except DataDirectoryError as exc:
+        parser.error(str(exc))
 
     try:
         with TemporaryDirectory(prefix="datalens-safety-") as tmp:
