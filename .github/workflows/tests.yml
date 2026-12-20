@@ -98,6 +98,8 @@ jobs:
           & ".\.venv\Scripts\python.exe" -m pip install playwright
           & ".\.venv\Scripts\python.exe" -m playwright install chromium
       - name: Run browser smoke tests (Windows / Playwright Chromium)
+        env:
+          PYTHONIOENCODING: "utf-8"
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $python = ".\.venv\Scripts\python.exe"
