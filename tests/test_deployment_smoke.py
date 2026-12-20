@@ -38,8 +38,7 @@ def _workbench_env(profile: Path, *, site_packages: Path | None = None) -> dict[
     for key, name in (
         ("HOME", "home"), ("USERPROFILE", "home"),
         ("LOCALAPPDATA", "localappdata"), ("APPDATA", "appdata"),
-        ("XDG_DATA_HOME", "xdg"), ("TEMP", "tmp"),
-        ("TMP", "tmp"), ("TMPDIR", "tmp"),
+        ("TEMP", "tmp"), ("TMP", "tmp"),
     ):
         directory = profile / name
         directory.mkdir(parents=True, exist_ok=True)
@@ -177,6 +176,9 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path, monkeypatch):
     wheel_src = tmp_path / "wheel_src"
     wheel_src.mkdir()
     shutil.copy2(repo_root / "pyproject.toml", wheel_src / "pyproject.toml")
+    shutil.copy2(repo_root / "setup.py", wheel_src / "setup.py")
+    (wheel_src / "scripts").mkdir()
+    shutil.copy2(repo_root / "scripts" / "build_windows_wheel.py", wheel_src / "scripts" / "build_windows_wheel.py")
     if (repo_root / "README.md").is_file():
         shutil.copy2(repo_root / "README.md", wheel_src / "README.md")
     shutil.copytree(
@@ -189,7 +191,8 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path, monkeypatch):
     wheelhouse.mkdir()
 
     build_proc = subprocess.run(
-        [sys.executable, "-m", "pip", "wheel", "--no-deps", str(wheel_src), "-w", str(wheelhouse)],
+        [sys.executable, str(wheel_src / "scripts" / "build_windows_wheel.py"),
+         "--wheel-dir", str(wheelhouse), "--offline"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -262,12 +265,7 @@ def test_wheel_artifact_serves_all_static_assets(tmp_path, monkeypatch):
             assert res.status_code == 200, f"Wheel 启动后请求失败: {asset_url}"
             if asset_url.endswith(".js"):
                 assert "javascript" in res.headers.get("content-type", ""), (asset_url, res.headers)
-    if sys.platform == "win32":
-        user_data = profile / "localappdata" / "DataLens" / "data"
-    elif sys.platform == "darwin":
-        user_data = profile / "home" / "Library" / "Application Support" / "DataLens" / "data"
-    else:
-        user_data = profile / "xdg" / "DataLens" / "data"
+    user_data = profile / "localappdata" / "DataLens" / "data"
     assert (user_data / "query_history.db").is_file()
     assert not list(parent_override.iterdir())
     assert not (site_packages.parent / "data").exists()  # Old package-relative root.

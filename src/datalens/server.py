@@ -22,6 +22,10 @@ provided explicitly through DATALENS_DB or by the calling agent process.
 
 from __future__ import annotations
 
+from .platform_support import require_native_windows
+
+require_native_windows()
+
 import json
 import os
 import sqlite3
@@ -290,6 +294,7 @@ def run_sql(query: str) -> str:
 
 
 def main():
+    require_native_windows()
     # No banner or update lookup: local SQL/MCP must work offline.
     mcp.run(show_banner=False)
 

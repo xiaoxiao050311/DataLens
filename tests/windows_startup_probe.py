@@ -1,13 +1,19 @@
-"""HTTP assertions for the CI-only real Windows BAT launcher test."""
+"""HTTP assertions against a verified, independent native Windows BAT listener."""
 
+import argparse
 import time
 
 import httpx
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("port", type=int)
+    args = parser.parse_args()
+    if args.port == 8010 or not 1024 <= args.port <= 65535:
+        parser.error("The probe must use an independent temporary port, not 8010.")
     with httpx.Client(
-        base_url="http://127.0.0.1:8010", trust_env=False, timeout=20
+        base_url=f"http://127.0.0.1:{args.port}", trust_env=False, timeout=20
     ) as client:
         deadline = time.monotonic() + 60
         last_error = None

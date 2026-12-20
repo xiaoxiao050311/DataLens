@@ -260,7 +260,7 @@ def test_browser_end_to_end_sse_history_charts_sources_and_eval_fidelity(tmp_pat
 
         with sync_playwright() as pw:
             launch_args = {"headless": True, "args": ["--no-sandbox"]}
-            exe = os.environ.get("DATALENS_CHROMIUM_EXECUTABLE") or shutil.which("google-chrome")
+            exe = os.environ.get("DATALENS_CHROMIUM_EXECUTABLE") or os.environ.get("DATALENS_CHROMIUM")
             if exe:
                 launch_args["executable_path"] = exe
             browser = pw.chromium.launch(**launch_args)

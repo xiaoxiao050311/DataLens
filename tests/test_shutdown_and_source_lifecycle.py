@@ -842,7 +842,7 @@ def test_p1_03_ci_workflow_runs_all_official_node_tests_consistently():
         for line in wf_text.splitlines()
         if "node --test" in line
     ]
-    assert len(node_lines) == 3, f"Expected 3 CI jobs with `node --test`, got {len(node_lines)}"
+    assert len(node_lines) == 2, f"Expected 2 Windows CI jobs with `node --test`, got {len(node_lines)}"
 
     per_job_sets = []
     for line in node_lines:

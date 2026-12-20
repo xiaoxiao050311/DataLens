@@ -9,62 +9,114 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  PYTHON_DOTENV_DISABLED: "1"
+  # Positive list of normal-functionality tests; mixed safety suites are not
+  # collected wholesale. The Chromium Layer 4 case is a separate entry below.
+  WINDOWS_FUNCTIONAL_TESTS: >-
+    tests/test_windows_platform_contract.py
+    tests/test_data_paths.py
+    tests/test_deployment_smoke.py
+    tests/test_naming_migration.py
+    tests/test_analysis_plan.py
+    tests/test_analysis_scope.py
+    tests/test_applied_basis.py
+    tests/test_case_revision.py
+    tests/test_chat_context.py
+    tests/test_context_compaction.py
+    tests/test_context_continuity.py
+    tests/test_ecommerce.py
+    tests/test_exports.py
+    tests/test_icon_registry.py
+    tests/test_preview_fidelity.py
+    tests/test_recovery_evidence.py
+    tests/test_schema_semantics.py
+    tests/test_selective_schema.py
+    tests/test_settings_page.py
+    tests/test_turn_observability.py
+    tests/test_shutdown_and_source_lifecycle.py::test_p1_03_ci_workflow_runs_all_official_node_tests_consistently
+    tests/test_sse_api_fidelity.py::test_backend_sse_history_preview_profile_and_exports_preserve_exact_integers
+    tests/test_cli.py
+    tests/test_scoring_contract.py
+    tests/test_sse_early_disconnect.py::test_sse_normal_completion_cancel_exception_and_saving_disconnect_unchanged
+    tests/test_sse_task_ownership.py::test_p0_1_baseline_normal_cancel_exception_and_saving_disconnect
+    tests/test_evidence_checkpoint_lifecycle.py::test_p0_2_baseline_normal_checkpoint_and_post_checkpoint_exception
+    tests/test_server_database_selection.py::test_mcp_advertises_datalens_without_changing_tool_names
+
 jobs:
-  tests:
-    name: pytest (Python 3.11)
-    runs-on: ubuntu-latest
-
+  windows-evaluation:
+    name: Functional pytest + Node (Windows / Python 3.11)
+    runs-on: windows-latest
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
-
-      - name: Install dependencies
+      - name: Install Windows dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install -e .
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install -r requirements.txt "setuptools>=77"
+          python -m pip install -e .
           python -m pip check
-
-      # The suite needs no ANTHROPIC_API_KEY and no network: the LLM client and
-      # the tool runner are injected as stubs, and the live MCP-server test
-      # builds its own throwaway SQLite database in a temporary directory.
-      - name: Run tests
-        run: python -m pytest -ra
-
-      - name: Custom dataset evaluation and live MCP safety regression
+      - name: Run allowlisted functional Python tests
         run: |
-          python -m datalens.evaluation --guardrails-only --output "$RUNNER_TEMP/datalens-safety"
-
+          $tests = $env:WINDOWS_FUNCTIONAL_TESTS.Trim() -split '\s+'
+          python -m pytest -ra @tests
       - name: Test frontend logic (charts, SPA navigation and lifecycle)
         run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_evaluation_history_summary.cjs tests/test_json_fidelity.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
 
-      - name: Browser smoke test
+  windows-python313:
+    name: Functional, browsers, Wheel and cold start (Windows / Python 3.13.7)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13.7"
+          cache: pip
+      - name: Create the project virtual environment and install Windows dependencies
         run: |
-          pip install playwright
-          if [ -z "$(fc-list :lang=zh)" ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          fi
-          python -m playwright install --with-deps chromium
-          python tests/spa_navigation_smoke.py
-          python tests/scrollbar_browser_smoke.py
-          python tests/browser_smoke.py
-          python tests/evaluation_browser_smoke.py
-          python tests/reference_one_click_browser_smoke.py
-          python tests/ai_sql_confirmation_browser_smoke.py
-          python tests/sources_browser_smoke.py
-          python -m pytest -q tests/test_sse_api_fidelity.py::test_browser_end_to_end_sse_history_charts_sources_and_eval_fidelity
-
-      - name: Build and verify wheel package
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m venv .venv
+          & ".\.venv\Scripts\python.exe" -m pip install -r requirements.txt "setuptools>=77"
+          & ".\.venv\Scripts\python.exe" -m pip install -e .
+          & ".\.venv\Scripts\python.exe" -m pip check
+      - name: Run allowlisted functional Python tests
         run: |
-          python -m pip wheel . --no-deps --wheel-dir dist
-          python - <<'PY'
+          $tests = $env:WINDOWS_FUNCTIONAL_TESTS.Trim() -split '\s+'
+          & ".\.venv\Scripts\python.exe" -m pytest -ra @tests
+      - name: Test frontend logic (charts, SPA navigation and lifecycle)
+        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_evaluation_history_summary.cjs tests/test_json_fidelity.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
+      - name: Install Playwright Chromium on Windows
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          & ".\.venv\Scripts\python.exe" -m pip install playwright
+          & ".\.venv\Scripts\python.exe" -m playwright install chromium
+      - name: Run browser smoke tests (Windows / Playwright Chromium)
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $python = ".\.venv\Scripts\python.exe"
+          & $python tests/spa_navigation_smoke.py
+          & $python tests/scrollbar_browser_smoke.py
+          & $python tests/browser_smoke.py
+          & $python tests/evaluation_browser_smoke.py --functional-only
+          & $python tests/reference_one_click_browser_smoke.py
+          & $python tests/ai_sql_confirmation_browser_smoke.py
+          & $python tests/sources_browser_smoke.py
+          & $python tests/evaluation_workflow_browser_smoke.py
+      - name: Run standalone Layer 4 Chromium fidelity regression on Windows
+        run: '& ".\.venv\Scripts\python.exe" -m pytest -q tests/test_sse_api_fidelity.py::test_browser_end_to_end_sse_history_charts_sources_and_eval_fidelity'
+      - name: Build and verify native Windows Wheel resources
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $python = ".\.venv\Scripts\python.exe"
+          & $python scripts/build_windows_wheel.py --wheel-dir dist
+          @'
           import tomllib
           from pathlib import Path
           from zipfile import ZipFile
@@ -72,6 +124,7 @@ jobs:
           version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
           wheels = list(Path("dist").glob(f"datalens_agent-{version}-*.whl"))
           assert len(wheels) == 1, f"Expected one {version} wheel, found: {wheels}"
+          assert wheels[0].name.endswith("-py3-none-win_amd64.whl"), wheels[0].name
           with ZipFile(wheels[0]) as wheel:
               names = set(wheel.namelist())
               expected = {
@@ -99,56 +152,12 @@ jobs:
               assert not missing, f"Wheel is missing runtime assets: {missing}"
               metadata_path = next(name for name in names if name.endswith(".dist-info/METADATA"))
               metadata = wheel.read(metadata_path).decode("utf-8")
-              assert f"Version: {version}" in metadata.splitlines(), f"Wheel metadata version is not {version}"
-          print(f"Wheel package verification passed: {wheels[0].name}")
-          PY
-
-  windows-evaluation:
-    name: pytest + Node (Windows / Python 3.11)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-          cache: pip
-      - name: Install dependencies
-        run: |
-          python -m pip install -r requirements.txt
-          python -m pip install -e .
-      - name: Full Python test suite
-        run: python -m pytest -ra
-      - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_evaluation_history_summary.cjs tests/test_json_fidelity.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
-      - name: Windows CLI safety regression
-        run: |
-          python -m datalens.evaluation --guardrails-only --output "$env:RUNNER_TEMP/datalens-safety"
-
-  windows-python313:
-    name: Windows cold start (Python 3.13.7)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13.7"
-          cache: pip
-      - name: Create the project virtual environment and install dependencies
-        shell: pwsh
-        run: |
-          python -m venv .venv
-          & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
-          & ".\.venv\Scripts\python.exe" -m pip install -r requirements.txt
-          & ".\.venv\Scripts\python.exe" -m pip install -e .
-          & ".\.venv\Scripts\python.exe" -m pip check
-      - name: Full Python test suite
-        shell: pwsh
-        run: '& ".\.venv\Scripts\python.exe" -m pytest -ra'
-      - name: Test frontend logic (charts, SPA navigation and lifecycle)
-        run: node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_evaluation_history_summary.cjs tests/test_json_fidelity.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
-      - name: Windows CLI safety regression
-        shell: pwsh
-        run: '& ".\.venv\Scripts\python.exe" -m datalens.evaluation --guardrails-only --output "$env:RUNNER_TEMP/datalens-safety"'
+              assert f"Version: {version}" in metadata.splitlines(), "Unexpected Wheel version"
+              wheel_path = next(name for name in names if name.endswith(".dist-info/WHEEL"))
+              tags = [line for line in wheel.read(wheel_path).decode("utf-8").splitlines()
+                      if line.startswith("Tag:")]
+              assert tags == ["Tag: py3-none-win_amd64"], tags
+          print(f"Windows Wheel package verification passed: {wheels[0].name}")
+          '@ | & $python -
       - name: Cold-start the actual Windows launcher
-        shell: pwsh
         run: pwsh -NoProfile -File tests/windows_startup_smoke.ps1

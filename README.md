@@ -88,14 +88,15 @@ flowchart LR
 
 ### 环境要求
 
-- Python 3.11 或更高版本（CI 配置覆盖 Linux Python 3.11、Windows Python 3.11 与 3.13.7；当前本机实际验收环境为 Windows Python 3.13.7）。
+- 仅支持原生 Windows，不支持 Linux、macOS、WSL 或容器部署。
+- Python 3.11 或更高版本；CI 配置使用 Windows Python 3.11 和 3.13.7。
 - SQLite 3.37 或更高版本（导入 SQLite 文件时）。
 - 可用且支持工具调用的模型服务；离线测试无需真实 API Key。
 - Node.js 和 Playwright 仅用于开发测试，不是工作台启动依赖。
 
 ### 安装
 
-~~~bash
+~~~powershell
 git clone https://github.com/xiaoxiao050311/DataLens.git
 cd DataLens
 ~~~
@@ -109,17 +110,7 @@ py -3.11 -m venv .venv
 & ".\.venv\Scripts\python.exe" -m pip install -e .
 ~~~
 
-Linux：
-
-~~~bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python -m pip install -e .
-~~~
-
-使用 Python 3.13（如当前本机实际验收环境 Python 3.13.7）时，将上述创建虚拟环境命令中的 `py -3.11` / `python3.11` 替换为 `py -3.13` / `python3.13`（或直接指向本机 Python 3.13 可执行文件）即可。
+使用 Python 3.13 时，将创建虚拟环境命令中的 `py -3.11` 替换为 `py -3.13`，或直接指定本机 Python 3.13 可执行文件。
 
 ### 启动
 
@@ -129,13 +120,9 @@ Windows 双击 `启动工作台.bat`，也可在项目根目录执行：
 & ".\.venv\Scripts\python.exe" -m uvicorn datalens.web:app --host 127.0.0.1 --port 8010
 ~~~
 
-Linux（已激活虚拟环境）：
-
-~~~bash
-python -m uvicorn datalens.web:app --host 127.0.0.1 --port 8010
-~~~
-
 浏览器打开 **[http://127.0.0.1:8010](http://127.0.0.1:8010)**。保持服务终端运行。
+
+需要独立验收时，可在启动 `启动工作台.bat` 的进程环境中设置 `DATALENS_WEB_PORT` 覆盖回环端口，并用 `DATALENS_DATA_DIR` 指向临时数据目录。不设置端口时仍用 8010；直接运行 uvicorn 不读取这个启动器变量。
 
 ### 使用流程
 
@@ -171,8 +158,8 @@ python -m uvicorn datalens.web:app --host 127.0.0.1 --port 8010
 
 CLI 直接分析指定 SQLite 文件。复制 `.env.example` 为 `.env`，填写模型配置后运行：
 
-~~~bash
-python -m datalens --database path/to/database.sqlite "Summarize the available data"
+~~~powershell
+& ".\.venv\Scripts\python.exe" -m datalens --database "D:\path\to\database.sqlite" "Summarize the available data"
 ~~~
 
 安装本仓库后，可使用 `datalens` 命令。发行包是 `datalens-agent`，Python 模块是 `datalens`。请从本仓库安装（`python -m pip install -e .`）或使用本项目的 Wheel，不要安装 PyPI 上无关的同名包。
@@ -181,42 +168,19 @@ python -m datalens --database path/to/database.sqlite "Summarize the available d
 
 ## 测试与质量保障
 
-在项目虚拟环境中运行：
-
-~~~bash
-python -m pytest -ra
-node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
-~~~
-
-SQL 安全回归（Linux）：
-
-~~~bash
-python -m datalens.evaluation --guardrails-only --output "$(mktemp -d)"
-~~~
-
-SQL 安全回归（Windows PowerShell）：
+在独占测试目录中使用合成数据、Stub 模型和临时端口，不访问日用服务或真实模型。Python 和 Playwright 的正常功能回归见 [Windows CI 的明确用例清单](.github/workflows/tests.yml)；浏览器验证区分业务 Smoke 场景与独立的 Layer 4 回归。前端逻辑测试在 PowerShell 中运行：
 
 ~~~powershell
-$reportDir = Join-Path $env:TEMP ("datalens-safety-" + [guid]::NewGuid().ToString("N"))
-python -m datalens.evaluation --guardrails-only --output $reportDir
+node --test tests/test_spa_route.cjs tests/test_spa_router.cjs tests/test_spa_page_scope.cjs tests/test_spa_request_guard.cjs tests/test_sidebar_layout.cjs tests/test_charts.cjs tests/test_chart_rendering.cjs tests/test_evaluation_delete_guards.cjs tests/test_evaluation_history_summary.cjs tests/test_json_fidelity.cjs tests/test_model_catalog.cjs tests/test_sse.cjs
 ~~~
 
-浏览器及打包验证：
+在目标 Windows 架构下构建 Wheel：
 
-~~~bash
-python -m pip install playwright
-python -m playwright install chromium
-python tests/spa_navigation_smoke.py
-python tests/scrollbar_browser_smoke.py
-python tests/browser_smoke.py
-python tests/evaluation_browser_smoke.py
-python tests/reference_one_click_browser_smoke.py
-python tests/ai_sql_confirmation_browser_smoke.py
-python tests/sources_browser_smoke.py
-python -m pip wheel . --no-deps --wheel-dir dist
+~~~powershell
+& ".\.venv\Scripts\python.exe" scripts/build_windows_wheel.py --wheel-dir dist
 ~~~
 
-[GitHub Actions](https://github.com/xiaoxiao050311/DataLens/actions) 工作流配置了 Python、Node、七个浏览器场景、22 项 SQL 安全回归、Windows 启动及 Wheel 资源检查（远端状态以对应提交的实际运行记录为准；当前 1.0.0 基线已完成本机 Windows Python 3.13.7 隔离验收，远端三矩阵待推送交付分支后实测）。测试使用隔离数据库、公开或合成测试数据和 Stub 模型，不需要真实模型凭据。真实模型准确率、延迟及成本取决于模型与数据集配置。
+原生 x64 Windows 的产物带 `win_amd64` 平台标签；构建产物不等于已发布。[GitHub Actions](https://github.com/xiaoxiao050311/DataLens/actions) 的候选工作流仅配置 Windows，覆盖 Python 3.11 / 3.13.7、正常功能回归、启动和 Wheel 资源检查。本次仅支持 Windows 的候选尚未运行远端 CI，历史运行记录不代表本候选通过。真实模型质量需另行验证，不由离线结果推导。
 
 ## 项目结构
 
@@ -240,7 +204,7 @@ DataLens/
 │   └── static/                 # 四页 SPA、组件与图表
 ├── tests/                      # 自动化验证与测试数据
 ├── docs/                       # 使用与技术文档
-├── .github/workflows/          # 跨平台 CI
+├── .github/workflows/          # Windows CI
 ├── .env.example
 ├── pyproject.toml
 ├── requirements.txt

@@ -320,7 +320,7 @@ def run():
             return {'ok': settings.model == 'demo-custom-model'}
 
         def discover(settings):
-            assert settings.base_url == 'http://127.0.0.1:3425/v1'
+            assert settings.base_url == 'http://127.0.0.1:1/v1'
             assert settings.api_key == 'fake-browser-test-key'
             return ['demo-custom-model', 'demo-second-model', 'demo-third-model']
 
@@ -339,8 +339,9 @@ def run():
             assert server.started
             with sync_playwright() as pw:
                 args = {'headless': True, 'args': ['--no-sandbox']}
-                if shutil.which('google-chrome'):
-                    args['executable_path'] = shutil.which('google-chrome')
+                executable = os.getenv('DATALENS_CHROMIUM_EXECUTABLE') or os.getenv('DATALENS_CHROMIUM')
+                if executable:
+                    args['executable_path'] = executable
                 browser = pw.chromium.launch(**args)
                 page = browser.new_page(viewport={'width': 1440, 'height': 900})
                 errors = []
@@ -853,7 +854,7 @@ def run():
                 expect(page.locator('#provider-create-dialog')).to_be_visible()
                 page.emulate_media(reduced_motion='no-preference')
                 page.locator('#model-provider').select_option('openai')
-                page.locator('#model-base-url').fill('http://127.0.0.1:3425/v1')
+                page.locator('#model-base-url').fill('http://127.0.0.1:1/v1')
                 page.locator('#model-api-key').fill('fake-browser-test-key')
                 # Model discovery is a cancellable read, not a whole-editor write lock.
                 page.evaluate("""() => {

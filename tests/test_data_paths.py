@@ -26,9 +26,6 @@ class TestDataPaths(unittest.TestCase):
         self.patch_env = patch.dict(paths.os.environ, {'LOCALAPPDATA': str(self.root / 'local'), 'USERPROFILE': str(self.profile), 'HOME': str(self.profile)}, clear=True)
         self.patch_env.start()
         self.addCleanup(self.patch_env.stop)
-        self.patch_platform = patch.object(paths.sys, 'platform', 'win32')
-        self.patch_platform.start()
-        self.addCleanup(self.patch_platform.stop)
         self.legacy = self.module.parents[2] / 'data'
         self.default = self.root / 'local' / 'DataLens' / 'data'
 
@@ -128,15 +125,6 @@ class TestDataPaths(unittest.TestCase):
         self.assertEqual(paths.resolve_data_dir(prepare=True), self.default.resolve())
         self.assertTrue(self.default.is_dir())
         self.assertEqual(list(self.default.iterdir()), [])
-
-    def test_non_windows_user_defaults_and_relative_xdg(self):
-        with patch.object(paths.sys, 'platform', 'darwin'):
-            self.assertEqual(paths.resolve_data_dir(), self.profile / 'Library' / 'Application Support' / 'DataLens' / 'data')
-        with patch.object(paths.sys, 'platform', 'linux'):
-            with patch.dict(paths.os.environ, XDG_DATA_HOME=str(self.root / 'xdg')):
-                self.assertEqual(paths.resolve_data_dir(), self.root / 'xdg' / 'DataLens' / 'data')
-            with patch.dict(paths.os.environ, XDG_DATA_HOME='relative-xdg'):
-                self.assertEqual(paths.resolve_data_dir(), self.profile / '.local' / 'share' / 'DataLens' / 'data')
 
 
 if __name__ == '__main__':
